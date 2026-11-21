@@ -1,0 +1,106 @@
+/* Lab prototype only: the Braided Current. Reads Relic tokens so Daylight and Lamplit both work. */
+.root { position: relative; overflow: hidden; background: var(--paper); color: var(--ink); font-family: var(--font-ui, "Instrument Sans", sans-serif); touch-action: none; outline: none; cursor: grab; user-select: none; border-radius: 12px; }
+.root:focus-visible { box-shadow: 0 0 0 2px var(--focus-ring); }
+.root:active { cursor: grabbing; }
+.svg { position: absolute; inset: 0; }
+.layer { position: absolute; inset: 0; pointer-events: none; }
+.layer > * { pointer-events: auto; }
+
+.territory { fill: var(--paper-deep); opacity: 0.45; }
+.territory[data-state="current"] { opacity: 0.85; }
+.territory[data-state="ahead"] { fill: none; stroke: var(--rule-strong); stroke-dasharray: 2 4; filter: none; vector-effect: non-scaling-stroke; }
+.moment { fill: var(--canvas-surface); opacity: 0.9; }
+.beyond { fill: var(--canvas-surface); opacity: 0.4; }
+.wash { opacity: 0.42; transition: opacity var(--motion-feedback, 120ms); }
+.row { stroke: var(--ink-quiet); }
+.connector { stroke: var(--rule-strong); stroke-width: 1; }
+.tine { fill: none; stroke: var(--ink-quiet); stroke-width: 1.3; stroke-dasharray: 0.1 4; stroke-linecap: round; }
+
+.beat { cursor: pointer; transition: opacity var(--motion-disclosure, 240ms) var(--motion-ease, ease); }
+.hit { fill: transparent; }
+.dot { fill: var(--ink); }
+.dot[data-state="planned"], .dot[data-state="possible"], .dot[data-state="revised"] { fill: var(--paper); stroke: var(--ink); stroke-width: 1.2; }
+.dot[data-state="revised"] { stroke-dasharray: 1.7 1.5; }
+.core { fill: var(--ink); pointer-events: none; }
+.halo { fill: none; stroke: var(--ink); stroke-width: 0.8; pointer-events: none; }
+.selected { fill: none; stroke: var(--selection-orange, var(--orange)); stroke-width: 1.6; pointer-events: none; }
+.pinDot { fill: var(--ink); }
+.ghost { fill: var(--paper); stroke: var(--ink-faint); stroke-width: 0.9; stroke-dasharray: 0.1 2; stroke-linecap: round; }
+.ghostTine { fill: none; stroke: var(--ink-faint); stroke-width: 0.8; stroke-dasharray: 0.1 2.4; stroke-linecap: round; }
+.meta { font: 400 11px var(--font-ui, sans-serif); fill: var(--ink-faint); }
+.stackGlyph { cursor: pointer; }
+.stackEdge { fill: var(--paper); stroke: var(--ink); stroke-width: 0.8; stroke-opacity: 0.55; }
+.stackEdge[data-top] { stroke-opacity: 1; stroke-width: 1.1; }
+.count { font: 600 11px var(--font-ui, sans-serif); fill: var(--ink); pointer-events: none; }
+.now rect { fill: var(--ink); }
+.now text { font: 600 11px var(--font-ui, sans-serif); fill: var(--card); }
+
+.arc { position: absolute; display: grid; gap: 2px; pointer-events: none; }
+.arc span { font: 600 19px var(--font-editorial, "Cormorant Garamond", serif); }
+.arc small { font: 400 11px var(--font-ui, sans-serif); color: var(--ink-faint); }
+.arc[data-state="ahead"] span { color: var(--ink-faint); }
+.threadName { position: absolute; transform: translate(calc(-100% - 12px), -50%); font: italic 400 13px var(--font-reading, "Newsreader", serif); color: var(--ink-quiet); white-space: nowrap; pointer-events: none; }
+.threadName[data-side="entry"] { transform: translate(0, calc(-100% - 6px)); }
+.threadName[data-spine] { font: italic 600 17px var(--font-editorial, "Cormorant Garamond", serif); color: var(--ink); }
+.rowName { position: absolute; transform: translate(-100%, -50%); font: italic 400 13px var(--font-reading, serif); color: var(--ink-quiet); white-space: nowrap; pointer-events: none; }
+
+.cast { position: absolute; transform: translateX(-50%); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center; max-width: 180px; }
+.cast small { flex-basis: 100%; text-align: center; font: 600 11px var(--font-ui, sans-serif); letter-spacing: 0.055em; text-transform: uppercase; color: var(--ink-faint); }
+.ref { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 4px; border-radius: 999px; border: 1px solid var(--rule); background: var(--card); font: 600 11px var(--font-ui, sans-serif); color: var(--ink); cursor: pointer; }
+.ref[data-active] { border-color: var(--selection-orange, var(--orange)); }
+
+.chip { position: absolute; display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 10px 0 7px; box-sizing: border-box; border-radius: 13px; background: var(--card); border: 1px solid var(--rule); font: 400 13px var(--font-reading, serif); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.chip[data-state="possible"], .chip[data-state="revised"] { background: var(--paper); border-style: dashed; border-color: var(--rule-strong); color: var(--ink-quiet); }
+.chip[data-state="planned"] { background: var(--paper); }
+.chip[data-selected] { outline: 1.6px solid var(--selection-orange, var(--orange)); outline-offset: 2px; }
+.ready { margin-left: 4px; font: 600 11px var(--font-ui, sans-serif); font-style: normal; color: var(--workflow-ink); }
+.mark { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--ink); }
+.mark[data-state="planned"] { background: radial-gradient(circle, var(--ink) 0 2px, var(--paper) 2.5px); border: 1.2px solid var(--ink); box-sizing: border-box; }
+.mark[data-state="possible"] { background: var(--paper); border: 1.2px solid var(--ink); box-sizing: border-box; }
+.mark[data-state="revised"] { background: var(--paper); border: 1.2px dashed var(--ink); box-sizing: border-box; }
+
+.card { position: absolute; width: 264px; box-sizing: border-box; padding: 18px 18px 0 42px; transform-origin: 0 0; background: var(--card); border: 1px solid var(--rule); border-radius: 14px; box-shadow: var(--lift); display: grid; gap: 6px; cursor: pointer; transition: opacity var(--motion-disclosure, 240ms); }
+.card[data-state="possible"], .card[data-state="revised"] { background: var(--paper); border-style: dashed; border-color: var(--rule-strong); box-shadow: none; }
+.card[data-selected] { outline: 1.6px solid var(--selection-orange, var(--orange)); outline-offset: 4px; }
+.card .mark { position: absolute; left: 17px; top: 18px; width: 14px; height: 14px; }
+.status { font: 600 11px var(--font-ui, sans-serif); color: var(--ink-quiet); }
+.cardTitle { font: 600 19px/1.15 var(--font-editorial, "Cormorant Garamond", serif); padding-bottom: 14px; }
+.was { font: italic 400 13px var(--font-reading, serif); color: var(--ink-quiet); margin-top: -8px; padding-bottom: 10px; }
+.footer { display: flex; justify-content: space-between; align-items: center; margin: 0 -18px 0 -42px; padding: 10px 18px; border-top: 1px solid var(--rule); font: 400 11px var(--font-ui, sans-serif); color: var(--ink-quiet); }
+.refs { display: flex; gap: 4px; }
+.pin { position: absolute; right: 10px; top: 10px; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); }
+
+.fan { position: absolute; width: 0; height: 0; }
+.question { position: absolute; left: -10px; top: -190px; font: italic 400 13px var(--font-reading, serif); color: var(--ink-quiet); white-space: nowrap; }
+.fanCard { position: absolute; left: 0; top: -22px; width: 230px; box-sizing: border-box; padding: 10px 12px 10px 30px; border-radius: 12px; background: var(--paper); border: 1px dashed var(--rule-strong); font: 600 15px/1.2 var(--font-editorial, serif); display: grid; gap: 4px; transition: transform var(--motion-spatial, 320ms) var(--motion-ease, ease); }
+.fanCard .mark { position: absolute; left: 10px; top: 13px; }
+.fanCard small { font: 400 11px var(--font-ui, sans-serif); color: var(--ink-faint); }
+.gather { position: absolute; left: 60px; top: 140px; height: 28px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--rule); background: var(--chrome-surface); font: 500 13px var(--font-ui, sans-serif); color: var(--ink); cursor: pointer; }
+
+.legend { position: absolute; left: 16px; top: 16px; width: 220px; padding: 14px; border-radius: 16px; background: var(--chrome-surface); box-shadow: var(--chrome-lift, var(--lift)); display: grid; gap: 8px; cursor: default; }
+.legend strong { font: 600 23px var(--font-editorial, serif); }
+.legend ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.legend li button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 28px; padding: 0 6px; border: 0; border-radius: 8px; background: transparent; font: italic 400 13px var(--font-reading, serif); color: var(--ink-quiet); text-align: left; cursor: pointer; }
+.legend li button:hover { background: var(--chrome-hover); }
+.legend li button[data-active] { color: var(--ink); box-shadow: inset 0 0 0 1.4px var(--selection-orange, var(--orange)); }
+.legend i { flex: none; width: 18px; height: 1.2px; background: var(--ink-quiet); }
+.legend i[data-spine] { height: 3.3px; background: var(--ink); }
+.label { font: 600 11px var(--font-ui, sans-serif); letter-spacing: 0.055em; text-transform: uppercase; color: var(--ink-faint); }
+.castList { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.actions { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 6px; padding: 6px; border-radius: 999px; background: var(--chrome-surface); box-shadow: var(--chrome-lift, var(--lift)); }
+.actions button, .lensBar button { height: 34px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent; font: 500 13px var(--font-ui, sans-serif); color: var(--ink); cursor: pointer; }
+.actions button:hover, .lensBar button:hover { background: var(--chrome-hover); }
+.actions button:disabled { color: var(--ink-faint); cursor: default; background: transparent; }
+.actions button[data-active] { box-shadow: inset 0 0 0 1.4px var(--selection-orange, var(--orange)); }
+.lensBar { position: absolute; right: 16px; bottom: 16px; display: flex; gap: 2px; padding: 6px; border-radius: 999px; background: var(--chrome-surface); box-shadow: var(--chrome-lift, var(--lift)); }
+.lensBar button[aria-pressed="true"] { background: var(--card); box-shadow: inset 0 0 0 1px var(--rule); }
+.readout { position: absolute; right: 16px; top: 16px; display: grid; justify-items: end; gap: 2px; font: 400 11px var(--font-ui, sans-serif); color: var(--ink-faint); pointer-events: none; }
+.readout span:first-child { font-weight: 600; color: var(--ink-quiet); }
+.announce { max-width: 320px; text-align: right; color: var(--ink-quiet); }
+
+@media (max-width: 1100px) {
+  .legend { width: 184px; }
+  .legend ul { max-height: 180px; overflow: auto; }
+  .actions { left: 16px; transform: none; bottom: 70px; flex-wrap: wrap; border-radius: 18px; }
+}
