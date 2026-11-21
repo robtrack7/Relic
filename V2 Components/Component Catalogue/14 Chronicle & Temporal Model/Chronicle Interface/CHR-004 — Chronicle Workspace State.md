@@ -80,3 +80,9 @@ Future [[PUB-007 — Player Chronicle Projection]] filters this same Chronicle/T
 ## Handoff
 
 Build **CHR-004** on the existing workspace shell; avoid creating a separate application shell or persistence model for Chronicle.
+
+## Implementation note (2026-11-21)
+
+- Implemented as the Chronicle view of the Narrative surface, reached only through the Temporal View Switcher (Chronicle, Weave, Ripples). Straight rows and vertical ties, one ordinal slot per story position, unplayed history compressed behind a // break, marks sized by consequence (8/12/16) and filled by truth, pivotal Events and open fork questions labelled on stems by clearance search, two clocks (Story order and As played, with beats told late marked), and a draggable As-of cursor that veils later history with Return to Now.
+- Weave and Ripples (Wake & Field) are implemented beside it from the same read model (`apps/web/lib/narrative/`); they have no catalogue entries yet. A Ripples possibility can be carried into the Weave as a planned Beat for the visit (not yet persisted).
+- The read model projects a world's Thread and Event objects with placed story positions; a world with none shows the Ironshore reference saga, labelled as a sample. Code: `apps/web/components/narrative/`, `apps/web/lib/narrative/`, route `/narrative`.

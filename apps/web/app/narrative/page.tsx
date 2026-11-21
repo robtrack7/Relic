@@ -1,0 +1,23 @@
+import { NarrativeSurface } from "@/components/narrative/narrative-surface";
+import { IRONSHORE } from "@/lib/narrative/fixtures/ironshore";
+import type { TemporalView } from "@/lib/narrative/model";
+import { projectWorldSaga } from "@/lib/narrative/project-world";
+import { deskRepository, SOLE_WORLD } from "@/lib/world/store";
+
+export const dynamic = "force-dynamic";
+
+const VIEWS: readonly TemporalView[] = ["chronicle", "weave", "ripples"];
+
+/**
+ * The Narrative destination (D26): the world's story read as Chronicle, Weave
+ * or Ripples. Defaults to the Chronicle. A world with no Threads carrying
+ * placed Events shows the Ironshore reference saga, labelled as a sample.
+ */
+export default async function NarrativePage({ searchParams }: { searchParams: Promise<{ view?: string }> }) {
+  const { view } = await searchParams;
+  const repository = deskRepository();
+  const [workspace, desk] = await Promise.all([repository.openWorld(SOLE_WORLD), repository.openDesk(SOLE_WORLD)]);
+  const saga = projectWorldSaga(workspace, desk.cards) ?? IRONSHORE;
+  const initialView = VIEWS.includes(view as TemporalView) ? view as TemporalView : "chronicle";
+  return <NarrativeSurface key={initialView} saga={saga} workspace={workspace} initialView={initialView} />;
+}

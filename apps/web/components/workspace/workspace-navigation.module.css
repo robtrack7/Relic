@@ -1,7 +1,10 @@
+/* Navigation Rail (Figma 364:3279) · Nav Destination (20:169). */
 .rail { display: flex; flex-direction: column; gap: 14px; width: 48px; }
-.destination { width: 48px !important; height: 48px; min-height: 48px !important; padding: 0 !important; border: 1px solid var(--chrome-rule) !important; border-radius: 50% !important; background: var(--chrome-surface) !important; box-shadow: var(--chrome-lift); color: var(--ink) !important; transition: background-color 140ms ease, transform 140ms ease; }
+.destination { width: 48px !important; height: 48px; min-height: 48px !important; padding: 0 !important; border: 1px solid var(--rule) !important; border-radius: var(--radius-pill) !important; background: var(--chrome-surface) !important; box-shadow: var(--lift); color: var(--ink) !important; transition: background-color var(--motion-feedback) ease, border-color var(--motion-feedback) ease, transform var(--motion-feedback) ease; }
 .destination:hover { background: var(--card-raised) !important; transform: translateX(2px); }
-.destination[aria-current] { color: var(--workflow-ink) !important; background: var(--carriage-context) !important; }
-.destination:focus-visible { outline: 2px solid var(--workflow-ink); outline-offset: 3px; }
+/* Current: the surface the GM stands on is pressed into the rail, not lit. */
+.destination[aria-current] { background: color-mix(in srgb, var(--ink) 8%, var(--chrome-surface)) !important; border-color: var(--rule-strong) !important; }
+.destination[aria-current]:hover { transform: none; }
+.destination:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 @media (max-height: 600px) { .rail { gap: 8px; } }
 @media (prefers-reduced-motion: reduce) { .destination { transition: none; } .destination:hover { transform: none; } }

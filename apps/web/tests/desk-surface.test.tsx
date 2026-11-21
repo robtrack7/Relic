@@ -224,10 +224,12 @@ describe("workspace navigation", () => {
     expect(sessions.queryByRole("button", { name: "The Drowned Coast" })).toBeNull();
     await user.click(sessions.getByRole("button", { name: "The Drowned Bell" }));
     expect(push).toHaveBeenLastCalledWith(`/c/${sessionComposition}`);
-    await user.click(rail.getByRole("button", { name: "Prepare" }));
-    expect(screen.getByRole("dialog", { name: "Prepare a session" })).toBeDefined();
+    // D26: Prepare is not a rail destination; it is reached from Sessions.
+    expect(rail.queryByRole("button", { name: "Prepare" })).toBeNull();
+    await user.click(rail.getByRole("button", { name: "Sessions" }));
+    expect(screen.getByRole("dialog", { name: "Sessions" })).toBeDefined();
     await user.keyboard("{Escape}");
-    expect(document.activeElement).toBe(rail.getByRole("button", { name: "Prepare" }));
+    expect(document.activeElement).toBe(rail.getByRole("button", { name: "Sessions" }));
     await user.click(rail.getByRole("button", { name: "Library" }));
     expect(searchWorldAction).toHaveBeenCalled();
     expect(captureCardAction).not.toHaveBeenCalled();
@@ -490,7 +492,7 @@ describe("boards", () => {
     const user = userEvent.setup();
     renderDesk();
 
-    await user.click(within(screen.getByRole("navigation", { name: "Workspace navigation" })).getByRole("button", { name: "Prepare" }));
+    await user.click(within(screen.getByRole("navigation", { name: "Workspace navigation" })).getByRole("button", { name: "Sessions" }));
     await user.click(screen.getByRole("button", { name: "+ Prepare a session" }));
     await user.type(screen.getByRole("textbox", { name: "Session name" }), "The Ironshore Incident");
     await user.click(within(screen.getByRole("textbox", { name: "Session name" }).closest("form")!).getByRole("button", { name: "Start" }));

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { cardRef, cardTitle } from "@/lib/world/model";
@@ -34,6 +35,7 @@ import { IconButton } from "@/components/ui/control";
 import { FloatingSurface } from "@/components/ui/floating-surface";
 import { WorldBar, type WorldNavigationRequest } from "./world-bar";
 import { WorkspaceNavigation } from "@/components/workspace/workspace-navigation";
+import { currentDestination, surfaceOf } from "@/lib/desk/context-label";
 import type { CanvasObjectProposal, ObjectProposalExecutor } from "@/lib/world/object-proposal";
 import styles from "./desk.module.css";
 
@@ -45,7 +47,8 @@ export function DeskSurface({
   prep,
   proposals,
   onApplyProposal,
-  onDismissProposal
+  onDismissProposal,
+  initialLibraryQuery = null
 }: {
   workspace: Workspace;
   initial: DeskView;
@@ -60,6 +63,8 @@ export function DeskSurface({
   proposals?: readonly CanvasObjectProposal[];
   onApplyProposal?: ObjectProposalExecutor;
   onDismissProposal?: (proposalId: string) => void;
+  /** Opens the Library on arrival with this query (from Narrative's search or rail). */
+  initialLibraryQuery?: string | null;
 }) {
   const store = useDesk(initial);
   const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION);
@@ -116,8 +121,8 @@ export function DeskSurface({
   }, [pendingFocusCard, store.byId]);
   const [narrow, setNarrow] = useState(false);
   const [override, setOverride] = useState<Arrangement | null>(null);
-  const [libraryOpen, setLibraryOpen] = useState(false);
-  const [libraryQuery, setLibraryQuery] = useState("");
+  const [libraryOpen, setLibraryOpen] = useState(initialLibraryQuery !== null);
+  const [libraryQuery, setLibraryQuery] = useState(initialLibraryQuery ?? "");
   // Library is a full-surface view rather than a FloatingSurface, so it owns
   // the return path explicitly. This keeps Escape and in-panel actions from
   // dropping keyboard users back at an arbitrary point in the Canvas.
@@ -155,6 +160,11 @@ export function DeskSurface({
     const trigger = libraryTrigger.current;
     trigger?.focus({ preventScroll: true });
   }, [libraryOpen]);
+
+  const router = useRouter();
+  const surface = surfaceOf({ composition: workspace.compositions.find(c => c.compositionId === initial.compositionId) ?? { compositionId: initial.compositionId, kind: initial.kind, name: initial.name ?? "", cardCount: 0 }, sessions: workspace.sessions, libraryOpen });
+  const deskComposition = workspace.compositions.find(c => c.kind === "desk");
+  const deskHref = deskComposition ? `/c/${deskComposition.compositionId}` : "/";
 
   const arrangement: Arrangement = override ?? (narrow ? "stack" : "canvas");
   activeArrangement.current = arrangement;
@@ -345,14 +355,22 @@ export function DeskSurface({
         focusPanel={<>{entityVisits.map(objectId => <EntityFocusVisit key={objectId} worldId={initial.worldId} objectId={objectId} seed={store.cards.find(card => card.objectId === objectId)} active={(entityFocusId ?? lastFocus.current) === objectId} open={entityFocusId === objectId} page={entityPages[objectId] ?? "overview"} onPageChange={page => setEntityPages(current => ({ ...current, [objectId]: page }))} onClose={closeDetails} onBuilder={() => openBuilder(objectId)} onFollow={id => openEntity(id)} onBack={backInEntityFocus} canBack={entityTrail.index > 0} onForward={forwardInEntityFocus} canForward={entityTrail.index < entityTrail.ids.length - 1} builderEntityId={builderId}/>)}</>}
         overlayChildren={<>{entityVisits.map(objectId => <EntityBuilderVisit key={objectId} worldId={initial.worldId} objectId={objectId} seed={store.cards.find(card => card.objectId === objectId)} active={builderId === objectId} onClose={closeBuilder} onFollow={id => openEntity(id)}/>)}{creating ? <EntityCreation worldId={initial.worldId} onClose={() => setCreating(false)} onCreated={id => { setCreating(false); openBuilder(id); }}/>:null}</>}
 
-        navigation={dock => <WorkspaceNavigation active={libraryOpen ? "library" : prep && dock.leftOpen ? "prepare" : worldNavigation?.destination} expanded={worldNavigation?.destination}
+        navigation={() => <WorkspaceNavigation active={worldNavigation?.destination ?? currentDestination(surface)} expanded={worldNavigation?.destination}
           onNavigate={(destination, trigger) => {
             if (destination === "library") {
               libraryTrigger.current = trigger;
               setWorldNavigation(null);
               setLibraryOpen(current => !current);
             }
-            else if (destination === "prepare" && prep) dock.toggleLeft();
+            else if (destination === "desk") {
+              setWorldNavigation(null);
+              setLibraryOpen(false);
+              if (initial.kind !== "desk") router.push(deskHref);
+            }
+            else if (destination === "narrative") {
+              setWorldNavigation(null);
+              router.push("/narrative");
+            }
             else setWorldNavigation(current => current?.destination === destination ? null : { destination, trigger });
           }} />}
         leftCarriage={prep ? {
@@ -364,7 +382,7 @@ export function DeskSurface({
           content: workspace.sessions.length > 0 ? <CarriageSection title="Your sessions">
             <p className={styles.carriageVantage}>Open a session to work with its running order.</p>
             {workspace.sessions.map(session => <a className={styles.sessionDockLink} key={session.sessionId} href={`/c/${session.compositionId}`}>{session.title}<CarriageIcon kind="collapse-right" /></a>)}
-          </CarriageSection> : <CarriageEmpty title="Room for your next session" detail="Prepare a session from the Board menu. Keep its running order beside the world as you work." />,
+          </CarriageSection> : <CarriageEmpty title="Room for your next session" detail="Prepare a session from Sessions in the rail. Keep its running order beside the world as you work." />,
           footer: <span>Your world stays in view</span>
         }}
         rightCarriage={{
@@ -377,7 +395,7 @@ export function DeskSurface({
         }}
         chrome={(dock) => <WorkspaceTopbar
           identity={<div className={styles.identity}><span className={styles.wordmark}>Relic <small>V2</small></span></div>}
-          context={<WorldBar workspace={workspace} active={initial.compositionId} navigationRequest={worldNavigation} onNavigationClose={() => setWorldNavigation(null)} />}
+          context={<WorldBar workspace={workspace} active={initial.compositionId} surface={surface} navigationRequest={worldNavigation} onNavigationClose={() => setWorldNavigation(null)} />}
           search={<Finder store={store} controls={controls} onArrive={arrive} onOpenLibrary={(query) => {
             // Finder opens Library from inside its own dialog, so its trigger
             // is about to unmount. Keep the stable rail button as the return

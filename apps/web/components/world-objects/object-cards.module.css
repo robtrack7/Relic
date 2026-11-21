@@ -51,7 +51,7 @@
   border-width: max(1.25px, calc(1.25px / var(--canvas-scale, 1)));
   border-color: color-mix(in srgb, var(--ink) 46%, transparent);
 }
-.surface[data-selected] { box-shadow: var(--lift-raised); }
+.surface[data-selected] { box-shadow: var(--lift-selected); }
 .surface[data-proposed] { outline: 2px dashed var(--workflow-ink); outline-offset: 5px; }
 .surface :is(button, a):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -3px; }
 .surface h3 { margin: 0 0 10px; color: var(--object-quiet); font: var(--type-label); letter-spacing: .08em; text-transform: uppercase; }

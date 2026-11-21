@@ -118,9 +118,26 @@
 .selectionToolbar button { min-height: 36px; }
 .selectionToolbar > * { flex-shrink: 0; white-space: nowrap; }
 .selectionToolbar[data-placement="clamped"] { max-width: min(560px, calc(100% - 24px)); }
-/* Attached tray: flat where it meets the card, one step recessed from the card face. */
-.selectionToolbar[data-placement="tray"] { max-width: none; justify-content: space-between; border-top: 0; border-radius: 0 0 var(--radius-inset) var(--radius-inset); background: var(--chrome-hover); box-shadow: var(--lift); animation: trayOut 200ms cubic-bezier(.16, 1, .3, 1) both; }
-@keyframes trayOut { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
+.toolbarSpacer { flex: 1 1 0; min-width: 0; height: 1px; padding: 0 !important; }
+/* Attached tray (Figma Selection Toolbar · Tray, D39). Painted behind the card,
+   which overlaps its top --tray-overlap; buttons sit centred in the band below.
+   Width is the card's; content that does not fit is clipped, never scrolled. */
+.selectionToolbar[data-placement="tray"] { z-index: auto; max-width: none; max-height: none; overflow: hidden; gap: 2px; padding: calc(var(--tray-overlap, 14px) + 4px) 4px 4px; border: 1px solid var(--rule); border-top: 0; border-radius: 0 0 var(--radius-inset) var(--radius-inset); background: color-mix(in srgb, var(--ink) 8%, var(--chrome-surface)); box-shadow: var(--lift); scrollbar-width: none; animation: trayOut var(--motion-disclosure) var(--motion-ease) both; }
+.selectionToolbar[data-placement="tray"][data-size="regular"] { gap: 4px; padding: calc(var(--tray-overlap, 14px) + 5px) 5px 5px; }
+.selectionToolbar[data-placement="tray"] > * { flex-shrink: 0; }
+/* A narrow card keeps Focus and More; the marks between step aside in
+   priority order (all of them stay in More). Clipping is the last resort. */
+.selectionToolbar[data-placement="tray"] { container-type: inline-size; }
+@container (max-width: 211px) { .selectionToolbar[data-size="compact"] [data-tray-priority="3"] { display: none; } }
+@container (max-width: 177px) { .selectionToolbar[data-size="compact"] [data-tray-priority="2"] { display: none; } }
+@container (max-width: 143px) { .selectionToolbar[data-size="compact"] [data-tray-priority="1"] { display: none; } }
+@container (max-width: 300px) { .selectionToolbar[data-size="regular"] [data-tray-priority="3"] { display: none; } }
+@container (max-width: 252px) { .selectionToolbar[data-size="regular"] [data-tray-priority="2"] { display: none; } }
+.selectionToolbar[data-placement="tray"] button { color: var(--ink-quiet); }
+.selectionToolbar[data-placement="tray"] button:hover { color: var(--ink); }
+.selectionToolbar[data-size="compact"] button { height: 32px; min-height: 32px; }
+.selectionToolbar[data-size="compact"] button:has(> svg:only-child) { width: 32px; min-width: 32px; }
+@keyframes trayOut { from { clip-path: inset(0 0 calc(100% - var(--tray-overlap, 14px)) 0); } to { clip-path: inset(0 0 -12px 0); } }
 @media (prefers-reduced-motion: reduce) { .selectionToolbar[data-placement="tray"] { animation: none; } }
 /* Navigation follows a carriage edge; the primary tool dock stays viewport anchored. */
 @container (max-width: 1800px) {
@@ -128,6 +145,11 @@
   :global([data-right-mode="overlay"]) .minimapArea { bottom: calc(var(--workspace-edge) + 138px); }
 }
 :global([data-detail-open]) .minimapArea { right: calc(var(--workspace-right-inset, 0px) + min(440px, calc(100cqi - 40px)) + var(--workspace-edge) + 12px); }
+/* D33: with a right carriage or panel open (Librarian or Focus) the view controls lift to bottom 96, 20 left of it. */
+:global([data-right-mode]:not([data-right-mode="closed"])) .viewArea,
+:global([data-focus-mode]:not([data-focus-mode="closed"])) .viewArea { bottom: 96px; }
+:global([data-right-mode]:not([data-right-mode="closed"])) .minimapArea,
+:global([data-focus-mode]:not([data-focus-mode="closed"])) .minimapArea { bottom: calc(96px + 62px); }
 @container (max-width: 420px) {
   :global([data-detail-open]) .viewArea, :global([data-detail-open]) .minimapArea { display: none; }
 }

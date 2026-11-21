@@ -48,11 +48,15 @@ export const InteractiveDesk: Story = {
     const mara = canvas.getByRole("article", { name: "character: Mara Veyra" });
     await userEvent.click(mara);
     await expect(mara).toHaveAttribute("data-selected", "true");
-    await userEvent.click(within(mara).getByRole("button", { name: "Expand card" }));
+    // Every single selected card wears the one tray (D39): Compact on the Desk…
+    const compact = canvas.getByRole("toolbar", { name: "Selection actions" });
+    await expect(compact).toHaveAttribute("data-placement", "tray");
+    await expect(compact).toHaveAttribute("data-size", "compact");
+    await userEvent.click(within(compact).getByRole("button", { name: "Expand card" }));
     await expect(mara).toHaveAttribute("data-disclosure", "expanded");
-    // An expanded selection carries its actions in the tray attached beneath it.
+    // …and Regular once the card is expanded.
     const tray = canvas.getByRole("toolbar", { name: "Selection actions" });
-    await expect(tray).toHaveAttribute("data-placement", "tray");
+    await expect(tray).toHaveAttribute("data-size", "regular");
     await userEvent.click(within(tray).getByRole("button", { name: "Collapse card" }));
     await expect(mara).toHaveAttribute("data-disclosure", "card");
   }
@@ -143,3 +147,44 @@ export const ContextualDeskInteractions: Story = {
   }
 };
 
+
+/**
+ * Ties at 100% (Figma page 03 §5 5C). Selecting the Thread makes its own ties
+ * Selected (ink, ring ports, outward pills) and the tie between two of its
+ * company Neighbour; the fragment it has nothing to do with rests back.
+ */
+export const TiesAroundASelection: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const thread = canvas.getByRole("article", { name: /^thread:/ });
+    await userEvent.click(thread);
+    await waitFor(() => expect(canvasElement.querySelectorAll('[data-tie][data-tier="selected"]').length).toBe(3));
+    await expect(canvasElement.querySelectorAll('[data-tie][data-tier="neighbour"]').length).toBe(1);
+    await expect(canvasElement.querySelector('[data-receded]')).not.toBeNull();
+    await userEvent.keyboard("{Escape}");
+  }
+};
+
+/**
+ * Pull-forward (D42, Figma §5 pull-forward specimen). Mara is buried in a
+ * collapsed stack; selecting the Thread she belongs to slides her card out
+ * toward it, without changing the stack. Deselecting puts her back.
+ */
+export const PullForwardFromStack: Story = {
+  args: {
+    initial: {
+      ...OBJECT_DESK,
+      spatial: { version: 1, collections: [{ id: "coast", title: "The coast", cardIds: [OBJECT_DESK.cards[0]!.cardId, OBJECT_DESK.cards[1]!.cardId], collapsed: true }] }
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const mara = canvas.getByRole("article", { name: "character: Mara Veyra" });
+    const before = mara.style.transform;
+    await userEvent.click(canvas.getByRole("article", { name: /^thread:/ }));
+    await waitFor(() => expect(mara.style.transform).not.toBe(before));
+    await expect(canvasElement.querySelectorAll('[data-tie][data-tier="selected"]').length).toBeGreaterThan(0);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(mara.style.transform).toBe(before));
+  }
+};

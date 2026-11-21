@@ -17,7 +17,7 @@ import styles from "./carriage.module.css";
 
 export type CarriageSide = "left" | "right";
 export type CarriageMode = "docked" | "overlay" | "study";
-export type CarriageVariant = "prepare" | "stage" | "librarian" | "neutral";
+export type CarriageVariant = "prepare" | "stage" | "librarian" | "settlement" | "neutral";
 
 export type CarriageShellProps = {
   side: CarriageSide;
@@ -257,6 +257,8 @@ export function CarriageIcon({ kind }: { kind: CarriageVariant | "collapse-left"
     prepare: <><path d="M12 5c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V4c-3-1-6-1-9 1Z" /><path d="M12 5v14" /></>,
     stage: <path d="M2 12h4l3-8 4 16 3-10 2 2h4" />,
     librarian: <><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2" /><path d="m12 1 2 9 9 2-9 2-2 9-2-9-9-2 9-2 2-9Z" /></>,
+    // Icon/history (Figma 18:149): Settlement looks back over the Session.
+    settlement: <path d="M3 11C3.28 8.96 4.26 7.07 5.77 5.66 7.28 4.25 9.23 3.41 11.28 3.26 13.34 3.12 15.39 3.68 17.08 4.87 18.77 6.05 20 7.78 20.57 9.77 21.14 11.75 21 13.87 20.19 15.77 19.38 17.67 17.95 19.23 16.12 20.19 14.3 21.16 12.2 21.47 10.17 21.07 8.15 20.67 6.32 19.59 5 18M9 11H3V5M12 7v6l4 2" />,
     neutral: <><rect x="4" y="4" width="16" height="16" rx="2" /><path d="M9 4v16M9 10h11" /></>,
     "collapse-left": <path d="m13 7-5 5 5 5m5-10-5 5 5 5" />,
     "collapse-right": <path d="m6 7 5 5-5 5m5-10 5 5-5 5" />,

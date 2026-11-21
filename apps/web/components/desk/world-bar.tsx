@@ -16,9 +16,10 @@ import {
 import styles from "./desk.module.css";
 import { FloatingSurface } from "@/components/ui/floating-surface";
 import { CanvasGlyph } from "@/components/canvas/canvas-controls";
-import type { WorkspaceDestination } from "@/components/workspace/workspace-navigation";
+import { contextLabel, type WorkspaceSurface } from "@/lib/desk/context-label";
 
-export type WorldNavigationRequest = { destination: Exclude<WorkspaceDestination, "library">; trigger: HTMLButtonElement };
+/** The rail destinations that open a chooser here rather than going somewhere. */
+export type WorldNavigationRequest = { destination: "boards" | "sessions"; trigger: HTMLButtonElement };
 
 /**
  * The world's compositions, and the way between them.
@@ -30,11 +31,14 @@ export type WorldNavigationRequest = { destination: Exclude<WorkspaceDestination
 export function WorldBar({
   workspace,
   active,
+  surface,
   navigationRequest,
   onNavigationClose
 }: {
   workspace: Workspace;
   active: CompositionId;
+  /** Where the GM stands; names the context label (D29). */
+  surface: WorkspaceSurface;
   navigationRequest?: WorldNavigationRequest | null;
   onNavigationClose?: () => void;
 }) {
@@ -59,8 +63,7 @@ export function WorldBar({
     setOpen(true);
   }, [navigationRequest]);
 
-  const current =
-    workspace.compositions.find((c) => c.compositionId === active) ?? null;
+  const label = contextLabel(surface);
 
   // Every prep composition belongs to a session, so the list of boards is the
   // compositions that do not — a session is reached as a session, not as a
@@ -81,11 +84,12 @@ export function WorldBar({
   };
 
   // A session is opened at its Prep, which is an ordinary composition route.
-  // Prep is not a mode: it is this world, arranged for one evening.
+  // Prep is not a mode: it is this world, arranged for one evening. A played
+  // session opens in Settlement (REV-002) instead.
   const goToSession = (session: SessionSummary) => {
     setOpen(false);
     onNavigationClose?.();
-    router.push(`/c/${session.compositionId}`);
+    router.push(session.state === "played" ? `/settlement?session=${session.sessionId}` : `/c/${session.compositionId}`);
   };
 
   const create = (name: string) => {
@@ -153,8 +157,8 @@ export function WorldBar({
         className={styles.compositionButton}
         aria-expanded={open}
         aria-haspopup="dialog"
-        aria-label={`Current Context: ${current?.name ?? "Desk"}`}
-        title={current?.name ?? "Desk"}
+        aria-label={`Current Context: ${label}`}
+        title={label}
         onClick={() => {
           setOpen((was) => !was);
           setDestination(null);
@@ -162,12 +166,12 @@ export function WorldBar({
           setError(null);
         }}
       >
-        <span className={styles.compositionName}>{current?.name ?? "Desk"}</span>
+        <span className={styles.compositionName}>{label}</span>
         <CanvasGlyph name="chevronDown" />
       </button>
 
       {open ? (
-        <FloatingSurface open={open} label={destination === "boards" ? "Boards" : destination === "prepare" ? "Prepare a session" : destination === "sessions" ? "Sessions" : "Current Context"} role="dialog" triggerRef={destination ? navigationTrigger : trigger} placement={destination ? "right" : "bottom"} align={destination ? "start" : "center"} width={320}
+        <FloatingSurface open={open} label={destination === "boards" ? "Boards" : destination === "sessions" ? "Sessions" : "Current Context"} role="dialog" triggerRef={destination ? navigationTrigger : trigger} placement={destination ? "right" : "bottom"} align={destination ? "start" : "center"} width={320}
           onClose={restore => { setOpen(false); setNaming(null); setError(null); onNavigationClose?.(); if (restore) (destination ? navigationTrigger : trigger).current?.focus(); }}>
         <div className={styles.switcherContent}>
           {error ? <p className={styles.switcherError} role="alert">{error}</p> : null}
@@ -224,14 +228,14 @@ export function WorldBar({
           )}
 
           </> : null}
-          {destination === "prepare" || destination === "sessions" ? <>
+          {destination === "sessions" ? <>
           {/* Sessions sit apart from the compositions rather than among them.
               A session *has* a Prep; offering the Prep on its own would be a
               way into tonight that arrived without knowing what tonight is. */}
-          <p className={styles.switcherHeading}>{destination === "prepare" ? "Prepare your next session" : "Session history & upcoming play"}</p>
-          <p className={styles.switcherDescription}>{destination === "prepare" ? "Plan a running order and gather the world material you need." : "Return to an evening’s preparation and its recorded context. Story history stays with each object."}</p>
-          {workspace.sessions.filter(session => destination !== "prepare" || session.state !== "played").length === 0 ? <p className={styles.switcherDescription}>{destination === "prepare" ? "No sessions waiting for preparation." : "No sessions recorded yet."}</p> : null}
-          {workspace.sessions.filter(session => destination !== "prepare" || session.state !== "played").map((session) => (
+          <p className={styles.switcherHeading}>Sessions</p>
+          <p className={styles.switcherDescription}>Prepare the next evening, or return to one already played. Story history stays with each object.</p>
+          {workspace.sessions.length === 0 ? <p className={styles.switcherDescription}>No sessions yet.</p> : null}
+          {workspace.sessions.map((session) => (
             <button
               key={session.sessionId}
               type="button"
@@ -243,13 +247,13 @@ export function WorldBar({
             >
               <span className={styles.switcherName}>{session.title}</span>
               <span className={styles.switcherCount}>
-                {session.state === "planned" ? "planned" : session.state === "in_play" ? "in play" : "played"}
+                {session.state === "planned" ? "Prepare" : session.state === "in_play" ? "Stage" : "Settlement"}
                 {session.beatCount > 0 ? ` · ${session.beatCount} ${session.beatCount === 1 ? "beat" : "beats"}` : ""}
               </span>
             </button>
           ))}
 
-          {destination === "prepare" && naming === "session" ? (
+          {naming === "session" ? (
             <form
               className={styles.namingRow}
               onSubmit={(event) => {
@@ -271,7 +275,7 @@ export function WorldBar({
                 Start
               </button>
             </form>
-          ) : destination === "prepare" ? (
+          ) : (
             <button
               type="button"
               className={styles.switcherAdd}
@@ -280,7 +284,7 @@ export function WorldBar({
             >
               + Prepare a session
             </button>
-          ) : null}
+          )}
           </> : null}
         </div>
         </FloatingSurface>

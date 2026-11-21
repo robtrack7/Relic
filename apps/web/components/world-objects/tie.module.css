@@ -1,0 +1,42 @@
+/* Tie (Figma 448:1441). Strokes are screen px at every zoom. */
+.tie { --tie-ink: var(--ink-quiet); --tie-weight: 1px; outline: none; cursor: pointer; }
+.wire { fill: none; stroke: var(--tie-ink); stroke-width: var(--tie-weight); stroke-linecap: round; vector-effect: non-scaling-stroke; transition: stroke var(--motion-feedback) ease-out, stroke-width var(--motion-feedback) ease-out, opacity var(--motion-feedback) ease-out; }
+.hit { fill: none; stroke: transparent; stroke-width: 14px; vector-effect: non-scaling-stroke; pointer-events: stroke; }
+
+.tie[data-tier="selected"] { --tie-ink: var(--ink); --tie-weight: 1.5px; }
+.tie[data-tier="neighbour"] { --tie-ink: var(--ink-quiet); --tie-weight: 1px; }
+.tie[data-tier="background"] { --tie-ink: var(--ink-quiet); --tie-weight: .85px; }
+.tie[data-tier="proposal"] { --tie-ink: var(--workflow-accent); --tie-weight: 1px; }
+.tie[data-tier="proposal"] .wire { stroke-dasharray: 4 3; }
+.tie[data-tier="aggregated"] { --tie-ink: var(--ink); }
+.tie[data-tier="ended"] .wire { stroke-dasharray: .01 4.5; }
+.tie[data-tier="revealed"] .wire { stroke-dasharray: 1 3; }
+.tie[data-tier="decorative"] { --tie-weight: .85px; cursor: default; }
+.tie[data-tier="decorative"] .wire { stroke-dasharray: .01 3.5; }
+
+/* Hover lifts a quiet tie, rings its ends and shows its bead. */
+.tie:is(:hover, :focus-visible):not([data-tier="selected"], [data-tier="decorative"]) { --tie-ink: var(--ink); --tie-weight: 1.25px; }
+.tie:focus-visible .wire { stroke: var(--focus-ring); }
+
+.ports circle { fill: var(--card-raised); stroke: var(--ink-quiet); stroke-width: 1px; vector-effect: non-scaling-stroke; opacity: 0; transition: opacity var(--motion-feedback) ease-out; }
+.ports[data-visible] circle, .tie:is(:hover, :focus-visible) .ports circle { opacity: 1; }
+
+.beadDot circle { fill: var(--ink); stroke: var(--paper); stroke-width: 2px; }
+.beadDot[data-hover-only] { opacity: 0; transition: opacity var(--motion-feedback) ease-out; }
+.tie:is(:hover, :focus-visible):not([data-tier="selected"]) .beadDot[data-hover-only] { opacity: 1; }
+.beadProposal rect { fill: var(--workflow-accent); stroke: var(--paper); stroke-width: 1.5px; }
+.beadCount rect { fill: var(--card-raised); stroke: var(--rule-strong); stroke-width: 1px; }
+.beadCount text { fill: var(--ink); font: 600 11px/1 var(--font-ui); letter-spacing: .04em; }
+
+/* Edge Label (58:703): the compact pill. */
+.label { pointer-events: none; }
+.label rect { fill: var(--card-raised); stroke: var(--rule-strong); stroke-width: 1px; }
+.label text { fill: var(--ink-quiet); font: 400 11px/1.45 var(--font-ui); }
+
+/* Off-screen tie of the selection, docked at its exit point. */
+.edgeChip { position: absolute; z-index: 9; display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 3px 9px; transform: translate(-50%, -50%); border: 1px solid var(--rule-strong); border-radius: var(--radius-pill); background: var(--card-raised); color: var(--ink-quiet); font: 400 11px/1.45 var(--font-ui); white-space: nowrap; cursor: pointer; pointer-events: auto; box-shadow: var(--lift); }
+.edgeChip:hover { color: var(--ink); border-color: var(--ink-faint); }
+.edgeChip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.edgeChip svg { flex: none; }
+
+@media (prefers-reduced-motion: reduce) { .wire, .ports circle, .beadDot { transition: none; } }

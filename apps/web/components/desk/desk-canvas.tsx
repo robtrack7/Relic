@@ -18,15 +18,16 @@ import {
   type Size,
   type Viewport
 } from "@/lib/desk/viewport";
-import { CanvasChrome, CanvasGlyph, CanvasSelectionToolbar, type MinimapMode, type PersistentCanvasTool } from "@/components/canvas/canvas-controls";
+import { CanvasChrome, CanvasGlyph, CanvasSelectionToolbar, ToolbarSpacer, type MinimapMode, type PersistentCanvasTool } from "@/components/canvas/canvas-controls";
 import { Button, IconButton } from "@/components/ui/control";
 import { SpatialCollection } from "@/components/canvas/spatial-collection";
 import { useSpatialCamera } from "@/components/canvas/use-spatial-camera";
 import { collectionFor, collectionBounds, hitCollection, projectCollections } from "@/lib/desk/collections";
 import { RelationshipComposer } from "@/components/world-objects/relationship-composer";
-import { SemanticRelationshipEdge } from "@/components/world-objects/semantic-relationship-edge";
+import { edgeLabelSize, Tie, TieEdgeChip, TieLayers, UPPER } from "@/components/world-objects/tie";
 import { relationshipPhrase } from "@/lib/world/relationship-types";
-import { relationshipLabelPosition } from "@/lib/desk/relationship-layout";
+import { curveCrosses, layoutTies, tieExit, TIE_DRAW_ORDER } from "@/lib/desk/tie-layout";
+import { projectTies } from "@/lib/desk/tie-projection";
 import {
   add,
   EMPTY_SELECTION,
@@ -713,8 +714,32 @@ export function DeskCanvas({
   const toolbarCollection = selectedCollection ?? (selectedCard && collectionFor(collections, selectedCard.cardId)?.collapsed ? collectionFor(collections, selectedCard.cardId) : undefined);
   const toolbarBounds = toolbarCollection ? collectionBounds(toolbarCollection, cards) ?? selectionBounds : selectionBounds;
   const toolbarVisible = Boolean(toolbarBounds) && selectedCards.length > 0 && !editing && !focusId && !contextMenu && interacting === "none" && tool === "select";
-  // One expanded card carries its actions as an attached tray; its own hover actions stand down.
-  const trayCardId = toolbarVisible && selectedCard && !toolbarCollection && expandedCards.has(selectedCard.cardId) ? selectedCard.cardId : null;
+  // Every single selected card wears the tray (D39): Compact on the Desk,
+  // Regular once expanded. A card inside a stack is the stack's selection.
+  const trayCardId = toolbarVisible && selectedCard && !toolbarCollection ? selectedCard.cardId : null;
+  const trayCard = trayCardId ? selectedCard : null;
+  const selectionActions = selectedCard ? (trayCardId && !expandedCards.has(selectedCard.cardId) ? <>
+    <Button variant="quiet" aria-label="Open Focus" onClick={() => onFocusChange(selectedCard.cardId)}>Focus</Button>
+    <IconButton data-tray-priority="1" label="Expand card" onClick={() => toggleExpanded(selectedCard.cardId)}><CanvasGlyph name="fit" /></IconButton>
+    <IconButton data-tray-priority="2" label="Open in Builder" onClick={() => onEditingChange(selectedCard.cardId)}><CanvasGlyph name="edit" /></IconButton>
+    <IconButton data-tray-priority="3" label="Connect selected object" onClick={() => changeTool("connect")}><CanvasGlyph name="connect" /></IconButton>
+    <ToolbarSpacer />
+    <IconButton label="More selection actions" aria-haspopup="menu" aria-expanded={Boolean(contextMenu)} onClick={event => openContextMenu(event, selectedCard.cardId)}><CanvasGlyph name="more" /></IconButton>
+  </> : <>
+    <Button variant="quiet" onClick={() => onFocusChange(selectedCard.cardId)}>Open Focus</Button>
+    {expandedCards.has(selectedCard.cardId)
+      ? <IconButton label="Collapse card" onClick={() => toggleExpanded(selectedCard.cardId)}><CanvasGlyph name="collapse" /></IconButton>
+      : <Button variant="quiet" onClick={() => toggleExpanded(selectedCard.cardId)}>Expand card</Button>}
+    <IconButton data-tray-priority="2" label="Open in Builder" onClick={() => onEditingChange(selectedCard.cardId)}><CanvasGlyph name="edit" /></IconButton>
+    <IconButton data-tray-priority="3" label="Connect selected object" onClick={() => changeTool("connect")}><CanvasGlyph name="connect" /></IconButton>
+    <ToolbarSpacer />
+    <IconButton label="More selection actions" aria-haspopup="menu" aria-expanded={Boolean(contextMenu)} onClick={event => openContextMenu(event, selectedCard.cardId, selectedCollection?.id)}><CanvasGlyph name="more" /></IconButton>
+  </>) : <>
+    <span>{selectedCards.length} selected</span>
+    <Button variant="quiet" onClick={() => selectedCollection ? void store.changeCollection({ kind: "collapse", id: selectedCollection.id, collapsed: !selectedCollection.collapsed }) : collectSelection(true)}>{selectedCollection ? selectedCollection.collapsed ? "Expand collection" : "Stack collection" : "Collect in stack"}</Button>
+    <IconButton label="Connect selected object" disabled><CanvasGlyph name="connect" /></IconButton>
+    <IconButton label="More selection actions" aria-haspopup="menu" aria-expanded={Boolean(contextMenu)} onClick={event => openContextMenu(event, undefined, selectedCollection?.id)}><CanvasGlyph name="more" /></IconButton>
+  </>;
   const collectSelection = (collapsed: boolean) => {
     if (!selection.size) { setAnnouncement("Select cards, then collect them into a Section or Stack."); return; }
     void store.changeCollection({ kind: "create", id: crypto.randomUUID(), title: "Research collection", cardIds: [...selection].sort((a, b) => (store.byId.get(a)?.z ?? 0) - (store.byId.get(b)?.z ?? 0)), collapsed });
@@ -806,25 +831,49 @@ export function DeskCanvas({
     { actions: [{ label: "Undo arrangement", shortcut: "Ctrl Z", disabled: !store.canUndo, onSelect: () => { void store.undo(); } }, { label: "Redo arrangement", shortcut: "Ctrl Shift Z", disabled: !store.canRedo, onSelect: () => { void store.redo(); } }] },
     { actions: [{ label: "Fit Board", shortcut: "0", onSelect: fit }, { label: "Actual size", shortcut: "1", onSelect: () => zoom(1 / viewport.scale) }, { label: gridVisible ? "Hide dot grid" : "Show dot grid", onSelect: () => setGridVisible(current => !current) }] }
   ];
+  // Ties (D40–D43): projected from card rects every render, never stored.
   const edgeCard = focusId ? cards.find(card => card.cardId === focusId) : selectedCard;
-  const edgeGroups = new Map<string, { owner: typeof cards[number]; links: import("@/lib/world/model").Link[]; explicit: boolean }>();
-  const projectedRelationships = new Set<string>();
-  const addEdge = (owner: typeof cards[number], link: import("@/lib/world/model").Link, explicit: boolean) => {
-    const identity = link.relationshipId ?? link.claimId;
-    if (projectedRelationships.has(identity)) return;
-    const other = cards.find(card => card.objectId === link.other.objectId);
-    if (!other) return;
-    projectedRelationships.add(identity);
-    const canonical = owner.objectId < other.objectId;
-    const source = canonical ? owner : other;
-    const normalized = canonical ? link : { ...link, direction: link.direction === "out" ? "in" as const : "out" as const, other: cardRef(owner) };
-    const key = [owner.objectId, other.objectId].sort().join(":");
-    const group = edgeGroups.get(key) ?? { owner: source, links: [], explicit: false };
-    group.links.push(normalized); group.explicit ||= explicit; edgeGroups.set(key, group);
-  };
-  for (const owner of cards) for (const link of owner.links) if (link.relationshipId && owner.presentation?.semanticEdges?.includes(link.relationshipId)) addEdge(owner, link, true);
-  if (edgeCard) for (const link of edgeCard.links) addEdge(edgeCard, link, false);
-  const occupiedEdgeLabels: Rect[] = [];
+  const stackedCards = new Map<string, { stack: string; top: boolean }>();
+  for (const collection of collections) if (collection.collapsed) collection.cardIds.forEach((id, index) => stackedCards.set(id, { stack: collection.id, top: index === collection.cardIds.length - 1 }));
+  const projectedTies = projectTies({
+    cards: cards.map(card => ({ cardId: card.cardId, objectId: card.objectId, links: card.links, shown: card.presentation?.semanticEdges })),
+    focal: edgeCard?.cardId ?? null, labelSize: edgeLabelSize, stacked: stackedCards
+  });
+  // Pull-forward (D42): a buried card slides half its width out toward the selection.
+  const pulledLayout = new Map<string, Rect>();
+  if (edgeCard) for (const id of projectedTies.pulled) {
+    const card = cards.find(candidate => candidate.cardId === id);
+    if (!card) continue;
+    const toward = edgeCard.layout.x + edgeCard.layout.width / 2 >= card.layout.x + card.layout.width / 2 ? 1 : -1;
+    pulledLayout.set(id, { ...card.layout, x: card.layout.x + toward * card.layout.width * 0.5 });
+  }
+  const tieMeta = new Map(projectedTies.ties.map(tie => [tie.key, tie]));
+  const tieRects = new Map(cards.map(card => [card.cardId as string, pulledLayout.get(card.cardId) ?? card.layout]));
+  let tieGeometry = layoutTies({ rects: tieRects, ties: projectedTies.ties, scale: viewport.scale });
+  if (edgeCard) {
+    // Background ties never pass beneath the selection or its tray (D43).
+    const tray = 54 / viewport.scale;
+    const guard = { x: edgeCard.layout.x, y: edgeCard.layout.y, width: edgeCard.layout.width, height: edgeCard.layout.height + tray };
+    const hidden = new Set(tieGeometry.filter(tie => tie.tier === "background" && curveCrosses(tie.points, guard)).map(tie => tie.key));
+    if (hidden.size) tieGeometry = layoutTies({ rects: tieRects, ties: projectedTies.ties.filter(tie => !hidden.has(tie.key)), scale: viewport.scale });
+  }
+  tieGeometry.sort((p, q) => TIE_DRAW_ORDER[p.tier] - TIE_DRAW_ORDER[q.tier]);
+  // The selection's ties whose far end is out of view dock an edge chip.
+  const visibleScreen = { x: toolbarInsets.left, y: toolbarInsets.top, width: Math.max(0, size.width - toolbarInsets.left - toolbarInsets.right), height: Math.max(0, size.height - toolbarInsets.top - toolbarInsets.bottom) };
+  const toScreen = (point: Point) => ({ x: point.x * viewport.scale + viewport.x, y: point.y * viewport.scale + viewport.y });
+  const edgeChips = tieGeometry.flatMap(tie => {
+    const meta = tieMeta.get(tie.key);
+    if (tie.tier !== "selected" || !meta?.far || !edgeCard) return [];
+    const forward = meta.far === tie.to.cardId;
+    const ordered = (forward ? tie.points : [...tie.points].reverse()).map(toScreen) as unknown as readonly [Point, Point, Point, Point];
+    const exit = tieExit(ordered, visibleScreen);
+    if (!exit) return [];
+    const direction = exit.x <= visibleScreen.x + 0.5 ? "left" as const : exit.x >= visibleScreen.x + visibleScreen.width - 0.5 ? "right" as const : exit.y <= visibleScreen.y + 0.5 ? "up" as const : "down" as const;
+    const inset = { left: 90, right: 90, up: 14, down: 14 }[direction];
+    const x = Math.max(visibleScreen.x + (direction === "left" ? 0 : inset), Math.min(visibleScreen.x + visibleScreen.width - (direction === "right" ? 0 : inset), exit.x + (direction === "left" ? 90 : direction === "right" ? -90 : 0)));
+    const y = Math.max(visibleScreen.y + 14, Math.min(visibleScreen.y + visibleScreen.height - 14, exit.y));
+    return [{ key: tie.key, x, y, direction, predicate: meta.labelText ?? "", name: meta.farName, far: meta.far }];
+  });
   const activePlacementZ = Math.max(0, ...cards.map(card => card.z)) + 1000;
   const lastMenu = useRef<{ point: Point; label: string; groups: DeskMenuGroup[] } | null>(null);
   if (contextMenu) lastMenu.current = { point: contextMenu.point, label: menuCollection ? "Collection actions" : contextMenu.cardId ? "Card actions" : "Canvas actions", groups: menuGroups };
@@ -886,6 +935,11 @@ export function DeskCanvas({
           backgroundPosition: `${viewport.x - pitch * viewport.scale / 2}px ${viewport.y - pitch * viewport.scale / 2}px`
         }}
       >
+        {/* The tray is painted before the world layer so its card overlaps it (D39). */}
+        {trayCard ? <CanvasSelectionToolbar attach size={expandedCards.has(trayCard.cardId) ? "regular" : "compact"} scale={viewport.scale}
+          bounds={{ x: trayCard.layout.x * viewport.scale + viewport.x, y: trayCard.layout.y * viewport.scale + viewport.y, width: trayCard.layout.width * viewport.scale, height: trayCard.layout.height * viewport.scale }} viewportSize={size}>
+          {selectionActions}
+        </CanvasSelectionToolbar> : null}
         <div
           className={styles.world}
           style={{
@@ -905,31 +959,24 @@ export function DeskCanvas({
               onArrange={() => arrangeCollection(collection.id)} onContextMenu={event => openContextMenu(event, undefined, collection.id)}
               onBrowse={bringForward} onDissolve={() => { void store.changeCollection({ kind: "dissolve", id: collection.id }); }} /> : null;
           })}
-          {edgeGroups.size ? <svg className={styles.semanticEdges} role="group" aria-label="Board relationships"><defs><marker id="relic-semantic-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor"/></marker></defs>{[...edgeGroups].map(([key, bundle]) => {
-            const link = bundle.links[0]!;
-            const source = bundle.owner;
-            const other = cards.find(card => card.objectId === link.other.objectId);
-            if (!other) return null;
-            const right = other.layout.x >= source.layout.x;
-            const start = { x: source.layout.x + (right ? source.layout.width : 0), y: source.layout.y + source.layout.height / 2 };
-            const end = { x: other.layout.x + (right ? 0 : other.layout.width), y: other.layout.y + other.layout.height / 2 };
-            const labelScale = 1 / Math.min(1, viewport.scale);
-            const labelWidth = ((bundle.links.length > 1 ? `${bundle.links.length} relationships` : relationshipPhrase(link.claimKind, link.direction)).length * 7.2 + 90) * labelScale;
-            const labelPosition = relationshipLabelPosition({ start, end, endpoints: [source.layout, other.layout], obstacles: cards.map(card => card.layout), occupied: occupiedEdgeLabels, width: labelWidth, height: 28 * labelScale });
-            occupiedEdgeLabels.push({ x: labelPosition.x - labelWidth / 2, y: labelPosition.y - 14 * labelScale, width: labelWidth, height: 28 * labelScale });
-            return <SemanticRelationshipEdge key={key} link={link} bundleLinks={bundle.links} persisted={bundle.explicit} bundleCount={bundle.links.length} bundleIndex={(bundle.links.length - 1) / 2} x1={start.x} y1={start.y} x2={end.x} y2={end.y} labelPosition={labelPosition} labelScale={labelScale} onSelect={() => onFocusChange(source.cardId, "relationships")}/>;
-          })}</svg> : null}
+          {tieGeometry.length ? <svg className={styles.semanticEdges} role="group" aria-label="Board relationships">
+            <TieLayers ties={tieGeometry} scale={viewport.scale}>{layer => tieGeometry.filter(tie => (layer === "upper") === UPPER.has(tie.tier)).map(tie => {
+              const meta = tieMeta.get(tie.key)!;
+              return <Tie key={tie.key} tie={tie} scale={viewport.scale} label={meta.labelText} title={meta.title}
+                onActivate={() => onFocusChange((edgeCard?.cardId ?? tie.from) as CardId, "relationships")} />;
+            })}</TieLayers>
+          </svg> : null}
           {cards.map((card) => (
             <DeskCard
               key={card.cardId}
-              card={{ ...card, z: expandedCards.has(card.cardId) || editing === card.cardId || (interacting === "drag" && selection.has(card.cardId)) ? activePlacementZ : card.z, layout: { ...card.layout, height: resizePreview?.cardId === card.cardId ? resizePreview.height : store.byId.get(card.cardId)?.layout.height ?? card.layout.height } }}
+              card={{ ...card, z: expandedCards.has(card.cardId) || editing === card.cardId || (interacting === "drag" && selection.has(card.cardId)) || pulledLayout.has(card.cardId) ? activePlacementZ : card.z, layout: { ...(pulledLayout.get(card.cardId) ?? card.layout), height: resizePreview?.cardId === card.cardId ? resizePreview.height : store.byId.get(card.cardId)?.layout.height ?? card.layout.height } }}
               tier={tier}
               selected={selection.has(card.cardId)}
               editing={editing === card.cardId}
               expanded={expandedCards.has(card.cardId)}
               trayed={trayCardId === card.cardId}
-              stacked={Boolean(collectionFor(collections, card.cardId)?.collapsed)}
-              rotation={collectionFor(collections, card.cardId)?.collapsed && !liftedCards.has(card.cardId) ? ((collectionFor(collections, card.cardId)!.cardIds.indexOf(card.cardId) % 3) - 1) * 1.1 : 0}
+              stacked={Boolean(collectionFor(collections, card.cardId)?.collapsed) && !pulledLayout.has(card.cardId)}
+              rotation={collectionFor(collections, card.cardId)?.collapsed && !liftedCards.has(card.cardId) && !pulledLayout.has(card.cardId) ? ((collectionFor(collections, card.cardId)!.cardIds.indexOf(card.cardId) % 3) - 1) * 1.1 : 0}
               onExpand={() => { onSelectionChange(only(card.cardId)); toggleExpanded(card.cardId); }}
               onMeasure={(width, height) => measureCard(card.cardId, width, height)}
               onFollow={onFollow ?? (async link => { const [targetId] = await store.pullIn([link.other], { x: card.layout.x + card.layout.width + 220, y: card.layout.y }); if (targetId) { onSelectionChange(only(targetId)); onFocusChange(targetId); } })}
@@ -940,7 +987,9 @@ export function DeskCanvas({
               // neighbour keeps its weight and says why it kept it.
               neighbour={neighbours.has(card.cardId)}
               receded={
-                focusId !== null && focusId !== card.cardId && !neighbours.has(card.cardId)
+                focusId !== null ? focusId !== card.cardId && !neighbours.has(card.cardId)
+                  // A selection with ties: unrelated cards rest back (§5 5C).
+                  : Boolean(selectedCard && projectedTies.company.size && selectedCard.cardId !== card.cardId && !projectedTies.company.has(card.cardId))
               }
               onPointerDown={onCardPointerDown(card.cardId)}
               onContextMenu={event => openContextMenu(event, card.cardId)}
@@ -1002,16 +1051,11 @@ export function DeskCanvas({
         }
       }}/>: null}
 
-      {toolbarVisible && toolbarBounds ? <CanvasSelectionToolbar attach={Boolean(trayCardId)} scale={viewport.scale}
+      {edgeChips.map(chip => <TieEdgeChip key={chip.key} predicate={chip.predicate} name={chip.name} x={chip.x} y={chip.y} direction={chip.direction}
+        onActivate={() => { const far = cards.find(card => card.cardId === chip.far); if (far) navigate(centreOn(viewport, size, far.layout)); }} />)}
+      {toolbarVisible && toolbarBounds && !trayCardId ? <CanvasSelectionToolbar
         bounds={{ x: toolbarBounds.x * viewport.scale + viewport.x, y: toolbarBounds.y * viewport.scale + viewport.y, width: toolbarBounds.width * viewport.scale, height: toolbarBounds.height * viewport.scale }} viewportSize={size} insets={toolbarInsets}>
-        {selectedCard ? <><Button variant="quiet" onClick={() => onFocusChange(selectedCard.cardId)}>Open Focus</Button>
-          {/* The tray hangs inside the card's width, so its secondary actions are marks, not words. */}
-          {trayCardId ? <IconButton label="Collapse card" onClick={() => toggleExpanded(selectedCard.cardId)}><CanvasGlyph name="collapse" /></IconButton>
-            : <Button variant="quiet" onClick={() => toggleExpanded(selectedCard.cardId)}>{expandedCards.has(selectedCard.cardId) ? "Collapse card" : "Expand card"}</Button>}
-          <IconButton label="Open in Builder" onClick={() => onEditingChange(selectedCard.cardId)}><CanvasGlyph name="edit" /></IconButton></> : <span>{selectedCards.length} selected</span>}
-        {!selectedCard ? <Button variant="quiet" onClick={() => selectedCollection ? void store.changeCollection({ kind: "collapse", id: selectedCollection.id, collapsed: !selectedCollection.collapsed }) : collectSelection(true)}>{selectedCollection ? selectedCollection.collapsed ? "Expand collection" : "Stack collection" : "Collect in stack"}</Button> : null}
-        <IconButton label="Connect selected object" disabled={!selectedCard} onClick={() => changeTool("connect")}><CanvasGlyph name="connect" /></IconButton>
-        <IconButton label="More selection actions" aria-haspopup="menu" aria-expanded={Boolean(contextMenu)} onClick={event => openContextMenu(event, selectedCard?.cardId, selectedCollection?.id)}><CanvasGlyph name="more" /></IconButton>
+        {selectionActions}
       </CanvasSelectionToolbar> : null}
 
       {tool === "connect" && source && target ? <section className={styles.connectionEditor} aria-label="New semantic connection" onPointerDown={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>

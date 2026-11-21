@@ -61,3 +61,7 @@ For a single card, the component's own selected treatment can combine with the o
 ## Handoff
 
 Build **DSK-019 — Selection Frame & Handles** as the shared spatial selection chrome around Board Placements and selection sets.
+
+## Implementation note (2026-11-21)
+
+- Selection is the tray plus the `--lift-selected` elevation (Figma `Elevation/Lift Selected`: contact y1 r2 plus raised y6 r16 spread −8), D36. The orange selection frame is retired; keyboard focus keeps its own focus ring. The resize handle moves beside the card while a tray is attached.

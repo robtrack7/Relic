@@ -1,0 +1,58 @@
+/* Ripples · Wake & Field (Figma 300:4172–4177; components page 08 §364:12399). */
+.contour { fill: none; stroke: var(--rule); stroke-width: 1; }
+.edge { fill: none; stroke: var(--ink-quiet); stroke-width: 1.1; stroke-dasharray: 1.5 3.5; stroke-linecap: round; transition: opacity var(--motion-feedback) ease-out; }
+.edge[data-receded] { opacity: .25; }
+.wake { fill: none; stroke: var(--ink-quiet); stroke-width: 1; stroke-dasharray: 4 4; }
+.excludes { fill: none; stroke: var(--destructive); stroke-width: 1.25; stroke-dasharray: 5 3; }
+.excludesLabel { fill: var(--destructive); font: 600 11px/1 var(--font-ui); letter-spacing: .08em; }
+.assumption { fill: var(--ink-quiet); font: italic 400 13px/1 var(--font-reading); }
+
+.orderLabel { position: absolute; display: inline-flex; gap: 8px; color: var(--ink-quiet); font: 400 11px/1.45 var(--font-ui); white-space: nowrap; }
+.orderLabel b { color: var(--ink); font-weight: 600; letter-spacing: .08em; }
+
+.origin { position: absolute; z-index: 3; display: grid; justify-items: end; transform: translate(calc(-100% - 18px), -50%); text-align: right; transition: left var(--motion-spatial) var(--motion-ease), top var(--motion-spatial) var(--motion-ease); }
+.originStone { position: absolute; right: -27px; top: 50%; width: 18px; height: 18px; transform: translateY(-50%); border: 2px solid var(--ink); border-radius: 50%; background: var(--paper); }
+.originStone::after { position: absolute; inset: 3px; border-radius: 50%; background: var(--ink); content: ""; }
+.origin:not([data-now]) .originStone { border-style: dashed; border-color: var(--workflow-accent); }
+.origin:not([data-now]) .originStone::after { background: var(--workflow-accent); inset: 4px; }
+.originTitle { max-width: 220px; font: 500 21px/1.15 var(--font-editorial); color: var(--ink); }
+.originMeta { margin-top: 4px; font: 600 11px/1.4 var(--font-ui); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-quiet); }
+.carry, .back, .fromNow { min-height: 32px; padding: 0 14px; border: 1px solid var(--rule); border-radius: var(--radius-pill); background: var(--chrome-surface); color: var(--ink); font: 500 13px/1 var(--font-ui); cursor: pointer; box-shadow: var(--chrome-lift); display: inline-flex; align-items: center; }
+.fromNow { cursor: default; }
+.carry { margin-top: 10px; border-color: var(--workflow-accent); color: var(--workflow-ink); }
+.carried { margin-top: 10px; font: 500 12px/1.4 var(--font-ui); color: var(--workflow-ink); }
+.carry:focus-visible, .back:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+.node { position: absolute; z-index: 2; display: flex; align-items: center; gap: 8px; transform: translateY(-50%); transition: left var(--motion-spatial) var(--motion-ease), top var(--motion-spatial) var(--motion-ease), opacity var(--motion-feedback) ease-out; }
+.node[data-receded] { opacity: .3; }
+.pill { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px 0 8px; border: 1px dashed var(--rule-strong); border-radius: 12px; background: var(--paper); color: var(--ink); font: 400 14px/1.2 var(--font-reading); white-space: nowrap; cursor: pointer; }
+.pill:hover { border-color: var(--ink-faint); background: var(--card-raised); }
+.pill:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.pill[data-driven] { border-color: var(--workflow-accent); }
+.pill[data-question] span:not(.ring) { font-style: italic; }
+.pill[data-carried] { border-style: dashed; border-color: var(--ink); }
+.ring { flex: none; width: 10px; height: 10px; border: 1px dashed var(--ink-quiet); border-radius: 50%; }
+.ring[data-two-ways] { border: 1.5px solid var(--workflow-accent); background: radial-gradient(circle, var(--workflow-accent) 0 2px, transparent 2.5px); }
+.pill[data-carried] .ring { border: 1.5px dashed var(--ink); background: linear-gradient(90deg, var(--ink) 50%, transparent 50%); }
+.routes { font: 600 11px/1 var(--font-ui); letter-spacing: .08em; text-transform: uppercase; color: var(--workflow-ink); }
+.folded { color: var(--ink-quiet); font: 400 11px/1 var(--font-ui); white-space: nowrap; }
+.folded::before { display: inline-block; width: 18px; margin-right: 4px; border-top: 1px dotted var(--ink-quiet); vertical-align: middle; content: ""; }
+.driver { position: absolute; left: 12px; bottom: calc(100% + 2px); font: 600 11px/1.4 var(--font-ui); letter-spacing: .08em; text-transform: uppercase; color: var(--workflow-ink); white-space: nowrap; }
+
+.stone { position: absolute; z-index: 3; display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: var(--ink-quiet); font: italic 400 12px/1.2 var(--font-reading); transform: translate(-6px, -50%); cursor: pointer; transition: left var(--motion-spatial) var(--motion-ease), top var(--motion-spatial) var(--motion-ease); }
+.stone span { width: 12px; height: 12px; border: 1.5px dashed var(--ink-quiet); border-radius: 50%; background: var(--paper); }
+.stone[data-now] span { border: 0; background: var(--ink); }
+.stone em { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stone:hover { color: var(--ink); }
+.stone:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
+
+.pressureButton { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: default; text-align: left; }
+.pressureButton:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.pips { display: inline-flex; gap: 3px; }
+.pips i { display: block; width: 10px; height: 4px; border: 1px solid var(--ink-quiet); border-radius: 2px; }
+.pips i[data-on] { background: var(--ink); border-color: var(--ink); }
+.pips[data-accent] i { border-color: var(--workflow-accent); }
+.pips[data-accent] i[data-on] { background: var(--workflow-accent); }
+.drives { position: absolute; top: calc(100% + 8px); left: 0; font: 400 11px/1.45 var(--font-ui); color: var(--workflow-ink); white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) { .edge, .node, .origin, .stone { transition: none; } }

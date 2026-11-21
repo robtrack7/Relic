@@ -751,31 +751,57 @@ export function shouldShowMinimap(
 }
 
 /** Inset of an attached tray from each side of its card, in world units: deep enough into the 14px corner radius that the curve departs by under a pixel. */
-export const TRAY_INSET = 10;
 
-export function CanvasSelectionToolbar({ bounds, viewportSize, children, insets, attach = false, scale = 1 }: {
+/**
+ * The card's radius in world units. A tray tucks this far under its card
+ * (Figma `Selection Toolbar` 21:401), so the card's rounded corners sit over it.
+ */
+export const TRAY_OVERLAP = 14;
+
+/**
+ * The one card-action toolbar (D39).
+ *
+ * `attach` hangs it beneath one card as a tray: the tray is exactly the card's
+ * width, the card overlaps its top 14px, and the visible band is 40px
+ * (Compact, Desk cards) or 54px (Regular, expanded cards). The tray has to be
+ * painted *behind* the card, so the host renders it before the world layer.
+ * Without `attach` it floats above the selection.
+ */
+export function CanvasSelectionToolbar({ bounds, viewportSize, children, insets, attach = false, size = "regular", scale = 1 }: {
   bounds: { x: number; y: number; width: number; height: number };
   viewportSize: Size; children: ReactNode; insets?: { top: number; left: number; right: number; bottom: number };
-  /** Draw the actions as a tray sliding out beneath one expanded card when it fits; otherwise float. */
-  attach?: boolean; scale?: number;
+  attach?: boolean;
+  size?: "compact" | "regular";
+  scale?: number;
 }) {
   const toolbar = useRef<HTMLDivElement>(null);
   const [toolbarSize, setToolbarSize] = useState({ width: 320, height: 44 });
   useLayoutEffect(() => {
     const node = toolbar.current;
-    if (!node) return;
+    if (!node || attach) return;
     const measure = () => {
-      // Intrinsic width, independent of any tray width imposed on the node.
-      const style = getComputedStyle(node);
-      const items = [...node.children] as HTMLElement[];
-      const width = Math.ceil(items.reduce((sum, item) => sum + item.offsetWidth, 0) + Math.max(0, items.length - 1) * (Number.parseFloat(style.columnGap) || 0) + (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0) + 2);
-      if (width && node.offsetHeight) setToolbarSize(current => current.width === width && current.height === node.offsetHeight ? current : { width, height: node.offsetHeight });
+      if (node.offsetWidth && node.offsetHeight) setToolbarSize(current => current.width === node.offsetWidth && current.height === node.offsetHeight ? current : { width: node.offsetWidth, height: node.offsetHeight });
     };
     const observer = new ResizeObserver(measure);
     measure();
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [attach]);
+
+  const stop = {
+    onPointerDown: (event: React.PointerEvent) => event.stopPropagation(),
+    onDoubleClick: (event: React.MouseEvent) => event.stopPropagation(),
+    // Keys pressed on a tray button belong to the button, not the canvas behind it.
+    onKeyDown: (event: React.KeyboardEvent) => { if (event.key !== "Escape") event.stopPropagation(); }
+  };
+
+  if (attach) {
+    const overlap = TRAY_OVERLAP * scale;
+    return <div role="toolbar" aria-label="Selection actions" className={styles.selectionToolbar}
+      ref={toolbar} data-placement="tray" data-size={size}
+      style={{ left: bounds.x, top: bounds.y + bounds.height - overlap, width: bounds.width, "--tray-overlap": `${overlap}px` } as CSSProperties}
+      {...stop}>{children}</div>;
+  }
 
   const padding = 12;
   const area = insets ?? { top: padding, left: padding, right: padding, bottom: padding };
@@ -790,16 +816,16 @@ export function CanvasSelectionToolbar({ bounds, viewportSize, children, insets,
   const canPlaceAbove = above >= area.top;
   const canPlaceBelow = below + toolbarSize.height <= safeHeight - area.bottom;
   const top = canPlaceAbove ? above : canPlaceBelow ? below : Math.max(area.top, Math.min(above, safeHeight - area.bottom - toolbarSize.height));
-  // A tray hangs from the card's flat bottom edge, between its rounded corners,
-  // so it reads as part of the object rather than a menu hovering near it.
-  const trayWidth = bounds.width - 2 * TRAY_INSET * scale;
-  const trayBottom = bounds.y + bounds.height + toolbarSize.height;
-  const tray = attach && toolbarSize.width <= trayWidth && bounds.x >= area.left && bounds.x + bounds.width <= safeWidth - area.right && bounds.y + bounds.height >= area.top && trayBottom <= safeHeight - area.bottom;
-  const placement = tray ? "tray" : canPlaceAbove ? "above" : canPlaceBelow ? "below" : "clamped";
+  const placement = canPlaceAbove ? "above" : canPlaceBelow ? "below" : "clamped";
   return <div role="toolbar" aria-label="Selection actions" className={styles.selectionToolbar}
-    ref={toolbar} data-placement={placement}
-    style={tray ? { left: bounds.x + TRAY_INSET * scale, top: bounds.y + bounds.height, width: trayWidth } : { left, top, maxWidth: Math.max(0, safeWidth - area.left - area.right), transform: "translateX(-50%)" }}
-    onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>{children}</div>;
+    ref={toolbar} data-placement={placement} data-size={size}
+    style={{ left, top, maxWidth: Math.max(0, safeWidth - area.left - area.right), transform: "translateX(-50%)" }}
+    {...stop}>{children}</div>;
+}
+
+/** Pushes the trailing actions to the tray's far edge; the spacer absorbs width. */
+export function ToolbarSpacer() {
+  return <span className={styles.toolbarSpacer} aria-hidden="true" />;
 }
 
 function viewportWorldBounds(viewport: Viewport, size: Size) {

@@ -7,6 +7,7 @@ import {
 } from "@/components/carriage/carriage";
 import styles from "./workspace-shell.module.css";
 import { useSurfaceTransition } from "@/components/ui/use-surface-transition";
+import { useCarriageTransition, type FoldedRect } from "./use-carriage-transition";
 
 export type WorkspaceCarriageRenderProps = Pick<CarriageShellProps, "side" | "mode" | "width" | "minWidth" | "maxWidth" | "resizable" | "onWidthChange"> & { open: boolean; onCollapse: () => void };
 export type WorkspaceCarriageDefinition = {
@@ -21,7 +22,8 @@ export type WorkspaceCarriageDefinition = {
   context?: ReactNode;
   content?: ReactNode;
   actions?: ReactNode;
-  footer?: ReactNode;
+  /** `false` leaves the carriage without a footer (its actions close it). */
+  footer?: ReactNode | false;
   render?: (props: WorkspaceCarriageRenderProps) => ReactNode;
   defaultWidth?: number;
   minWidth?: number;
@@ -128,8 +130,11 @@ export function WorkspaceShell({ children, chrome, canvasChrome, navigation, ove
   // Canvas before the animation has finished.
   const leftMode = useRef<WorkspaceCarriageMode>("closed");
   const rightMode = useRef<WorkspaceCarriageMode>("closed");
-  const leftPresent = useSurfaceTransition(leftOpen, leftNode, "left");
-  const rightPresent = useSurfaceTransition(rightOpen, rightNode, "right");
+  // The launcher is the folded carriage (D38): its box is where the carriage unfolds from and folds back to.
+  const leftFold = useRef<FoldedRect | null>(null);
+  const rightFold = useRef<FoldedRect | null>(null);
+  const leftPresent = useCarriageTransition(leftOpen, leftNode, "left", leftFold);
+  const rightPresent = useCarriageTransition(rightOpen, rightNode, "right", rightFold);
   const focusPresent = useSurfaceTransition(Boolean(focusOpen), focusNode, "right");
   const setLeftOpen = (open: boolean) => { setInternalLeft(open); onLeftOpenChange?.(open); };
   const setRightOpen = (open: boolean) => { setInternalRight(open); onRightOpenChange?.(open); };
@@ -199,6 +204,8 @@ export function WorkspaceShell({ children, chrome, canvasChrome, navigation, ove
     if (side === "left") setLeftOpen(false); else setRightOpen(false);
   };
   const open = (side: CarriageSide) => {
+    const launcher = root.current?.querySelector<HTMLElement>(`[data-carriage-toggle="${side}"]`)?.getBoundingClientRect();
+    if (launcher?.width) (side === "left" ? leftFold : rightFold).current = { width: launcher.width, height: launcher.height };
     if (side === "left") setLeftOpen(true);
     else { setLibrarianPreviewRequested(true); setActiveRightPanel("librarian"); setRightOpen(true); }
   };
@@ -233,7 +240,7 @@ export function WorkspaceShell({ children, chrome, canvasChrome, navigation, ove
       {carriage.render ? carriage.render(props) : <CarriageShell {...props} id={`carriage-${carriage.id}`} variant={carriage.variant} ariaLabel={`${carriage.label} carriage`}
         header={<CarriageHeader side={side} title={carriage.title} eyebrow={carriage.eyebrow} status={carriage.status} statusTone={carriage.statusTone} icon={carriage.icon} variant={carriage.variant} onCollapse={props.onCollapse} />}
         context={carriage.context} actions={carriage.actions}
-        footer={<CarriageFooter>{carriage.footer ?? <span>{carriage.label === "Stage" ? "Session workspace" : "Context stays with your work"}</span>}</CarriageFooter>}>
+        footer={carriage.footer === false ? undefined : <CarriageFooter>{carriage.footer ?? <span>{carriage.label === "Stage" ? "Session workspace" : "Context stays with your work"}</span>}</CarriageFooter>}>
         {carriage.content}
       </CarriageShell>}
     </div>;
@@ -289,7 +296,7 @@ export function WorkspaceShell({ children, chrome, canvasChrome, navigation, ove
   }, [builderActive]);
 
   return <div ref={root} className={styles.workspace} aria-label={ariaLabel} role={split ? "main" : "group"}
-    data-left-mode={geometry.left} data-right-mode={geometry.right} data-focus-mode={focusMode} data-center-width={geometry.centerWidth} data-split={split || undefined} data-builder={builderActive || undefined} data-resizing={resizing || undefined}
+    data-left-mode={geometry.left} data-left-closing={(!leftOpen && leftPresent) || undefined} data-right-mode={geometry.right} data-focus-mode={focusMode} data-center-width={geometry.centerWidth} data-split={split || undefined} data-builder={builderActive || undefined} data-resizing={resizing || undefined}
     style={{ height, gridTemplateColumns: `${geometry.left === "shared" ? actualLeft : 0}px minmax(0, 1fr) ${geometry.right === "shared" ? actualRight : 0}px`,
       "--split-inset": `${splitInset}px`, "--split-left": `${splitLeft}px`,
       "--workspace-left-inset": `${geometry.left === "overlay" ? actualLeft : 0}px`,

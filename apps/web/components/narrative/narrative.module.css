@@ -1,0 +1,123 @@
+/* Narrative surface: Chronicle, Weave, Ripples (Figma page 04, components page 08).
+   Geometry is in stage pixels: the stage is the full centre column, and the
+   layouts place everything from its left edge (title at 104, reading key at 756
+   on the 1440 × 900 reference). */
+
+.stage { position: absolute; inset: 0; overflow: hidden; background: var(--paper); color: var(--ink); font-family: var(--font-ui); }
+.stage:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--focus-ring); }
+.plot { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+
+/* Title block (World/Display 36 → title at 30 here, Instrument caption below). */
+.title { position: absolute; left: 104px; top: 84px; }
+.title h1 { margin: 0; font: 500 30px/1.06 var(--font-editorial); letter-spacing: -.02em; color: var(--ink); white-space: nowrap; }
+.title p { margin: 8px 0 0; font: 400 12px/1.4 var(--font-ui); color: var(--ink-quiet); white-space: nowrap; }
+
+/* Arc / Pressure spans across the top. */
+.span { position: absolute; top: 92px; display: flex; flex-direction: column; gap: 4px; padding-bottom: 8px; border-bottom: 1px solid var(--rule); min-width: 0; }
+.span[data-ahead] { border-bottom-color: transparent; }
+.span[data-accent] { border-bottom-color: var(--workflow-accent); }
+.spanHeading { font: 500 19px/1.2 var(--font-editorial); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.span[data-ahead] .spanHeading { color: var(--ink-quiet); }
+.span[data-accent] .spanHeading { color: var(--workflow-ink); }
+.spanHeading b { margin-right: 8px; font-weight: 500; }
+.spanMeta { display: flex; align-items: center; gap: 8px; font: 600 11px/1.4 var(--font-ui); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-quiet); white-space: nowrap; overflow: hidden; }
+.spanMeta[data-plain] { letter-spacing: 0; text-transform: none; font-weight: 400; }
+
+/* Controls row under the header. */
+.controls { position: absolute; left: 104px; top: 156px; display: flex; align-items: center; gap: 12px; }
+.controlsNote { font: 400 11px/1.45 var(--font-ui); color: var(--ink-quiet); white-space: nowrap; }
+.regionLabel { position: absolute; font: 600 11px/1.4 var(--font-ui); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-quiet); white-space: nowrap; }
+
+.segmented { display: inline-flex; gap: 2px; padding: 4px; border: 1px solid var(--rule); border-radius: var(--radius-pill); background: var(--chrome-surface); box-shadow: var(--chrome-lift); }
+.segmented button { height: 30px; padding: 0 12px; border: 1px solid transparent; border-radius: var(--radius-pill); background: transparent; color: var(--ink-quiet); font: 500 13px/1.4 var(--font-ui); letter-spacing: -.01em; cursor: pointer; }
+.segmented button[aria-pressed="true"] { border-color: var(--rule); background: var(--card-raised); color: var(--ink); }
+.segmented button:hover { color: var(--ink); }
+.segmented button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+/* Temporal View Switcher (265:1505), bottom right. */
+.switcher { position: absolute; z-index: 30; right: 20px; bottom: 20px; display: flex; align-items: center; gap: 4px; padding: 6px; border: 1px solid var(--rule); border-radius: var(--radius-pill); background: var(--chrome-surface); box-shadow: var(--chrome-lift); }
+.switcherView { padding: 8px 18px; border: 1px solid transparent; border-radius: var(--radius-pill); background: transparent; color: var(--ink-quiet); font: 500 13px/1.4 var(--font-ui); letter-spacing: -.01em; cursor: pointer; }
+.switcherView[aria-pressed="true"] { border-color: var(--rule-strong); background: var(--card-raised); color: var(--ink); }
+.switcherView:hover { color: var(--ink); }
+.switcherDivider { width: 1px; height: 24px; background: var(--rule); }
+.switcherFilter { display: grid; place-items: center; padding: 6px 12px 6px 10px; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--ink); cursor: pointer; }
+.switcherFilter[aria-pressed="true"] { color: var(--workflow-ink); }
+.switcher button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+/* Reading key. */
+.readingKey { position: absolute; left: 104px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; max-width: calc(100% - 520px); font: 400 12px/1.4 var(--font-ui); color: var(--ink-quiet); }
+.readingKeyHeading { font: 600 11px/1.4 var(--font-ui); letter-spacing: .08em; text-transform: uppercase; color: var(--workflow-ink); }
+.readingKeyItem { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.readingKeyGlyph { display: inline-grid; place-items: center; min-width: 16px; }
+
+/* Thread names, right aligned against the plot. */
+.rowName { font: italic 400 15px/1.4 var(--font-reading); fill: var(--ink); }
+.rowName[data-quiet] { fill: var(--ink-quiet); }
+.rowName[data-selected] { fill: var(--workflow-ink); }
+.rowTick { stroke: var(--rule-strong); stroke-width: 1; }
+
+/* Lines. Strokes are screen px; the plot never scales. */
+.guide { stroke: var(--rule); stroke-width: 1; fill: none; }
+.line { fill: none; stroke-linecap: round; }
+.line[data-tone="settled"] { stroke: var(--ink-quiet); stroke-width: 1.5; }
+.line[data-tone="planned"] { stroke: var(--ink); stroke-width: 1.25; stroke-dasharray: 7 6; stroke-linecap: butt; }
+.line[data-tone="possible"] { stroke: var(--workflow-accent); stroke-width: 1.25; stroke-dasharray: 1.5 6; }
+.line[data-tone="dormant"] { stroke: var(--rule-strong); stroke-width: 1.25; }
+.line[data-selected] { stroke: var(--workflow-accent); stroke-width: 2.25; }
+.breakMark { stroke: var(--ink-quiet); stroke-width: 1.25; fill: none; }
+.endTick { stroke: var(--ink-quiet); stroke-width: 1.5; }
+
+/* Chronicle marks (280:2973): size = consequence, fill = truth. */
+.mark { cursor: pointer; outline: none; }
+.mark circle { vector-effect: non-scaling-stroke; }
+.mark[data-tone="settled"] circle:not(.hitArea) { fill: var(--ink); }
+.mark[data-tone="planned"] circle:not(.hitArea) { fill: var(--paper); stroke: var(--ink); stroke-width: 1.5; }
+.mark[data-tone="possible"] circle:not(.hitArea) { fill: var(--paper); stroke: var(--workflow-accent); stroke-width: 1.5; }
+.mark[data-tone="pending"] circle:nth-child(2) { fill: var(--paper); stroke: var(--ink-quiet); stroke-width: 1.25; stroke-dasharray: 2 2; }
+.mark[data-tone="pending"] circle:nth-child(3) { fill: var(--ink-quiet); }
+.mark[data-told-late] circle:nth-child(2) { stroke: var(--workflow-accent); stroke-width: 1.5; }
+.mark:focus-visible circle:nth-child(2), .mark[data-selected] circle:nth-child(2) { stroke: var(--workflow-accent); stroke-width: 2.5; }
+.mark .hitArea { fill: transparent; stroke: none; }
+
+.tie { stroke: var(--ink); stroke-width: 1; }
+.tie[data-tone="planned"] { stroke-dasharray: 3 3; }
+.tie[data-tone="possible"] { stroke: var(--workflow-accent); stroke-dasharray: 1.5 4; stroke-linecap: round; }
+.tie[data-selected] { stroke-width: 2; }
+.toldLate { fill: none; stroke: var(--workflow-accent); stroke-width: 1.25; stroke-dasharray: 1.5 4; stroke-linecap: round; }
+.toldLateHead { fill: none; stroke: var(--workflow-accent); stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Label hung from a stem. */
+.stem { stroke: var(--ink-quiet); stroke-width: 1; }
+.stemLabel rect { fill: var(--card-raised); stroke: var(--rule-strong); stroke-width: 1; }
+.stemLabel text { fill: var(--ink-quiet); font: 400 11px/1.45 var(--font-ui); }
+.stemLabel[data-tone="possible"] rect { stroke: var(--workflow-accent); stroke-dasharray: 2 2; }
+.stemLabel[data-tone="possible"] text { fill: var(--workflow-ink); }
+.stemLabel[data-selected] rect { stroke: var(--ink); }
+.stemLabel[data-selected] text { fill: var(--ink); }
+
+/* Now frontier and the position cursor. */
+.frontier { stroke: var(--ink-quiet); stroke-width: 1; stroke-dasharray: 3 3; }
+.nowPill { position: absolute; z-index: 5; display: inline-flex; align-items: center; gap: 8px; padding: 3px 11px; transform: translateX(-50%); border-radius: var(--radius-pill); background: var(--ink); color: var(--paper); font: 600 11px/1.45 var(--font-ui); white-space: nowrap; }
+.nowPill::before { width: 6px; height: 6px; border-radius: 50%; background: currentColor; content: ""; }
+.nowPill[data-as-of] { background: var(--workflow-ink); color: var(--on-workflow); }
+.returnNow { position: absolute; z-index: 5; padding: 3px 11px; transform: translateX(-50%); border: 1px solid var(--rule-strong); border-radius: var(--radius-pill); background: var(--card-raised); color: var(--ink); font: 500 11px/1.45 var(--font-ui); cursor: pointer; white-space: nowrap; }
+.returnNow:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.veil { fill: var(--paper); opacity: .78; pointer-events: none; }
+
+/* Receded: everything not in the selection steps back. */
+.receded { opacity: .28; transition: opacity var(--motion-feedback) ease-out; }
+
+/* Detail card for a selected beat (Chronicle Entry, 280:3014). */
+.entry { position: absolute; z-index: 20; width: 320px; padding: 16px 18px; border: 1px solid var(--rule); border-radius: var(--radius-surface); background: var(--chrome-surface); box-shadow: var(--lift-raised); font: 400 12px/1.5 var(--font-ui); color: var(--ink-quiet); }
+.entry h2 { margin: 4px 0 6px; font: 600 19px/1.2 var(--font-editorial); color: var(--ink); }
+.entryEyebrow { font: 600 11px/1.4 var(--font-ui); letter-spacing: .08em; text-transform: uppercase; color: var(--workflow-ink); }
+.entry dl { display: grid; grid-template-columns: 76px 1fr; gap: 4px 10px; margin: 10px 0 0; }
+.entry dt { color: var(--ink-faint); }
+.entry dd { margin: 0; color: var(--ink); }
+.entryClose { position: absolute; top: 10px; right: 10px; width: 32px; height: 32px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--ink-quiet); cursor: pointer; }
+.entryClose:hover { background: var(--chrome-hover); color: var(--ink); }
+
+.sampleNote { position: absolute; z-index: 6; left: 104px; bottom: 28px; max-width: min(620px, calc(100% - 560px)); margin: 0; padding: 6px 12px; border: 1px dashed var(--rule-strong); border-radius: var(--radius-pill); background: var(--card-raised); color: var(--ink-quiet); font: 400 11px/1.45 var(--font-ui); }
+.sampleNote strong { color: var(--ink); font-weight: 600; }
+
+@media (prefers-reduced-motion: reduce) { .receded { transition: none; } }

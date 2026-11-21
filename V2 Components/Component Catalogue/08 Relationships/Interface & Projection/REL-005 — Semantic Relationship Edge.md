@@ -66,3 +66,10 @@ Librarian/System proposed Relationships render through [[DSK-029 — Canvas Prop
 ## Handoff
 
 Build **REL-005 — Semantic Relationship Edge** as the precise, labelled, optionally bundled Canvas projection of persistent Relationship identity.
+
+## Implementation note (2026-11-21)
+
+- Rendered as Ties (Figma `Tie` 448:1441; D40–D43). Geometry is procedural and never stored: side ports in ordered columns (22 px pitch at 100%, 14 px at 50%, never under 12), one cubic per tie leaving horizontally, top or bottom ports only past half horizontal overlap, C-curves when the facing side points away, no arrowheads.
+- Tiers: Selected (the focal card's ties, ink 1.5 px, ring ports, compact pill reading outward from the focal card), Neighbour (ties among its company, 1 px, unlabelled), Background (0.85 px hairline), Proposal (unreviewed Librarian pencil, amber dashed, diamond bead, never hidden). Hover shows a bead and ring ports. Upper tiers cut real gaps in lower wires.
+- Labels sample t in [0.35, 0.65], keep 24 px clear of cards, crossings and other labels, else fall back to a bead and tooltip. Off-screen ties of the selection dock an edge chip at the exit point. Background ties are suppressed beneath the selection and its tray; past 24 ties, Neighbour drops to Background; unrelated cards rest at 60%.
+- Code: `apps/web/lib/desk/tie-layout.ts`, `apps/web/lib/desk/tie-projection.ts`, `apps/web/components/world-objects/tie.tsx`. Pull-forward is built (D42): the selection's tie to a buried stack member slides that card half its width toward the selection, and other ties into collapsed stacks wait until the selection clears (D41). Not yet built: Section aggregation below 15% zoom.

@@ -152,3 +152,11 @@ The shell should avoid introducing a separate mobile navigation architecture unl
 ## Handoff
 
 Build **APP-001 — Global App Shell** as the low-chrome screen-space frame for Relic; active surfaces and linked global controls remain independently owned components.
+
+## Implementation note (2026-11-21)
+
+- The Navigation Rail has five destinations: Narrative, Desk, Boards, Library, Sessions (Figma `Navigation Rail` 364:3279, decision D26). Prepare is not a destination; it opens from the left carriage launcher and from the Sessions chooser. Chronicle is not a destination; it opens from the Temporal View Switcher.
+- Current marks the surface the GM stands on (D28): Desk for the Desk and its Boards' card states, Boards on a Board, Library while Library is open, Sessions on a Prep, Stage or Settlement, Narrative on Chronicle, Weave and Ripples. Code: `apps/web/components/workspace/workspace-navigation.tsx`, `apps/web/lib/desk/context-label.ts`.
+- The Narrative surface lives at `/narrative` (`apps/web/app/narrative/page.tsx`) and has no carriage launchers (open question in D38).
+- Carriage open/close follows D38: the launcher is the folded carriage. Open unfolds width then height (ease-standard, 300 ms) with content staggered 24 ms; close reverses (ease-exit, ~200 ms); reduced motion is a 120 ms cross-fade. The rail slides with the left carriage (`components/workspace/use-carriage-transition.ts`).
+- View Controls lift to bottom 96, 20 left of an open right carriage or Focus panel (D33).

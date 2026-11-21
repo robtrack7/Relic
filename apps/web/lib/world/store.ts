@@ -1,6 +1,10 @@
 import { db } from "@/lib/world/db";
 import { PostgresDeskRepository } from "@/lib/world/postgres-store";
 import type { DeskRepository } from "@/lib/world/repository";
+import { asWorldId } from "@/lib/world/model";
+
+/** One world, until Relic grows accounts. */
+export const SOLE_WORLD = asWorldId("00000000-0000-4000-8000-000000000001");
 
 /**
  * How the app gets at the world.

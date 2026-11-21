@@ -1,0 +1,113 @@
+/* Session Settlement (Figma 210:2530). Values from the frame; tokens throughout. */
+
+/* The stage is the container: the layout answers to the width it is given, not the viewport. */
+.stage { position: absolute; inset: 0; container: settlement / inline-size; background: var(--paper); }
+.layout {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 352px;
+  gap: 20px;
+  /* An overlay carriage covers the workspace's left edge; the rail then takes 16 + 48 + 16. */
+  padding: 76px 20px 20px calc(var(--workspace-left-inset, 0px) + 80px);
+}
+
+.glyph { display: inline-block; flex: none; background: currentColor; mask-repeat: no-repeat; mask-position: center; mask-size: contain; -webkit-mask-repeat: no-repeat; -webkit-mask-position: center; -webkit-mask-size: contain; }
+.meta { margin: 0; color: var(--ink-quiet); font: 400 11px/1.45 var(--font-ui); }
+.meta strong { color: var(--ink); font-weight: 600; }
+
+/* Change set (REV-004) */
+.changeSet { display: flex; min-height: 0; flex-direction: column; gap: 18px; overflow-y: auto; padding-bottom: 24px; scrollbar-width: thin; scrollbar-color: var(--rule-strong) transparent; }
+.changeSetHeader { display: flex; flex-direction: column; }
+.changeSetHeader h2 { margin: 0; color: var(--ink); font: 600 30px/1.06 var(--font-editorial); letter-spacing: -0.01em; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 0; padding: 0; list-style: none; }
+.legend li { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-quiet); font: 400 11px/1.45 var(--font-ui); }
+.legend li::before { width: 3px; height: 12px; border-radius: 1.5px; content: ""; }
+.legend [data-bar="history"]::before, .row[data-bar="history"]::before { background: var(--ink); }
+.legend [data-bar="pending"]::before, .row[data-bar="pending"]::before { background: var(--workflow-accent); }
+.legend [data-bar="plan"]::before, .row[data-bar="plan"]::before { background: var(--rule-strong); }
+
+.group { flex: none; overflow: hidden; border: 1px solid var(--rule); border-radius: var(--radius-inset); background: var(--card); }
+.group > header { display: flex; align-items: baseline; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--rule); }
+.group h3 { margin: 0; color: var(--ink); font: var(--type-section); }
+.group > header span { color: var(--ink-quiet); font: 400 11px/1.45 var(--font-ui); }
+.group ul { margin: 0; padding: 0; list-style: none; }
+
+.row { display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 10px 16px; border-bottom: 1px solid var(--rule); }
+.row:last-child { border-bottom: 0; }
+.row::before { flex: none; align-self: center; width: 3px; height: 34px; border-radius: 1.5px; content: ""; }
+.rowIcon { display: inline-flex; color: var(--ink-quiet); }
+.rowText { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
+.rowText p { margin: 0; color: var(--ink); font: var(--type-focus-prose); white-space: pre-wrap; }
+.rowText span { color: var(--ink-quiet); font: 400 11px/1.45 var(--font-ui); }
+.row[data-declined] .rowText p { color: var(--ink-quiet); }
+.reviewed { display: inline-flex; flex: none; align-items: center; gap: 4px; color: var(--status-ready); font: 400 11px/1.45 var(--font-ui); }
+.rowActions { display: inline-flex; flex: none; align-items: center; gap: 10px; }
+/* Inline review answers are row-sized (Figma 210:2639: 5 × 10 padding), not 44px page buttons. */
+.rowActions .rowButton, .answered .rowButton { min-height: 30px; padding: 0 10px; font: 500 13px/1.4 var(--font-ui); }
+.answered { display: inline-flex; flex: none; align-items: center; gap: 6px; color: var(--ink-quiet); font: 400 11px/1.45 var(--font-ui); }
+.answered [data-decision="accepted"] { color: var(--workflow-ink); font-weight: 600; }
+
+/* After settling (D31) */
+.after { display: flex; min-height: 0; flex-direction: column; gap: 12px; overflow-y: auto; padding: 18px; border: 1px solid var(--rule); border-radius: var(--radius-surface); background: var(--carriage-surface); box-shadow: var(--chrome-lift); scrollbar-width: thin; }
+.afterHeader h2 { margin: 0; color: var(--ink); font: 600 23px/1.12 var(--font-editorial); letter-spacing: -0.01em; }
+.afterHeader p { margin: 4px 0 0; color: var(--ink-quiet); font: 400 11px/1.45 var(--font-ui); }
+
+.preview { flex: none; margin: 0; overflow: hidden; border: 1px solid var(--rule); border-radius: var(--radius-inset); background: var(--paper); }
+.previewPlot { position: relative; overflow: hidden; }
+.previewPlot svg { position: absolute; inset: 0; display: block; overflow: visible; }
+.previewPlot path[data-spine] { stroke: var(--ink); }
+.wasLine { stroke: var(--ink-faint); stroke-width: 1; stroke-dasharray: 2 4; opacity: .7; }
+.nowLine { stroke: var(--ink-quiet); stroke-width: 1.2; }
+.nowMoves { stroke: var(--workflow-accent); stroke-width: 1.2; }
+.changeRing { fill: none; stroke: var(--workflow-accent); stroke-width: 1.5; }
+.unplannedRing { fill: none; stroke: var(--ink); stroke-width: .75; }
+.ghost { fill: var(--paper); stroke: var(--ink-quiet); stroke-width: 1.25; stroke-dasharray: 1.5 2; opacity: .7; }
+
+/* Names lie over the plot; a paper casing keeps a bend that passes under them readable. */
+.threadName { position: absolute; left: 12px; transform: translateY(-50%); color: var(--ink-quiet); font: italic 600 17px/1 var(--font-editorial); white-space: nowrap; pointer-events: none; text-shadow: 0 0 2px var(--paper), 0 0 4px var(--paper), 0 0 6px var(--paper); }
+.threadName[data-spine] { color: var(--ink); }
+.changePill, .weaveLabel, .wasPill, .nowPill { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; pointer-events: none; }
+.changePill { padding: 2px 7px; border: 1px solid var(--workflow-accent); border-radius: 11px; background: var(--paper); color: var(--workflow-ink); font: 400 11px/1.45 var(--font-ui); }
+.weaveLabel { padding: 2px 8px; border: 1px solid var(--rule); border-radius: var(--radius-pill); background: var(--paper); color: var(--ink-quiet); font: 400 11px/1.45 var(--font-ui); }
+.wasPill { padding: 2px 8px; border: 1px solid var(--rule-strong); border-radius: var(--radius-pill); background: var(--paper); color: var(--ink-quiet); font: 600 11px/1.4 var(--font-ui); letter-spacing: .04em; opacity: .55; }
+.nowPill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: var(--radius-pill); background: var(--ink); color: var(--card-raised); font: 600 11px/1.4 var(--font-ui); letter-spacing: .04em; }
+.nowPill::before { width: 6px; height: 6px; border-radius: 50%; background: currentColor; content: ""; }
+
+.previewKey { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 8px 12px 9px; border-top: 1px solid var(--rule); color: var(--ink-quiet); font: 400 11px/1.45 var(--font-ui); }
+.previewKey span { display: inline-flex; align-items: center; gap: 5px; }
+.keyRing { width: 10px; height: 10px; box-sizing: border-box; border: 1.5px solid var(--workflow-accent); border-radius: 50%; }
+.keyLine { width: 18px; height: 0; border-top: 1.5px dashed var(--ink); }
+.keyLine[data-tone="possible"] { border-top: 1.5px dotted var(--workflow-accent); }
+
+.consequences { display: flex; flex-direction: column; gap: 12px; margin: 0; }
+.consequences div { display: flex; flex-direction: column; gap: 1px; }
+.consequences dt { color: var(--ink); font: 600 13px/1.15 var(--font-ui); letter-spacing: -0.01em; }
+.consequences dd { margin: 0; color: var(--ink-quiet); font: 400 13px/1.5 var(--font-ui); }
+.afterNote { margin: 0; color: var(--ink-faint); font: 400 11px/1.45 var(--font-ui); }
+
+/* Settlement carriage */
+.carriageBody { display: flex; flex-direction: column; gap: 16px; padding: 16px 18px; }
+.carriageBody section { display: flex; flex-direction: column; gap: 6px; }
+.carriageBody h3 { margin: 0; color: var(--ink); font: 600 16px/1.4 var(--font-editorial); }
+.told { margin: 0; color: var(--ink); font: var(--type-card-body); }
+.stats { display: flex; gap: 8px; margin: 2px 0 2px; }
+.stats div { display: flex; width: 88px; flex-direction: column-reverse; }
+.stats dt { color: var(--ink-quiet); font: 400 11px/1.45 var(--font-ui); }
+.stats dd { margin: 0; color: var(--ink); font: var(--type-stat); }
+.evidence { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.evidence li { color: var(--ink-quiet); font: 400 13px/1.5 var(--font-ui); }
+.evidence li::before { content: "· "; }
+.settleBlock { display: flex; flex-direction: column; gap: 10px; }
+.settleButtons { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.sampleNote { align-self: flex-start; max-width: 100%; margin: 10px 0 0; padding: 5px 12px; border: 1px dashed var(--rule-strong); border-radius: var(--radius-pill); background: var(--card-raised); color: var(--ink-quiet); font: 400 11px/1.45 var(--font-ui); }
+.sampleNote strong { color: var(--ink); font-weight: 600; }
+
+/* Narrow: the preview stacks under the change set and the stage scrolls as one. */
+@container settlement (max-width: 1040px) {
+  .layout { grid-template-columns: minmax(0, 1fr); align-content: start; overflow-y: auto; }
+  .changeSet, .after { min-height: auto; overflow: visible; }
+  .after { max-width: 560px; }
+}
+.changeSet:focus-visible, .after:focus-visible { outline: 2px solid var(--focus-ring, var(--workflow-accent)); outline-offset: 2px; }

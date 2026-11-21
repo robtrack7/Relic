@@ -34,6 +34,11 @@
 .globalChrome { z-index: 45; container-type: inline-size; }
 .chrome :is(button, a, input, textarea, select, [tabindex]), .globalChrome :is(button, a, input, textarea, select, [tabindex]) { pointer-events: auto; }
 .navigation { position: absolute; z-index: 43; top: 158px; left: var(--navigation-left, 20px); pointer-events: none; }
+/* D38: the rail slides with the left carriage (0–160 ms, ease-standard); on close it moves last. */
+.navigation { transition: left 160ms var(--ease-standard); }
+.workspace[data-left-closing] .navigation { transition: left 140ms var(--ease-exit) 60ms; }
+@media (prefers-reduced-motion: reduce) { .navigation, .workspace[data-left-closing] .navigation { transition: none; } }
+:root[data-relic-motion="reduced"] .navigation { transition: none; }
 .navigation > * { pointer-events: auto; }
 .launchers { position: absolute; z-index: 42; inset: 0; pointer-events: none; }
 .launchers[data-focus-visible] [data-side="right"] { right: calc(var(--workspace-focus-panel-width, 420px) + 32px); }

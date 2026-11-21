@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
-import { CanvasChrome, CanvasSelectionToolbar, type CanvasPlacement, CanvasViewControls, TRAY_INSET, ProfileControl, shouldShowMinimap } from "@/components/canvas/canvas-controls";
+import { CanvasChrome, CanvasSelectionToolbar, type CanvasPlacement, CanvasViewControls, TRAY_OVERLAP, ProfileControl, shouldShowMinimap } from "@/components/canvas/canvas-controls";
 
 
 
@@ -119,33 +119,27 @@ describe("selection toolbar placement", () => {
     expect(toolbar.dataset.placement).toBe("below");
   });
 
-  it("hangs as a tray from an expanded card's bottom edge, inside its rounded corners", () => {
+  it("tucks a tray under its card: card width, overlapping its top 14px (D39)", () => {
     render(
-      <CanvasSelectionToolbar attach scale={1} bounds={{ x: 200, y: 200, width: 400, height: 168 }} viewportSize={{ width: 1440, height: 900 }}>
+      <CanvasSelectionToolbar attach size="compact" scale={0.5} bounds={{ x: 200, y: 200, width: 130, height: 84 }} viewportSize={{ width: 1440, height: 900 }}>
         <button type="button">Open Focus</button>
       </CanvasSelectionToolbar>
     );
     const toolbar = screen.getByRole("toolbar", { name: "Selection actions" });
     expect(toolbar.dataset.placement).toBe("tray");
-    expect(toolbar.style.top).toBe("368px");
-    expect(toolbar.style.left).toBe(`${200 + TRAY_INSET}px`);
-    expect(toolbar.style.width).toBe(`${400 - 2 * TRAY_INSET}px`);
+    expect(toolbar.dataset.size).toBe("compact");
+    expect(toolbar.style.left).toBe("200px");
+    expect(toolbar.style.width).toBe("130px");
+    expect(toolbar.style.top).toBe(`${284 - TRAY_OVERLAP * 0.5}px`);
   });
 
-  it("floats instead of attaching when the card is too narrow or the tray would leave the viewport", () => {
-    const { rerender } = render(
-      <CanvasSelectionToolbar attach bounds={{ x: 200, y: 200, width: 300, height: 168 }} viewportSize={{ width: 1440, height: 900 }}>
+  it("attaches even when the card is narrower than the actions; the tray clips", () => {
+    render(
+      <CanvasSelectionToolbar attach bounds={{ x: 200, y: 200, width: 90, height: 60 }} viewportSize={{ width: 1440, height: 900 }}>
         <button type="button">Open Focus</button>
       </CanvasSelectionToolbar>
     );
-    const toolbar = screen.getByRole("toolbar", { name: "Selection actions" });
-    expect(toolbar.dataset.placement).toBe("above");
-    rerender(
-      <CanvasSelectionToolbar attach bounds={{ x: 200, y: 600, width: 400, height: 280 }} viewportSize={{ width: 1440, height: 900 }}>
-        <button type="button">Open Focus</button>
-      </CanvasSelectionToolbar>
-    );
-    expect(toolbar.dataset.placement).not.toBe("tray");
+    expect(screen.getByRole("toolbar", { name: "Selection actions" }).dataset.placement).toBe("tray");
   });
 });
 

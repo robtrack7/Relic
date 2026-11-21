@@ -47,6 +47,8 @@ export default defineConfig({
           // Relic is desktop-first: stories are exercised at the size they are designed for,
           // not the 414px default, which silently switched the Desk to its phone Stack layout.
           viewport: { width: 1440, height: 900 },
+          // Vitest's default (63315) sits in a Windows-reserved port range on Hyper-V hosts.
+          api: { port: 51515 },
           instances: [{
             browser: 'chromium'
           }]
