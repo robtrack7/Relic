@@ -21,7 +21,7 @@
   border-radius: 14px;
   background: var(--object-paper);
   color: var(--ink);
-  box-shadow: var(--lift-raised);
+  box-shadow: var(--lift);
   font-family: var(--font-ui);
   text-align: left;
   isolation: isolate;

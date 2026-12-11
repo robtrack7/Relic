@@ -48,7 +48,7 @@ export function SettlementSurface({ before, changes, workspace, sample = false, 
     if (decision) next[id] = decision; else delete next[id];
     return next;
   });
-  const nextSession = workspace.sessions.find(candidate => candidate.state === "planned");
+  const nextSession = workspace.sessions.find(candidate => candidate.state === "planned" || candidate.state === "ready");
 
   const carriageBody = <div className={styles.carriageBody}>
     <section>

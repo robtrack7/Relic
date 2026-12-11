@@ -86,3 +86,7 @@ A current-participant affordance can always return the GM to the active particip
 ## Handoff
 
 Implement **STG-003 — Stage Canvas View** as a live attention layer over the full ordinary Canvas, including optional soft-follow behaviour.
+
+## Implementation note (2026-11-21)
+
+- Stage softens cards outside the current scene, the encounter and the prepared context; no pill is shown. No Follow Encounter yet.

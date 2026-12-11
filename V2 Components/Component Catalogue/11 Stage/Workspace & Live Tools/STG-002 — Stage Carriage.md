@@ -100,3 +100,8 @@ Encounter Flow is a live-play utility, not the entire Stage.
 ## Handoff
 
 Build **STG-002 — Stage Carriage** as the compact live-session left dock that evolves directly from Prepare Carriage.
+
+## Implementation note (2026-11-21)
+
+- Built as Figma 370:535: header with live clock and LIVE, Now, Encounter, In this scene, Captured, and the live actions Capture · Mark · Roll · Rec · End. Mark is disabled unless recording.
+- Code: `apps/web/components/desk/stage-carriage.tsx`, `apps/web/components/desk/stage.module.css`.

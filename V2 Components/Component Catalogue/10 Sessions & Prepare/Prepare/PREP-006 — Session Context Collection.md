@@ -69,3 +69,7 @@ Prepared material feeds the Stage Entity Rail / Stage context. Stage reuses the 
 ## Handoff
 
 Build **PREP-006 — Session Context Collection** as the prepared-reference collection linking the upcoming Session to persistent world identity.
+
+## Implementation note (2026-11-21)
+
+- Context entries reference an object or a whole Board Section (composition + section id); a Section resolves to its current members on read. Bringing what is already there revises it instead of adding a twin. UI adds selected cards; removing and bringing whole Sections exist in the model and actions only.

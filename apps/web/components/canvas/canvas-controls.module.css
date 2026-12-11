@@ -195,3 +195,10 @@
 @media (prefers-reduced-motion: reduce) { .selectionToolbar { scroll-behavior: auto; } }
 /* Canvas-only controls cannot act behind the Builder, so they step out with the receding canvas. */
 :global([data-builder]) .toolArea, :global([data-builder]) .viewArea, :global([data-builder]) .minimapArea { visibility: hidden; }
+/* Development only: the reference-world switch at the foot of the Profile menu. */
+.profileWorlds { display: grid; gap: 2px; margin-top: 6px; padding-top: 8px; border-top: 1px dashed var(--chrome-rule); }
+.profileWorlds > span { padding: 0 10px 2px; color: var(--ink-faint); font: 600 11px/1.4 var(--font-ui); letter-spacing: .04em; text-transform: uppercase; }
+.profileWorlds > button { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; padding: 8px 10px; border: 0; border-radius: var(--radius-inset); background: transparent; color: var(--ink); font: 500 13px/1.4 var(--font-ui); text-align: left; cursor: pointer; }
+.profileWorlds > button:hover, .profileWorlds > button:focus-visible { background: var(--chrome-hover); }
+.profileWorlds > button small { color: var(--ink-quiet); font-size: 11px; }
+.profileWorlds > button[aria-checked="true"] { background: var(--carriage-context); color: var(--workflow-ink); }

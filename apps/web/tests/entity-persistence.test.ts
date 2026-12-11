@@ -2,15 +2,15 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { asCardId, asWorldId, asWorldObjectId, emptyLayoutAt } from "@/lib/world/model";
-import { closeDb, db } from "@/lib/world/db";
-import { PostgresDeskRepository } from "@/lib/world/postgres-store";
+import { closeDb } from "@/lib/world/db";
+import { testRepository } from "./support";
 import { richText } from "@/lib/world/entity-document";
 import type { DeskRepository } from "@/lib/world/repository";
 
 let world = asWorldId(randomUUID());
 let repo: DeskRepository;
 
-beforeEach(() => { world = asWorldId(randomUUID()); repo = PostgresDeskRepository.open(db()); });
+beforeEach(() => { world = asWorldId(randomUUID()); repo = testRepository(); });
 afterAll(async () => { await closeDb(); });
 
 describe("entity-scoped authoring", () => {

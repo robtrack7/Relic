@@ -254,7 +254,9 @@ export function CarriageSection({
 
 export function CarriageIcon({ kind }: { kind: CarriageVariant | "collapse-left" | "collapse-right" | "chevron" | "chevron-up" | "close" | "pin" }) {
   const paths = {
-    prepare: <><path d="M12 5c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V4c-3-1-6-1-9 1Z" /><path d="M12 5v14" /></>,
+    // Icon/sessions (Figma 18:87) on the 24 grid: Prepare is the Session's carriage,
+    // so its header and its folded launcher (D38) carry the same mark.
+    prepare: <><rect x="4" y="5" width="16" height="16" rx="3" /><path d="M8 3v4M16 3v4M4 10h16M8 14h3v3H8z" /></>,
     stage: <path d="M2 12h4l3-8 4 16 3-10 2 2h4" />,
     librarian: <><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2" /><path d="m12 1 2 9 9 2-9 2-2 9-2-9-9-2 9-2 2-9Z" /></>,
     // Icon/history (Figma 18:149): Settlement looks back over the Session.

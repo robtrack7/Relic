@@ -50,6 +50,34 @@ export function WorkspaceTopbar({
  * The single account affordance in the global shell. The Librarian remains a
  * separate carriage toggle; this menu stays intentionally small and honest.
  */
+const DEV_WORLDS = [
+  { key: "ironshore", label: "Ironshore", detail: "Eleven sessions deep" },
+  { key: "blank", label: "Blank", detail: "A first evening" }
+] as const;
+
+/**
+ * Development only: which reference world the app opens (`pnpm world:seed`).
+ * A cookie the server reads in `currentWorld()`; switching reloads the Desk.
+ */
+function DevWorldSwitch() {
+  const [current, setCurrent] = useState<string>("ironshore");
+  useEffect(() => {
+    const chosen = /(?:^|;\s*)relic-world=([a-z]+)/.exec(document.cookie)?.[1];
+    if (chosen) setCurrent(chosen);
+  }, []);
+  const choose = (key: string) => {
+    if (key === current) return;
+    document.cookie = `relic-world=${key}; path=/; max-age=31536000; samesite=lax`;
+    window.location.assign("/");
+  };
+  return <div role="group" aria-label="Reference world (development)" className={styles.profileWorlds}>
+    <span aria-hidden="true">World · dev</span>
+    {DEV_WORLDS.map(world => <button key={world.key} type="button" role="menuitemradio" aria-checked={current === world.key} onClick={() => choose(world.key)}>
+      <span>{world.label}</span><small>{world.detail}</small>
+    </button>)}
+  </div>;
+}
+
 export function ProfileControl({
   label = "GM",
   onProfileRequest,
@@ -136,6 +164,7 @@ export function ProfileControl({
       <button type="button" role="menuitem" onClick={() => { onProfileRequest?.(); setOpen(false); setSettingsOpen(true); }}><span>Settings</span><small>Preferences</small></button>
       <button type="button" role="menuitem" aria-disabled="true" title="Account and plan are unavailable in this workspace."><span>Account &amp; plan</span><small>Unavailable</small></button>
       <button type="button" role="menuitem" onClick={() => { onHelpRequest?.(); setOpen(false); setHelpOpen(true); }}><span>Help &amp; support</span><small>Keyboard shortcuts</small></button>
+      {process.env.NODE_ENV !== "production" ? <DevWorldSwitch /> : null}
     </FloatingSurface>
     <FloatingSurface id={settingsId} open={settingsOpen} label="Settings" role="dialog" triggerRef={trigger} onClose={closeSecondary} placement="bottom" align="start" width={288}>
       <form className={styles.settingsForm} onSubmit={event => event.preventDefault()}>

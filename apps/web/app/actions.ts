@@ -4,12 +4,34 @@ import { revalidatePath } from "next/cache";
 
 import {
   asBeatId,
+  asSceneId,
   asCardId,
   asClaimId,
   asCompositionId,
   asRepresentationId,
   asRelationshipId,
   asSessionId,
+  asContextEntryId,
+  asChecklistItemId,
+  type ChecklistItem,
+  type ChecklistItemId,
+  type ContextEntry,
+  type ContextEntryId,
+  type Scene,
+  type SceneId,
+  asCaptureId,
+  asEncounterId,
+  asInstanceId,
+  asParticipantId,
+  asRecordingId,
+  type Capture,
+  type CaptureKind,
+  type Encounter,
+  type EncounterId,
+  type InstanceKind,
+  type Recording,
+  type SessionInstance,
+  type TrackingLevel,
   asWorldId,
   asWorldObjectId,
   type Beat,
@@ -33,8 +55,9 @@ import {
   type WorldEntry,
   type WorldObjectId
 } from "@/lib/world/model";
-import type { Settled, WriteResult } from "@/lib/world/repository";
+import type { Settled, StagePosition, WriteResult } from "@/lib/world/repository";
 import { deskRepository } from "@/lib/world/store";
+import type { SessionMove } from "@/lib/world/session";
 import { REPRESENTATION_KINDS } from "@/lib/world/templates";
 import type { CollectionCommand } from "@/lib/desk/collections";
 import type { SpatialState } from "@/lib/world/model";
@@ -534,6 +557,8 @@ function beatRefs(value: unknown): readonly WorldObjectId[] {
 export async function setBeatAction(raw: {
   sessionId: string;
   beatId: string;
+  /** Omitted keeps the beat where it is; null takes it out of any scene. */
+  sceneId?: string | null;
   body: string;
   refs?: readonly string[];
 }): Promise<ActionResult<Beat>> {
@@ -541,6 +566,7 @@ export async function setBeatAction(raw: {
     deskRepository().setBeat({
       sessionId: asSessionId(id(raw.sessionId, "sessionId")),
       beatId: asBeatId(id(raw.beatId, "beatId")),
+      ...(raw.sceneId === undefined ? {} : { sceneId: raw.sceneId === null ? null : asSceneId(id(raw.sceneId, "sceneId")) }),
       body: beatBody(raw.body),
       refs: beatRefs(raw.refs),
       author: "gm"
@@ -560,6 +586,7 @@ export async function removeBeatAction(raw: {
 
 export async function reorderBeatsAction(raw: {
   sessionId: string;
+  sceneId?: string | null;
   beatIds: readonly string[];
 }): Promise<ActionResult<readonly Beat[]>> {
   return run(() => {
@@ -568,9 +595,247 @@ export async function reorderBeatsAction(raw: {
     }
     return deskRepository().reorderBeats({
       sessionId: asSessionId(id(raw.sessionId, "sessionId")),
+      sceneId: raw.sceneId ? asSceneId(id(raw.sceneId, "sceneId")) : null,
       beatIds: raw.beatIds.map((beatId) => asBeatId(id(beatId, "beatId")))
     });
   });
+}
+
+/** A short line of the GM's: a scene title, a checklist item, a relevance cue. */
+function line(value: unknown, what: string, required: boolean): string | null {
+  if (value === null || value === undefined) {
+    if (required) throw new InvalidInput(`${what} needs something to say`);
+    return null;
+  }
+  if (typeof value !== "string") throw new InvalidInput(`${what} must be text`);
+  const trimmed = value.trim().slice(0, 500);
+  if (trimmed === "" && required) throw new InvalidInput(`${what} needs something to say`);
+  return trimmed === "" ? null : trimmed;
+}
+
+/**
+ * A Session write. Composition changes (scenes, context, checklist) are the
+ * carriage's own state and need no refresh; a lifecycle move changes what the
+ * rail, the world bar and the session route show, so it revalidates them.
+ */
+async function sessionWrite<T>(work: () => Promise<WriteResult<T>>, refresh = false): Promise<ActionResult<T>> {
+  return run(async () => {
+    const result = await work();
+    if (refresh && result.state === "ok") revalidatePath("/", "layout");
+    return result;
+  });
+}
+
+export async function setSceneAction(raw: {
+  sessionId: string;
+  sceneId: string;
+  title: string;
+  purpose?: string | null;
+  placeId?: string | null;
+}): Promise<ActionResult<Scene>> {
+  return sessionWrite(() => deskRepository().setScene({
+    sessionId: asSessionId(id(raw.sessionId, "sessionId")),
+    sceneId: asSceneId(id(raw.sceneId, "sceneId")),
+    title: line(raw.title, "a scene", true)!,
+    purpose: line(raw.purpose, "a scene's purpose", false),
+    placeId: raw.placeId ? asWorldObjectId(id(raw.placeId, "placeId")) : null
+  }));
+}
+
+export async function removeSceneAction(raw: { sceneId: string }): Promise<ActionResult<SceneId>> {
+  return sessionWrite(() => deskRepository().removeScene({ sceneId: asSceneId(id(raw.sceneId, "sceneId")) }));
+}
+
+export async function reorderScenesAction(raw: { sessionId: string; sceneIds: readonly string[] }): Promise<ActionResult<readonly Scene[]>> {
+  return sessionWrite(async () => {
+    if (!Array.isArray(raw.sceneIds) || raw.sceneIds.length > MAX_BATCH) throw new InvalidInput("too many scenes in one reordering");
+    return deskRepository().reorderScenes({
+      sessionId: asSessionId(id(raw.sessionId, "sessionId")),
+      sceneIds: raw.sceneIds.map(sceneId => asSceneId(id(sceneId, "sceneId")))
+    });
+  });
+}
+
+export async function setContextEntryAction(raw: {
+  sessionId: string;
+  entryId: string;
+  target: { kind: "object"; objectId: string } | { kind: "section"; compositionId: string; sectionId: string };
+  relevance?: string | null;
+}): Promise<ActionResult<ContextEntry>> {
+  return sessionWrite(async () => {
+    const target = raw.target;
+    if (!target || (target.kind !== "object" && target.kind !== "section")) throw new InvalidInput("nothing to bring into context");
+    if (target.kind === "section" && (typeof target.sectionId !== "string" || target.sectionId.length === 0 || target.sectionId.length > 200)) throw new InvalidInput("not a Section");
+    return deskRepository().setContextEntry({
+      sessionId: asSessionId(id(raw.sessionId, "sessionId")),
+      entryId: asContextEntryId(id(raw.entryId, "entryId")),
+      target: target.kind === "object"
+        ? { kind: "object", objectId: asWorldObjectId(id(target.objectId, "objectId")) }
+        : { kind: "section", compositionId: asCompositionId(id(target.compositionId, "compositionId")), sectionId: target.sectionId },
+      relevance: line(raw.relevance, "relevance", false)
+    });
+  });
+}
+
+export async function removeContextEntryAction(raw: { entryId: string }): Promise<ActionResult<ContextEntryId>> {
+  return sessionWrite(() => deskRepository().removeContextEntry({ entryId: asContextEntryId(id(raw.entryId, "entryId")) }));
+}
+
+export async function setChecklistItemAction(raw: {
+  sessionId: string;
+  itemId: string;
+  body: string;
+  done: boolean;
+  inStage?: boolean;
+}): Promise<ActionResult<ChecklistItem>> {
+  return sessionWrite(() => deskRepository().setChecklistItem({
+    sessionId: asSessionId(id(raw.sessionId, "sessionId")),
+    itemId: asChecklistItemId(id(raw.itemId, "itemId")),
+    body: line(raw.body, "a checklist item", true)!,
+    done: raw.done === true,
+    inStage: raw.inStage === true
+  }));
+}
+
+export async function removeChecklistItemAction(raw: { itemId: string }): Promise<ActionResult<ChecklistItemId>> {
+  return sessionWrite(() => deskRepository().removeChecklistItem({ itemId: asChecklistItemId(id(raw.itemId, "itemId")) }));
+}
+
+const SESSION_MOVES: readonly SessionMove[] = ["ready", "unready", "start", "end", "undo_end"];
+
+/** Ready, back to planning, enter Stage, End, or Undo an End. The rules are the store's. */
+export async function moveSessionAction(raw: { sessionId: string; move: string; observedVersion: number }): Promise<ActionResult<Session>> {
+  return sessionWrite(async () => {
+    if (!SESSION_MOVES.includes(raw.move as SessionMove)) throw new InvalidInput("not a way a session can move");
+    return deskRepository().moveSession({
+      sessionId: asSessionId(id(raw.sessionId, "sessionId")),
+      move: raw.move as SessionMove,
+      observedVersion: version(raw.observedVersion, "observedVersion")
+    });
+  }, true);
+}
+
+// Stage ------------------------------------------------------------------------
+
+const optionalScene = (value: unknown) => (value ? asSceneId(id(value, "sceneId")) : null);
+const INSTANCE_KINDS: readonly InstanceKind[] = ["npc", "creature", "summon", "hazard", "environment", "object", "custom"];
+const CAPTURE_KINDS: readonly CaptureKind[] = ["fragment", "mark", "roll"];
+
+function wholeNumber(value: unknown, field: string): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || Math.abs(value) > 100_000) throw new InvalidInput(`${field} must be a whole number`);
+  return value;
+}
+
+function hitPoints(value: unknown): { current: number; max: number } | null {
+  if (value === null || value === undefined) return null;
+  const hp = value as { current?: unknown; max?: unknown };
+  return { current: wholeNumber(hp.current, "hp.current"), max: wholeNumber(hp.max, "hp.max") };
+}
+
+/** Where the table is: the current scene and beat (STG-004). */
+export async function setStagePositionAction(raw: { sessionId: string; sceneId: string | null; beatId: string | null }): Promise<ActionResult<StagePosition>> {
+  return sessionWrite(async () => deskRepository().setStagePosition({
+    sessionId: asSessionId(id(raw.sessionId, "sessionId")),
+    sceneId: optionalScene(raw.sceneId),
+    beatId: raw.beatId ? asBeatId(id(raw.beatId, "beatId")) : null
+  }));
+}
+
+export async function createInstanceAction(raw: { sessionId: string; instanceId: string; name: string; kind: string; templateId?: string | null; notes?: string | null }): Promise<ActionResult<SessionInstance>> {
+  return sessionWrite(async () => {
+    if (!INSTANCE_KINDS.includes(raw.kind as InstanceKind)) throw new InvalidInput("not a kind of Session Instance");
+    return deskRepository().createInstance({
+      sessionId: asSessionId(id(raw.sessionId, "sessionId")),
+      instanceId: asInstanceId(id(raw.instanceId, "instanceId")),
+      name: line(raw.name, "an instance", true)!,
+      kind: raw.kind as InstanceKind,
+      templateId: raw.templateId ? asWorldObjectId(id(raw.templateId, "templateId")) : null,
+      notes: line(raw.notes, "notes", false)
+    });
+  });
+}
+
+export async function startEncounterAction(raw: {
+  sessionId: string;
+  encounterId: string;
+  sceneId?: string | null;
+  tracking?: string;
+  participants: readonly { participantId: string; subject: { kind: "object"; objectId: string } | { kind: "instance"; instanceId: string }; initiative?: number | null; hp?: { current: number; max: number } | null }[];
+}): Promise<ActionResult<Encounter>> {
+  return sessionWrite(async () => {
+    if (!Array.isArray(raw.participants) || raw.participants.length > 50) throw new InvalidInput("too many participants");
+    return deskRepository().startEncounter({
+      sessionId: asSessionId(id(raw.sessionId, "sessionId")),
+      encounterId: asEncounterId(id(raw.encounterId, "encounterId")),
+      sceneId: optionalScene(raw.sceneId),
+      tracking: raw.tracking === "essentials" ? "essentials" : "flow",
+      participants: raw.participants.map(item => ({
+        participantId: asParticipantId(id(item.participantId, "participantId")),
+        subject: item.subject?.kind === "instance"
+          ? { kind: "instance", instanceId: asInstanceId(id(item.subject.instanceId, "instanceId")) }
+          : { kind: "object", objectId: asWorldObjectId(id((item.subject as { objectId?: unknown })?.objectId, "objectId")) },
+        initiative: item.initiative === null || item.initiative === undefined ? null : wholeNumber(item.initiative, "initiative"),
+        hp: hitPoints(item.hp)
+      }))
+    });
+  });
+}
+
+/** Next turn (STG-009). */
+export async function advanceEncounterAction(raw: { encounterId: string; observedVersion: number }): Promise<ActionResult<Encounter>> {
+  return sessionWrite(async () => deskRepository().advanceEncounter({
+    encounterId: asEncounterId(id(raw.encounterId, "encounterId")),
+    observedVersion: version(raw.observedVersion, "observedVersion")
+  }));
+}
+
+/** Hit points or initiative, edited by hand (STG-013). */
+export async function setParticipantAction(raw: { participantId: string; hp?: { current: number; max: number } | null; initiative?: number | null }): Promise<ActionResult<Encounter>> {
+  return sessionWrite(async () => deskRepository().setParticipant({
+    participantId: asParticipantId(id(raw.participantId, "participantId")),
+    ...(raw.hp === undefined ? {} : { hp: hitPoints(raw.hp) }),
+    ...(raw.initiative === undefined ? {} : { initiative: raw.initiative === null ? null : wholeNumber(raw.initiative, "initiative") })
+  }));
+}
+
+export async function setEncounterTrackingAction(raw: { encounterId: string; tracking: string }): Promise<ActionResult<Encounter>> {
+  return sessionWrite(async () => {
+    const tracking: TrackingLevel | null = raw.tracking === "flow" || raw.tracking === "essentials" ? raw.tracking : null;
+    if (!tracking) throw new InvalidInput("not a tracking level");
+    return deskRepository().setEncounterTracking({ encounterId: asEncounterId(id(raw.encounterId, "encounterId")), tracking });
+  });
+}
+
+export async function endEncounterAction(raw: { encounterId: string }): Promise<ActionResult<EncounterId>> {
+  return sessionWrite(async () => deskRepository().endEncounter({ encounterId: asEncounterId(id(raw.encounterId, "encounterId")) }));
+}
+
+/** Capture, Mark or Roll during play (STG-006, STG-008). */
+export async function captureAction(raw: { sessionId: string; captureId: string; kind: string; body: string; objectId?: string; sceneId?: string | null }): Promise<ActionResult<Capture>> {
+  return sessionWrite(async () => {
+    if (!CAPTURE_KINDS.includes(raw.kind as CaptureKind)) throw new InvalidInput("not a kind of capture");
+    return deskRepository().capture({
+      sessionId: asSessionId(id(raw.sessionId, "sessionId")),
+      captureId: asCaptureId(id(raw.captureId, "captureId")),
+      kind: raw.kind as CaptureKind,
+      body: beatBody(raw.body),
+      ...(raw.objectId ? { objectId: asWorldObjectId(id(raw.objectId, "objectId")) } : {}),
+      sceneId: optionalScene(raw.sceneId)
+    });
+  });
+}
+
+/** Rec (STG-007): the first segment needs the GM to confirm the table consents. */
+export async function startRecordingAction(raw: { sessionId: string; recordingId: string; consent: boolean }): Promise<ActionResult<Recording>> {
+  return sessionWrite(async () => deskRepository().startRecording({
+    sessionId: asSessionId(id(raw.sessionId, "sessionId")),
+    recordingId: asRecordingId(id(raw.recordingId, "recordingId")),
+    consent: raw.consent === true
+  }));
+}
+
+export async function stopRecordingAction(raw: { sessionId: string }): Promise<ActionResult<Recording>> {
+  return sessionWrite(async () => deskRepository().stopRecording({ sessionId: asSessionId(id(raw.sessionId, "sessionId")) }));
 }
 
 // Representations and claims -------------------------------------------------

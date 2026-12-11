@@ -81,6 +81,17 @@ type Props = {
   proposals?: readonly CanvasObjectProposal[];
   onApplyProposal?: ObjectProposalReviewAction;
   onDismissProposal?: (proposalId: string) => void;
+  /**
+   * The world's first Desk (SGA-003): nothing captured and no Session yet.
+   * The empty prompt then offers the starting actions instead of the
+   * generic empty-Board prompt (DSK-030).
+   */
+  firstDesk?: Readonly<{ onOpenLibrarian: () => void; onPrepareSession: () => void; preparing?: boolean }>;
+  /**
+   * The Prep lens (PREP-003): object ids in tonight's context. Everything else
+   * softens without leaving. Focus and a selection's ties still take precedence.
+   */
+  lens?: ReadonlySet<string>;
 };
 
 export function DeskCanvas({
@@ -99,7 +110,9 @@ export function DeskCanvas({
   active = true,
   proposals = [],
   onApplyProposal,
-  onDismissProposal
+  onDismissProposal,
+  firstDesk,
+  lens
 }: Props) {
   const surface = useRef<HTMLDivElement>(null);
   const { viewport, setViewport, navigate, stop: stopCamera } = useSpatialCamera();
@@ -989,7 +1002,9 @@ export function DeskCanvas({
               receded={
                 focusId !== null ? focusId !== card.cardId && !neighbours.has(card.cardId)
                   // A selection with ties: unrelated cards rest back (§5 5C).
-                  : Boolean(selectedCard && projectedTies.company.size && selectedCard.cardId !== card.cardId && !projectedTies.company.has(card.cardId))
+                  : selectedCard && projectedTies.company.size ? selectedCard.cardId !== card.cardId && !projectedTies.company.has(card.cardId)
+                  // The Prep lens: tonight's context in front.
+                  : Boolean(lens && !lens.has(card.objectId))
               }
               onPointerDown={onCardPointerDown(card.cardId)}
               onContextMenu={event => openContextMenu(event, card.cardId)}
@@ -1033,7 +1048,18 @@ export function DeskCanvas({
           ) : null}
         </div>
 
-        {cards.length === 0 ? (
+        {cards.length === 0 && firstDesk ? (
+          <div className={styles.emptyDesk} data-first-desk>
+            <h1>Your Saga begins here.</h1>
+            <p>Use the Canvas tools to build freely, or work with the Librarian.</p>
+            <div className={styles.emptyActions} onPointerDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
+              <button type="button" data-primary onClick={() => captureAt(centreOfView(viewportRef.current, sizeRef.current))}>Create</button>
+              <button type="button" onClick={firstDesk.onOpenLibrarian}>Open Librarian</button>
+              <button type="button" onClick={firstDesk.onPrepareSession} disabled={firstDesk.preparing}>{firstDesk.preparing ? "Preparing…" : "Prepare Session 1"}</button>
+            </div>
+            <small>Or double-click anywhere, or press <kbd>N</kbd>.</small>
+          </div>
+        ) : cards.length === 0 ? (
           <div className={styles.emptyDesk}>
             <h1>Space for a world.</h1>
             <p>Start with a name, a question, or something you don’t want to lose.</p>

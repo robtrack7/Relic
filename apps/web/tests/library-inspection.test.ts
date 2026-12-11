@@ -2,14 +2,13 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, expect, it } from "vitest";
 import { asCardId, asCompositionId, asWorldId, asWorldObjectId, emptyLayoutAt } from "@/lib/world/model";
-import { closeDb, db } from "@/lib/world/db";
-import { PostgresDeskRepository } from "@/lib/world/postgres-store";
-import { must } from "./support";
+import { closeDb } from "@/lib/world/db";
+import { must, testRepository } from "./support";
 
 afterAll(closeDb);
 
 it("inspects by world identity, edits through the existing placement, and never places material on the browsing Board", async () => {
-  const repo = PostgresDeskRepository.open(db());
+  const repo = testRepository();
   const worldId = asWorldId(randomUUID());
   const desk = await repo.openDesk(worldId);
   const board = await repo.createBoard({ worldId, compositionId: asCompositionId(randomUUID()), name: "An empty research Board" });
@@ -28,7 +27,7 @@ it("inspects by world identity, edits through the existing placement, and never 
 });
 
 it("does not silently restore an archived identity during inspection", async () => {
-  const repo = PostgresDeskRepository.open(db());
+  const repo = testRepository();
   const worldId = asWorldId(randomUUID());
   const desk = await repo.openDesk(worldId);
   const card = must(await repo.captureCard({ compositionId: desk.compositionId, cardId: asCardId(randomUUID()), objectId: asWorldObjectId(randomUUID()), body: "A retired lead.", layout: emptyLayoutAt(0, 0), author: "gm" }), "capture");

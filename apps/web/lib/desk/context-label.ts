@@ -16,9 +16,9 @@ export type WorkspaceSurface =
 
 export type SessionPhase = "prepare" | "stage" | "settlement";
 
-/** A session is prepared while planned, staged while in play, settled once played. */
+/** A session is prepared while planned or ready, staged while in play, settled once played. */
 export const sessionPhase = (state: SessionState): SessionPhase =>
-  state === "planned" ? "prepare" : state === "in_play" ? "stage" : "settlement";
+  state === "planned" || state === "ready" ? "prepare" : state === "in_play" ? "stage" : "settlement";
 
 const PHASE_LABEL: Record<SessionPhase, string> = { prepare: "Prepare", stage: "Stage", settlement: "Settlement" };
 
@@ -30,7 +30,7 @@ export function surfaceOf({ composition, sessions, libraryOpen }: {
   if (libraryOpen) return { kind: "library" };
   if (!composition || composition.kind === "desk") return { kind: "desk" };
   const session = sessions.find(candidate => candidate.compositionId === composition.compositionId);
-  if (session) return { kind: "session", title: session.title, phase: sessionPhase(session.state) };
+  if (session) return { kind: "session", title: `Session ${session.number}`, phase: sessionPhase(session.state) };
   return { kind: "board", name: composition.name };
 }
 

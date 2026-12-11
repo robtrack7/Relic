@@ -4,7 +4,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import { catalogue } from "@/lib/librarian/context";
 import { handTools, type Hands } from "@/lib/librarian/hands";
-import { closeDb, db } from "@/lib/world/db";
+import { closeDb } from "@/lib/world/db";
 import {
   asBeatId,
   asCardId,
@@ -20,10 +20,9 @@ import {
   type WorldId,
   type WorldObjectId
 } from "@/lib/world/model";
-import { PostgresDeskRepository } from "@/lib/world/postgres-store";
 import type { DeskRepository } from "@/lib/world/repository";
 
-import { must } from "./support";
+import { must, testRepository } from "./support";
 
 /**
  * Step 14's specification, executable.
@@ -48,7 +47,7 @@ let repo: DeskRepository;
 
 beforeEach(() => {
   WORLD = asWorldId(randomUUID());
-  repo = PostgresDeskRepository.open(db());
+  repo = testRepository();
 });
 
 afterAll(async () => {
@@ -439,7 +438,7 @@ describe("what the Librarian may do to an evening", () => {
       compositionId,
       catalogue: cat,
       here: { x: 0, y: 0 },
-      session: prep?.session ?? null
+      prep: prep ?? null
     };
 
     const byName = new Map(handTools(hands).map((tool) => [tool.name, tool]));

@@ -89,3 +89,7 @@ They remain discoverable through Session-scoped Search.
 ## Handoff
 
 Implement **STG-010 — Session Instance** as the durable Session-scoped runnable identity between a raw Fragment and a permanent World Object.
+
+## Implementation note (2026-11-21)
+
+- `session_instances` (name, kind, optional template object for mechanics). Created through the port and actions; no creation UI yet.

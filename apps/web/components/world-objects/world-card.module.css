@@ -1,0 +1,94 @@
+/* World Card (Figma 45:584 / 27:2). Values are the frame's at 100%: it is
+   drawn at 66%, so each measurement there is divided by 0.66. The shell
+   (radius, maturity edge, lift, actions) belongs to object-cards.module.css. */
+
+.card {
+  --label-size: max(11px, var(--title-floor, 11px));
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--ink);
+}
+.card[data-family="fragment"], .card[data-family="note"] { background: var(--canvas-note); }
+
+.body { display: flex; min-width: 0; flex-direction: column; gap: 4px; padding: 14px 16px; }
+.body[data-spacious] { gap: 6px; padding: 16px; }
+.card[data-family="fragment"] .body, .card[data-family="note"] .body { gap: 12px; }
+.body[data-flush] { flex: 1; padding: 0; }
+
+.header { display: flex; min-width: 0; align-items: center; gap: 8px; }
+.cue { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-quiet); font: 600 11px/1.4 var(--font-ui); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+.spacer { flex: 1; min-width: 0; }
+.pencil { color: var(--ink-faint); font: italic 400 11px/1.4 var(--font-reading); }
+
+.title { margin: 0; color: var(--ink); font: var(--type-card-title); font-size: max(23px, var(--title-floor, 0px)); letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.labelLine { margin: 0; color: var(--ink-quiet); font: 600 11px/1.4 var(--font-ui); letter-spacing: .08em; text-transform: uppercase; }
+.byline, .quote { margin: 0; color: var(--ink-quiet); font: italic 400 13px/1.45 var(--font-reading); }
+.prose { margin: 0; color: var(--ink-quiet); font: var(--type-card-body); }
+
+.picture { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+/* Character: portrait split */
+.split { display: flex; align-items: stretch; }
+.split .body { flex: 1; }
+.portrait { position: relative; display: grid; width: 124px; flex: none; place-items: center; overflow: hidden; background: var(--family-tint-warm); }
+.portrait .picture { position: absolute; inset: 0; }
+.initials { color: var(--ink); font: 500 30px/1 var(--font-editorial); letter-spacing: .04em; }
+.seal { position: absolute; top: 8px; left: 8px; padding: 3px 7px; border-radius: var(--radius-pill); background: var(--ink); color: var(--card-raised); font: 600 11px/1.4 var(--font-ui); letter-spacing: .04em; }
+.facts { display: flex; flex-direction: column; gap: 4px; margin: 0; padding-top: 8px; }
+.facts div { display: flex; align-items: baseline; gap: 8px; }
+.facts dt { width: 64px; flex: none; color: var(--ink-faint); font: 600 11px/1.4 var(--font-ui); letter-spacing: .08em; text-transform: uppercase; }
+.facts dd { margin: 0; color: var(--ink); font: 500 13px/1.4 var(--font-ui); letter-spacing: -0.01em; }
+
+/* Place: image-led */
+.lead { height: 164px; flex: none; overflow: hidden; background: var(--family-tint-cool); }
+
+/* Faction: emblem */
+.identity { display: flex; align-items: center; gap: 14px; }
+.names { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
+.emblem { display: grid; width: 64px; height: 64px; flex: none; place-items: center; border: 1px solid var(--rule); border-radius: var(--radius-emblem); background: var(--family-tint-cool); color: var(--ink); font: 500 30px/1 var(--font-editorial); letter-spacing: .04em; }
+
+/* Artifact: object plate */
+.plate { display: flex; flex: none; align-items: center; justify-content: center; padding: 14px; background: var(--family-tint-green); }
+.object { width: 132px; height: 132px; overflow: hidden; border-radius: var(--radius-control); }
+
+/* Source: provenance and scan */
+.sourceSplit { display: flex; align-items: flex-start; gap: 14px; padding: 16px 16px 14px; }
+.sourceSplit .body { gap: 4px; }
+.scan { position: relative; width: 84px; height: 108px; flex: none; overflow: hidden; border: 1px solid var(--rule-strong); border-radius: var(--radius); }
+.pages { position: absolute; bottom: 6px; left: 50%; padding: 2px 6px; border-radius: var(--radius-pill); background: var(--ink); color: var(--over-image); font: 600 11px/1.4 var(--font-ui); letter-spacing: .04em; transform: translateX(-50%); white-space: nowrap; }
+.dot { color: var(--ink-faint); }
+
+/* Event: date spine */
+.dated { display: flex; flex: 1; align-items: stretch; }
+.dated .body { flex: 1; }
+.spine { width: 6px; flex: none; background: var(--family-tint-warm); }
+.date { margin: 0; color: var(--ink-quiet); font: 600 13px/1.15 var(--font-ui); letter-spacing: -0.01em; }
+.where { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding-top: 6px; color: var(--ink-quiet); font: 400 11px/1.45 var(--font-ui); }
+
+/* Thread: pressure, open question, progress */
+.pressure { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font: 600 11px/1.4 var(--font-ui); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+.ticks { display: inline-flex; gap: 2px; }
+.ticks i { width: 3px; height: 10px; border-radius: 1px; background: var(--rule-strong); }
+.ticks i[data-on] { background: var(--ink); }
+.question { display: flex; flex-direction: column; gap: 4px; padding: 6px 0 0 12px; border-left: 2px solid var(--rule-strong); }
+.question span { color: var(--ink-faint); font: 600 11px/1.4 var(--font-ui); letter-spacing: .08em; text-transform: uppercase; }
+.question p { margin: 0; color: var(--ink); font: var(--type-card-body); }
+.progress { display: inline-flex; align-items: center; gap: 6px; }
+.beads { display: inline-flex; gap: 3px; }
+.beads i { width: 6px; height: 6px; box-sizing: border-box; border: 1px solid var(--ink); border-radius: 50%; }
+.beads i[data-filled] { background: var(--ink); }
+
+/* Fragment: typography-led */
+.fragment { margin: 0; color: var(--ink); font: var(--type-fragment); font-size: max(25px, var(--title-floor, 0px)); letter-spacing: -0.005em; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fragment[data-compact] { font-size: max(19px, var(--title-floor, 0px)); }
+.lead:empty { display: none; }
+.context { margin: 0; color: var(--ink-quiet); font: 400 11px/1.45 var(--font-ui); }
+
+/* Footer: relationships, members, holder, confidence, progress */
+.footer { display: flex; min-width: 0; align-items: center; gap: 8px; margin-top: auto; padding: 10px 16px 12px; border-top: 1px solid var(--rule); color: var(--ink-quiet); font: 400 11px/1.45 var(--font-ui); white-space: nowrap; }
+.footer > span:not(.spacer):not(.faces) { overflow: hidden; text-overflow: ellipsis; }
+.faces { display: inline-flex; }
+.face { display: grid; width: 26px; height: 26px; box-sizing: border-box; margin-right: -4px; place-items: center; overflow: hidden; border: 1.5px solid var(--card); border-radius: var(--radius-pill); background: var(--family-tint-cool); color: var(--ink); font: 600 11px/1 var(--font-ui); letter-spacing: .04em; object-fit: cover; }
+.face:last-child { margin-right: 0; }

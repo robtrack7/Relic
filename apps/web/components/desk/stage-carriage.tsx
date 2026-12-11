@@ -1,0 +1,392 @@
+"use client";
+
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
+
+import { CarriageHeader, CarriageShell } from "@/components/carriage/carriage";
+import { Button } from "@/components/ui/control";
+import { Glyph, type GlyphName } from "@/components/ui/glyph";
+import type { WorkspaceCarriageRenderProps } from "@/components/workspace/workspace-shell";
+import { DiceError, roll } from "@/lib/mechanics/dice";
+import type { Beat, Capture, ObjectRef, Participant, ParticipantId, Prep, Scene, Session } from "@/lib/world/model";
+import { contextObjects, undoRemaining } from "@/lib/world/session";
+
+import type { PrepControls, PrepLens } from "./prepare-carriage";
+import { StageFocus } from "./stage-focus";
+import { usePrep, type PrepStore } from "./use-prep";
+import styles from "./stage.module.css";
+
+/**
+ * The Stage carriage (STG-002, Figma 370:535): the compact live-play surface
+ * at the left of the same Desk. Session clock and LIVE, where the table is in
+ * the plan, the encounter, what is in this scene, what was captured, and the
+ * persistent live actions.
+ *
+ * Stage changes attention, never identity: every face here is a reference to
+ * the same World Object the Canvas shows, and nothing here writes truth.
+ */
+export function StageCarriage({
+  initial,
+  controls,
+  onReveal,
+  onOpen,
+  onBuilder,
+  onLens,
+  onEnded,
+  onCollapse,
+  carriage
+}: {
+  initial: Prep;
+  controls: RefObject<PrepControls | null>;
+  /** Locate an object on the Canvas (bringing it there if it is not). */
+  onReveal: (ref: ObjectRef) => void;
+  /** Deep activation: open the object in Focus; a participant opens on its mechanics (STG-013). */
+  onOpen: (ref: ObjectRef, page?: "overview" | "mechanics") => void;
+  onBuilder: (ref: ObjectRef) => void;
+  onLens?: (lens: PrepLens) => void;
+  /** The undo window has passed: Settlement takes it from here. */
+  onEnded: (session: Session) => void;
+  onCollapse: () => void;
+  carriage?: WorkspaceCarriageRenderProps;
+}) {
+  const prep = usePrep(initial);
+  useImperativeHandle(controls, () => ({ absorb: prep.absorb }), [prep.absorb]);
+  const now = useNow();
+  const { session, stage } = prep;
+  const scene = prep.scenes.find(item => item.id === stage.sceneId) ?? null;
+  const sceneRefs = useMemo(() => refsOf(scene, prep.beats), [scene, prep.beats]);
+
+  // Stage foregrounds the scene, the encounter and what was prepared (STG-003).
+  const lensIds = useMemo(() => {
+    const ids = new Set<string>([...sceneRefs, ...contextObjects(prep.prep)].map(ref => ref.objectId as string));
+    for (const participant of stage.encounter?.participants ?? []) if (participant.subject.kind === "object") ids.add(participant.subject.object.objectId);
+    return ids;
+  }, [sceneRefs, prep.prep, stage.encounter]);
+  const lensKey = [...lensIds].join("|");
+  useEffect(() => {
+    onLens?.({ objectIds: lensIds, count: lensIds.size, sessionNumber: session.number });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lensKey, session.number, onLens]);
+
+  // Focus, centred in Stage (STG-013): one participant's Encounter Reference.
+  const [focusId, setFocusId] = useState<ParticipantId | null>(null);
+  const focused = stage.encounter?.participants.find(item => item.id === focusId) ?? null;
+  const slot = useSlot("stage-focus-slot");
+
+  const ended = session.state === "played";
+  const elapsed = session.startedAt ? (ended && session.endedAt ? Date.parse(session.endedAt) : now) - Date.parse(session.startedAt) : 0;
+
+  return (
+    <CarriageShell {...carriage} side="left" id="carriage-stage" variant="stage" ariaLabel="Stage"
+      header={<CarriageHeader side="left" title="Stage" variant="stage" icon={<Glyph name="stage" size={18} />}
+        eyebrow={`Session ${session.number} · ${clock(elapsed)}`}
+        actions={ended ? <span className={styles.endedPill}>Ended</span> : <span className={styles.livePill}><i aria-hidden="true" />Live</span>}
+        onCollapse={onCollapse} />}
+      footer={<LiveActions prep={prep} now={now} onEnded={onEnded} />}
+    >
+      <div className={styles.body}>
+        {prep.problem ? <p className={styles.problem} role="alert">{prep.problem} <button type="button" onClick={prep.dismissProblem}>Dismiss</button></p> : null}
+        <Now prep={prep} scene={scene} />
+        <EncounterSection prep={prep} sceneRefs={sceneRefs} onReveal={onReveal} onFocus={setFocusId} />
+        {sceneRefs.length ? <section className={styles.section} aria-label="In this scene">
+          <Head title="In this scene" meta="rail" />
+          <ul className={styles.rail}>
+            {sceneRefs.map(ref => <li key={ref.objectId}>
+              <button type="button" className={styles.bubble} aria-label={ref.label} title={`${ref.label} · double-click to open`} data-initials={ref.image ? undefined : initials(ref.label)}
+                onClick={() => onReveal(ref)} onDoubleClick={() => onOpen(ref)}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {ref.image ? <img src={ref.image} alt="" draggable={false} /> : null}
+              </button>
+            </li>)}
+          </ul>
+        </section> : null}
+        <Captured captures={stage.captures} now={now} onReveal={onReveal} />
+      </div>
+      {focused && slot ? createPortal(<StageFocus worldId={session.worldId} participant={focused}
+        returnTo={scene?.title ?? "Desk"} asOf={session.number > 1 ? `Now · after Session ${session.number - 1}` : "Now"}
+        onClose={() => setFocusId(null)}
+        onFullFocus={ref => { setFocusId(null); onOpen(ref, "mechanics"); }}
+        onBuilder={ref => { setFocusId(null); onBuilder(ref); }}
+        onRoll={expression => { try { void prep.capture("roll", roll(expression).text); } catch { /* not a roll */ } }}
+        onHp={value => prep.setHp(focused.id, value)} />, slot) : null}
+    </CarriageShell>
+  );
+}
+
+function Head({ title, meta, children }: { title: string; meta?: string; children?: React.ReactNode }) {
+  return <div className={styles.head}><h3>{title}</h3>{meta ? <span className={styles.meta}>{meta}</span> : null}<span className={styles.fill} />{children}</div>;
+}
+
+/** What a scene is about: its place and every object its beats name, once each. */
+function refsOf(scene: Scene | null, beats: readonly Beat[]): ObjectRef[] {
+  if (!scene) return [];
+  const seen = new Map<string, ObjectRef>();
+  if (scene.place) seen.set(scene.place.objectId, scene.place);
+  for (const beat of beats) if (beat.sceneId === scene.id) for (const ref of beat.refs) if (!seen.has(ref.objectId)) seen.set(ref.objectId, ref);
+  return [...seen.values()];
+}
+
+// Now (STG-004) --------------------------------------------------------------
+
+function Now({ prep, scene }: { prep: PrepStore; scene: Scene | null }) {
+  const [choosing, setChoosing] = useState(false);
+  const beats = scene ? prep.beats.filter(beat => beat.sceneId === scene.id) : [];
+  const at = beats.findIndex(beat => beat.id === prep.stage.beatId);
+  const index = scene ? prep.scenes.indexOf(scene) : -1;
+  const choose = (next: Scene) => {
+    setChoosing(false);
+    prep.setPosition(next.id, prep.beats.find(beat => beat.sceneId === next.id)?.id ?? null);
+  };
+  return <section className={styles.section} aria-label="Now">
+    <Head title="Now" meta={scene ? `scene ${index + 1} of ${prep.scenes.length}` : prep.scenes.length ? `${prep.scenes.length} ${prep.scenes.length === 1 ? "scene" : "scenes"}` : undefined} />
+    {prep.scenes.length === 0 ? <p className={styles.empty}>No scenes prepared. Play on; capture what happens.</p> : <>
+      <button type="button" className={styles.sceneTitle} aria-expanded={choosing} aria-label={scene ? `${scene.title}: change scene` : "Choose the current scene"} onClick={() => setChoosing(was => !was)}>
+        {scene ? scene.title : "Choose a scene"}
+      </button>
+      {choosing ? <ul className={styles.sceneChoices} aria-label="Scenes">
+        {prep.scenes.map(item => <li key={item.id}><button type="button" aria-current={item.id === scene?.id || undefined} onClick={() => choose(item)}>{item.title}</button></li>)}
+      </ul> : null}
+      {beats.length ? <div className={styles.progress}>
+        <span className={styles.segments}>
+          {beats.map((beat, position) => <button key={beat.id} type="button" className={styles.segment} data-on={position <= at || undefined}
+            aria-label={`Beat ${position + 1}: ${beat.body}`} aria-current={position === at ? "step" : undefined} onClick={() => prep.setPosition(scene!.id, beat.id)} />)}
+        </span>
+        <span className={styles.beatLine}>{at >= 0 ? `Beat ${at + 1} · ${beats[at]!.body}` : `${beats.length} ${beats.length === 1 ? "beat" : "beats"} prepared`}</span>
+      </div> : null}
+    </>}
+  </section>;
+}
+
+// Encounter (STG-009, STG-012, STG-013) --------------------------------------
+
+function EncounterSection({ prep, sceneRefs, onReveal, onFocus }: { prep: PrepStore; sceneRefs: readonly ObjectRef[]; onReveal: (ref: ObjectRef) => void; onFocus: (participant: ParticipantId) => void }) {
+  const encounter = prep.stage.encounter;
+  if (!encounter) {
+    const people = sceneRefs.filter(ref => ref.kind === "character");
+    return people.length ? <section className={styles.section} aria-label="Encounter">
+      <Head title="Encounter" meta="none running" />
+      <Button variant="secondary" className={styles.quietButton} onClick={() => prep.startEncounter(people)}>Start with this scene’s {people.length === 1 ? "character" : `${people.length} characters`}</Button>
+    </section> : null;
+  }
+  const tracking = encounter.tracking === "essentials";
+  return <section className={styles.section} aria-label="Encounter">
+    <Head title="Encounter" meta={`round ${encounter.round} · ranked`}>
+      <button type="button" className={styles.textAction} onClick={prep.endEncounter}>End</button>
+    </Head>
+    <ol className={styles.order}>
+      {encounter.participants.map(participant => <ParticipantRow key={participant.id} participant={participant} acting={participant.id === encounter.current}
+        tracking={tracking} prep={prep} onReveal={onReveal} onFocus={onFocus} />)}
+    </ol>
+    <div className={styles.flowActions}>
+      <Button variant="secondary" className={styles.nextTurn} onClick={prep.nextTurn}><Glyph name="chevron-right" size={16} />Next turn</Button>
+      <button type="button" className={styles.textAction} aria-pressed={!tracking} onClick={() => prep.setTracking(tracking ? "flow" : "essentials")}>
+        {tracking ? "Flow only" : "Track hit points"}
+      </button>
+    </div>
+  </section>;
+}
+
+function ParticipantRow({ participant, acting, tracking, prep, onReveal, onFocus }: {
+  participant: Participant; acting: boolean; tracking: boolean; prep: PrepStore; onReveal: (ref: ObjectRef) => void; onFocus: (participant: ParticipantId) => void;
+}) {
+  const [editing, setEditing] = useState<"initiative" | "hp" | null>(null);
+  const subject = participant.subject;
+  const ref = subject.kind === "object" ? subject.object : subject.instance.template;
+  const name = subject.kind === "object" ? subject.object.label : `${subject.instance.name} · instance`;
+  const image = subject.kind === "object" ? subject.object.image : subject.instance.template?.image;
+  const hp = tracking ? participant.hp : null;
+  return <li className={styles.participant} data-acting={acting || undefined} aria-current={acting ? "step" : undefined}>
+    {editing === "initiative" ? <NumberInput label={`Initiative for ${name}`} initial={participant.initiative} onDone={value => { setEditing(null); if (value !== undefined) prep.setInitiative(participant.id, value); }} />
+      : <button type="button" className={styles.initiative} aria-label={`Initiative ${participant.initiative ?? "not rolled"} for ${name}: edit`} onClick={() => setEditing("initiative")}>{participant.initiative ?? "–"}</button>}
+    <button type="button" className={styles.who} title={ref ? "Click to locate · double-click to open its reference" : "Double-click to open its reference"}
+      onClick={() => ref && onReveal(ref)} onDoubleClick={() => onFocus(participant.id)}
+      onKeyDown={event => { if (event.key === "Enter" && event.shiftKey) { event.preventDefault(); onFocus(participant.id); } }}>
+      <span className={styles.avatar} data-initials={image ? undefined : initials(name)} aria-hidden="true">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {image ? <img src={image} alt="" draggable={false} /> : null}
+      </span>
+      <span className={styles.name}>
+        <span>{name}</span>
+        {hp ? <span className={styles.hpBar} role="img" aria-label={`${hp.current} of ${hp.max} hit points`}><i style={{ width: `${(hp.current / hp.max) * 100}%` }} /></span> : null}
+      </span>
+    </button>
+    {acting ? <span className={styles.acting}>Acting</span>
+      : hp ? editing === "hp"
+        ? <NumberInput label={`Hit points for ${name}`} initial={hp.current} onDone={value => { setEditing(null); if (typeof value === "number") prep.setHp(participant.id, value); }} />
+        : <button type="button" className={styles.hp} aria-label={`${hp.current} / ${hp.max} hit points, ${name}: edit`} onClick={() => setEditing("hp")}>{hp.current} / {hp.max}</button>
+      : null}
+  </li>;
+}
+
+function NumberInput({ label, initial, onDone }: { label: string; initial: number | null; onDone: (value: number | null | undefined) => void }) {
+  const [value, setValue] = useState(initial === null ? "" : String(initial));
+  const done = useRef(false);
+  const finish = (commit: boolean) => {
+    if (done.current) return;
+    done.current = true;
+    if (!commit) return onDone(undefined);
+    const trimmed = value.trim();
+    onDone(trimmed === "" ? null : Number.isFinite(Number(trimmed)) ? Math.round(Number(trimmed)) : undefined);
+  };
+  return <input className={styles.number} aria-label={label} inputMode="numeric" autoFocus value={value}
+    onChange={event => setValue(event.target.value)} onBlur={() => finish(true)}
+    onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); finish(true); } else if (event.key === "Escape") { event.preventDefault(); finish(false); } }} />;
+}
+
+// Captured (STG-006) ---------------------------------------------------------
+
+const CAPTURE_GLYPH: Record<Capture["kind"], GlyphName> = { fragment: "fragment", mark: "pin", roll: "stack" };
+
+function Captured({ captures, now, onReveal }: { captures: readonly Capture[]; now: number; onReveal: (ref: ObjectRef) => void }) {
+  return <section className={styles.section} aria-label="Captured">
+    <Head title="Captured" meta={String(captures.length)} />
+    {captures.length === 0 ? <p className={styles.empty}>Capture what happens as it happens; sort it out after the session.</p>
+      : <ul className={styles.captures}>{captures.map(item => {
+        const text = item.kind === "mark" ? `Marked: ${item.body}` : item.body;
+        const content = <><Glyph name={CAPTURE_GLYPH[item.kind]} size={16} /><span className={styles.captureText}>{text}</span><span className={styles.meta}>{ago(now - Date.parse(item.capturedAt))}</span></>;
+        return <li key={item.id}>{item.object
+          ? <button type="button" className={styles.capture} onClick={() => onReveal(item.object!)}>{content}</button>
+          : <div className={styles.capture}>{content}</div>}</li>;
+      })}</ul>}
+  </section>;
+}
+
+// Live actions: Capture, Mark, Roll, Rec, End (STG-002) -------------------------
+
+type Panel = "capture" | "mark" | "roll" | "consent" | "end" | null;
+
+function LiveActions({ prep, now, onEnded }: { prep: PrepStore; now: number; onEnded: (session: Session) => void }) {
+  const [panel, setPanel] = useState<Panel>(null);
+  const [rolled, setRolled] = useState<string | null>(null);
+  const [rollError, setRollError] = useState<string | null>(null);
+  const { session, stage } = prep;
+  const recording = stage.recording;
+  const ended = session.state === "played";
+  const remaining = undoRemaining(session, now);
+  const announced = useRef(false);
+
+  // When the undo window closes, Settlement takes the Session from here.
+  useEffect(() => {
+    if (ended && session.endedAt && remaining === 0 && !announced.current) {
+      announced.current = true;
+      onEnded(session);
+    }
+  }, [ended, remaining, session, onEnded]);
+
+  if (ended) return <footer className={styles.undoBar} role="status">
+    <span>Session ended · Settlement starts in {clock(remaining)}</span>
+    <Button variant="secondary" onClick={() => void prep.move("undo_end")}>Undo</Button>
+  </footer>;
+
+  const toggle = (next: Panel) => { setRolled(null); setRollError(null); setPanel(was => (was === next ? null : next)); };
+  const record = () => {
+    if (recording) prep.stopRecording();
+    else if (!stage.consentAt) toggle("consent");
+    else void prep.startRecording(false);
+  };
+
+  return <footer className={styles.live}>
+    {panel === "capture" ? <LinePanel label="Capture" placeholder="What happened?" onDone={value => { setPanel(null); if (value) void prep.capture("fragment", value); }} /> : null}
+    {panel === "mark" ? <LinePanel label="Mark this moment" placeholder="What to remember (optional)" allowEmpty onDone={value => { setPanel(null); if (value !== null) void prep.capture("mark", value || "a moment"); }} /> : null}
+    {panel === "roll" ? <div className={styles.panel}>
+      <LinePanel label="Roll" placeholder="d20 + 7, 4d6kh3, 8d10 >= 7" keepOpen onDone={value => {
+        if (!value) { setPanel(null); return; }
+        try {
+          const result = roll(value);
+          setRolled(result.text);
+          setRollError(null);
+          void prep.capture("roll", result.text);
+        } catch (error) {
+          setRollError(error instanceof DiceError ? error.message : "That is not a roll.");
+        }
+      }} />
+      {rolled ? <p className={styles.rolled} role="status">{rolled}</p> : null}
+      {rollError ? <p className={styles.rollError} role="alert">{rollError}</p> : null}
+    </div> : null}
+    {panel === "consent" ? <div className={styles.panel} role="dialog" aria-label="Recording consent">
+      <p>Recording keeps this session’s audio for Settlement. Does everyone at the table agree to be recorded?</p>
+      <div className={styles.panelActions}>
+        <Button variant="primary" onClick={() => { setPanel(null); void prep.startRecording(true); }}>Everyone agrees · Record</Button>
+        <Button variant="secondary" onClick={() => setPanel(null)}>Not now</Button>
+      </div>
+    </div> : null}
+    {panel === "end" ? <div className={styles.panel} role="dialog" aria-label="End the session">
+      <p>End Session {session.number}?{recording ? " Recording stops." : ""} You can undo for a minute before Settlement begins.</p>
+      <div className={styles.panelActions}>
+        <Button variant="primary" onClick={() => { setPanel(null); void prep.move("end"); }}>End session</Button>
+        <Button variant="secondary" onClick={() => setPanel(null)}>Keep playing</Button>
+      </div>
+    </div> : null}
+    <div className={styles.actions} role="group" aria-label="Live actions">
+      <Action glyph="fragment" label="Capture" pressed={panel === "capture"} onClick={() => toggle("capture")} />
+      <Action glyph="pin" label="Mark" pressed={panel === "mark"} disabled={!recording} title={recording ? undefined : "Mark needs a recording"} onClick={() => toggle("mark")} />
+      <Action glyph="stack" label="Roll" pressed={panel === "roll"} onClick={() => toggle("roll")} />
+      <button type="button" className={styles.action} data-recording={recording ? true : undefined} aria-pressed={Boolean(recording)}
+        aria-label={recording ? `Rec ${clock(now - Date.parse(recording.startedAt))}: stop recording` : "Rec: start recording"} onClick={record}>
+        <span className={styles.recDot} aria-hidden="true" />
+        <span>{recording ? `Rec ${clock(now - Date.parse(recording.startedAt))}` : "Rec"}</span>
+      </button>
+      <Action glyph="sessions" label="End" pressed={panel === "end"} onClick={() => toggle("end")} />
+    </div>
+  </footer>;
+}
+
+function Action({ glyph, label, pressed, disabled, title, onClick }: { glyph: GlyphName; label: string; pressed: boolean; disabled?: boolean; title?: string; onClick: () => void }) {
+  return <button type="button" className={styles.action} aria-pressed={pressed} disabled={disabled} title={title} onClick={onClick}>
+    <Glyph name={glyph} size={18} /><span>{label}</span>
+  </button>;
+}
+
+function LinePanel({ label, placeholder, allowEmpty = false, keepOpen = false, onDone }: {
+  label: string; placeholder: string; allowEmpty?: boolean; keepOpen?: boolean; onDone: (value: string | null) => void;
+}) {
+  const [value, setValue] = useState("");
+  return <form className={styles.linePanel} onSubmit={event => {
+    event.preventDefault();
+    const trimmed = value.trim();
+    if (!trimmed && !allowEmpty) return onDone(null);
+    onDone(trimmed);
+    if (keepOpen) setValue("");
+  }}>
+    <input className={styles.input} aria-label={label} placeholder={placeholder} value={value} autoFocus maxLength={500}
+      onChange={event => setValue(event.target.value)} onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); onDone(null); } }} />
+  </form>;
+}
+
+/** A mounted element to portal into, found once it exists. */
+function useSlot(id: string): HTMLElement | null {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => { setSlot(document.getElementById(id)); }, [id]);
+  return slot;
+}
+
+// Time -----------------------------------------------------------------------
+
+/** The current time, ticking once a second while the carriage is mounted. */
+function useNow(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return now;
+}
+
+/** 1:42:08, or 0:42 under an hour. */
+export function clock(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = String(total % 60).padStart(2, "0");
+  return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}` : `${minutes}:${seconds}`;
+}
+
+/** "now", "3m", "2h". */
+export function ago(ms: number): string {
+  const minutes = Math.floor(Math.max(0, ms) / 60_000);
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes}m`;
+  return `${Math.floor(minutes / 60)}h`;
+}
+
+const initials = (label: string) => label.split(/\s+/).filter(word => /^[\p{L}]/u.test(word)).slice(0, 2).map(word => word[0]!.toUpperCase()).join("");

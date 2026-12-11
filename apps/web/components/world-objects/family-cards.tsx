@@ -55,20 +55,11 @@ export function EventCard({ card, claims, expanded = false }: ObjectCardContentP
   </div>;
 }
 
-export function FactionSmallCard(props: ObjectCardContentProps) {
-  return <div className={styles.familyHost} data-recognition="small"><FactionCard {...props}/></div>;
-}
 export function FactionExpandedCard(props: ObjectCardContentProps) {
   return <div className={styles.familyHost} data-recognition="expanded"><FactionCard {...props} expanded/><div className={styles.expandedBody}><Essentials card={props.card} claims={props.claims} keys={["leader", "status", "seat"]}/></div><References {...props}/></div>;
 }
-export function ArtifactSmallCard(props: ObjectCardContentProps) {
-  return <div className={styles.familyHost} data-recognition="small"><ArtifactCard {...props}/></div>;
-}
 export function ArtifactExpandedCard(props: ObjectCardContentProps) {
   return <div className={styles.familyHost} data-recognition="expanded"><ArtifactCard {...props} expanded/><div className={styles.expandedBody}><Essentials card={props.card} claims={props.claims} keys={["location", "origin", "attunement"]}/></div><References {...props}/></div>;
-}
-export function EventSmallCard(props: ObjectCardContentProps) {
-  return <div className={styles.familyHost} data-recognition="small"><EventCard {...props}/></div>;
 }
 export function EventExpandedCard(props: ObjectCardContentProps) {
   return <div className={styles.familyHost} data-recognition="expanded"><EventCard {...props} expanded/><div className={styles.expandedBody}><Essentials card={props.card} claims={props.claims} keys={["location", "participants", "consequence"]}/></div><References {...props}/></div>;

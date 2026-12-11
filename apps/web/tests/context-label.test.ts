@@ -6,7 +6,7 @@ import { asCompositionId, asSessionId } from "@/lib/world/model";
 const desk = { compositionId: asCompositionId("desk"), kind: "desk" as const, name: "Desk", cardCount: 3 };
 const board = { compositionId: asCompositionId("board"), kind: "board" as const, name: "Ironshore research", cardCount: 4 };
 const prep = { compositionId: asCompositionId("prep"), kind: "prep" as const, name: "Session 12", cardCount: 2 };
-const session = (state: "planned" | "in_play" | "played") => [{ sessionId: asSessionId("s12"), compositionId: prep.compositionId, title: "Session 12", state, beatCount: 4 }];
+const session = (state: "planned" | "ready" | "in_play" | "played") => [{ sessionId: asSessionId("s12"), compositionId: prep.compositionId, number: 12, title: "The Bell at Low Tide", state, beatCount: 4 }];
 
 describe("context label and rail Current (D28, D29)", () => {
   it("names the Desk, a Board and the Library", () => {
@@ -17,6 +17,7 @@ describe("context label and rail Current (D28, D29)", () => {
 
   it("names a session by its phase", () => {
     expect(contextLabel(surfaceOf({ composition: prep, sessions: session("planned"), libraryOpen: false }))).toBe("Session 12 · Prepare");
+    expect(contextLabel(surfaceOf({ composition: prep, sessions: session("ready"), libraryOpen: false }))).toBe("Session 12 · Prepare");
     expect(contextLabel(surfaceOf({ composition: prep, sessions: session("in_play"), libraryOpen: false }))).toBe("Session 12 · Stage");
     expect(contextLabel(surfaceOf({ composition: prep, sessions: session("played"), libraryOpen: false }))).toBe("Session 12 · Settlement");
   });

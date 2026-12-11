@@ -29,3 +29,7 @@ After assisted settlement, offer `Prepare Session 1`. This opens [[PREP-001 — 
 ## Blank/manual
 
 The same action from a manually built/empty Saga creates a sparse planned Session and opens Prepare with **no required AI generation**.
+
+## Implementation note (2026-11-21)
+
+- Prepare Session 1 creates a sparse Session and opens `/session/[id]` with no AI generation.

@@ -2,13 +2,12 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, expect, it } from "vitest";
 import { asCardId, asClaimId, asCompositionId, asRelationshipId, asWorldId, asWorldObjectId, emptyLayoutAt } from "@/lib/world/model";
-import { closeDb, db } from "@/lib/world/db";
-import { PostgresDeskRepository } from "@/lib/world/postgres-store";
-import { must } from "./support";
+import { closeDb } from "@/lib/world/db";
+import { must, testRepository } from "./support";
 afterAll(closeDb);
 
 it("commits Canvas relationship and visibility atomically; visibility stays Board-local and survives paper changes", async () => {
-  const repo = PostgresDeskRepository.open(db());
+  const repo = testRepository();
   const worldId = asWorldId(randomUUID());
   const desk = await repo.openDesk(worldId);
   const capture = async (body: string, x: number) => must(await repo.captureCard({ compositionId: desk.compositionId, cardId: asCardId(randomUUID()), objectId: asWorldObjectId(randomUUID()), body, layout: emptyLayoutAt(x, 0), author: "gm" }), "capture");
@@ -39,7 +38,7 @@ it("commits Canvas relationship and visibility atomically; visibility stays Boar
 });
 
 it("refuses a stale or absent Canvas endpoint before creating any semantic assertion", async () => {
-  const repo = PostgresDeskRepository.open(db());
+  const repo = testRepository();
   const worldId = asWorldId(randomUUID());
   const desk = await repo.openDesk(worldId);
   const capture = async (body: string) => must(await repo.captureCard({ compositionId: desk.compositionId, cardId: asCardId(randomUUID()), objectId: asWorldObjectId(randomUUID()), body, layout: emptyLayoutAt(0, 0), author: "gm" }), "capture");

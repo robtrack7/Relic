@@ -12,7 +12,6 @@
   padding: 76px 20px 20px calc(var(--workspace-left-inset, 0px) + 80px);
 }
 
-.glyph { display: inline-block; flex: none; background: currentColor; mask-repeat: no-repeat; mask-position: center; mask-size: contain; -webkit-mask-repeat: no-repeat; -webkit-mask-position: center; -webkit-mask-size: contain; }
 .meta { margin: 0; color: var(--ink-quiet); font: 400 11px/1.45 var(--font-ui); }
 .meta strong { color: var(--ink); font-weight: 600; }
 

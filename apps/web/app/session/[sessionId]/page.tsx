@@ -1,0 +1,32 @@
+import { notFound, redirect } from "next/navigation";
+
+import { DeskSurface } from "@/components/desk/desk-surface";
+import { undoRemaining } from "@/lib/world/session";
+import { currentWorld, deskRepository } from "@/lib/world/store";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * A Session's own address. Preparing it happens on the Desk (PREP-001/003):
+ * the same Canvas, with the Prepare carriage beside it and the Prep lens over
+ * it. There is no Session Board; the Session holds references, not a copy.
+ *
+ * In play it is on Stage, the same Desk with the Stage carriage. A played
+ * Session has moved on to Settlement once the undo window has closed.
+ */
+export default async function SessionPage({ params }: { params: Promise<{ sessionId: string }> }) {
+  const { sessionId } = await params;
+  const repository = deskRepository();
+  const world = await currentWorld();
+  const workspace = await repository.openWorld(world);
+
+  // A session of another world (a link from before the world was switched) is not found here.
+  const summary = workspace.sessions.find(session => session.sessionId === sessionId);
+  if (!summary) notFound();
+  const [desk, prep] = await Promise.all([repository.openDesk(world), repository.openPrep(summary.compositionId)]);
+  if (!prep) notFound();
+  // Just ended, Stage stays up for the undo window (STG-015); after it, Settlement.
+  if (prep.session.state === "played" && undoRemaining(prep.session, Date.now()) === 0) redirect(`/settlement?session=${summary.sessionId}`);
+
+  return <DeskSurface key={`session-${summary.sessionId}`} workspace={workspace} initial={desk} prep={prep} />;
+}

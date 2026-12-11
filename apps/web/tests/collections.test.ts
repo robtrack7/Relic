@@ -4,15 +4,14 @@ import { afterAll, describe, expect, it } from "vitest";
 import { applyCollectionCommand, collectionBounds, EMPTY_SPATIAL, projectCollections } from "@/lib/desk/collections";
 import { asCardId, asCompositionId, asWorldId, asWorldObjectId, emptyLayoutAt, type SpatialState } from "@/lib/world/model";
 import { OBJECT_DESK } from "@/components/world-objects/object-fixtures";
-import { PostgresDeskRepository } from "@/lib/world/postgres-store";
-import { closeDb, db } from "@/lib/world/db";
-import { must } from "./support";
+import { closeDb } from "@/lib/world/db";
+import { must, testRepository } from "./support";
 
 afterAll(closeDb);
 
 describe("spatial collections", () => {
   it("moves a stack anchor deliberately and restores geometry, tint and grouping atomically", async () => {
-    const repo = PostgresDeskRepository.open(db());
+    const repo = testRepository();
     const desk = await repo.openDesk(asWorldId(randomUUID()));
     const cards = await Promise.all([0, 1].map(async index => must(await repo.captureCard({ compositionId: desk.compositionId, cardId: asCardId(randomUUID()), objectId: asWorldObjectId(randomUUID()), body: `Desk integrity ${index}`, layout: emptyLayoutAt(index * 400, 0), author: 'gm' }), 'capture')));
     const original = must(await repo.changeCollection({ compositionId: desk.compositionId, observedVersion: 1, command: { kind: 'create', id: randomUUID(), title: 'Letters', cardIds: cards.map(card => card.cardId), collapsed: true } }), 'collect');
@@ -94,7 +93,7 @@ describe("spatial collections", () => {
   });
 
   it("persists collection membership and disclosure across reload, rejects stale writes and foreign placements", async () => {
-    const repo = PostgresDeskRepository.open(db());
+    const repo = testRepository();
     const world = asWorldId(randomUUID());
     const desk = await repo.openDesk(world);
     const cards = await Promise.all(["Mara Veyra", "Watcher's Spire"].map((body, index) => repo.captureCard({ compositionId: desk.compositionId, cardId: asCardId(randomUUID()), objectId: asWorldObjectId(randomUUID()), body, layout: emptyLayoutAt(index * 400, 0), author: "gm" }).then(result => must(result, "capture"))));
@@ -112,7 +111,7 @@ describe("spatial collections", () => {
   });
 
   it("persists the current gathering point after taking a member out, moving its group and reinserting it", async () => {
-    const repo = PostgresDeskRepository.open(db());
+    const repo = testRepository();
     const desk = await repo.openDesk(asWorldId(randomUUID()));
     const cards = await Promise.all([0, 1, 2].map(async index => must(await repo.captureCard({ compositionId: desk.compositionId, cardId: asCardId(randomUUID()), objectId: asWorldObjectId(randomUUID()), body: `Regrouped card ${index}`, layout: emptyLayoutAt(index * 400, 0), author: "gm" }), "capture")));
     const id = randomUUID();
@@ -132,7 +131,7 @@ describe("spatial collections", () => {
   });
 
   it("commits membership and coordinates together and prunes removed members atomically", async () => {
-    const repo = PostgresDeskRepository.open(db());
+    const repo = testRepository();
     const desk = await repo.openDesk(asWorldId(randomUUID()));
     const card = must(await repo.captureCard({ compositionId: desk.compositionId, cardId: asCardId(randomUUID()), objectId: asWorldObjectId(randomUUID()), body: "A letter from the coast", layout: emptyLayoutAt(0, 0), author: "gm" }), "capture");
     const id = randomUUID();

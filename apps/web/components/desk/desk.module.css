@@ -381,6 +381,11 @@
   box-shadow: var(--lift-raised);
 }
 
+.emptyActions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.emptyDesk button[data-primary] { border-color: var(--workflow-accent); background: var(--workflow-accent); color: var(--on-workflow); }
+.emptyDesk button[data-primary]:hover { border-color: var(--workflow-ink); background: var(--workflow-ink); }
+.emptyDesk button:disabled { cursor: progress; opacity: .7; }
+
 .emptyDesk small {
   display: block;
   margin-top: 20px;
@@ -3012,3 +3017,31 @@
 :global([data-builder]) .workspaceStatus .tally, :global([data-builder]) .workspaceStatus .sendToButton { visibility: hidden; }
 :global([data-builder]) .workspaceStatus:has(.problem) { z-index: 43; }
 @media (prefers-reduced-motion: reduce) { .surfaceProjection { transition: none; } }
+
+/* Prep lens (Figma 64:361): tonight's context in front, the rest softened.
+   Centred over the Canvas between the carriages, just under the top bar. */
+.prepLens {
+  position: absolute; z-index: 30; top: calc(var(--workspace-content-top, 76px) + 2px);
+  left: calc((var(--workspace-left-inset, 0px) + 100% - var(--workspace-right-inset, 0px)) / 2);
+  display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 10px;
+  border: 1px solid var(--rule); border-radius: var(--radius-pill); background: var(--chrome-surface);
+  box-shadow: var(--chrome-lift, var(--lift-raised)); color: var(--ink); transform: translateX(-50%); white-space: nowrap;
+}
+.prepLens > span:first-child { color: var(--workflow-ink); }
+.prepLensLabel { font: 500 13px/1.4 var(--font-ui); letter-spacing: -0.01em; }
+.prepLensMeta { color: var(--ink-faint); font: 400 11px/1.45 var(--font-ui); }
+.prepLens button {
+  display: grid; width: 24px; height: 24px; margin: -4px -6px -4px 0; place-items: center; padding: 0; border: 0;
+  border-radius: var(--radius-pill); background: none; color: var(--ink); cursor: pointer;
+}
+.prepLens button:hover { background: var(--state-hover, rgb(28 24 21 / 8%)); }
+.prepLens button:focus-visible { outline: 2px solid var(--workflow-accent); outline-offset: 1px; }
+
+/* Focus, centred in Stage (Figma 65:742): over the Canvas between the
+   carriages, below the top bar. Empty space passes clicks to the Canvas. */
+.stageFocusSlot {
+  position: absolute; z-index: 40; top: calc(var(--workspace-content-top, 76px) + 74px);
+  left: var(--workspace-left-inset, 0px); right: var(--workspace-right-inset, 0px); bottom: 120px;
+  display: flex; justify-content: center; align-items: flex-start; padding: 0 16px; pointer-events: none;
+}
+.stageFocusSlot:empty { display: none; }

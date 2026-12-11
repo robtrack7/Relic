@@ -111,3 +111,8 @@ Section 10 requires these capabilities to be available naturally through the Lib
 ## Handoff
 
 Implement **PREP-009 — Prep Librarian Context Bridge** as the semantic context adapter that lets the core Librarian operating layer work naturally across Session prep, Canvas, and world state.
+
+## Implementation note (2026-11-21)
+
+- The Librarian's vantage carries `sessionId`, resolved only among the current world's Sessions. The brief's Tonight section covers brief, scenes and beats, context and open checklist items; the plan tool can place a beat into a named scene.
+- Code: `apps/web/lib/librarian/context.ts`, `apps/web/lib/librarian/turn.ts`, `apps/web/lib/librarian/hands.ts`.

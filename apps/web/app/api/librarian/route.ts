@@ -2,7 +2,7 @@ import type { Vantage, WireEvent } from "@/lib/librarian/model";
 import { reckon } from "@/lib/librarian/spend";
 import { librarian } from "@/lib/librarian/store";
 import { runTurn } from "@/lib/librarian/turn";
-import { asCompositionId } from "@/lib/world/model";
+import { asCompositionId, asSessionId } from "@/lib/world/model";
 import { deskRepository } from "@/lib/world/store";
 
 /**
@@ -85,6 +85,7 @@ export async function POST(request: Request) {
 
   const input = payload as Partial<{
     compositionId: string;
+    sessionId: string | null;
     focusCardId: string | null;
     selectedCardIds: string[];
     here: { x: number; y: number } | null;
@@ -95,6 +96,10 @@ export async function POST(request: Request) {
   if (!ask) return bad("Nothing was asked.");
   if (ask.length > ASK_LIMIT) return bad("That is too long to ask at once.");
   if (!identifier(input.compositionId)) return bad("No composition named.");
+  // Optional: the Session being prepared on this Desk. Absent and null mean the
+  // same thing; anything else that is not a uuid is a malformed request.
+  const sessionId = input.sessionId ?? null;
+  if (sessionId !== null && !identifier(sessionId)) return bad("That is not a session.");
 
   const vantage: Vantage = {
     compositionId: asCompositionId(input.compositionId),
@@ -102,7 +107,8 @@ export async function POST(request: Request) {
     selectedCardIds: Array.isArray(input.selectedCardIds)
       ? input.selectedCardIds.filter((id): id is string => typeof id === "string")
       : [],
-    here: point(input.here)
+    here: point(input.here),
+    sessionId: sessionId === null ? null : asSessionId(sessionId)
   };
 
   const conversation = await runTurn({

@@ -7,7 +7,7 @@ import { WorkspaceShell } from "./workspace-shell";
 import { DeskSurface } from "@/components/desk/desk-surface";
 import { OBJECT_DESK, OBJECT_WORKSPACE } from "@/components/world-objects/object-fixtures";
 import { mockWorldOperations } from "@/components/world-objects/object-workspace.stories";
-import { asCompositionId, asSessionId, asWorldId, type Prep } from "@/lib/world/model";
+import { asCompositionId, asSessionId, asWorldId, EMPTY_STAGE, type Prep } from "@/lib/world/model";
 import styles from "./workspace-shell.stories.module.css";
 
 /**
@@ -24,8 +24,12 @@ type Story = StoryObj<typeof meta>;
 type Scene = ReturnType<typeof within>;
 
 const PREP: Prep = {
-  session: { id: asSessionId("story-session-9"), worldId: asWorldId("blackwater"), compositionId: asCompositionId("story-prep-9"), title: "The Drowned Bell", intent: "Find the missing crews", state: "planned", version: 1, createdAt: "2026-11-04T18:00:00Z" },
-  beats: []
+  session: { id: asSessionId("story-session-9"), worldId: asWorldId("blackwater"), compositionId: asCompositionId("story-prep-9"), number: 8, title: "The Drowned Bell", intent: "Find the missing crews", state: "planned", readyAt: null, startedAt: null, endedAt: null, version: 1, createdAt: "2026-11-04T18:00:00Z" },
+  scenes: [],
+  beats: [],
+  context: [],
+  checklist: [],
+  stage: EMPTY_STAGE
 };
 
 /** Each scenario states its own desk width, so a composition never depends on the window it is viewed in. */

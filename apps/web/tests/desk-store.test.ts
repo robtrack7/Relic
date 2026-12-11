@@ -15,9 +15,8 @@ import {
 } from "@/lib/world/model";
 import type { RepresentationKind } from "@/lib/world/model";
 import type { DeskRepository } from "@/lib/world/repository";
-import { PostgresDeskRepository } from "@/lib/world/postgres-store";
-import { closeDb, db } from "@/lib/world/db";
-import { must } from "./support";
+import { closeDb } from "@/lib/world/db";
+import { must, testRepository } from "./support";
 
 const deskActions = vi.hoisted(() => ({
   captureCardAction: vi.fn(),
@@ -51,7 +50,7 @@ let repo: DeskRepository;
 
 beforeEach(() => {
   WORLD = asWorldId(randomUUID());
-  repo = PostgresDeskRepository.open(db());
+  repo = testRepository();
 });
 
 afterAll(async () => {

@@ -75,3 +75,7 @@ Session-only runnable people/creatures/hazards use [[STG-010 — Session Instanc
 ## Handoff
 
 Build **STG-006 — Session Capture & Marking** as Fragment-first live capture plus precise recording bookmarks.
+
+## Implementation note (2026-11-21)
+
+- `session_captures`: a Fragment capture creates an unplaced Fragment World Object; a Mark needs an active recording and stores its offset; a Roll stores its result line. Each records elapsed time and scene.

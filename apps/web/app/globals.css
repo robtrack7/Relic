@@ -156,6 +156,17 @@
   /* Figma motion tokens (page 09): ease-standard enters and settles; ease-exit leaves. */
   --ease-standard: var(--motion-ease);
   --ease-exit: cubic-bezier(.4, 0, 1, 1);
+  /* World Card (Figma 45:584): family tints, maturity edge, card and Section radii. */
+  --family-tint-warm: #f3ebe6;
+  --family-tint-cool: #e3e5e6;
+  --family-tint-green: #e4e6dd;
+  --maturity-ink: rgba(28, 24, 21, 0.14);
+  --maturity-pencil: rgba(28, 24, 21, 0.32);
+  --canvas-region: rgba(87, 81, 74, 0.055);
+  --over-image: #fbf8f1;
+  --radius-card: 14px;
+  --radius-emblem: 10px;
+  --radius-collection: 20px;
 }
 /* Lamplit: the low-light world for dim rooms (P8, option A). Warm umber
    surfaces and parchment ink held near 11:1 so text does not halate; amber
@@ -198,6 +209,12 @@
   --status-ready: #9dbb8c;
   --destructive: #e8947f;
   --on-workflow: #1a1612;
+  --family-tint-warm: #33291f;
+  --family-tint-cool: #2c2f32;
+  --family-tint-green: #2b2e27;
+  --maturity-ink: rgba(228, 217, 198, 0.14);
+  --maturity-pencil: rgba(228, 217, 198, 0.34);
+  --canvas-region: rgba(228, 217, 198, 0.05);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-relic-light="daylight"]) {
@@ -237,6 +254,12 @@
     --status-ready: #9dbb8c;
     --destructive: #e8947f;
   --on-workflow: #1a1612;
+    --family-tint-warm: #33291f;
+    --family-tint-cool: #2c2f32;
+    --family-tint-green: #2b2e27;
+    --maturity-ink: rgba(228, 217, 198, 0.14);
+    --maturity-pencil: rgba(228, 217, 198, 0.34);
+    --canvas-region: rgba(228, 217, 198, 0.05);
   }
 }
 /* Native controls without authored styling take the Lamplit chrome, not the

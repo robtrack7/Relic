@@ -5,7 +5,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { catalogue } from "@/lib/librarian/context";
 import { handTools, type Hands } from "@/lib/librarian/hands";
 import type { Effect, LibrarianTool, ToolOutcome } from "@/lib/librarian/model";
-import { closeDb, db } from "@/lib/world/db";
+import { closeDb } from "@/lib/world/db";
 import {
   asCardId,
   asCompositionId,
@@ -17,10 +17,9 @@ import {
   type CompositionId,
   type DeskCard
 } from "@/lib/world/model";
-import { PostgresDeskRepository } from "@/lib/world/postgres-store";
 import type { DeskRepository } from "@/lib/world/repository";
 
-import { must } from "./support";
+import { must, testRepository } from "./support";
 
 /**
  * The Librarian's hands, specified.
@@ -49,7 +48,7 @@ let repo: DeskRepository;
 
 beforeEach(() => {
   WORLD = asWorldId(randomUUID());
-  repo = PostgresDeskRepository.open(db());
+  repo = testRepository();
 });
 
 afterAll(async () => {
@@ -98,7 +97,7 @@ async function handsOn(compositionId: CompositionId) {
     here: { x: 0, y: 0 },
     // Not a Prep. The planning tool is absent, which is what these tests are
     // exercising the rest of the surface against.
-    session: null
+    prep: null
   };
 
   const tools = handTools(hands);
@@ -441,7 +440,7 @@ describe("everything the Librarian makes is Pencil, and says so", () => {
       compositionId: desk.compositionId,
       catalogue: catalogue(),
       here: null,
-      session: null
+      prep: null
     }).map((t) => t.name);
 
     // Not a rule the model is asked to keep — a capability it does not have.

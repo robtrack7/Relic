@@ -62,7 +62,8 @@ describe("World Object disclosure and temporal presentation", () => {
   it("supports an image capture without classification and collapses failed imagery", () => {
     render(<WorldObjectCard card={{ ...LOOSE_FRAGMENT, body: "![The old spire](/desk/blackwater-harbour.webp)\nThe path appears at low tide." }}/>);
     expect(screen.getByText("The path appears at low tide.")).toBeTruthy();
-    expect(screen.queryByText("Fragment")).toBeNull();
+    // Every family carries its type cue (World Card, Figma 45:584); a fragment stays unclassified.
+    expect(screen.getByText("Fragment")).toBeTruthy();
     fireEvent.error(screen.getByRole("img"));
     expect(screen.queryByRole("img")).toBeNull();
     expect(safeMediaUrl("javascript:alert(1)")).toBeUndefined();
@@ -80,8 +81,9 @@ describe("family faces", () => {
       const { container, unmount } = render(<WorldObjectCard card={card} selected/>);
       const surface = container.querySelector("[data-object-family]")!;
       expect(surface.getAttribute("data-maturity")).toBe(card.maturity);
-      expect(container.querySelector("[data-maturity] i")).toBeTruthy();
-      expect(container.textContent).toMatch(card.maturity === "ink" ? /Ink/ : /Pencil/);
+      // Maturity is the shell's edge; the quiet word appears only while unfinished.
+      if (card.maturity === "pencil") expect(container.textContent).toMatch(/Pencil/);
+      else expect(container.textContent).not.toMatch(/Pencil/);
       unmount();
     }
   });
@@ -104,10 +106,10 @@ describe("family faces", () => {
       unmount();
     }
   });
-  it("leads a Thread with its question and involved names, and adds developments only when expanded", () => {
+  it("leads a Thread with its open question, and adds developments only when expanded", () => {
     const { unmount } = render(<WorldObjectCard card={BELL_THREAD}/>);
     expect(screen.getByText("Why does the bell toll when no hand rings it?")).toBeTruthy();
-    expect(screen.getByText(/Mara Veyra · Watcher’s Spire/)).toBeTruthy();
+    expect(screen.getByText("Open question")).toBeTruthy();
     expect(screen.queryByText("The bell sounds again beneath the spire.")).toBeNull();
     unmount();
     render(<WorldObjectCard card={BELL_THREAD} disclosure="expanded"/>);

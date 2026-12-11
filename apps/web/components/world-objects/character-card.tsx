@@ -14,14 +14,6 @@ export function CharacterPortrait({ card, className = "" }: Pick<ObjectCardConte
   </div>;
 }
 
-/** OBJ-CHAR-02: portrait (or composed initials) and the name. Nothing else. */
-export function CharacterCard({ card }: ObjectCardContentProps) {
-  return <div className={styles.character} data-recognition="small">
-    <CharacterPortrait card={card}/>
-    <div className={styles.nameBand}><CardTitle card={card}/><ObjectMaturity card={card}/></div>
-  </div>;
-}
-
 const ESSENTIAL_KEYS = ["allegiance", "location", "status"];
 
 /** OBJ-CHAR-03: portrait column, name, epithet, one statement, at most three essentials, one relationship cue. */

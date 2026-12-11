@@ -46,3 +46,7 @@ Checkboxes are appropriate here because these are actual preparation tasks. Do n
 ## Handoff
 
 Build **PREP-007 — Prep Checklist & Reminders** as the lightweight practical task/reminder list for Session preparation.
+
+## Implementation note (2026-11-21)
+
+- `session_checklist`: add, complete, reopen, remove; an in-Stage reminder flag exists in the model but is not surfaced yet.

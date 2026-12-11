@@ -41,15 +41,29 @@ export async function runTurn({
   const view = await repository.openComposition(vantage.compositionId);
   if (!view) return null;
 
-  // Read from the composition, never from the client — which session is being
-  // prepared is a property of where the GM is standing, not something a browser
-  // gets to name. Null everywhere but a Prep, and the planning tool is then
-  // simply not offered.
-  const [workspace, history, prep] = await Promise.all([
+  const [workspace, history] = await Promise.all([
     repository.openWorld(view.worldId),
-    repository.librarianHistory(view.worldId),
-    view.kind === "prep" ? repository.openPrep(view.compositionId) : Promise.resolve(null)
+    repository.librarianHistory(view.worldId)
   ]);
+
+  /*
+   * Which evening is being prepared. Prepare is a state of the ordinary Desk
+   * (PREP-001/003), so the surface names the Session — but only by id, and the
+   * id is resolved against *this world's* sessions. One from another world
+   * resolves to nothing, silently, exactly like a foreign card id: the turn
+   * simply runs without a Session, and the planning tool is not offered.
+   *
+   * A composition that is itself a Prep still answers for itself, so a
+   * Session-owned composition is never read without its evening.
+   */
+  const named = vantage.sessionId
+    ? workspace.sessions.find((s) => s.sessionId === vantage.sessionId) ?? null
+    : null;
+  const prep = named
+    ? await repository.openPrep(named.compositionId)
+    : view.kind === "prep"
+      ? await repository.openPrep(view.compositionId)
+      : null;
 
   // One numbering for the whole turn. The brief, every search result, and
   // anything the Librarian creates all draw from it — so an object reached three
@@ -64,7 +78,7 @@ export async function runTurn({
       compositionId: view.compositionId,
       catalogue: sources,
       here: vantage.here,
-      session: prep?.session ?? null
+      prep
     })
   ];
 

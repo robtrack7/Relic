@@ -68,3 +68,8 @@ Vertical, collapsible, readable. Think session outline/notebook rather than kanb
 ## Handoff
 
 Build **PREP-005 — Scene & Beat Stack** as lightweight Session-local composition shared by Prepare and Stage.
+
+## Implementation note (2026-11-21)
+
+- Scenes are `session_scenes`; a beat has an optional `sceneId` and is ordered within its scene. `Prep.beats` is the running order (scene by scene, then beats in no scene). Removing a scene archives its beats. Reorder works within one scene.
+- Code: `supabase/migrations/20261121000000_session_model.sql`, `apps/web/lib/world/session.ts` (`orderBeats`).

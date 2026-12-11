@@ -14,7 +14,9 @@
     "test:e2e": "playwright test",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build",
-    "test:storybook": "vitest run --project storybook"
+    "test:storybook": "vitest run --project storybook",
+    "world:seed": "node scripts/world.cjs seed",
+    "world:reset": "node scripts/world.cjs reset"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.117.1",

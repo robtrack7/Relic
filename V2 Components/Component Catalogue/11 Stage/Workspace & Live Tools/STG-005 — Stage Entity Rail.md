@@ -100,3 +100,7 @@ Build **STG-005 — Stage Entity Rail** as a fast locate-or-deepen interaction s
 Character and other Entity Rail items use the shared primary-orients / deliberate-deep-opens law. Selecting a rail item foregrounds or locates its ordinary projection; deep activation opens Focus. Character-specific navigation is not a separate behavior.
 
 Rendered rail-item anatomy is catalogued in [[STG-005A — Stage Entity Rail Item]].
+
+## Implementation note (2026-11-21)
+
+- Primary activation locates and selects only (it no longer opens Focus); double-click opens depth. Applies to both the Prepare faces and the Stage rail.

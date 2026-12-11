@@ -1,5 +1,5 @@
 import { DeskSurface } from "@/components/desk/desk-surface";
-import { deskRepository, SOLE_WORLD } from "@/lib/world/store";
+import { currentWorld, deskRepository } from "@/lib/world/store";
 
 /**
  * The world's home composition. Boards are siblings of it under
@@ -11,8 +11,9 @@ export const dynamic = "force-dynamic";
 export default async function DeskPage({ searchParams }: { searchParams: Promise<{ library?: string }> }) {
   const { library } = await searchParams;
   const repository = deskRepository();
-  const desk = await repository.openDesk(SOLE_WORLD);
-  const workspace = await repository.openWorld(SOLE_WORLD);
+  const world = await currentWorld();
+  const desk = await repository.openDesk(world);
+  const workspace = await repository.openWorld(world);
 
   return <DeskSurface workspace={workspace} initial={desk} initialLibraryQuery={library ?? null} />;
 }

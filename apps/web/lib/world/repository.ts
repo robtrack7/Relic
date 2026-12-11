@@ -22,6 +22,24 @@ import type {
   RepresentationId,
   RepresentationKind,
   RelationshipId,
+  Capture,
+  CaptureId,
+  RecordingId,
+  CaptureKind,
+  ChecklistItem,
+  ChecklistItemId,
+  Encounter,
+  EncounterId,
+  InstanceId,
+  InstanceKind,
+  ParticipantId,
+  Recording,
+  SessionInstance,
+  TrackingLevel,
+  ContextEntry,
+  ContextEntryId,
+  Scene,
+  SceneId,
   Session,
   SessionId,
   Settlement,
@@ -55,6 +73,12 @@ export interface DeskRepository {
 
   /** Every composition of the world, for naming and switching. */
   openWorld(worldId: WorldId): Promise<Workspace>;
+
+  /**
+   * Names the world, creating it and its Desk if this is the first visit.
+   * The name is trimmed; an empty name or one over 120 characters is `refused`.
+   */
+  renameWorld(input: RenameWorldInput): Promise<WriteResult<Workspace>>;
 
   /** One composition's cards. `null` when the composition does not exist. */
   openComposition(compositionId: CompositionId): Promise<DeskView | null>;
@@ -135,6 +159,89 @@ export interface DeskRepository {
    * did not ask for.
    */
   reorderBeats(input: ReorderBeatsInput): Promise<WriteResult<readonly Beat[]>>;
+
+  /**
+   * Writes one scene, new or revised (PREP-005). The caller supplies the id.
+   * A new scene goes to the end of the session's order.
+   */
+  setScene(input: SetSceneInput): Promise<WriteResult<Scene>>;
+
+  /** Retires a scene and the beats in it: they were that scene's plan. */
+  removeScene(input: RemoveSceneInput): Promise<WriteResult<SceneId>>;
+
+  /** Puts the scenes in the order given. Every active scene, or a refusal. */
+  reorderScenes(input: ReorderScenesInput): Promise<WriteResult<readonly Scene[]>>;
+
+  /**
+   * Brings an object or a whole Section into tonight's context (PREP-006), or
+   * revises why it matters. Bringing what is already there revises that entry
+   * rather than adding a second one. Nothing about the object itself changes.
+   */
+  setContextEntry(input: SetContextEntryInput): Promise<WriteResult<ContextEntry>>;
+
+  /** Takes something out of tonight's context. Never touches the object. */
+  removeContextEntry(input: RemoveContextEntryInput): Promise<WriteResult<ContextEntryId>>;
+
+  /** Writes one checklist item (PREP-007): add, reword, complete or reopen. */
+  setChecklistItem(input: SetChecklistItemInput): Promise<WriteResult<ChecklistItem>>;
+
+  /** Removes a checklist item; clearing completed items is this, for each. */
+  removeChecklistItem(input: RemoveChecklistItemInput): Promise<WriteResult<ChecklistItemId>>;
+
+  /**
+   * Moves the session through its life (SES-001, STG-015): mark ready, enter
+   * Stage, end, or undo an end inside its window. The rules are
+   * `lib/world/session.ts`; a world has at most one session in play.
+   */
+  moveSession(input: MoveSessionInput): Promise<WriteResult<Session>>;
+
+  // Stage (SYS-11) ------------------------------------------------------------
+
+  /**
+   * Where the table is in the plan (STG-004): the current scene and beat.
+   * Attention state, last write wins. A beat must belong to the scene; a scene
+   * and beat must belong to the session.
+   */
+  setStagePosition(input: SetStagePositionInput): Promise<WriteResult<StagePosition>>;
+
+  /** A Session Instance (STG-010), optionally running on a persistent object's mechanics. */
+  createInstance(input: CreateInstanceInput): Promise<WriteResult<SessionInstance>>;
+
+  /**
+   * Starts an Encounter with its participants: round 1, the first in flow
+   * order acting. One active encounter per session; a second is refused.
+   */
+  startEncounter(input: StartEncounterInput): Promise<WriteResult<Encounter>>;
+
+  /** Next turn in flow order; past the last participant it wraps and the round advances. */
+  advanceEncounter(input: AdvanceEncounterInput): Promise<WriteResult<Encounter>>;
+
+  /** Edits a participant's tracked hit points or initiative by hand. Nothing is applied automatically. */
+  setParticipant(input: SetParticipantInput): Promise<WriteResult<Encounter>>;
+
+  /** Flow only, or Essentials (hit points shown). */
+  setEncounterTracking(input: SetEncounterTrackingInput): Promise<WriteResult<Encounter>>;
+
+  /** Ends the encounter. Participants' identities are untouched. */
+  endEncounter(input: EndEncounterInput): Promise<WriteResult<EncounterId>>;
+
+  /**
+   * Captures during play (STG-006). A `fragment` capture creates a new
+   * Fragment World Object (unplaced, the GM's) and records it; a `mark` needs
+   * an active recording and stores its offset; a `roll` records the result.
+   * Only while the session is in play.
+   */
+  capture(input: CaptureInput): Promise<WriteResult<Capture>>;
+
+  /**
+   * Starts a recording segment (STG-007). The first in a session needs the
+   * GM's consent confirmation, which is then remembered for the session.
+   * Only while in play; one segment at a time.
+   */
+  startRecording(input: StartRecordingInput): Promise<WriteResult<Recording>>;
+
+  /** Stops the active segment. Stopping recording never ends the session. */
+  stopRecording(input: StopRecordingInput): Promise<WriteResult<Recording>>;
 
   /**
    * References existing World Objects from another composition.
@@ -280,6 +387,20 @@ export interface DeskRepository {
    * dashboard can.
    */
   librarianSpend(worldId: WorldId): Promise<SpendTally>;
+}
+
+export type RenameWorldInput = Readonly<{
+  worldId: WorldId;
+  name: string;
+}>;
+
+export const WORLD_NAME_MAX = 120;
+
+/** Why an already-trimmed world name cannot be used, or null when it can. */
+export function worldNameRefusal(name: string): string | null {
+  if (name === "") return "A world needs a name.";
+  if ([...name].length > WORLD_NAME_MAX) return `A world's name can be at most ${WORLD_NAME_MAX} characters.`;
+  return null;
 }
 
 export type RecordExchangeInput = Readonly<{
@@ -456,6 +577,12 @@ export type EditSessionInput = Readonly<{
 export type SetBeatInput = Readonly<{
   sessionId: SessionId;
   beatId: BeatId;
+  /**
+   * The scene it belongs to; null for none. Moving a beat to another scene
+   * puts it at that scene's end. Omitted keeps an existing beat where it is
+   * (and leaves a new one unplaced).
+   */
+  sceneId?: SceneId | null;
   body: string;
   /**
    * What this beat is about, replacing whatever it was about before.
@@ -479,8 +606,113 @@ export type RemoveBeatInput = Readonly<{
 
 export type ReorderBeatsInput = Readonly<{
   sessionId: SessionId;
-  /** Every active beat of the session, in the order it should now read. */
+  /** Whose beats these are: a scene, or null for the beats in no scene. */
+  sceneId?: SceneId | null;
+  /** Every active beat of that scene, in the order it should now read. */
   beatIds: readonly BeatId[];
+}>;
+
+export type SetSceneInput = Readonly<{
+  sessionId: SessionId;
+  sceneId: SceneId;
+  title: string;
+  purpose: string | null;
+  /** Where it happens: an object of the same world, or null. */
+  placeId: WorldObjectId | null;
+}>;
+
+export type RemoveSceneInput = Readonly<{ sceneId: SceneId }>;
+
+export type ReorderScenesInput = Readonly<{
+  sessionId: SessionId;
+  sceneIds: readonly SceneId[];
+}>;
+
+export type SetContextEntryInput = Readonly<{
+  sessionId: SessionId;
+  entryId: ContextEntryId;
+  target:
+    | Readonly<{ kind: "object"; objectId: WorldObjectId }>
+    /** A Board Section, by the composition that holds it and its id there. */
+    | Readonly<{ kind: "section"; compositionId: CompositionId; sectionId: string }>;
+  relevance: string | null;
+}>;
+
+export type RemoveContextEntryInput = Readonly<{ entryId: ContextEntryId }>;
+
+export type SetChecklistItemInput = Readonly<{
+  sessionId: SessionId;
+  itemId: ChecklistItemId;
+  body: string;
+  done: boolean;
+  inStage: boolean;
+}>;
+
+export type RemoveChecklistItemInput = Readonly<{ itemId: ChecklistItemId }>;
+
+export type StagePosition = Readonly<{ sceneId: SceneId | null; beatId: BeatId | null }>;
+
+export type SetStagePositionInput = Readonly<{ sessionId: SessionId; sceneId: SceneId | null; beatId: BeatId | null }>;
+
+export type CreateInstanceInput = Readonly<{
+  sessionId: SessionId;
+  instanceId: InstanceId;
+  name: string;
+  kind: InstanceKind;
+  /** An object of the same world whose mechanics it runs on. */
+  templateId: WorldObjectId | null;
+  notes: string | null;
+}>;
+
+export type EncounterSubjectInput =
+  | Readonly<{ kind: "object"; objectId: WorldObjectId }>
+  | Readonly<{ kind: "instance"; instanceId: InstanceId }>;
+
+export type StartEncounterInput = Readonly<{
+  sessionId: SessionId;
+  encounterId: EncounterId;
+  sceneId: SceneId | null;
+  tracking: TrackingLevel;
+  participants: readonly Readonly<{
+    participantId: ParticipantId;
+    subject: EncounterSubjectInput;
+    initiative: number | null;
+    hp: Readonly<{ current: number; max: number }> | null;
+  }>[];
+}>;
+
+export type AdvanceEncounterInput = Readonly<{ encounterId: EncounterId; observedVersion: number }>;
+
+export type SetParticipantInput = Readonly<{
+  participantId: ParticipantId;
+  /** Omitted leaves it; null stops tracking it. */
+  hp?: Readonly<{ current: number; max: number }> | null;
+  initiative?: number | null;
+}>;
+
+export type SetEncounterTrackingInput = Readonly<{ encounterId: EncounterId; tracking: TrackingLevel }>;
+
+export type EndEncounterInput = Readonly<{ encounterId: EncounterId }>;
+
+export type CaptureInput = Readonly<{
+  sessionId: SessionId;
+  captureId: CaptureId;
+  kind: CaptureKind;
+  body: string;
+  /** For a `fragment`: the new Fragment's id, supplied so capture is replay-safe. */
+  objectId?: WorldObjectId;
+  sceneId: SceneId | null;
+}>;
+
+export type StartRecordingInput = Readonly<{ sessionId: SessionId; recordingId: RecordingId; consent: boolean }>;
+
+export type StopRecordingInput = Readonly<{ sessionId: SessionId }>;
+
+export type MoveSessionInput = Readonly<{
+  sessionId: SessionId;
+  move: import("./session").SessionMove;
+  /** The version the surface last saw. A mismatch is reported, never overwritten. */
+  observedVersion: number;
 }>;
 
 export type ObjectPlacement = Readonly<{

@@ -5,7 +5,7 @@ import { useState } from "react";
 
 import { Librarian } from "@/components/desk/librarian";
 import type { Effect, LibrarianMessage, WireEvent } from "@/lib/librarian/model";
-import { asCardId, asCompositionId, asWorldObjectId } from "@/lib/world/model";
+import { asCardId, asCompositionId, asSessionId, asWorldObjectId } from "@/lib/world/model";
 
 const COMPOSITION_ID = asCompositionId("composition-blackwater");
 const FOCUS_ID = asCardId("card-mara");
@@ -104,6 +104,22 @@ describe("Librarian carriage UI boundary", () => {
     rerender(<Librarian {...props} focusCardId={asCardId("card-new")} selectedCardIds={[]} here={() => ({ x: 900, y: 901 })} />);
     post.resolve(streamResponse([{ type: "done", body: "The western quay.", sources: [], spent: { turns: 1, tokens: 1, usd: null } }]));
     await screen.findByText("The western quay.");
+  });
+
+  it("names the Session as its scope and sends it with the turn", async () => {
+    const request = vi.fn<typeof fetch>().mockImplementation(async (_input, init) => init?.method === "POST"
+      ? streamResponse([{ type: "done", body: "Planned.", sources: [], spent: { turns: 1, tokens: 1, usd: null } }])
+      : getResponse());
+    const sessionId = asSessionId("session-12");
+    render(<Librarian {...baseProps(request)} focusCardId={null} focusLabel={null} selectedCardIds={[]} sessionId={sessionId} sessionLabel="Session 12" />);
+    await waitUntilReady(request);
+    expect(screen.getByText("Session 12", { selector: "summary strong" })).toBeTruthy();
+    expect(screen.getByTitle("Session 12")).toBeTruthy();
+    await userEvent.type(screen.getByRole("textbox", { name: "Ask the Librarian" }), "Plan the harbour");
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await screen.findByText("Planned.");
+    const post = request.mock.calls.find(([, init]) => init?.method === "POST")!;
+    expect(JSON.parse(String(post[1]?.body))).toMatchObject({ compositionId: COMPOSITION_ID, sessionId: "session-12" });
   });
 
   it("keeps a next draft when a streamed response ends without done", async () => {

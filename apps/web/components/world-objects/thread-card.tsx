@@ -17,18 +17,6 @@ function ThreadLead({ card, claims, expanded = false }: Pick<ObjectCardContentPr
   </>;
 }
 
-/** OBJ-THREAD-02: what is unresolved, how hard it pulls, and who is in it. */
-export function ThreadCard({ card, claims, links }: ObjectCardContentProps) {
-  const involved = involvedLinks(links).slice(0, 3);
-  return <div className={styles.thread} data-recognition="small">
-    <ThreadLead card={card} claims={claims}/>
-    <div className={styles.footRow}>
-      <span className={styles.involved}>{involved.map(link => link.other.label).join(" · ")}</span>
-      <ObjectMaturity card={card}/>
-    </div>
-  </div>;
-}
-
 /** OBJ-THREAD-03: the Card plus its recent story developments and followable people/places. */
 export function ThreadExpandedCard({ card, claims, links, developments, onFollow }: ExpandedCardContentProps) {
   const involved = involvedLinks(links);

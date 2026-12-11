@@ -5,7 +5,7 @@ const config: StorybookConfig = {
   async viteFinal(config) {
     const existing = config.resolve?.alias ?? [];
     const aliases = Array.isArray(existing) ? existing : Object.entries(existing).map(([find, replacement]) => ({ find, replacement }));
-    config.resolve = { ...config.resolve, alias: [{ find: '@/app/entity-actions', replacement: fileURLToPath(new URL('../app/__mocks__/actions.ts', import.meta.url)) }, { find: '@/app/actions', replacement: fileURLToPath(new URL('../app/__mocks__/actions.ts', import.meta.url)) }, ...aliases] };
+    config.resolve = { ...config.resolve, alias: [{ find: '@/lib/world/store', replacement: fileURLToPath(new URL('./world-store.ts', import.meta.url)) }, { find: '@/app/entity-actions', replacement: fileURLToPath(new URL('../app/__mocks__/actions.ts', import.meta.url)) }, { find: '@/app/actions', replacement: fileURLToPath(new URL('../app/__mocks__/actions.ts', import.meta.url)) }, ...aliases] };
     return config;
   },
   staticDirs: ["../public"],

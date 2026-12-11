@@ -89,7 +89,7 @@ export function WorldBar({
   const goToSession = (session: SessionSummary) => {
     setOpen(false);
     onNavigationClose?.();
-    router.push(session.state === "played" ? `/settlement?session=${session.sessionId}` : `/c/${session.compositionId}`);
+    router.push(session.state === "played" ? `/settlement?session=${session.sessionId}` : `/session/${session.sessionId}`);
   };
 
   const create = (name: string) => {
@@ -125,11 +125,12 @@ export function WorldBar({
       return;
     }
     const compositionId = asCompositionId(crypto.randomUUID());
+    const sessionId = asSessionId(crypto.randomUUID());
     setError(null);
     startTransition(async () => {
       const result = await createSessionAction({
         worldId: workspace.worldId,
-        sessionId: asSessionId(crypto.randomUUID()),
+        sessionId,
         compositionId,
         title: trimmed
       });
@@ -137,7 +138,7 @@ export function WorldBar({
         setNaming(null);
         setOpen(false);
         onNavigationClose?.();
-        router.push(`/c/${compositionId}`);
+        router.push(`/session/${sessionId}`);
       } else {
         setError("That session could not be prepared. Your name is still here; try again.");
       }
@@ -247,7 +248,7 @@ export function WorldBar({
             >
               <span className={styles.switcherName}>{session.title}</span>
               <span className={styles.switcherCount}>
-                {session.state === "planned" ? "Prepare" : session.state === "in_play" ? "Stage" : "Settlement"}
+                {session.state === "planned" || session.state === "ready" ? "Prepare" : session.state === "in_play" ? "Stage" : "Settlement"}
                 {session.beatCount > 0 ? ` · ${session.beatCount} ${session.beatCount === 1 ? "beat" : "beats"}` : ""}
               </span>
             </button>

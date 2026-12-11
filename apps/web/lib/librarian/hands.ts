@@ -15,8 +15,8 @@ import {
   type DeskCard,
   type DeskView,
   type ObjectRef,
+  type Prep,
   type RepresentationKind,
-  type Session,
   type WorldObjectId
 } from "@/lib/world/model";
 import type { DeskRepository } from "@/lib/world/repository";
@@ -59,15 +59,15 @@ export type Hands = Readonly<{
   /** Where the GM is looking. New material lands here. */
   here: Point | null;
   /**
-   * The session this composition prepares for, when it prepares for one.
+   * The Session being prepared, with its scenes, when the Desk is in Prepare.
    *
-   * Null on the Desk and on every Board, and the planning tool is then simply
-   * absent — the same argument that keeps `settleTruth` out of this file. A
-   * capability the Librarian does not have is a stronger boundary than one it
-   * is asked not to use, and a tool that would have to answer "there is no
-   * session here" is a tool that should not have been offered.
+   * Null everywhere else, and the planning tool is then simply absent — the
+   * same argument that keeps `settleTruth` out of this file. A capability the
+   * Librarian does not have is a stronger boundary than one it is asked not to
+   * use, and a tool that would have to answer "there is no session here" is a
+   * tool that should not have been offered.
    */
-  session: Session | null;
+  prep: Prep | null;
 }>;
 
 export function handTools(hands: Hands): readonly LibrarianTool[] {
@@ -80,7 +80,7 @@ export function handTools(hands: Hands): readonly LibrarianTool[] {
     deepenTool(hands),
     assertTool(hands),
     rewriteTool(hands),
-    ...(hands.session ? [planTool(hands, hands.session)] : [])
+    ...(hands.prep ? [planTool(hands, hands.prep)] : [])
   ];
 }
 
@@ -735,7 +735,9 @@ function rewriteTool(hands: Hands): LibrarianTool {
 /**
  * Add a beat to tonight's running order.
  *
- * Offered only on a Prep, and only ever *additive*. The Librarian may propose
+ * Offered only while a Session is being prepared, and only ever *additive*. It
+ * may put a beat into one of the Session's scenes, named by the title the GM
+ * gave it, but it cannot make, rename, or reorder scenes. The Librarian may propose
  * what could happen; reordering the evening and taking something out of it are
  * the GM's judgment about their own table, and neither is reachable from here.
  * That asymmetry is the same one everywhere else in this file — the Librarian
@@ -747,7 +749,9 @@ function rewriteTool(hands: Hands): LibrarianTool {
  * Turning a beat into something the world records is Review's act, after the
  * session, taken by the GM.
  */
-function planTool(hands: Hands, session: Session): LibrarianTool {
+function planTool(hands: Hands, prep: Prep): LibrarianTool {
+  const { session, scenes } = prep;
+  const sceneNames = scenes.map((scene) => `“${scene.title}”`).join(", ");
   return {
     name: "plan",
     writes: true,
@@ -765,6 +769,12 @@ function planTool(hands: Hands, session: Session): LibrarianTool {
           items: { type: "integer" },
           description:
             "Optional. Citation numbers of the people, places, and things this beat involves."
+        },
+        scene: {
+          type: "string",
+          description: scenes.length > 0
+            ? `Optional. The title of the scene this beat belongs in, as the GM named it: ${sceneNames}. Omit to leave it unplaced.`
+            : "Optional. This session has no scenes yet, so the beat is left unplaced."
         }
       },
       required: ["beat"],
@@ -778,8 +788,17 @@ function planTool(hands: Hands, session: Session): LibrarianTool {
       const { refs, unknown } = subjects(hands, input.about);
       if (unknown.length > 0) return told(outOfRange(unknown));
 
+      // Matched by the title the GM sees, never by id: the model has no ids.
+      // A name that matches nothing leaves the beat unplaced rather than
+      // inventing a scene — making scenes is the GM's composition, not this tool's.
+      const asked = typeof input.scene === "string" ? input.scene.trim().toLowerCase() : "";
+      const scene = asked
+        ? scenes.find((candidate) => candidate.title.trim().toLowerCase() === asked) ?? null
+        : null;
+
       const result = await hands.repository.setBeat({
         sessionId: session.id,
+        sceneId: scene?.id ?? null,
         beatId: asBeatId(randomUUID()),
         body,
         refs: refs.map((ref) => ref.objectId),
@@ -787,8 +806,13 @@ function planTool(hands: Hands, session: Session): LibrarianTool {
       });
       if (result.state !== "ok") return told(refusal(result.state, "plan that"));
 
+      const placed = scene
+        ? ` in “${scene.title}”`
+        : asked
+          ? ` — no scene is called “${String(input.scene).trim()}”, so it is unplaced`
+          : "";
       return {
-        told: `Added to ${session.title}: “${body}”${
+        told: `Added to ${session.title}${placed}: “${body}”${
           refs.length > 0 ? ` — about ${names(refs)}` : ""
         }. Marked as yours, and the GM can reorder or remove it.`,
         effect: { kind: "beats", beats: [result.data] }

@@ -171,7 +171,7 @@ export function buildBrief({
 }: {
   workspace: Workspace;
   view: DeskView;
-  /** The session this composition prepares for, when it prepares for one. */
+  /** The Session the GM is preparing, when the Desk is in Prepare. */
   prep?: Prep | null;
   vantage: Vantage;
   cite: (ref: ObjectRef) => number;
@@ -194,43 +194,18 @@ export function buildBrief({
   );
 
   /*
-   * What tonight is for, when the GM is standing on a Prep.
+   * What tonight is for, when the GM is preparing a Session.
    *
    * Placed directly after the world and before the composition, because it is
-   * the frame everything else on this surface is being read through: a card on
-   * a Prep is there for a reason, and the reason is here.
+   * the frame everything else on this surface is being read through: Prepare is
+   * a state of the Desk, and while it holds, a card on it is being looked at for
+   * the sake of an evening. The evening is here.
    *
    * The distinction is stated rather than assumed. A beat is a plan; nothing in
    * this section is a record that anything happened, and a Librarian that
    * summarised it as world history would be inventing a session.
    */
-  if (prep) {
-    out.push("");
-    out.push("# Tonight");
-    out.push(
-      `This composition is the Prep for “${prep.session.title}” (${prep.session.state.replace(/_/g, " ")}).`
-    );
-    out.push(
-      prep.session.intent
-        ? `What it is for: ${clip(prep.session.intent, PROSE_SHOWN)}`
-        : "The GM has not yet said what it is for."
-    );
-    out.push(
-      "The running order below is intention, not record. None of it has happened, none of it is a claim about the world, and none of it may be reported as something the world says."
-    );
-    if (prep.beats.length === 0) {
-      out.push("Nothing is planned yet.");
-    } else {
-      for (const beat of prep.beats) {
-        const about =
-          beat.refs.length > 0
-            ? ` — about ${beat.refs.map((ref) => `[${cite(ref)}] ${ref.label}`).join(", ")}`
-            : "";
-        const whose = beat.author === "gm" ? "" : ` (you proposed this)`;
-        out.push(`${beat.position}. ${clip(beat.body, PROSE_SHOWN)}${about}${whose}`);
-      }
-    }
-  }
+  if (prep) out.push("", ...tonight(prep, view.kind === "desk" ? "the Desk" : here, cite));
 
   const byCard = new Map(view.cards.map((card) => [card.cardId as string, card]));
   const focused = vantage.focusCardId ? (byCard.get(vantage.focusCardId) ?? null) : null;
@@ -277,6 +252,87 @@ export function buildBrief({
   }
 
   return out.join("\n");
+}
+
+/** How many members of a Section in context are named before it is a count. */
+const MEMBERS_SHOWN = 12;
+
+/**
+ * The Session being prepared, as the Librarian should read it: the brief, the
+ * running order scene by scene, what has been brought forward, and what is
+ * still to do. Every object it names is numbered, so the Librarian can cite —
+ * and act on — what tonight involves without searching for it.
+ */
+function tonight(prep: Prep, here: string, cite: (ref: ObjectRef) => number): string[] {
+  const { session } = prep;
+  const out: string[] = ["# Tonight"];
+  const named = (ref: ObjectRef) => `[${cite(ref)}] ${ref.label}`;
+
+  out.push(
+    `The GM is preparing Session ${session.number} · “${session.title}” (${session.state.replace(/_/g, " ")}) on ${here}.`
+  );
+  out.push(
+    session.intent
+      ? `The brief: ${clip(session.intent, PROSE_SHOWN)}`
+      : "The GM has not yet written a brief."
+  );
+  out.push(
+    "The scenes and beats below are intention, not record. None of it has happened, none of it is a claim about the world, and none of it may be reported as something the world says."
+  );
+
+  const beatLine = (beat: Prep["beats"][number], indent: string) => {
+    const about = beat.refs.length > 0 ? ` — about ${beat.refs.map(named).join(", ")}` : "";
+    const whose = beat.author === "gm" ? "" : " (you proposed this)";
+    return `${indent}${beat.position}. ${clip(beat.body, PROSE_SHOWN)}${about}${whose}`;
+  };
+
+  if (prep.scenes.length === 0 && prep.beats.length === 0) {
+    out.push("Nothing is planned yet.");
+  } else {
+    for (const scene of prep.scenes) {
+      const purpose = scene.purpose ? ` — ${clip(scene.purpose, 180)}` : "";
+      const where = scene.place ? ` (at ${named(scene.place)})` : "";
+      out.push(`Scene ${scene.position} · ${scene.title}${purpose}${where}`);
+      const beats = prep.beats.filter((beat) => beat.sceneId === scene.id);
+      if (beats.length === 0) out.push("  No beats yet.");
+      for (const beat of beats) out.push(beatLine(beat, "  "));
+    }
+    const unplaced = prep.beats.filter((beat) => beat.sceneId === null);
+    if (unplaced.length > 0) {
+      out.push(prep.scenes.length > 0 ? "Not yet in a scene:" : "Running order:");
+      for (const beat of unplaced) out.push(beatLine(beat, "  "));
+    }
+  }
+
+  // References to persistent identity, never copies: what is said about an
+  // object here is why it matters tonight, not anything the world records.
+  if (prep.context.length === 0) {
+    out.push("Nothing has been brought into context for tonight yet.");
+  } else {
+    out.push("In context for tonight:");
+    for (const entry of prep.context) {
+      const why = entry.relevance ? ` — ${clip(entry.relevance, 180)}` : "";
+      if (entry.target.kind === "object") {
+        out.push(`  ${named(entry.target.object)}${why}`);
+        continue;
+      }
+      const { title, members } = entry.target;
+      const shown = members.slice(0, MEMBERS_SHOWN).map(named);
+      const more = members.length > shown.length ? `, and ${members.length - shown.length} more` : "";
+      out.push(
+        `  Section “${title}”${why}: ${shown.length > 0 ? `${shown.join(", ")}${more}` : "empty"}`
+      );
+    }
+  }
+
+  const open = prep.checklist.filter((item) => !item.done);
+  if (open.length > 0) {
+    out.push(`Still to do: ${open.map((item) => clip(item.body, 120)).join("; ")}.`);
+  } else if (prep.checklist.length > 0) {
+    out.push("The checklist is done.");
+  }
+
+  return out;
 }
 
 /**

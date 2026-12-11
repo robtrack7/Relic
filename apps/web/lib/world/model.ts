@@ -27,6 +27,14 @@ export type RelationshipId = Branded<"relationship">;
 export type TemplateId = Branded<"template">;
 export type SessionId = Branded<"session">;
 export type BeatId = Branded<"beat">;
+export type SceneId = Branded<"scene">;
+export type ContextEntryId = Branded<"context-entry">;
+export type ChecklistItemId = Branded<"checklist-item">;
+export type InstanceId = Branded<"session-instance">;
+export type EncounterId = Branded<"encounter">;
+export type ParticipantId = Branded<"participant">;
+export type CaptureId = Branded<"capture">;
+export type RecordingId = Branded<"recording">;
 
 /** Only at a trust boundary — a store row, a server action input, or a test. */
 export const asWorldId = (v: string) => v as WorldId;
@@ -40,6 +48,14 @@ export const asRelationshipId = (v: string) => v as RelationshipId;
 export const asTemplateId = (v: string) => v as TemplateId;
 export const asSessionId = (v: string) => v as SessionId;
 export const asBeatId = (v: string) => v as BeatId;
+export const asSceneId = (v: string) => v as SceneId;
+export const asContextEntryId = (v: string) => v as ContextEntryId;
+export const asChecklistItemId = (v: string) => v as ChecklistItemId;
+export const asInstanceId = (v: string) => v as InstanceId;
+export const asEncounterId = (v: string) => v as EncounterId;
+export const asParticipantId = (v: string) => v as ParticipantId;
+export const asCaptureId = (v: string) => v as CaptureId;
+export const asRecordingId = (v: string) => v as RecordingId;
 
 export type Lifecycle = "active" | "archived" | "deleted";
 
@@ -302,6 +318,8 @@ export type ObjectRef = Readonly<{
   /** Its name, or the first line of what was captured. Never empty. */
   label: string;
   kind: RepresentationKind | null;
+  /** Its picture, when it has one: what a relationship face shows instead of initials. */
+  image?: string;
 }>;
 
 /**
@@ -519,19 +537,46 @@ export type Workspace = Readonly<{
  * of what makes a session a session — that it has not happened yet, that it is
  * happening, that it is over — is a fact about a place.
  */
-export type SessionState = "planned" | "in_play" | "played";
+export type SessionState = "planned" | "ready" | "in_play" | "played";
 
 export type Session = Readonly<{
   id: SessionId;
   worldId: WorldId;
   /** Where it is prepared. A prep composition, and the session's alone. */
   compositionId: CompositionId;
+  /** Its place in the Saga: 1 for the first evening, never reused in a world. */
+  number: number;
   title: string;
-  /** What tonight is for, in one line. Null until the GM has said. */
+  /** What tonight is for: the Session brief. Null until the GM has said. */
   intent: string | null;
   state: SessionState;
+  /** When the GM marked it ready. Kept if they carry on preparing; Ready is not a lock. */
+  readyAt: string | null;
+  /** When Stage first went live. */
+  startedAt: string | null;
+  /** When play ended. Inside the undo window this can still be taken back. */
+  endedAt: string | null;
   version: number;
   createdAt: string;
+}>;
+
+/**
+ * A Scene: Session-local composition, never a World Object (PREP-005).
+ *
+ * It groups the running order and may say where it happens. Prepare and Stage
+ * read the same scenes; Stage keeps its own position in them.
+ */
+export type Scene = Readonly<{
+  id: SceneId;
+  sessionId: SessionId;
+  title: string;
+  /** The situation, in a line. */
+  purpose: string | null;
+  /** Where it happens, resolved to a name on read. */
+  place: ObjectRef | null;
+  /** Ordering within the session. Contiguous from 1 after every reorder. */
+  position: number;
+  version: number;
 }>;
 
 /**
@@ -550,8 +595,10 @@ export type Session = Readonly<{
 export type Beat = Readonly<{
   id: BeatId;
   sessionId: SessionId;
+  /** The scene it belongs to; null for a beat not yet placed in one. */
+  sceneId: SceneId | null;
   body: string;
-  /** Ordering within the session. Contiguous from 1 after every reorder. */
+  /** Ordering within its scene (or among the unplaced). Contiguous after every reorder. */
   position: number;
   refs: readonly ObjectRef[];
   /** Who put it in the running order. The Librarian may propose; it is marked. */
@@ -559,16 +606,158 @@ export type Beat = Readonly<{
   version: number;
 }>;
 
-/** A session and its running order: everything the Prep rail draws. */
+/**
+ * One thing brought forward for tonight (PREP-006): an object, or a whole Board
+ * Section. A reference to persistent identity plus Session-local relevance —
+ * never a copy of canon. Removing it from the Session never touches the object.
+ */
+export type ContextEntry = Readonly<{
+  id: ContextEntryId;
+  sessionId: SessionId;
+  target: ContextTarget;
+  /** Why it matters tonight: "Knows about the ledger". Never overwrites the object. */
+  relevance: string | null;
+  position: number;
+}>;
+
+export type ContextTarget =
+  | Readonly<{ kind: "object"; object: ObjectRef }>
+  /** A Section, resolved on read to whatever it holds now. */
+  | Readonly<{ kind: "section"; compositionId: CompositionId; sectionId: string; title: string; members: readonly ObjectRef[] }>;
+
+/** A practical preparation task (PREP-007). Session-local utility state, not a Thread. */
+export type ChecklistItem = Readonly<{
+  id: ChecklistItemId;
+  sessionId: SessionId;
+  body: string;
+  done: boolean;
+  /** Surface it as a reminder in Stage. */
+  inStage: boolean;
+  position: number;
+  version: number;
+}>;
+
+/**
+ * A session and everything prepared for it: the Session Packet's source.
+ * `beats` is the whole running order — scene by scene, then the unplaced.
+ */
 export type Prep = Readonly<{
   session: Session;
+  scenes: readonly Scene[];
   beats: readonly Beat[];
+  context: readonly ContextEntry[];
+  checklist: readonly ChecklistItem[];
+  stage: StageState;
 }>;
+
+/**
+ * A Session Instance (STG-010): something runnable the GM needs tonight but has
+ * not made part of the world: a wandering monster, a second Bellringer, a
+ * nameless guard. Session-scoped: it stays with the Session's history and never
+ * appears in the Library as a World Object.
+ */
+export type InstanceKind = "npc" | "creature" | "summon" | "hazard" | "environment" | "object" | "custom";
+
+export type SessionInstance = Readonly<{
+  id: InstanceId;
+  sessionId: SessionId;
+  name: string;
+  kind: InstanceKind;
+  /** The persistent object whose mechanics it runs on ("Bellringer (b)" runs on the Drowned Bellringer). */
+  template: ObjectRef | null;
+  notes: string | null;
+}>;
+
+/** Optional live resources (STG-013): Flow only tracks nothing; Essentials shows hit points. */
+export type TrackingLevel = "flow" | "essentials";
+
+/**
+ * Runtime membership in an Encounter (STG-012): a reference to a runnable
+ * identity, never a new one. Removing it ends participation only.
+ */
+export type Participant = Readonly<{
+  id: ParticipantId;
+  subject:
+    | Readonly<{ kind: "object"; object: ObjectRef }>
+    | Readonly<{ kind: "instance"; instance: SessionInstance }>;
+  initiative: number | null;
+  /** Session mechanics state the GM is tracking. Edited by hand; nothing applies it automatically. */
+  hp: Readonly<{ current: number; max: number }> | null;
+  /** Ordering among equal initiatives: earlier first. */
+  position: number;
+}>;
+
+/**
+ * Encounter Flow (STG-009): who is involved and where attention moves next.
+ * Ranked only for now. Not a combat engine: no attacks, damage or rules.
+ */
+export type Encounter = Readonly<{
+  id: EncounterId;
+  sessionId: SessionId;
+  sceneId: SceneId | null;
+  flow: "ranked";
+  tracking: TrackingLevel;
+  round: number;
+  /** Whose turn it is; null before the first turn. */
+  current: ParticipantId | null;
+  /** In flow order: initiative high to low (null last), then position. */
+  participants: readonly Participant[];
+  version: number;
+}>;
+
+/** Live capture (STG-006): a captured Fragment, a Marked Moment, or a dice roll. */
+export type CaptureKind = "fragment" | "mark" | "roll";
+
+export type Capture = Readonly<{
+  id: CaptureId;
+  sessionId: SessionId;
+  kind: CaptureKind;
+  /** What the GM wrote, the mark's label, or the roll ("d20 + 7 = 19"). */
+  body: string;
+  /** The Fragment a capture created. */
+  object: ObjectRef | null;
+  sceneId: SceneId | null;
+  /** Session time when it was captured. */
+  elapsedMs: number;
+  /** Where in the recording a Mark points. */
+  recordingOffsetMs: number | null;
+  capturedAt: string;
+}>;
+
+/** One recording segment (STG-007). No audio is captured yet: this is the state and the consent. */
+export type Recording = Readonly<{
+  id: RecordingId;
+  sessionId: SessionId;
+  startedAt: string;
+  endedAt: string | null;
+}>;
+
+/**
+ * What Stage adds to the Session at runtime (STG-004): where the table is in
+ * the plan, the encounter, instances, captures and recording. Attention
+ * state, never canon.
+ */
+export type StageState = Readonly<{
+  sceneId: SceneId | null;
+  beatId: BeatId | null;
+  /** The active encounter, if one is running. */
+  encounter: Encounter | null;
+  instances: readonly SessionInstance[];
+  /** Newest first. */
+  captures: readonly Capture[];
+  /** When the GM confirmed the table consents to recording; null until they have. */
+  consentAt: string | null;
+  /** The segment recording now, if any. */
+  recording: Recording | null;
+}>;
+
+export const EMPTY_STAGE: StageState = { sceneId: null, beatId: null, encounter: null, instances: [], captures: [], consentAt: null, recording: null };
 
 /** Enough of a session to name it and open it, without loading its beats. */
 export type SessionSummary = Readonly<{
   sessionId: SessionId;
   compositionId: CompositionId;
+  number: number;
   title: string;
   state: SessionState;
   beatCount: number;

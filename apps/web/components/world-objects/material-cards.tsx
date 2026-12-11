@@ -1,41 +1,12 @@
 "use client";
 
 import { fragmentProse, objectField, objectMedia, objectProse } from "@/lib/world/object-presentation";
-import { CardTitle, Essentials, FadeText, fact, firstSentence, involvedLinks, type ObjectCardContentProps } from "./card-content";
+import { CardTitle, Essentials, FadeText, fact, involvedLinks, type ObjectCardContentProps } from "./card-content";
 import { ObjectGlyph, ObjectMaturity, ObjectMedia, ObjectReferences } from "./object-parts";
 import styles from "./object-cards.module.css";
 
 function placeKind(card: ObjectCardContentProps["card"], claims: ObjectCardContentProps["claims"]) {
   return [fact(card, claims, "category"), fact(card, claims, "region") || objectField(card, "terrain")].filter(Boolean).join(" · ");
-}
-
-/**
- * OBJ-PLACE-02: the image leads to the top edge; name and category sit on a
- * tonal overlay at its lower edge. `cinematic` lets the image hold the whole
- * card. Without imagery the Place is title-led rather than an empty frame.
- */
-export function PlaceCard({ card, claims }: ObjectCardContentProps) {
-  const kind = placeKind(card, claims);
-  const atmosphere = firstSentence(objectProse(card), 140);
-  const cinematic = objectField(card, "composition") === "cinematic";
-  if (!objectMedia(card)) return <div className={`${styles.place} ${styles.placeText}`} data-recognition="small">
-    <div className={styles.metaRow}><span className={styles.familyCue}><ObjectGlyph family="place"/>Place</span><ObjectMaturity card={card}/></div>
-    <CardTitle card={card}/>
-    {kind ? <p className={styles.kindLine}>{kind}</p> : null}
-    {atmosphere ? <p className={styles.atmosphere}>{atmosphere}</p> : null}
-  </div>;
-  return <div className={styles.place} data-cinematic={cinematic || undefined} data-recognition="small">
-    <div className={styles.placeImage}>
-      <ObjectMedia card={card} className={styles.fill}/>
-      <div className={styles.placeOverlay}>
-        <CardTitle card={card}/>
-        {kind ? <p className={styles.kindLine}>{kind}</p> : null}
-        {cinematic && atmosphere ? <p className={styles.atmosphere}>{atmosphere}</p> : null}
-        {cinematic ? <ObjectMaturity card={card}/> : null}
-      </div>
-    </div>
-    {!cinematic ? <div className={styles.placeBand}>{atmosphere ? <p className={styles.atmosphere}>{atmosphere}</p> : <span/>}<ObjectMaturity card={card}/></div> : null}
-  </div>;
 }
 
 export function PlaceExpandedCard({ card, claims, links, onFollow }: ObjectCardContentProps) {
@@ -109,10 +80,6 @@ export function SourceCard({ card, claims, expanded = false }: ObjectCardContent
     </div>
     <div className={styles.footRow}><span className={styles.provenance}>{origin ? <>From {origin}</> : "Provenance unrecorded"}</span><ObjectMaturity card={card}/></div>
   </div>;
-}
-
-export function SourceSmallCard(props: ObjectCardContentProps) {
-  return <div className={styles.sourceHost} data-recognition="small"><SourceCard {...props}/></div>;
 }
 
 export function SourceExpandedCard(props: ObjectCardContentProps) {

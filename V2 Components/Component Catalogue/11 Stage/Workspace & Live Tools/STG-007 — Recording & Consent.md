@@ -69,3 +69,7 @@ This setting never bypasses the per-Session consent gate.
 ## Handoff
 
 Implement **STG-007 — Recording & Consent** as optional, consent-gated, locally recoverable segmented recording independent of Session start.
+
+## Implementation note (2026-11-21)
+
+- No audio is captured. The first Record in a Session requires a consent confirmation, stamped on the Session; segments are `session_recordings`. Ending the Session stops any active segment. No Pause/Resume yet.

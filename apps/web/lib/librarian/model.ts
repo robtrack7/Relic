@@ -5,6 +5,7 @@ import type {
   CompositionId,
   DeskCard,
   ObjectRef,
+  SessionId,
   WorldId
 } from "@/lib/world/model";
 
@@ -90,6 +91,18 @@ export type Vantage = Readonly<{
    * is the honest guess.
    */
   here: Point | null;
+  /**
+   * The Session the GM is preparing, when the Desk is in Prepare.
+   *
+   * Prepare is a state of the ordinary Desk rather than a composition of its
+   * own (PREP-001/003), so "which evening is this for" can no longer be read
+   * off where the GM is standing — the surface has to say. It is still only an
+   * identifier: the server re-reads the Session, and one that does not belong
+   * to the composition's world resolves to nothing, exactly as a foreign card
+   * id does. A browser that lies here can only name a different evening of its
+   * own world.
+   */
+  sessionId: SessionId | null;
 }>;
 
 export type Turn = Readonly<{

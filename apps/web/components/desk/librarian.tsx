@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Point } from "@/lib/desk/viewport";
 import type { Effect, LibrarianMessage, Source, WireEvent } from "@/lib/librarian/model";
 import { sayMoney, saySize, type Reckoning } from "@/lib/librarian/spend";
-import type { CardId, CompositionId, ObjectRef } from "@/lib/world/model";
+import type { CardId, CompositionId, ObjectRef, SessionId } from "@/lib/world/model";
 import { CarriageFooter, CarriageHeader, CarriageLauncher, CarriageSection, CarriageShell } from "@/components/carriage/carriage";
 import { Button } from "@/components/ui/control";
 import { LibrarianComposer } from "@/components/librarian/librarian-composer";
@@ -57,6 +57,8 @@ export function Librarian({
   onOpenChange,
   compositionId,
   compositionName,
+  sessionId = null,
+  sessionLabel = null,
   focusCardId,
   focusLabel,
   selectedCardIds,
@@ -70,6 +72,14 @@ export function Librarian({
   onOpenChange: (open: boolean) => void;
   compositionId: CompositionId;
   compositionName: string;
+  /**
+   * The Session being prepared on this Desk, when it is in Prepare. Sent with
+   * every turn so the Librarian reads tonight; the server resolves it and
+   * ignores one that is not this world's.
+   */
+  sessionId?: SessionId | null;
+  /** How the Session is named to the GM: "Session 12". */
+  sessionLabel?: string | null;
   focusCardId: CardId | null;
   /** What the focused thing is called, so the carriage says it the same way. */
   focusLabel: string | null;
@@ -100,7 +110,11 @@ export function Librarian({
   const scroller = useRef<HTMLDivElement>(null);
   const requestPending = useRef(false);
   const followLatest = useRef(true);
-  const scope = [compositionName, focusLabel ? `Focus: ${focusLabel}` : null, selectedCardIds.length ? `${selectedCardIds.length} selected` : null].filter(Boolean).join(" · ");
+  // While a Session is being prepared, it is the scope the GM is working in —
+  // the Desk is only where that work is laid out.
+  const session = sessionId ? (sessionLabel ?? "this Session") : null;
+  const where = session ?? compositionName;
+  const scope = [where, focusLabel ? `Focus: ${focusLabel}` : null, selectedCardIds.length ? `${selectedCardIds.length} selected` : null].filter(Boolean).join(" · ");
   // A running stream must use current workspace visibility, even after collapse.
   const acted = useRef(onActed);
   acted.current = onActed;
@@ -188,6 +202,7 @@ export function Librarian({
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             compositionId,
+            sessionId,
             focusCardId,
             selectedCardIds,
             // Where the GM is looking, so what the Librarian brings arrives in
@@ -264,7 +279,7 @@ export function Librarian({
         requestPending.current = false;
       }
     },
-    [compositionId, focusCardId, here, loaded, ready, request, scope, selectedCardIds]
+    [compositionId, focusCardId, here, loaded, ready, request, scope, selectedCardIds, sessionId]
   );
 
   if (!open && !carriage) {
@@ -280,8 +295,8 @@ export function Librarian({
           {/* What it can see, said plainly. Implicit context that cannot be
               read is indistinguishable from the Librarian guessing. */}
           <details className={styles.librarianContext}>
-            <summary>Reading <strong>{compositionName}</strong>{focusLabel ? ` · ${focusLabel}` : null}{selectedCardIds.length ? ` · ${selectedCardIds.length} selected` : null}</summary>
-            <dl><div><dt>Workspace</dt><dd>{compositionName}</dd></div><div><dt>Focus</dt><dd>{focusLabel ?? "No object in Focus"}</dd></div><div><dt>Selection</dt><dd>{selectedCardIds.length ? `${selectedCardIds.length} objects` : "No selected objects"}</dd></div></dl>
+            <summary>Reading <strong>{where}</strong>{focusLabel ? ` · ${focusLabel}` : null}{selectedCardIds.length ? ` · ${selectedCardIds.length} selected` : null}</summary>
+            <dl>{session ? <div><dt>Session</dt><dd>{session}</dd></div> : null}<div><dt>Workspace</dt><dd>{compositionName}</dd></div><div><dt>Focus</dt><dd>{focusLabel ?? "No object in Focus"}</dd></div><div><dt>Selection</dt><dd>{selectedCardIds.length ? `${selectedCardIds.length} objects` : "No selected objects"}</dd></div></dl>
             <p>Each request keeps the context it was sent with.</p>
           </details>
       </CarriageSection>}
@@ -289,7 +304,9 @@ export function Librarian({
       footer={<CarriageFooter>
         <LibrarianComposer value={draft} onChange={setDraft} onSubmit={() => { void ask(draft); }} inputRef={field}
           status={!loaded ? "opening" : !ready ? "unavailable" : turn && !turn.failure ? "submitting" : "idle"}
-          scope={focusLabel ? `Focus · ${focusLabel}` : `${compositionName}${selectedCardIds.length ? ` · ${selectedCardIds.length} selected` : ""}`} />
+          scope={session
+            ? `${session}${focusLabel ? ` · ${focusLabel}` : selectedCardIds.length ? ` · ${selectedCardIds.length} selected` : ""}`
+            : focusLabel ? `Focus · ${focusLabel}` : `${compositionName}${selectedCardIds.length ? ` · ${selectedCardIds.length} selected` : ""}`} />
         <Meter spent={spent} />
       </CarriageFooter>}
     >

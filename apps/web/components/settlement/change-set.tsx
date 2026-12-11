@@ -3,16 +3,11 @@
 import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/control";
+import { Glyph } from "@/components/ui/glyph";
 import { isResolved, type ChangeDecision, type ChangeIcon, type ChangeSet, type Decisions, type SettlementItem } from "@/lib/narrative/settlement";
 import styles from "./settlement.module.css";
 
-/**
- * A Relic glyph from the Figma icon set (`public/icons`), painted in the
- * current text colour so it follows Daylight and Lamplit.
- */
-export function Glyph({ name, size = 16 }: { name: ChangeIcon | "check" | "history"; size?: number }) {
-  return <span className={styles.glyph} aria-hidden="true" style={{ width: size, height: size, maskImage: `url(/icons/${name}.svg)`, WebkitMaskImage: `url(/icons/${name}.svg)` }} />;
-}
+export { Glyph };
 
 const ICON: Record<SettlementItem["kind"], ChangeIcon> = {
   event: "event", relationship: "connect", "thread-state": "thread", proposal: "character", "set-aside": "set-aside", revise: "history"

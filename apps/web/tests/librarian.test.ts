@@ -30,10 +30,9 @@ import {
   type ObjectRef,
   type RepresentationKind
 } from "@/lib/world/model";
-import { closeDb, db } from "@/lib/world/db";
-import { PostgresDeskRepository } from "@/lib/world/postgres-store";
+import { closeDb } from "@/lib/world/db";
 import type { DeskRepository } from "@/lib/world/repository";
-import { must } from "./support";
+import { must, testRepository } from "./support";
 
 /**
  * What the Librarian is allowed to know, and what it may cite.
@@ -59,7 +58,7 @@ let repo: DeskRepository;
 
 beforeEach(() => {
   WORLD = asWorldId(randomUUID());
-  repo = PostgresDeskRepository.open(db());
+  repo = testRepository();
 });
 
 afterAll(async () => {
@@ -111,7 +110,8 @@ const nothing = (compositionId: CompositionId): Vantage => ({
   compositionId,
   focusCardId: null,
   selectedCardIds: [],
-  here: null
+  here: null,
+  sessionId: null
 });
 
 describe("what the Librarian can see", () => {
@@ -152,7 +152,8 @@ describe("what the Librarian can see", () => {
       focusCardId: elsewhere.cardId,
       // One that is here, and one that has never existed.
       selectedCardIds: [mara.cardId, randomUUID()],
-      here: null
+      here: null,
+      sessionId: null
     });
 
     expect(text).toContain("Nothing is focused.");
@@ -183,7 +184,8 @@ describe("what the Librarian can see", () => {
       compositionId: desk.compositionId,
       focusCardId: mara.cardId,
       selectedCardIds: [],
-  here: null
+      here: null,
+      sessionId: null
     });
 
     expect(text).toContain("# Open in the entity surface");
@@ -216,7 +218,8 @@ describe("what the Librarian can see", () => {
       compositionId: desk.compositionId,
       focusCardId: mara.cardId,
       selectedCardIds: [],
-  here: null
+      here: null,
+      sessionId: null
     });
 
     const guildNumber = sources

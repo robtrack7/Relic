@@ -1,14 +1,14 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 import { DeskSurface } from "@/components/desk/desk-surface";
 import { asCompositionId } from "@/lib/world/model";
-import { deskRepository } from "@/lib/world/store";
+import { currentWorld, deskRepository } from "@/lib/world/store";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Any composition of a world other than its Desk — a Board, or the Prep of a
- * session.
+ * Any composition of a world other than its Desk: a Board. A Session's old
+ * Prep composition redirects to the Session, which is prepared on the Desk.
  *
  * It renders through exactly the same surface as the Desk, because it *is* the
  * same kind of thing: references plus layout over shared world material. Prep
@@ -27,20 +27,21 @@ export default async function CompositionPage({
 
   const view = await repository.openComposition(asCompositionId(compositionId));
   if (!view) notFound();
+  // A composition of another world (a link from before the world was switched) opens that world's Desk instead.
+  if (view.worldId !== await currentWorld()) redirect("/");
 
-  // Null for the Desk and for every Board, which is the same answer the surface
-  // needs: draw no rail.
-  const [workspace, prep] = await Promise.all([
-    repository.openWorld(view.worldId),
-    view.kind === "prep" ? repository.openPrep(view.compositionId) : Promise.resolve(null)
-  ]);
+  const workspace = await repository.openWorld(view.worldId);
+  // A Session's Prep is prepared on the Desk now (PREP-001): old Prep links go to the Session.
+  if (view.kind === "prep") {
+    const session = workspace.sessions.find(item => item.compositionId === view.compositionId);
+    if (session) redirect(`/session/${session.sessionId}`);
+  }
 
   return (
     <DeskSurface
       key={view.compositionId}
       workspace={workspace}
       initial={view}
-      prep={prep}
     />
   );
 }

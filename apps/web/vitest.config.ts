@@ -22,6 +22,8 @@ export default defineConfig({
         globals: true,
         environment: "jsdom",
         setupFiles: ["./tests/setup.ts"],
+        // A database of its own (created and migrated by global setup), never the dev worlds.
+        env: { DATABASE_URL: process.env.RELIC_TEST_DATABASE_URL?.trim() || "postgresql://postgres:postgres@127.0.0.1:54422/relic_test" },
         include: ["tests/**/*.test.{ts,tsx}"],
         // Checks the world's database is reachable and migrated once, so an
         // unstarted Supabase stack reads as one clear instruction rather than

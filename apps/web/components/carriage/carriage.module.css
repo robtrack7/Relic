@@ -33,6 +33,10 @@
 .header[data-variant="settlement"] .icon { color: var(--ink); }
 /* Settlement names the Session in full: "Session 11 · Night at the Quay · ended 2h ago". */
 .header[data-variant="settlement"] .eyebrow { max-width: none; white-space: normal; }
+/* Prepare names its Session in full ("Session 12 · The Bell at Low Tide · Planned"),
+   and its body opens with an inset rule (Figma 64:414), so the header carries none. */
+.header:is([data-variant="prepare"], [data-variant="stage"]) .eyebrow { max-width: none; margin-top: -4px; }
+.header:is([data-variant="prepare"], [data-variant="stage"]) { border-bottom: 0; }
 .glyph { display: block; width: 20px; height: 20px; flex: none; }
 .titles { min-width: 0; }
 .titleLine h2 { margin: 0; font-family: var(--font-editorial, var(--serif)); font-size: 25px; font-weight: 600; line-height: 1.12; letter-spacing: -0.02em; overflow-wrap: anywhere; }
@@ -104,3 +108,8 @@
 /* Same 48px circle as the navigation rail beneath it, so the left column reads as one stack. */
 .launcher[data-compact] { justify-content: center; width: 48px; height: 48px; min-height: 48px; padding: 0; border-radius: 50%; }
 
+/* Prepare's header is the frame's (64:414): an 18px mark without a disc and a
+   glyph-sized collapse, so the full Session line fits on one row. */
+.header:is([data-variant="prepare"], [data-variant="stage"]) .icon { width: 18px; height: 18px; }
+.header:is([data-variant="prepare"], [data-variant="stage"]) .titles { flex: 1; }
+.header:is([data-variant="prepare"], [data-variant="stage"]) .headerActions > button { width: 28px; min-width: 28px; height: 28px; min-height: 28px; margin-right: -6px; }
