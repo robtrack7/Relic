@@ -121,3 +121,6 @@
 .sampleNote strong { color: var(--ink); font-weight: 600; }
 
 @media (prefers-reduced-motion: reduce) { .receded { transition: none; } }
+.emptyStory { margin: 20vh auto 0; width: min(420px, 60%); color: var(--ink); font: var(--type-focus-prose); }
+.emptyStory h2 { font: 600 30px/1.1 var(--font-editorial); }
+.emptyStory a { display: inline-block; margin-right: 18px; color: var(--ink); font: 500 14px/1.5 var(--font-ui); }

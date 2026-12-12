@@ -63,7 +63,13 @@ export function NarrativeSurface({ saga: initialSaga, workspace, initialView = "
         actions={<ProfileControl label="GM" />}
       />}>
       <div className={styles.stage} data-temporal-view={view}>
-        {view === "chronicle" ? <ChronicleView saga={saga} onOpenInWeave={() => changeView("weave")} />
+        {!saga.beats.length ? <div className={styles.emptyStory}>
+          <h2>No story events yet</h2>
+          <p>Capture what happens on Stage, then accept events in Settlement to add them to the Chronicle.</p>
+          {workspace.sessions.filter(s => s.state === "played").slice(0, 1).map(s =>
+            <a key={s.sessionId} href={`/settlement?session=${s.sessionId}`}>Review {s.title}</a>)}
+          <a href="/">Back to Desk</a>
+        </div> : view === "chronicle" ? <ChronicleView saga={saga} onOpenInWeave={() => changeView("weave")} />
           : view === "weave" ? <WeaveView saga={saga} />
           : <RipplesView saga={saga} onCarry={id => { setSaga(current => carryPossibility(current, id)); changeView("weave"); }} />}
         {saga.source === "sample" ? <p className={styles.sampleNote}><strong>Sample saga.</strong> This world has no Threads with placed Events yet, so Narrative shows {saga.worldName}, the reference saga. Place Events on Threads to see your own.</p> : null}

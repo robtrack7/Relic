@@ -34,9 +34,6 @@ export function SettlementSurface({ before, changes, workspace, sample = false, 
   const router = useRouter();
   const [decisions, setDecisions] = useState<Decisions>(initialDecisions);
   const [settled, setSettled] = useState(false);
-  const [navigation, setNavigation] = useState<WorldNavigationRequest | null>(null);
-  const [query, setQuery] = useState("");
-  const [searchOpen, setSearchOpen] = useState(false);
   const desk = workspace.compositions.find(composition => composition.kind === "desk");
   const session = changes.session;
 
@@ -86,6 +83,26 @@ export function SettlementSurface({ before, changes, workspace, sample = false, 
       </div>
     </div>;
 
+  return <SettlementShell workspace={workspace} session={session} carriageBody={carriageBody} carriageActions={carriageActions}>
+        <ChangeSetView set={changes} decisions={decisions} onDecide={decide} settled={settled}
+          notice={sample ? <p className={styles.sampleNote}><strong>Sample.</strong> No played Session has been gathered in this world yet; this is Ironshore’s Session {session.number}.</p> : null} />
+        <SettlementPreview after={after} diff={diff}
+          note={!sample && nextSession ? `${nextSession.title} is in preparation. After settling, its prep sees the Weave as it now stands.` : `Session ${session.number + 1} has no prep yet. After settling, the Weave opens on what lies ahead.`} />
+  </SettlementShell>;
+}
+
+export function SettlementShell({ workspace, session, carriageBody, carriageActions, children }: {
+  workspace: Workspace;
+  session: ChangeSet["session"];
+  carriageBody: React.ReactNode;
+  carriageActions: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const router = useRouter();
+  const [navigation, setNavigation] = useState<WorldNavigationRequest | null>(null);
+  const [query, setQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const desk = workspace.compositions.find(composition => composition.kind === "desk");
   return <div className={deskStyles.liveShell}>
     <WorkspaceShell ariaLabel="Relic settlement" minCenterWidth={720} defaultLeftOpen
       leftCarriage={{
@@ -115,10 +132,7 @@ export function SettlementSurface({ before, changes, workspace, sample = false, 
         actions={<ProfileControl label="GM" />}
       />}>
       <div className={styles.stage}><div className={styles.layout}>
-        <ChangeSetView set={changes} decisions={decisions} onDecide={decide} settled={settled}
-          notice={sample ? <p className={styles.sampleNote}><strong>Sample.</strong> No played Session has been gathered in this world yet; this is Ironshore’s Session {session.number}.</p> : null} />
-        <SettlementPreview after={after} diff={diff}
-          note={!sample && nextSession ? `${nextSession.title} is in preparation. After settling, its prep sees the Weave as it now stands.` : `Session ${session.number + 1} has no prep yet. After settling, the Weave opens on what lies ahead.`} />
+        {children}
       </div>
       </div>
     </WorkspaceShell>

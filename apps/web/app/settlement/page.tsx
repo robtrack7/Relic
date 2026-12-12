@@ -1,15 +1,29 @@
-import { SettlementSurface } from "@/components/settlement/settlement-surface";
-import { IRONSHORE_BEFORE_SESSION_11, SESSION_11_CHANGES } from "@/lib/narrative/fixtures/ironshore-session-11";
+import { settleEvents } from "./actions";
+import { notFound, redirect } from "next/navigation";
+import { SessionReview } from "@/components/settlement/session-review";
+import { readReviews } from "@/lib/narrative/review-store";
+import { reviewEntries, reviewedSaga } from "@/lib/narrative/session-review";
+import { projectWorldSaga } from "@/lib/narrative/project-world";
+import { db } from "@/lib/world/db";
+import { undoRemaining } from "@/lib/world/session";
 import { currentWorld, deskRepository } from "@/lib/world/store";
 
-export const dynamic = "force-dynamic";
-
-/**
- * Session Settlement (REV-002). Reached from Sessions in the rail for a
- * played Session. No Session's change set is gathered or stored yet, so the
- * surface shows Ironshore's Session 11, labelled as a sample.
- */
-export default async function SettlementPage() {
-  const workspace = await deskRepository().openWorld(await currentWorld());
-  return <SettlementSurface before={IRONSHORE_BEFORE_SESSION_11} changes={SESSION_11_CHANGES} workspace={workspace} sample />;
+export default async function SettlementPage({ searchParams }: { searchParams: Promise<{ session?: string }> }) {
+  const { session } = await searchParams;
+  const repository = deskRepository();
+  const world = await currentWorld();
+  const workspace = await repository.openWorld(world);
+  const summary = workspace.sessions.find(s => session === undefined ? s.state === "played" : s.sessionId === session);
+  if (!summary && session === undefined) redirect("/");
+  if (!summary) notFound();
+  const prep = await repository.openPrep(summary.compositionId);
+  if (!prep || prep.session.worldId !== world) notFound();
+  if (prep.session.state !== "played" || undoRemaining(prep.session, Date.now())) redirect("/session/" + summary.sessionId);
+  const [reviews, desk] = await Promise.all([readReviews(db(), world), repository.openDesk(world)]);
+  const previous = reviews.find(r => r.sessionId === summary.sessionId);
+  const saga = reviewedSaga(workspace, projectWorldSaga(workspace, desk.cards), reviews);
+  const captures = prep.stage.captures;
+  return <SessionReview save={settleEvents} key={summary.sessionId} workspace={workspace} session={summary} captures={captures}
+    initial={reviewEntries(captures, previous?.entries ?? [], saga?.now.order ?? 0)} revision={previous?.revision ?? 0} />;
 }
+
