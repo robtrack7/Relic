@@ -13,6 +13,8 @@ import { contextObjects, undoRemaining } from "@/lib/world/session";
 
 import type { PrepControls, PrepLens } from "./prepare-carriage";
 import { StageFocus } from "./stage-focus";
+import { LocalRecordings } from "./local-recordings";
+import { useStageAudio } from "./use-stage-audio";
 import { usePrep, type PrepStore } from "./use-prep";
 import styles from "./stage.module.css";
 
@@ -100,6 +102,7 @@ export function StageCarriage({
             </li>)}
           </ul>
         </section> : null}
+        {!stage.recording && <LocalRecordings sessionId={session.id} />}
         <Captured captures={stage.captures} now={now} onReveal={onReveal} />
       </div>
       {focused && slot ? createPortal(<StageFocus worldId={session.worldId} participant={focused}
@@ -253,14 +256,25 @@ function Captured({ captures, now, onReveal }: { captures: readonly Capture[]; n
 
 // Live actions: Capture, Mark, Roll, Rec, End (STG-002) -------------------------
 
-type Panel = "capture" | "mark" | "roll" | "consent" | "end" | null;
+type Panel = "capture" | "mark" | "roll" | "consent" | "transcript" | "end" | null;
 
 function LiveActions({ prep, now, onEnded }: { prep: PrepStore; now: number; onEnded: (session: Session) => void }) {
   const [panel, setPanel] = useState<Panel>(null);
   const [rolled, setRolled] = useState<string | null>(null);
   const [rollError, setRollError] = useState<string | null>(null);
+  const [audioError, setAudioError] = useState<string | null>(null);
+  const failedSegment = useRef<string | null>(null);
   const { session, stage } = prep;
   const recording = stage.recording;
+  const audio = useStageAudio({ onError: setAudioError });
+  const [starting, setStarting] = useState(false);
+  useEffect(() => { if (audio.state.status === "error") {
+    setPanel("transcript");
+    if (recording && failedSegment.current !== recording.id) {
+      failedSegment.current = recording.id;
+      prep.stopRecording();
+    }
+  } }, [audio.state.status, recording, prep.stopRecording]);
   const ended = session.state === "played";
   const remaining = undoRemaining(session, now);
   const announced = useRef(false);
@@ -278,15 +292,26 @@ function LiveActions({ prep, now, onEnded }: { prep: PrepStore; now: number; onE
     <Button variant="secondary" onClick={() => void prep.move("undo_end")}>Undo</Button>
   </footer>;
 
-  const toggle = (next: Panel) => { setRolled(null); setRollError(null); setPanel(was => (was === next ? null : next)); };
+  const toggle = (next: Panel) => { setRolled(null); setRollError(null); setAudioError(null); setPanel(was => (was === next ? null : next)); };
+  const beginRecording = async (consent: boolean) => {
+    setStarting(true);
+    const saved = await prep.startRecording(consent);
+    setStarting(false);
+    if (!saved) return;
+    const started = await audio.start(String(session.id), String(saved.id));
+    if (!started) setPanel("transcript");
+  };
   const record = () => {
-    if (recording) prep.stopRecording();
-    else if (!stage.consentAt) toggle("consent");
-    else void prep.startRecording(false);
+    if (recording) { audio.stop(); prep.stopRecording(); setPanel("transcript"); }
+    else toggle("consent");
   };
 
   return <footer className={styles.live}>
-    {panel === "capture" ? <LinePanel label="Capture" placeholder="What happened?" onDone={value => { setPanel(null); if (value) void prep.capture("fragment", value); }} /> : null}
+    {recording && audio.state.status === "recording" && audio.state.message && <p role="status" className={styles.meta}>{audio.state.message}</p>}
+    {recording && audio.state.status === "idle" && <p className={styles.meta}>No microphone is active in this tab. Stop the open segment before starting another.</p>}
+    {panel === "capture" ? <LinePanel label="Capture" placeholder="What happened?" onDone={async value => {
+      if (!value || await prep.capture("fragment", value)) setPanel(null);
+    }} /> : null}
     {panel === "mark" ? <LinePanel label="Mark this moment" placeholder="What to remember (optional)" allowEmpty onDone={value => { setPanel(null); if (value !== null) void prep.capture("mark", value || "a moment"); }} /> : null}
     {panel === "roll" ? <div className={styles.panel}>
       <LinePanel label="Roll" placeholder="d20 + 7, 4d6kh3, 8d10 >= 7" keepOpen onDone={value => {
@@ -304,12 +329,13 @@ function LiveActions({ prep, now, onEnded }: { prep: PrepStore; now: number; onE
       {rollError ? <p className={styles.rollError} role="alert">{rollError}</p> : null}
     </div> : null}
     {panel === "consent" ? <div className={styles.panel} role="dialog" aria-label="Recording consent">
-      <p>Recording keeps this session’s audio for Settlement. Does everyone at the table agree to be recorded?</p>
+      <p>Audio stays in this browser. If available, on-device speech recognition drafts a transcript. Saving a transcript sends its text to your world and deletes the local audio. Does everyone agree?</p>
       <div className={styles.panelActions}>
-        <Button variant="primary" onClick={() => { setPanel(null); void prep.startRecording(true); }}>Everyone agrees · Record</Button>
+        <Button variant="primary" onClick={() => { setPanel(null); void beginRecording(true); }}>Everyone agrees · Record</Button>
         <Button variant="secondary" onClick={() => setPanel(null)}>Not now</Button>
       </div>
     </div> : null}
+    {panel === "transcript" ? <TranscriptPanel onClose={() => setPanel(null)} audio={audio} error={audioError} onCapture={async text => { const saved = await prep.capture("fragment", text); if (saved) { audio.updateTranscript(""); if (await audio.discard()) setPanel(null); } }} /> : null}
     {panel === "end" ? <div className={styles.panel} role="dialog" aria-label="End the session">
       <p>End Session {session.number}?{recording ? " Recording stops." : ""} You can undo for a minute before Settlement begins.</p>
       <div className={styles.panelActions}>
@@ -318,15 +344,15 @@ function LiveActions({ prep, now, onEnded }: { prep: PrepStore; now: number; onE
       </div>
     </div> : null}
     <div className={styles.actions} role="group" aria-label="Live actions">
-      <Action glyph="fragment" label="Capture" pressed={panel === "capture"} onClick={() => toggle("capture")} />
+      <Action glyph="fragment" label="Capture" disabled={panel === "transcript"} pressed={panel === "capture"} onClick={() => toggle("capture")} />
       <Action glyph="pin" label="Mark" pressed={panel === "mark"} disabled={!recording} title={recording ? undefined : "Mark needs a recording"} onClick={() => toggle("mark")} />
-      <Action glyph="stack" label="Roll" pressed={panel === "roll"} onClick={() => toggle("roll")} />
+      <Action glyph="stack" label="Roll" disabled={panel === "transcript"} pressed={panel === "roll"} onClick={() => toggle("roll")} />
       <button type="button" className={styles.action} data-recording={recording ? true : undefined} aria-pressed={Boolean(recording)}
-        aria-label={recording ? `Rec ${clock(now - Date.parse(recording.startedAt))}: stop recording` : "Rec: start recording"} onClick={record}>
+        aria-label={recording ? `Rec ${clock(now - Date.parse(recording.startedAt))}: stop recording` : "Rec: start recording"} disabled={starting || panel === "transcript"} onClick={record}>
         <span className={styles.recDot} aria-hidden="true" />
         <span>{recording ? `Rec ${clock(now - Date.parse(recording.startedAt))}` : "Rec"}</span>
       </button>
-      <Action glyph="sessions" label="End" pressed={panel === "end"} onClick={() => toggle("end")} />
+      <Action glyph="sessions" label="End" pressed={panel === "end"} disabled={starting || panel === "transcript" || Boolean(recording)} title={recording ? "Stop recording before ending play" : undefined} onClick={() => toggle("end")} />
     </div>
   </footer>;
 }
@@ -351,6 +377,30 @@ function LinePanel({ label, placeholder, allowEmpty = false, keepOpen = false, o
     <input className={styles.input} aria-label={label} placeholder={placeholder} value={value} autoFocus maxLength={500}
       onChange={event => setValue(event.target.value)} onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); onDone(null); } }} />
   </form>;
+}
+
+type TranscriptAudio = Pick<ReturnType<typeof useStageAudio>, "state" | "updateTranscript"> & { discard: () => Promise<boolean | void> };
+
+export function TranscriptPanel({ audio, error, onCapture, onClose }: { onClose?: () => void; audio: TranscriptAudio; error: string | null; onCapture: (text: string) => Promise<void> }) {
+  const [saving, setSaving] = useState(false);
+  const { state } = audio;
+  const transcript = state.transcript.trim();
+  const ready = state.status === "review" || state.status === "error" || state.status === "idle";
+  return <div className={styles.panel} role="dialog" aria-label="Review transcript">
+    <p><strong>Review the transcript</strong></p>
+    {state.status === "stopping" ? <p role="status">Finishing local audio…</p> : null}
+    <textarea className={styles.input} aria-label="Transcript draft" rows={5} value={state.transcript} onChange={event => audio.updateTranscript(event.target.value)} placeholder={state.message ?? "On-device speech will appear here when available."} disabled={!ready || saving} />
+    {error ? <p className={styles.rollError} role="alert">{error}</p> : null}
+    {state.message && !error ? <p className={styles.meta}>{state.message}</p> : null}
+    {state.audioUrl && <><audio controls src={state.audioUrl} style={{width:"100%"}} />
+      <a download="session-audio" href={state.audioUrl}>Download audio</a>
+      <p className={styles.meta}>Capturing the transcript or discarding this review deletes the local recording.</p></>}
+    {transcript.length > 12000 && <p role="alert">Shorten the transcript to 12,000 characters before capture. Download the audio first to keep the full recording.</p>}
+    <div className={styles.panelActions}>
+      <Button variant="primary" disabled={!ready || !transcript || transcript.length > 12000 || saving} onClick={() => { setSaving(true); void onCapture(transcript).finally(() => setSaving(false)); }}>{saving ? "Saving…" : "Capture transcript"}</Button>
+      <Button variant="secondary" disabled={!ready || saving} onClick={() => { void audio.discard().then(ok => { if (ok !== false) onClose?.(); }); }}>Discard</Button>
+    </div>
+  </div>;
 }
 
 /** A mounted element to portal into, found once it exists. */

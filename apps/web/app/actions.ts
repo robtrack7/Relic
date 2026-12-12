@@ -813,12 +813,13 @@ export async function endEncounterAction(raw: { encounterId: string }): Promise<
 /** Capture, Mark or Roll during play (STG-006, STG-008). */
 export async function captureAction(raw: { sessionId: string; captureId: string; kind: string; body: string; objectId?: string; sceneId?: string | null }): Promise<ActionResult<Capture>> {
   return sessionWrite(async () => {
+    if (typeof raw.body !== "string" || !raw.body.trim() || raw.body.length > 12000) throw new InvalidInput("Capture needs 1 to 12,000 characters");
     if (!CAPTURE_KINDS.includes(raw.kind as CaptureKind)) throw new InvalidInput("not a kind of capture");
     return deskRepository().capture({
       sessionId: asSessionId(id(raw.sessionId, "sessionId")),
       captureId: asCaptureId(id(raw.captureId, "captureId")),
       kind: raw.kind as CaptureKind,
-      body: beatBody(raw.body),
+      body: raw.body.trim(),
       ...(raw.objectId ? { objectId: asWorldObjectId(id(raw.objectId, "objectId")) } : {}),
       sceneId: optionalScene(raw.sceneId)
     });
