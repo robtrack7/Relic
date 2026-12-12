@@ -30,6 +30,16 @@ beforeEach(() => {
 const ready = async (result: {current: ReturnType<typeof useDesk>}) => waitFor(()=>expect(result.current.sync.kind).toBe('settled'));
 
 describe('Board presentation history',()=>{
+  it('undoes and redoes an externally committed arrangement', async () => {
+    const {result}=renderHook(()=>useDesk({...OBJECT_DESK,cards,spatial}));
+    const before=cards[0]!;
+    const after={...before,layout:{...before.layout,x:before.layout.x+200},cardVersion:before.cardVersion+1};
+    act(()=>result.current.absorbExternal({kind:'cards',cards:[after]}));
+    await act(async()=>{expect(await result.current.undo()).toBe(true);});
+    expect(result.current.byId.get(before.cardId)?.layout).toEqual(before.layout);
+    await act(async()=>{expect(await result.current.redo()).toBe(true);});
+    expect(result.current.byId.get(before.cardId)?.layout).toEqual(after.layout);
+  });
   it('persists undo and redo without overwriting newer World Object prose or identity',async()=>{
     const {result}=renderHook(()=>useDesk({...OBJECT_DESK,cards,spatial}));
     const id=cards[0]!.cardId;

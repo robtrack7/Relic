@@ -4,7 +4,7 @@ import { afterAll, expect, it } from "vitest";
 import { db, closeDb } from "@/lib/world/db";
 import { asCaptureId, asCompositionId, asSessionId, asWorldId, asWorldObjectId } from "@/lib/world/model";
 import { reviewedSaga, reviewEntries, validateReview } from "@/lib/narrative/session-review";
-import { readReviews, saveReview } from "@/lib/narrative/review-store";
+import { readReviews, saveReview, subjectEvents, reviewSubjects } from "@/lib/narrative/review-store";
 import { MEMORY_REPOSITORY, must, testRepository } from "./support";
 
 afterAll(closeDb);
@@ -22,6 +22,8 @@ it("keeps evidence separate, saves only explicit history and protects revisions"
   const repo = testRepository();
   const world = asWorldId(randomUUID());
   await repo.openDesk(world);
+  const subjectId = asWorldObjectId(randomUUID());
+  must(await repo.createEntity({ worldId: world, objectId: subjectId, kind: "character", label: "Mara" }), "character");
   const sessionId = asSessionId(randomUUID());
   const compositionId = asCompositionId(randomUUID());
   const prep = must(await repo.createSession({ worldId: world, sessionId, compositionId, title: "Low Tide" }), "create");
@@ -36,9 +38,9 @@ it("keeps evidence separate, saves only explicit history and protects revisions"
   const captures = (await repo.openPrep(compositionId))!.stage.captures;
   const entries = reviewEntries(captures, [], 5);
   expect(entries.map(e => e.title)).toEqual(["Mara fled", "The gate fell"]);
-  const review = { sessionId, number: 1, revision: 1, entries };
+  const review = { sessionId, number: 1, revision: 1, recap: "", entries };
   expect(reviewedSaga(workspace, null, [review])).toBeNull();
-  entries[0] = { ...entries[0]!, decision: "accepted", title: "Mara swam ashore", order: 3 };
+  entries[0] = { ...entries[0]!, subjectId, decision: "accepted", title: "Mara swam ashore", order: 3 };
   const saga = reviewedSaga(workspace, null, [review]);
   expect(saga?.beats.map(b => b.title)).toEqual(["Mara swam ashore"]);
   expect(saga?.now.order).toBe(3);
@@ -48,11 +50,14 @@ it("keeps evidence separate, saves only explicit history and protects revisions"
   expect(await saveReview(sql, world, sessionId, 0, entries)).toHaveProperty("error");
   await sql`update sessions set ended_at = now() - interval '2 minutes', started_at = now() - interval '3 minutes' where id = ${sessionId}`;
   expect(await saveReview(sql, asWorldId(randomUUID()), sessionId, 0, entries)).toHaveProperty("error");
+  expect(await reviewSubjects(sql, world)).toContainEqual({id: subjectId, name:"Mara · character"});
+  expect(await saveReview(sql, world, sessionId, 0, [{...entries[0], subjectId:randomUUID()},entries[1]])).toHaveProperty("error");
   expect(await saveReview(sql, world, sessionId, 0, entries)).toEqual({revision: 1});
   expect(await saveReview(sql, world, sessionId, 0, entries)).toHaveProperty("error");
   expect(await readReviews(sql, world)).toEqual([review]);
+  expect(await subjectEvents(sql, world, subjectId)).toEqual([{sessionId, number:1, title:"Mara swam ashore", position:3}]);
   entries[0].decision = "declined";
   expect(await saveReview(sql, world, sessionId, 1, entries)).toEqual({ revision: 2 });
+  expect(await subjectEvents(sql, world, subjectId)).toEqual([]);
   expect(reviewedSaga(workspace, null, await readReviews(sql, world))).toBeNull();
 });
-

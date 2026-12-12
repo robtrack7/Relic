@@ -642,6 +642,8 @@ export type ChecklistItem = Readonly<{
  * `beats` is the whole running order — scene by scene, then the unplaced.
  */
 export type Prep = Readonly<{
+  plans?: { id: string; title: string; thread: ObjectRef }[];
+  previous?: { sessionId: string; number: number; recap: string; events: string[] };
   session: Session;
   scenes: readonly Scene[];
   beats: readonly Beat[];
@@ -724,7 +726,7 @@ export type Capture = Readonly<{
   capturedAt: string;
 }>;
 
-/** One recording segment (STG-007). No audio is captured yet: this is the state and the consent. */
+/** One recording segment (STG-007). Audio stays in browser storage. The server holds the segment metadata. */
 export type Recording = Readonly<{
   id: RecordingId;
   sessionId: SessionId;

@@ -78,7 +78,26 @@ export function PrepareCarriage({
     >
       <div className={styles.body}>
         {prep.problem ? <p className={styles.problem} role="alert">{prep.problem} <button type="button" onClick={prep.dismissProblem}>Dismiss</button></p> : null}
+        {initial.previous && <details className={styles.section}>
+          <summary>From Session {initial.previous.number}</summary>
+          {initial.previous.recap && <p className={styles.brief}>{initial.previous.recap}</p>}
+          {initial.previous.events.map((title, i) => <p className={styles.brief} key={i}>{title}</p>)}
+          <a className={styles.prompt} href={"/settlement?session=" + initial.previous.sessionId}>Review session</a>
+        </details>}
         <Brief prep={prep} />
+        {initial.plans?.length ? <details className={styles.section}>
+          <summary>From the Weave ({initial.plans.length})</summary>
+          {initial.plans.map(plan => {
+            const included = prep.beats.some(b => b.body === plan.title && b.refs.some(r => r.objectId === plan.thread.objectId));
+            return <div key={plan.id}>
+              <p className={styles.meta}>{plan.thread.label}</p>
+              <p className={styles.brief}>{plan.title}</p>
+              <Button density="compact" disabled={included} onClick={() => prep.add(plan.title,[plan.thread])}>
+                {included ? "Added to beats" : "Add to beats"}
+              </Button>
+            </div>;
+          })}
+        </details> : null}
         <Scenes prep={prep} selected={selected} />
         <InContext prep={prep} objects={objects} selected={selected} onReveal={onReveal} />
         <Checklist prep={prep} />
@@ -139,11 +158,11 @@ function Scenes({ prep, selected }: { prep: PrepStore; selected: readonly Object
   }, [open, prep.scenes]);
 
   return <section className={styles.section} aria-label="Scenes and beats">
-    <Head title="Scenes & beats" meta={String(prep.scenes.length)}>
+    <Head title="Scenes & beats" meta={`${prep.scenes.length} scene${prep.scenes.length === 1 ? "" : "s"} · ${prep.beats.length} beat${prep.beats.length === 1 ? "" : "s"}`}>
       <IconButton className={styles.headAction} label="Add a scene" onClick={() => setNaming(true)}><Glyph name="plus" size={16} /></IconButton>
     </Head>
     {prep.scenes.length === 0 && loose.length === 0 && !naming
-      ? <p className={styles.empty}>No scenes yet. A scene groups what you mean to happen; add one with +.</p> : null}
+      ? <p className={styles.empty}>Add a scene with + to group related beats.</p> : null}
     <ul className={styles.scenes}>
       {prep.scenes.map(scene => <SceneRow key={scene.id} scene={scene} beats={prep.beats.filter(beat => beat.sceneId === scene.id)}
         open={open === scene.id} onToggle={() => setOpen(was => (was === scene.id ? null : scene.id))} prep={prep} selected={selected} />)}

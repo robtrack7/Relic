@@ -31,9 +31,7 @@ import styles from "./desk.module.css";
  * The Librarian now works as well as answers, and the carriage shows that as it
  * happens: an `acted` event carries a change that has *already* committed, so
  * the note goes into the transcript and the effect goes straight to the Desk.
- * Nothing here asks permission, because permission was not the design — what
- * makes an immediate write tolerable is that it is Pencil, attributed, and
- * visible, not that a dialog stood in front of it.
+ * Each request defaults to reading. Edit access lasts for one turn.
  *
  * Sources remain the one thing that is not the Librarian acting: clicking one
  * brings that object onto the composition, and that is the GM's own retrieval
@@ -96,6 +94,7 @@ export function Librarian({
   const [messages, setMessages] = useState<readonly LibrarianMessage[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [ready, setReady] = useState(true);
+  const [allowEdits, setAllowEdits] = useState(false);
   const [draft, setDraft] = useState("");
   const [turn, setTurn] = useState<Streaming | null>(IDLE);
   /*
@@ -184,6 +183,7 @@ export function Librarian({
       if (!said || said.length > 4000 || !loaded || !ready || requestPending.current) return;
 
       requestPending.current = true;
+      setAllowEdits(false);
       followLatest.current = true;
       setDraft("");
       setTurn({ ask: said, scope, said: "", consulting: null, did: [], failure: null });
@@ -208,6 +208,7 @@ export function Librarian({
             // Where the GM is looking, so what the Librarian brings arrives in
             // front of them rather than wherever the world happens to be empty.
             here: here(),
+            allowEdits,
             ask: said
           })
         });
@@ -279,7 +280,7 @@ export function Librarian({
         requestPending.current = false;
       }
     },
-    [compositionId, focusCardId, here, loaded, ready, request, scope, selectedCardIds, sessionId]
+    [allowEdits, compositionId, focusCardId, here, loaded, ready, request, scope, selectedCardIds, sessionId]
   );
 
   if (!open && !carriage) {
@@ -302,6 +303,10 @@ export function Librarian({
       </CarriageSection>}
       scrollRef={scroller}
       footer={<CarriageFooter>
+        <label className={styles.editPermission}>
+          <input type="checkbox" checked={allowEdits} disabled={!ready || Boolean(turn && !turn.failure)} onChange={e => setAllowEdits(e.target.checked)} />
+          Allow edits for this request
+        </label>
         <LibrarianComposer value={draft} onChange={setDraft} onSubmit={() => { void ask(draft); }} inputRef={field}
           status={!loaded ? "opening" : !ready ? "unavailable" : turn && !turn.failure ? "submitting" : "idle"}
           scope={session
@@ -315,10 +320,7 @@ export function Librarian({
 
         {loaded && ready && messages.length === 0 && !turn ? (
           <p className={styles.carriageNote}>
-            Ask about this world and the Librarian answers from what Relic actually
-            records, citing what it read. It can also work: bring things here, arrange
-            them, write new material. Everything it makes is Pencil and carries its name,
-            and only you can establish Ink.
+            Ask about this world to find records and sources. Enable edits to create Pencil material, arrange cards or plan beats. Only you can establish Ink.
           </p>
         ) : null}
 

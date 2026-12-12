@@ -369,7 +369,7 @@ export function DeskSurface({
   };
 
   return (
-    <div className={styles.liveShell}>
+    <div className={styles.liveShell} data-library-open={libraryOpen || undefined}>
       <WorkspaceShell
         ariaLabel="Relic workspace"
         minCenterWidth={720}

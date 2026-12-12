@@ -12,6 +12,8 @@ import styles from "./narrative.module.css";
  * The Weave: how Threads braid and meet (Figma page 04 §A–E). Each Thread
  * rests on its lane; it bends only to meet others at a shared Event.
  */
+function laneLabel(name: string) { return name.length > 22 ? name.slice(0,21) + "…" : name; }
+
 export function WeaveView({ saga }: { saga: Saga }) {
   const [stage, size] = useStageSize();
   const [thread, setThread] = useState<string | null>(null);
@@ -37,14 +39,14 @@ export function WeaveView({ saga }: { saga: Saga }) {
         <clipPath id="weave-past"><rect x={0} y={0} width={layout.nowX} height={size.height} /></clipPath>
         <clipPath id="weave-future"><rect x={layout.nowX} y={0} width={clipRight} height={size.height} /></clipPath>
       </defs>
-      {layout.threads.map(lane => <g key={lane.id}>
+      {layout.threads.map(lane => <g key={lane.id}><title>{lane.name}</title>
         <line className={styles.guide} x1={layout.plotLeft} x2={layout.plotRight} y1={lane.laneY} y2={lane.laneY} />
         <line className={styles.rowTick} x1={layout.plotLeft - 22} x2={layout.plotLeft - 8} y1={lane.laneY} y2={lane.laneY} />
         <text className={styles.rowName} data-quiet={lane.dormant || undefined} data-selected={focusThreads.has(lane.id) || undefined}
           x={layout.plotLeft - 30} y={lane.laneY} textAnchor="end" dominantBaseline="central" role="button" tabIndex={0}
-          aria-pressed={thread === lane.id} aria-label={`Thread: ${lane.name}`} style={{ cursor: "pointer" }}
+          aria-pressed={thread === lane.id} aria-label={`Thread: ${laneLabel(lane.name)}`} aria-description={lane.name} style={{ cursor: "pointer" }}
           onClick={() => { setNode(null); setThread(current => current === lane.id ? null : lane.id); }}
-          onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setNode(null); setThread(current => current === lane.id ? null : lane.id); } }}>{lane.name}</text>
+          onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setNode(null); setThread(current => current === lane.id ? null : lane.id); } }}>{laneLabel(lane.name)}</text>
       </g>)}
       {/* Upper Threads carry a paper casing where they cross another without an Event. */}
       {layout.threads.filter(lane => lane.path).map(lane => {

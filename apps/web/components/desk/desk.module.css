@@ -339,6 +339,8 @@
   transform-origin: 0 0;
 }
 
+.liveShell[data-library-open] .emptyDesk, .liveShell[data-library-open] .emptyStack { visibility: hidden; }
+
 .emptyDesk {
   position: absolute;
   left: 50%;
@@ -2044,6 +2046,22 @@
   flex: none;
 }
 
+/* The library can become narrow beside the Librarian carriage before the
+   viewport itself is narrow. Keep each record readable when that happens by
+   giving its controls their own line instead of squeezing the identity. */
+@container (max-width: 720px) {
+  .entryRow {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .entryRow > .entryActions {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+}
+
 .entryPreview {
   display: flex;
   flex-direction: column;
@@ -3045,3 +3063,4 @@
   display: flex; justify-content: center; align-items: flex-start; padding: 0 16px; pointer-events: none;
 }
 .stageFocusSlot:empty { display: none; }
+.editPermission { display: flex; align-items: center; gap: 8px; color: var(--ink-quiet); font: 500 13px/1.4 var(--font-ui); cursor: pointer; min-height: 32px; }

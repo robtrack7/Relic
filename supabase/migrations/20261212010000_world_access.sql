@@ -6,4 +6,3 @@ create table public.world_access (
 create index world_access_by_owner on public.world_access(owner_digest);
 alter table public.world_access enable row level security;
 revoke all on public.world_access from public;
-

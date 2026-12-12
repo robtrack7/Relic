@@ -3,7 +3,9 @@ import { reckon } from "@/lib/librarian/spend";
 import { librarian } from "@/lib/librarian/store";
 import { runTurn } from "@/lib/librarian/turn";
 import { asCompositionId, asSessionId } from "@/lib/world/model";
-import { deskRepository } from "@/lib/world/store";
+import { db } from "@/lib/world/db";
+import { readReviews } from "@/lib/narrative/review-store";
+import { currentWorld, deskRepository } from "@/lib/world/store";
 
 /**
  * The Librarian's boundary.
@@ -90,6 +92,7 @@ export async function POST(request: Request) {
     selectedCardIds: string[];
     here: { x: number; y: number } | null;
     ask: string;
+    allowEdits: boolean;
   }>;
 
   const ask = typeof input.ask === "string" ? input.ask.trim() : "";
@@ -111,7 +114,12 @@ export async function POST(request: Request) {
     sessionId: sessionId === null ? null : asSessionId(sessionId)
   };
 
+  const reviews = await readReviews(db(), await currentWorld());
+  const settledEvents = reviews.flatMap(r => r.entries.filter(e => e.decision === "accepted")
+    .map(e => ({ session: r.number, order: e.order, title: e.title }))).sort((a,b) => a.order - b.order);
   const conversation = await runTurn({
+    settledEvents,
+    allowEdits: input.allowEdits === true,
     repository: deskRepository(),
     provider: librarian(),
     vantage,

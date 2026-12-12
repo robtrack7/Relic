@@ -1120,6 +1120,12 @@ export function useDesk(initial: DeskView) {
 
     const arriving = effect.cards;
     if (arriving.length === 0) return;
+    // A committed Librarian arrangement belongs in the same placement history as a drag.
+    const existing = new Map(cardsRef.current.map(card => [card.cardId, card]));
+    if (arriving.some(card => {
+      const was = existing.get(card.cardId);
+      return was && (was.layout.x !== card.layout.x || was.layout.y !== card.layout.y || was.z !== card.z);
+    })) pushHistory();
 
     for (const card of arriving) {
       versions.current.set(card.cardId, {
@@ -1133,7 +1139,7 @@ export function useDesk(initial: DeskView) {
       const replaced = new Set<string>(arriving.map((card) => card.cardId));
       return [...current.filter((card) => !replaced.has(card.cardId)), ...arriving];
     });
-  }, []);
+  }, [pushHistory]);
 
   const dismissProblem = useCallback(() => {
     const problem = failures.current.values().next().value;

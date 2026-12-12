@@ -30,7 +30,7 @@ export const MECHANICS_TEMPLATES: readonly MechanicsTemplate[] = [
       field("str", "Might", "Abilities"), field("dex", "Agility", "Abilities"), field("con", "Endurance", "Abilities"),
       field("int", "Reason", "Abilities"), field("wis", "Awareness", "Abilities"), field("cha", "Presence", "Abilities"),
       field("skills", "Skills", "Reference"), field("languages", "Languages", "Reference")
-    ], [{ id: "feature-1", name: "Signature move", description: richText("What does this character do that changes the shape of a scene?") }])
+    ], [{ id: "relic-signature", name: "Signature move", description: richText("What does this character do that changes the shape of a scene?") }])
   },
   {
     id: "relic-adversary",
@@ -44,7 +44,7 @@ export const MECHANICS_TEMPLATES: readonly MechanicsTemplate[] = [
       field("might", "Might", "Abilities"), field("agility", "Agility", "Abilities"), field("awareness", "Awareness", "Abilities"),
       field("resistances", "Resistances", "Reference"), field("senses", "Senses", "Reference"), field("actions", "Actions", "Actions")
     ], [
-      { id: "feature-1", name: "Opening tell", description: richText("What does the table notice before the adversary commits? ") },
+      { id: "relic-tell", name: "Opening tell", description: richText("What does the table notice before the adversary commits? ") },
       { id: "feature-2", name: "Escalation", description: richText("What changes when the pressure track turns? ") }
     ])
   },
@@ -58,11 +58,11 @@ export const MECHANICS_TEMPLATES: readonly MechanicsTemplate[] = [
     profile: emptyProfile("Rules-neutral", "npc", [
       field("scale", "Scale", "Profile"), field("pressure", "Pressure", "Profile"), field("weakness", "Weakness", "Reference"),
       field("signs", "Signs", "Reference"), field("response", "Response", "Actions")
-    ], [{ id: "feature-1", name: "Complication", description: richText("What gets worse if nobody responds? ") }])
+    ], [{ id: "relic-complication", name: "Complication", description: richText("What gets worse if nobody responds? ") }])
   }
 ];
 
-const normalise = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const normalise = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 export function searchMechanicsTemplates(query: string, templates: readonly MechanicsTemplate[] = MECHANICS_TEMPLATES): readonly MechanicsTemplate[] {
   const needle = normalise(query);
@@ -94,37 +94,51 @@ export type TemplateMapping = Readonly<{
   unmatchedResources: readonly MechanicsProfile["resources"][number][];
 }>;
 
-const matchKey = (id: string, label: string) => `${normalise(id)}|${normalise(label)}`;
+// Consume each source once. Reserve exact identities before matching labels, so
+// two fields named "Level" cannot overwrite one another during adaptation.
+function matchRows<T extends { id: string; label: string }>(source: readonly T[], target: readonly T[]) {
+  const unused = new Set(source);
+  const matches = target.map(row => {
+    const exact = source.find(candidate => candidate.id === row.id);
+    if (exact) unused.delete(exact);
+    return exact;
+  });
+  target.forEach((row, index) => {
+    if (matches[index] || !normalise(row.label)) return;
+    const match = [...unused].find(candidate => normalise(candidate.label) === normalise(row.label));
+    if (match) { matches[index] = match; unused.delete(match); }
+  });
+  return { matches, remaining: [...unused] };
+}
 
-/** Finds data that cannot be mapped by stable id or label before a template is applied. */
 export function templateMapping(current: MechanicsProfile, next: MechanicsTemplate): TemplateMapping {
-  const targetFields = new Set(next.profile.fields.flatMap(field => [matchKey(field.id, field.label), normalise(field.id), normalise(field.label)]));
-  const targetResources = new Set(next.profile.resources.flatMap(resource => [matchKey(resource.id, resource.label), normalise(resource.id), normalise(resource.label)]));
   return {
-    unmatchedFields: current.fields.filter(field => !targetFields.has(matchKey(field.id, field.label)) && !targetFields.has(normalise(field.id)) && !targetFields.has(normalise(field.label))),
-    unmatchedResources: current.resources.filter(resource => !targetResources.has(matchKey(resource.id, resource.label)) && !targetResources.has(normalise(resource.id)) && !targetResources.has(normalise(resource.label)))
+    unmatchedFields: matchRows(current.fields, next.profile.fields).remaining,
+    unmatchedResources: matchRows(current.resources, next.profile.resources).remaining
   };
 }
 
-/** Applies a template while retaining unmatched authored data at the end of the sheet. */
+function mergeById<T extends {id: string}>(existing: readonly T[], additions: readonly T[]) {
+  const rows = new Map(existing.map(row => [row.id, row]));
+  for (const row of additions) if (!rows.has(row.id)) rows.set(row.id, row);
+  return [...rows.values()];
+}
+
 export function adaptMechanicsProfile(current: MechanicsProfile, next: MechanicsTemplate): MechanicsProfile {
-  const byField = new Map(current.fields.flatMap(field => [[normalise(field.id), field], [normalise(field.label), field]]));
-  const byResource = new Map(current.resources.flatMap(resource => [[normalise(resource.id), resource], [normalise(resource.label), resource]]));
-  const fields = next.profile.fields.map(field => {
-    const existing = byField.get(normalise(field.id)) ?? byField.get(normalise(field.label));
-    return existing ? { ...field, value: existing.value } : { ...field };
-  });
-  const resources = next.profile.resources.map(resource => {
-    const existing = byResource.get(normalise(resource.id)) ?? byResource.get(normalise(resource.label));
-    return existing ? { ...resource, current: existing.current, max: existing.max } : { ...resource };
-  });
-  const mapping = templateMapping(current, next);
+  const fields = matchRows(current.fields, next.profile.fields);
+  const resources = matchRows(current.resources, next.profile.resources);
   return {
     ...next.profile,
-    fields: [...fields, ...mapping.unmatchedFields.map(field => ({ ...field, group: `Previous · ${field.group}` }))],
-    resources: [...resources, ...mapping.unmatchedResources],
-    features: [...next.profile.features, ...current.features],
-    equipment: [...current.equipment],
+    fields: [
+      ...next.profile.fields.map((field, i) => ({ ...field, value: fields.matches[i]?.value ?? field.value })),
+      ...fields.remaining.map(field => ({ ...field, group: field.group.startsWith("Previous · ") ? field.group : `Previous · ${field.group}` }))
+    ],
+    resources: [...next.profile.resources.map((resource, i) => {
+      const existing = resources.matches[i];
+      return existing ? { ...resource, current: existing.current, max: existing.max } : resource;
+    }), ...resources.remaining],
+    features: mergeById(current.features, next.profile.features),
+    equipment: mergeById(current.equipment, next.profile.equipment),
     notes: current.notes
   };
 }

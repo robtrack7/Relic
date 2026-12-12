@@ -1,6 +1,10 @@
 import { notFound, redirect } from "next/navigation";
 
 import { DeskSurface } from "@/components/desk/desk-surface";
+import { readThreads } from "@/lib/narrative/thread-store";
+import { asWorldObjectId } from "@/lib/world/model";
+import { db } from "@/lib/world/db";
+import { readReviews } from "@/lib/narrative/review-store";
 import { undoRemaining } from "@/lib/world/session";
 import { currentWorld, deskRepository } from "@/lib/world/store";
 
@@ -28,5 +32,15 @@ export default async function SessionPage({ params }: { params: Promise<{ sessio
   // Just ended, Stage stays up for the undo window (STG-015); after it, Settlement.
   if (prep.session.state === "played" && undoRemaining(prep.session, Date.now()) === 0) redirect(`/settlement?session=${summary.sessionId}`);
 
-  return <DeskSurface key={`session-${summary.sessionId}`} workspace={workspace} initial={desk} prep={prep} />;
+  const [reviews, threads] = await Promise.all([readReviews(db(), world), readThreads(db(), world)]);
+  const plans = threads.flatMap(t => t.plan.branches.filter(b => b.carried).map(b => ({
+    id: t.id + "/" + b.id, title: b.title, thread: { objectId: asWorldObjectId(t.id), kind: "thread" as const, label: t.name }
+  })));
+  const review = reviews.filter(r => r.number < summary.number)
+    .sort((a,b) => b.number - a.number)[0];
+  const previous = review && {
+    sessionId: review.sessionId, number: review.number, recap: review.recap ?? "",
+    events: review.entries.filter(e => e.decision === "accepted").sort((a,b) => a.order - b.order).map(e => e.title)
+  };
+  return <DeskSurface key={`session-${summary.sessionId}`} workspace={workspace} initial={desk} prep={{ ...prep, previous, plans }} />;
 }

@@ -10,15 +10,17 @@ import styles from "./narrative.module.css";
  * (Figma `Temporal View Switcher` 265:1505). It is the only way into the
  * Chronicle (D26): Chronicle is a reading of Narrative, not a place.
  */
-export function TemporalViewSwitcher({ view, onViewChange, filtering = false, onFilter }: {
+export function TemporalViewSwitcher({ view, onViewChange, filtering = false, onFilter, children }: {
   view: TemporalView;
   onViewChange: (view: TemporalView) => void;
+  children?: ReactNode;
   filtering?: boolean;
   onFilter?: () => void;
 }) {
   return <div className={styles.switcher} role="group" aria-label="Temporal view">
     {TEMPORAL_VIEWS.map(({ id, label }) => <button key={id} type="button" className={styles.switcherView}
       aria-pressed={view === id} onClick={() => onViewChange(id)}>{label}</button>)}
+    {children}
     {onFilter ? <>
       <span className={styles.switcherDivider} aria-hidden="true" />
       <button type="button" className={styles.switcherFilter} aria-label="Filter this view" aria-pressed={filtering} onClick={onFilter}>

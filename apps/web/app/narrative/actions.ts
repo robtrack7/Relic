@@ -1,0 +1,25 @@
+"use server";
+
+import { randomUUID } from "node:crypto";
+import { revalidatePath } from "next/cache";
+import type { ThreadPlan } from "@/lib/narrative/thread-plan";
+import { writePlan } from "@/lib/narrative/thread-store";
+import { db } from "@/lib/world/db";
+import { asWorldObjectId } from "@/lib/world/model";
+import { currentWorld, deskRepository } from "@/lib/world/store";
+
+export async function newThread(name: string) {
+  if (typeof name !== "string" || !name.trim() || name.length > 120) return false;
+  const result = await deskRepository().createEntity({
+    worldId: await currentWorld(), objectId: asWorldObjectId(randomUUID()), kind: "thread", label: name.trim()
+  });
+  if (result.state !== "ok") return false;
+  revalidatePath("/narrative");
+  return true;
+}
+
+export async function savePlan(id: string, revision: number, plan: ThreadPlan) {
+  const saved = await writePlan(db(), await currentWorld(), id, revision, plan);
+  if (saved) revalidatePath("/narrative");
+  return saved;
+}

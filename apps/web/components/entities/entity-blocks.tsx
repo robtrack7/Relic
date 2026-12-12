@@ -1,5 +1,6 @@
 "use client";
 
+import { historyEvents } from "@/app/settlement/actions";
 import { useEffect, useRef, useState } from "react";
 import { richPlainText, richText, legacyMechanics, type EntityBlock, type EntitySnapshot, type MechanicsProfile } from "@/lib/world/entity-document";
 import { builtInTemplate } from "@/lib/world/templates";
@@ -53,8 +54,23 @@ export function EntityHistory({ entity, session, allowAdd = false }: { entity: E
   const [story, setStory] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [events, setEvents] = useState<Awaited<ReturnType<typeof historyEvents>> | null>([]);
+  useEffect(() => {
+    let current = true;
+    setEvents([]);
+    void historyEvents(entity.worldId, entity.objectId).then(rows => {
+      if (current) setEvents(rows);
+    }).catch(() => { if (current) setEvents(null); });
+    return () => { current = false; };
+  }, [entity.worldId, entity.objectId]);
   const entries = entity.claims.filter(claim => claim.story.order !== null || claim.claimKind.startsWith("development")).sort((a, b) => (a.story.order ?? Infinity) - (b.story.order ?? Infinity));
-  return <section className={styles.history} aria-label="Story history">{entries.length ? <ol>{entries.map(claim => <li key={claim.id}><span>{claim.story.label || "Unplaced in story time"}</span><p>{claim.value}</p><small>{claim.truthState === "ink" ? "Established" : "Pending interpretation"} · {claim.provenance.authoredBy === "gm" ? "Recorded by you" : `Recorded by ${claim.provenance.authoredBy}`}</small></li>)}</ol> : <p className={styles.quiet}>Meaningful story developments will appear here.</p>}{allowAdd && session ? adding ? <form className={styles.compactForm} onSubmit={event => { event.preventDefault(); setSaving(true); void session.assert(entity.objectId, `development:${crypto.randomUUID()}`, summary, undefined, story.trim() ? { order: null, label: story.trim(), precision: "relative" } : undefined).then(ok => { setSaving(false); if (ok) { setAdding(false); setSummary(""); setStory(""); } else setError("This development could not save. Your words are still here."); }); }}><label>What changed?<textarea rows={3} autoFocus value={summary} onChange={event => setSummary(event.target.value)} required maxLength={4000}/></label><label>Story position<input value={story} onChange={event => setStory(event.target.value)} placeholder="e.g. after the fourth toll" maxLength={160}/></label><p className={styles.caption}>A meaningful story turn, saved as pending interpretation.</p><div className={styles.rowActions}><button disabled={saving || !summary.trim()}>{saving ? "Adding…" : "Add development"}</button><button type="button" onClick={() => setAdding(false)}>Cancel</button></div>{error ? <p role="alert">{error}</p> : null}</form> : <button type="button" className={styles.textAction} onClick={() => setAdding(true)}>Add development</button> : null}</section>;
+  return <section className={styles.history} aria-label="Story history">
+    {events === null && <p role="status">Couldn’t load session events.</p>}
+    {!!events?.length && <ol>{events.map((event,index) => <li key={index}>
+      <span>Story position {event.position}</span><p>{event.title}</p>
+      <a href={"/settlement?session=" + event.sessionId}>Session {event.number} review</a>
+    </li>)}</ol>}
+    {entries.length ? <ol>{entries.map(claim => <li key={claim.id}><span>{claim.story.label || "Unplaced in story time"}</span><p>{claim.value}</p><small>{claim.truthState === "ink" ? "Established" : "Pending interpretation"} · {claim.provenance.authoredBy === "gm" ? "Recorded by you" : `Recorded by ${claim.provenance.authoredBy}`}</small></li>)}</ol> : events?.length === 0 && <p className={styles.quiet}>No developments recorded yet.</p>}{allowAdd && session ? adding ? <form className={styles.compactForm} onSubmit={event => { event.preventDefault(); setSaving(true); void session.assert(entity.objectId, `development:${crypto.randomUUID()}`, summary, undefined, story.trim() ? { order: null, label: story.trim(), precision: "relative" } : undefined).then(ok => { setSaving(false); if (ok) { setAdding(false); setSummary(""); setStory(""); } else setError("This development could not save. Your words are still here."); }); }}><label>What changed?<textarea rows={3} autoFocus value={summary} onChange={event => setSummary(event.target.value)} required maxLength={4000}/></label><label>Story position<input value={story} onChange={event => setStory(event.target.value)} placeholder="e.g. after the fourth toll" maxLength={160}/></label><p className={styles.caption}>A meaningful story turn, saved as pending interpretation.</p><div className={styles.rowActions}><button disabled={saving || !summary.trim()}>{saving ? "Adding…" : "Add development"}</button><button type="button" onClick={() => setAdding(false)}>Cancel</button></div>{error ? <p role="alert">{error}</p> : null}</form> : <button type="button" className={styles.textAction} onClick={() => setAdding(true)}>Add development</button> : null}</section>;
 }
 
 export function EntityMedia({ entity, session, editable = false }: { entity: EntitySnapshot; session: EntitySession; editable?: boolean }) {

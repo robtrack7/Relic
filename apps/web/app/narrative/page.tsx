@@ -1,3 +1,6 @@
+import { newThread, savePlan } from "./actions";
+import { readThreads } from "@/lib/narrative/thread-store";
+import { applyPlans } from "@/lib/narrative/thread-plan";
 import { NarrativeSurface } from "@/components/narrative/narrative-surface";
 import { readReviews } from "@/lib/narrative/review-store";
 import { reviewedSaga } from "@/lib/narrative/session-review";
@@ -19,10 +22,13 @@ export default async function NarrativePage({ searchParams }: { searchParams: Pr
   const repository = deskRepository();
   const world = await currentWorld();
   const [workspace, desk] = await Promise.all([repository.openWorld(world), repository.openDesk(world)]);
-  const saga = reviewedSaga(workspace, projectWorldSaga(workspace, desk.cards), await readReviews(db(), world)) ?? {
+  const base = reviewedSaga(workspace, projectWorldSaga(workspace, desk.cards), await readReviews(db(), world)) ?? {
     source: "world" as const, worldName: workspace.name ?? "This world", sessionsPlayed: 0,
-    now: { order: 0, label: "Now" }, arcs: [], threads: [], beats: [], forks: [], objects: [], pressures: [], possibilities: []
+    now: { order: 0, label: "Now" }, arcs: [{ id: "A1", numeral: "", name: "The story so far", span: "Plans", state: "current" as const }], threads: [], beats: [], forks: [], objects: [], pressures: [], possibilities: []
   };
+  const threads = await readThreads(db(), world);
+  const saga = applyPlans(base, threads);
+  const events = base.beats.filter(e => e.state === "established" && e.threadIds.includes("session-log"));
   const initialView = VIEWS.includes(view as TemporalView) ? view as TemporalView : "chronicle";
-  return <NarrativeSurface key={initialView} saga={saga} workspace={workspace} initialView={initialView} />;
+  return <NarrativeSurface key={initialView + threads.map(t => t.id + ":" + t.revision).join(",")} planning={{ threads, events, create: newThread, save: savePlan }} saga={saga} workspace={workspace} initialView={initialView} />;
 }

@@ -15,7 +15,7 @@ const meta = {
   title: "Settlement/Played Session", component: SessionReview,
   parameters: { layout: "fullscreen", nextjs: { appDirectory: true } },
   args: {
-    workspace: OBJECT_WORKSPACE, revision: 0, captures, initial: reviewEntries(captures, [], 0),
+    subjects: [{id: "mara", name: "Mara · character"}], workspace: OBJECT_WORKSPACE, revision: 0, captures, initial: reviewEntries(captures, [], 0),
     session: { sessionId, number: 1, state: "played", compositionId: asCompositionId("prep"), title: "Low Tide", beatCount: 0 },
     save: async () => ({ revision: 1 })
   }
@@ -25,6 +25,7 @@ type Story = StoryObj<typeof meta>;
 export const Review: Story = {
   play: async ({ canvasElement }) => {
     const ui = within(canvasElement);
+    await userEvent.selectOptions(ui.getAllByRole("combobox", { name: "Affected object" })[0]!, "mara");
     await userEvent.click(ui.getAllByRole("button", { name: "Accept" })[0]!);
     await expect(ui.getByText("1 · Mara opened the floodgate.")).toBeVisible();
     await userEvent.click(ui.getByRole("button", { name: "Save & settle" }));
@@ -32,4 +33,3 @@ export const Review: Story = {
   }
 };
 export const Empty: Story = { args: { captures: [], initial: [] } };
-

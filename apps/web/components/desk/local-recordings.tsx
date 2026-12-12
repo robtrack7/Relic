@@ -54,4 +54,3 @@ export function LocalRecordings({ sessionId }: { sessionId: string }) {
     {error && <p role="alert">{error}</p>}
   </details>;
 }
-

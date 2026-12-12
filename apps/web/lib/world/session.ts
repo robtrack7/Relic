@@ -111,7 +111,9 @@ export function orderBeats(scenes: readonly Pick<Scene, "id">[], beats: readonly
 export function sessionLine(session: Pick<Session, "number" | "title" | "state">): string {
   const name = `Session ${session.number}`;
   // A Session still called "Session 1" is not named twice.
-  return session.title.trim() === name ? `${name} · ${STATE_WORD[session.state]}` : `${name} · ${session.title} · ${STATE_WORD[session.state]}`;
+  const title = session.title.trim();
+  const heading = title === name || title.startsWith(`${name} · `) ? title : `${name} · ${title}`;
+  return `${heading} · ${STATE_WORD[session.state]}`;
 }
 
 export const STATE_WORD: Record<SessionState, string> = { planned: "Planned", ready: "Ready", in_play: "Live", played: "Played" };

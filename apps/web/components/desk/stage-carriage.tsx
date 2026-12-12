@@ -277,6 +277,11 @@ function LiveActions({ prep, now, onEnded }: { prep: PrepStore; now: number; onE
   } }, [audio.state.status, recording, prep.stopRecording]);
   const ended = session.state === "played";
   const remaining = undoRemaining(session, now);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const announced = useRef(false);
 
   // When the undo window closes, Settlement takes the Session from here.
@@ -296,6 +301,10 @@ function LiveActions({ prep, now, onEnded }: { prep: PrepStore; now: number; onE
   const beginRecording = async (consent: boolean) => {
     setStarting(true);
     const saved = await prep.startRecording(consent);
+    if (!mounted.current) {
+      if (saved) prep.stopRecording();
+      return;
+    }
     setStarting(false);
     if (!saved) return;
     const started = await audio.start(String(session.id), String(saved.id));

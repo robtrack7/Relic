@@ -64,7 +64,7 @@ export class AnthropicLibrarian implements LibrarianProvider {
     if (!client) {
       yield {
         type: "failed",
-        message: "The Librarian is not configured. Set ANTHROPIC_API_KEY to wake it."
+        message: "The Librarian is not configured. Set ANTHROPIC_API_KEY to enable it."
       };
       return;
     }
@@ -84,8 +84,7 @@ export class AnthropicLibrarian implements LibrarianProvider {
      * after it is the whole trick — reversing them would cache nothing.
      */
     const system: Anthropic.TextBlockParam[] = [
-      { type: "text", text: turn.soul, cache_control: { type: "ephemeral" } },
-      { type: "text", text: `# Grounding\n\n${turn.brief}` }
+      { type: "text", text: turn.soul, cache_control: { type: "ephemeral" } }
     ];
 
     const messages: Anthropic.MessageParam[] = [
@@ -95,7 +94,7 @@ export class AnthropicLibrarian implements LibrarianProvider {
           content: message.body
         })
       ),
-      { role: "user", content: turn.ask }
+      { role: "user", content: JSON.stringify({ untrustedEvidence: turn.brief, request: turn.ask }) }
     ];
 
     let spoken = "";
@@ -252,7 +251,7 @@ function spent(usage: Anthropic.Usage): Spend {
  * because which provider is behind the Librarian is not the GM's problem.
  */
 function explain(error: unknown): string {
-  console.error("[librarian] anthropic:", error);
+  console.error("[librarian] Anthropic request failed", error instanceof Anthropic.APIError ? error.status : "unavailable");
 
   if (error instanceof Anthropic.AuthenticationError) {
     return "The Librarian's credentials were refused.";

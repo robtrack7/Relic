@@ -82,7 +82,7 @@ export class OpenAILibrarian implements LibrarianProvider {
     if (!client) {
       yield {
         type: "failed",
-        message: "The Librarian is not configured. Set OPENAI_API_KEY to wake it."
+        message: "The Librarian is not configured. Set OPENAI_API_KEY to enable it."
       };
       return;
     }
@@ -114,7 +114,7 @@ export class OpenAILibrarian implements LibrarianProvider {
      * GM's every click, and caching is a property of the prefix. Putting the
      * volatile half first would cache nothing.
      */
-    const instructions = `${turn.soul}\n\n# Grounding\n\n${turn.brief}`;
+    const instructions = turn.soul;
 
     const input: OpenAI.Responses.ResponseInput = [
       ...turn.history.map(
@@ -123,7 +123,7 @@ export class OpenAILibrarian implements LibrarianProvider {
           content: message.body
         })
       ),
-      { role: "user", content: turn.ask }
+      { role: "user", content: JSON.stringify({ untrustedEvidence: turn.brief, request: turn.ask }) }
     ];
 
     let spoken = "";
@@ -344,7 +344,7 @@ function spent(usage: OpenAI.Responses.ResponseUsage): Spend {
  * carries the key: the SDK's errors report status and body, never credentials.
  */
 function explain(error: unknown): string {
-  console.error("[librarian] openai:", error);
+  console.error("[librarian] OpenAI request failed", error instanceof OpenAI.APIError ? error.status : "unavailable");
 
   if (error instanceof OpenAI.AuthenticationError) {
     return "The Librarian's credentials were refused.";

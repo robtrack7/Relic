@@ -46,3 +46,12 @@ describe("mechanics templates", () => {
     expect(mechanicsTemplateFromEntity({ objectId: "without-mechanics", representation: { label: "Fragment" } } as Parameters<typeof mechanicsTemplateFromEntity>[0])).toBeNull();
   });
 });
+
+it("retains distinct fields with identical labels and is stable on reapplication", () => {
+  const template = searchMechanicsTemplates("character")[0]!;
+  const sheet = {...current, fields:[...current.fields, {id:"reserve", label:"Vitality",group:"Spare",value:4}]};
+  const next = adaptMechanicsProfile(sheet,template);
+  expect(next.fields.find(f => f.id === "hp")?.value).toBe(7);
+  expect(next.fields.find(f => f.id === "reserve")?.value).toBe(4);
+  expect(adaptMechanicsProfile(next,template)).toEqual(next);
+});

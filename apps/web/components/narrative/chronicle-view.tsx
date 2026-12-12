@@ -59,7 +59,7 @@ export function ChronicleView({ saga, onOpenInWeave }: { saga: Saga; onOpenInWea
 
   return <div ref={stage} className={styles.stage} onKeyDown={onKeyDown} data-view="chronicle">
     <NarrativeTitle title="The Chronicle" context={`${saga.worldName} · ${clock === "story" ? "in story order" : "as played"}`} />
-    {layout.arcs.map(arc => <HeaderSpan key={arc.id} x={arc.x} width={arc.width} ahead={arc.ahead}
+    {layout.arcs.map(arc => <HeaderSpan key={arc.id} x={arc.x} width={layout.arcs.length === 1 ? Math.max(195, arc.width) : arc.width} ahead={arc.ahead}
       heading={arc.numeral ? <><b>{arc.numeral}</b>{arc.name}</> : arc.name} meta={arc.span} />)}
     <div className={styles.controls}>
       <Segmented label="Chronicle clock" value={clock} options={CLOCKS} onChange={value => { setClock(value); setSelected(null); }} />
@@ -77,7 +77,7 @@ export function ChronicleView({ saga, onOpenInWeave }: { saga: Saga; onOpenInWea
       </defs>
       <g mask="url(#chronicle-gaps)">
         {layout.rows.map(row => <g key={row.id} className={beat && !members.has(row.id) ? styles.receded : undefined}>
-          <text className={styles.rowName} data-quiet={row.quiet || undefined} data-selected={members.has(row.id) || undefined} x={layout.plotLeft - 40} y={row.y} textAnchor="end" dominantBaseline="central">{row.name}</text>
+          <text className={styles.rowName} data-quiet={row.quiet || undefined} data-selected={members.has(row.id) || undefined} x={layout.plotLeft - 40} y={row.y} textAnchor="end" dominantBaseline="central"><title>{row.name}</title>{row.name.length > 22 ? row.name.slice(0,21) + "…" : row.name}</text>
           <line className={styles.rowTick} x1={layout.plotLeft - 32} x2={layout.plotLeft - 18} y1={row.y} y2={row.y} />
           {layout.breakX !== null ? <line className={styles.guide} x1={layout.plotLeft} x2={layout.breakX - 18} y1={row.y} y2={row.y} /> : null}
           <line className={styles.guide} x1={(layout.breakX ?? layout.plotLeft) + 8} x2={layout.plotRight} y1={row.y} y2={row.y} />
@@ -127,6 +127,15 @@ export function ChronicleView({ saga, onOpenInWeave }: { saga: Saga; onOpenInWea
     {asOf !== null ? <button type="button" className={styles.returnNow} style={{ left: layout.now.x, top: layout.bottom + 40 }} onClick={() => setAsOf(null)}>Return to Now</button> : null}
 
     <ReadingKey items={CHRONICLE_KEY} top={Math.min(size.height - 144, layout.bottom + 74)} />
+    {saga.source === "world" && size.height - layout.bottom > 275 && <section className={styles.eventIndex}
+      aria-label="Story events" style={{top: layout.bottom + 145}}>
+      {saga.beats.filter(item => item.state === "established" && (asOf === null || item.order <= asOf))
+        .sort((a,b) => (clock === "played" ? (b.session ?? 0) - (a.session ?? 0) : 0) || b.order - a.order)
+        .map(item => <button type="button" key={item.id} onClick={() => setSelected(item.id)}>
+          <small>{item.session ? "Session " + item.session + " · " : ""}Position {item.order}</small>
+          <span>{item.title}</span>
+        </button>)}
+    </section>}
     {beat ? <BeatEntry saga={saga} beat={beat} onClose={() => setSelected(null)} onOpenInWeave={onOpenInWeave} /> : null}
   </div>;
 }

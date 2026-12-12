@@ -130,7 +130,7 @@ const standing = (compositionId: CompositionId, sessionId: SessionId | null): Va
 
 async function speak(vantage: Vantage, script: Step[]) {
   const provider = new Listening(script);
-  const stream = await runTurn({ repository: repo, provider, vantage, ask: "help me prepare" });
+  const stream = await runTurn({ repository: repo, provider, allowEdits: true, vantage, ask: "help me prepare" });
   if (!stream) throw new Error("no such composition");
   const events: WireEvent[] = [];
   for await (const event of stream) events.push(event);

@@ -1061,10 +1061,10 @@ export function DeskCanvas({
           </div>
         ) : cards.length === 0 ? (
           <div className={styles.emptyDesk}>
-            <h1>Space for a world.</h1>
-            <p>Start with a name, a question, or something you don’t want to lose.</p>
+            <h1>This {surfaceName} is empty</h1>
+            <p>Bring in a record from the Library or capture a new note.</p>
             <button type="button" onPointerDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()} onClick={() => captureAt(centreOfView(viewportRef.current, sizeRef.current))}>Capture a fragment</button>
-            <small>An empty {surfaceName}. Double-click anywhere, or press <kbd>N</kbd>, to begin.</small>
+            <small>Double-click anywhere or press <kbd>N</kbd> to capture.</small>
           </div>
         ) : null}
       </div>

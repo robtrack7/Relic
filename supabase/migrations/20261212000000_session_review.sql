@@ -8,4 +8,3 @@ create table public.session_reviews (
 );
 alter table public.session_reviews enable row level security;
 revoke all on public.session_reviews from public;
-

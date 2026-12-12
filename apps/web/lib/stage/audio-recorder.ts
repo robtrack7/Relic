@@ -65,4 +65,3 @@ export async function interruptedSegments(sessionId: string) {
 export function localAudioKey(sessionId: string, recordingId: string): string {
   return `${sessionId}/${recordingId}`;
 }
-

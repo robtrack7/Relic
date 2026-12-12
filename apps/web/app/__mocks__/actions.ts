@@ -2,6 +2,8 @@ import { fn } from "storybook/test";
 import * as Actions from "../actions";
 import * as EntityActions from "../entity-actions";
 
+export const historyEvents = fn(async () => []);
+
 /**
  * Browser-only Storybook adapters. Each defaults to the real server action,
  * which runs against the in-memory store holding the story's reference world

@@ -31,12 +31,16 @@ export async function runTurn({
   repository,
   provider,
   vantage,
-  ask
+  ask,
+  allowEdits = false,
+  settledEvents = []
 }: {
   repository: DeskRepository;
   provider: LibrarianProvider;
   vantage: Vantage;
   ask: string;
+  allowEdits?: boolean;
+  settledEvents?: readonly { session: number; order: number; title: string }[];
 }): Promise<AsyncIterable<WireEvent> | null> {
   const view = await repository.openComposition(vantage.compositionId);
   if (!view) return null;
@@ -69,7 +73,9 @@ export async function runTurn({
   // anything the Librarian creates all draw from it — so an object reached three
   // ways is one number, and a number is the only way to name anything.
   const sources = catalogue();
-  const brief = buildBrief({ workspace, view, prep, vantage, cite: sources.cite });
+  const brief = buildBrief({ workspace, view, prep, vantage, cite: sources.cite }) +
+    (settledEvents.length ? "\nSettled events in story order (recent selection, GM only)\n" +
+      JSON.stringify(settledEvents.slice(-24).map(e => ({ ...e, title: e.title.slice(0, 500) }))) : "");
 
   const tools = [
     searchTool(repository, view.worldId, sources.cite),
@@ -82,9 +88,10 @@ export async function runTurn({
     })
   ];
 
+  const soul = allowEdits ? SOUL : SOUL + "\nRead-only request. Only retrieve and explain. For edits, offer a draft and tell the GM to enable Allow edits for this request.";
   const conversation = provider.converse(
-    { worldId: view.worldId, soul: SOUL, brief, history, ask },
-    tools
+    { worldId: view.worldId, soul, brief, history, ask },
+    allowEdits ? tools : tools.filter(tool => !tool.writes)
   );
 
   return (async function* stream(): AsyncIterable<WireEvent> {

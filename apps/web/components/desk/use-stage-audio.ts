@@ -199,4 +199,3 @@ export function useStageAudio({ onError }: { onError?: (message: string) => void
 
   return { state, start, stop, updateTranscript, discard };
 }
-
