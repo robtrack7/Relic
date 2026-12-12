@@ -5,7 +5,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/world/db";
 import { OWNER_COOKIE, WORLD_COOKIE, pinnedWorld } from "@/lib/world/store";
-import { createWorld, ownedWorlds, ownerDigest } from "@/lib/world/world-access";
+import { createWorld, ownedWorlds, ownerDigest, replaceRecoveryKey, recoverWorkspace } from "@/lib/world/world-access";
 import { worldNameRefusal } from "@/lib/world/repository";
 
 const options = { sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 31536000 } as const;
@@ -33,3 +33,20 @@ export async function chooseWorld(form: FormData) {
   redirect("/");
 }
 
+
+export async function makeRecoveryKey() {
+  if (pinnedWorld()) return null;
+  const key = randomBytes(32).toString("hex");
+  const token = (await cookies()).get(OWNER_COOKIE)?.value;
+  return await replaceRecoveryKey(db(), token, key) ? key : null;
+}
+
+export async function restoreWorlds(form: FormData) {
+  const jar = await cookies();
+  if (pinnedWorld() || (await ownedWorlds(db(), jar.get(OWNER_COOKIE)?.value)).length) redirect("/worlds");
+  const token = randomBytes(32).toString("hex");
+  const key = String(form.get("key") ?? "").trim();
+  if (!await recoverWorkspace(db(), key, token)) redirect("/worlds?error=recovery");
+  jar.set(OWNER_COOKIE, token, { ...options, httpOnly: true });
+  redirect("/worlds?recovered=1");
+}

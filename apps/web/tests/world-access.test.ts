@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, expect, it } from "vitest";
 import { closeDb, db } from "@/lib/world/db";
 import { asCompositionId, asSessionId } from "@/lib/world/model";
-import { createWorld, ownedWorlds, ownerDigest } from "@/lib/world/world-access";
+import { createWorld, ownedWorlds, ownerDigest, replaceRecoveryKey, recoverWorkspace } from "@/lib/world/world-access";
 import { scopedRepository } from "@/lib/world/scoped-repository";
 import { MEMORY_REPOSITORY, must, testRepository } from "./support";
 
@@ -40,3 +40,16 @@ it.skipIf(MEMORY_REPOSITORY)("isolates two GMs and scopes the repository to the 
   }
 });
 
+
+it.skipIf(MEMORY_REPOSITORY)("rotates recovery keys and transfers browser access exactly once", async () => {
+  const sql = db();
+  const [token, first, second, next] = Array.from({length:4}, () => randomBytes(32).toString("hex")) as [string,string,string,string];
+  const world = await createWorld(sql,token,"Bells");
+  expect(await replaceRecoveryKey(sql,token,first)).toBe(true);
+  expect(await replaceRecoveryKey(sql,token,second)).toBe(true);
+  expect(await recoverWorkspace(sql,first,next)).toBe(false);
+  const attempts = await Promise.all([recoverWorkspace(sql,second,next),recoverWorkspace(sql,second,next)]);
+  expect(attempts.sort()).toEqual([false,true]);
+  expect(await ownedWorlds(sql,token)).toHaveLength(0);
+  expect((await ownedWorlds(sql,next))[0]?.id).toBe(world);
+});

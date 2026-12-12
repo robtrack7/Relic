@@ -14,3 +14,4 @@
 .library p, .library a { font: 400 14px/1.5 var(--font-ui); color: var(--ink-quiet); }
 .library p { margin: 10px 0; }
 
+.library details { padding: 16px 0; border-top: 1px solid var(--rule); margin-bottom: 12px; } .library summary { cursor: pointer; } .library details input { display: block; box-sizing: border-box; width: 100%; margin: 6px 0 10px; }
