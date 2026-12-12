@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { richPlainText, richText, legacyMechanics, type EntityBlock, type EntitySnapshot, type MechanicsProfile } from "@/lib/world/entity-document";
 import { builtInTemplate } from "@/lib/world/templates";
-import { claimKindLabel, objectMedia } from "@/lib/world/object-presentation";
+import { cardFacePreference, claimKindLabel, objectMedia } from "@/lib/world/object-presentation";
 import { projectEntity } from "@/lib/world/object-projection";
 import { ProvenanceLine, TruthMark } from "@/components/desk/truth";
 import { ObjectConnections } from "@/components/world-objects/object-connections";
@@ -62,10 +62,32 @@ export function EntityMedia({ entity, session, editable = false }: { entity: Ent
   const [editing, setEditing] = useState(!media && editable);
   const [url, setUrl] = useState(media?.src ?? "");
   const [alt, setAlt] = useState(media?.alt ?? "");
+  const [focus, setFocus] = useState(() => parseImagePosition(media?.position));
+  const [face, setFace] = useState(() => cardFacePreference(entity));
+  const label = entity.representation?.label ?? "";
+  useEffect(() => {
+    setUrl(media?.src ?? "");
+    setAlt(media?.alt ?? "");
+    setFocus(parseImagePosition(media?.position));
+    setFace(cardFacePreference(entity));
+  }, [media?.src, media?.alt, media?.position, entity.representation?.fields.composition]);
+  const saveImage = (patch: Record<string, string>) => { if (entity.representation) void session.saveIdentity(label, patch); };
+  const saveFocus = () => saveImage({ image: url, imageAlt: alt, imagePosition: `${focus.x}% ${focus.y}%` });
+  const previewPosition = `${focus.x}% ${focus.y}%`;
   return <section className={styles.mediaBlock}>
-    {media ? <img src={media.src} alt={media.alt} style={{ objectPosition: media.position }} draggable={false}/> : null}
-    {editable && entity.representation ? <><button type="button" className={styles.revealAction} onClick={() => setEditing(current => !current)}>{media ? "Change image" : "Add image"}</button>{editing ? <div className={styles.compactForm}><label>Image URL<input type="url" value={url} onChange={event => setUrl(event.target.value)} onBlur={() => { if (url !== media?.src) void session.saveIdentity(entity.representation?.label ?? "", { image: url, imageAlt: alt }); }}/></label><label>Description<input value={alt} onChange={event => setAlt(event.target.value)} onBlur={() => { if (alt !== media?.alt) void session.saveIdentity(entity.representation?.label ?? "", { image: url, imageAlt: alt }); }}/></label><button type="button" className={styles.textAction} onClick={() => setEditing(false)}>Done</button></div> : null}</> : null}
+    {media ? <img src={media.src} alt={media.alt} style={{ objectPosition: previewPosition }} draggable={false}/> : null}
+    {editable && entity.representation ? <><button type="button" className={styles.revealAction} onClick={() => setEditing(current => !current)}>{media ? "Change image" : "Add image"}</button>{editing ? <div className={styles.compactForm}>
+      <label>Image URL<input type="url" value={url} onChange={event => setUrl(event.target.value)} onBlur={() => { if (url !== media?.src) saveImage({ image: url, imageAlt: alt }); }}/></label>
+      <label>Description<input value={alt} onChange={event => setAlt(event.target.value)} onBlur={() => { if (alt !== media?.alt) saveImage({ image: url, imageAlt: alt }); }}/></label>
+      {media ? <fieldset className={styles.focalControls}><legend>Image focal point</legend><label>Horizontal <input type="range" min="0" max="100" value={focus.x} onChange={event => setFocus(current => ({ ...current, x: Number(event.target.value) }))} onBlur={saveFocus}/><output>{focus.x}%</output></label><label>Vertical <input type="range" min="0" max="100" value={focus.y} onChange={event => setFocus(current => ({ ...current, y: Number(event.target.value) }))} onBlur={saveFocus}/><output>{focus.y}%</output></label><p>Drag the sliders to keep the important part in the card crop.</p></fieldset> : null}
+      <label>Card face<select value={face} onChange={event => { const value = event.target.value as typeof face; setFace(value); saveImage({ composition: value }); }}><option value="editorial">Editorial</option><option value="full-art">Full art</option><option value="compact">Compact</option>{entity.representation.kind === "place" ? <option value="cinematic">Cinematic</option> : null}</select></label>
+      <button type="button" className={styles.textAction} onClick={() => setEditing(false)}>Done</button></div> : null}</> : null}
   </section>;
+}
+
+function parseImagePosition(value: string | undefined): { x: number; y: number } {
+  const values = (value ?? "50% 35%").match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? [];
+  return { x: Math.min(100, Math.max(0, values[0] ?? 50)), y: Math.min(100, Math.max(0, values[1] ?? 35)) };
 }
 
 const DETAIL_FIELDS: Record<string, readonly [string, string][]> = {

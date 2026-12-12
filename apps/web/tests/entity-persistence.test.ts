@@ -88,6 +88,20 @@ describe("entity-scoped authoring", () => {
     expect(saved.data.representation?.fields).toEqual({ role: "guide" });
   });
 
+  it("persists image crop and card face preferences with the identity", async () => {
+    await repo.openDesk(world);
+    const objectId = asWorldObjectId(randomUUID());
+    await repo.createEntity({ worldId: world, objectId, kind: "character", label: "Mara" });
+    const initial = await repo.loadEntity(world, objectId);
+    if (!initial?.representation) throw new Error("entity representation was not created");
+    const saved = await repo.saveEntityIdentity({ worldId: world, objectId, observedVersion: initial.representation.version, label: "Mara", fields: {
+      image: "/world/mara-veyra.png", imageAlt: "Mara at the harbour", imagePosition: "18% 72%", composition: "full-art"
+    } });
+    expect(saved.state).toBe("ok");
+    const reloaded = await repo.loadEntity(world, objectId);
+    expect(reloaded?.representation?.fields).toMatchObject({ image: "/world/mara-veyra.png", imageAlt: "Mara at the harbour", imagePosition: "18% 72%", composition: "full-art" });
+  });
+
   it("rejects document references outside the world, missing, or archived", async () => {
     await repo.openDesk(world);
     const objectId = asWorldObjectId(randomUUID());

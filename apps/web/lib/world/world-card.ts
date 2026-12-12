@@ -1,5 +1,5 @@
 import type { Claim, DeskCard, Link, ObjectRef } from "./model";
-import { objectFamily, objectField, objectInitials, objectMedia, objectProse, type ObjectFamily } from "./object-presentation";
+import { cardFacePreference, objectFamily, objectField, objectInitials, objectMedia, objectProse, type ObjectFamily, type CardFacePreference } from "./object-presentation";
 import { relationshipTypeFor } from "./relationship-types";
 
 /**
@@ -16,7 +16,7 @@ export type CardFaces = Readonly<{ label: string; faces: readonly CardFace[]; mo
 export type CardFact = Readonly<{ label: string; value: string }>;
 export type ThreadPressure = "dormant" | "active" | "escalating" | "resolved";
 
-type Identity = Readonly<{ title: string; label: string | null; pencil: boolean }>;
+type Identity = Readonly<{ title: string; label: string | null; pencil: boolean; composition: CardFacePreference }>;
 
 export type WorldCardView = Identity & (
   | Readonly<{ family: "character"; portrait: CardMedia | null; initials: string; pc: boolean; byline: string | null; facts: readonly CardFact[]; faces: CardFaces | null }>
@@ -40,7 +40,7 @@ const HELD_BY = "held by";
 export function worldCardView(card: DeskCard, claims: readonly Claim[], links: readonly Link[]): WorldCardView {
   const family = objectFamily(card);
   const title = card.representation?.label?.trim() || firstLine(objectProse(card)) || "Untitled";
-  const identity: Identity = { title, label: field(card, "role"), pencil: card.maturity === "pencil" };
+  const identity: Identity = { title, label: field(card, "role"), pencil: card.maturity === "pencil", composition: cardFacePreference(card) };
   const claim = (kind: string) => current(claims.filter(item => item.claimKind === kind))?.value ?? null;
   const description = firstSentence(objectProse(card));
   const media = objectMedia(card) ?? null;

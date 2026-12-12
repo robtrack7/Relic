@@ -27,6 +27,15 @@ beforeAll(async () => {
 });
 
 describe("World Card on Ironshore's Desk", () => {
+  it("carries authored image and face preferences into the projected card", () => {
+    const mara = view("Mara Veyra");
+    expect(mara.composition).toBe("editorial");
+    const focused = worldCardView({ ...desk.cards.find(item => item.representation?.label === "Mara Veyra")!, representation: { ...desk.cards.find(item => item.representation?.label === "Mara Veyra")!.representation!, fields: { ...desk.cards.find(item => item.representation?.label === "Mara Veyra")!.representation!.fields, composition: "full-art", imagePosition: "18% 72%" } } }, [], []);
+    expect(focused.composition).toBe("full-art");
+    if (focused.family !== "character") throw new Error("not a character");
+    expect(focused.portrait?.position).toBe("18% 72%");
+  });
+
   it("a player character: portrait, PC seal, who plays them, origin and status", () => {
     const kael = view("Kael Durin");
     expect(kael).toMatchObject({ family: "character", label: "Coastal ranger", pc: true, byline: "played by Sam · level 4", pencil: false });

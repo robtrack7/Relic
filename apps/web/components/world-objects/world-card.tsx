@@ -23,7 +23,7 @@ const CUE: Record<WorldCardView["family"], { glyph: GlyphName; label: string }> 
  */
 export function WorldCard({ card, claims, links }: { card: DeskCard; claims: readonly Claim[]; links: readonly Link[] }) {
   const view = worldCardView(card, claims, links);
-  return <div className={styles.card} data-family={view.family} data-recognition="small">{face(view)}</div>;
+  return <div className={styles.card} data-family={view.family} data-composition={view.composition} data-recognition="small">{face(view)}</div>;
 }
 
 function face(view: WorldCardView) {

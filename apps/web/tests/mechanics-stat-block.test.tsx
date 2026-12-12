@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { richText, type MechanicsProfile } from "@/lib/world/entity-document";
 import { statBlockLayout } from "@/lib/world/mechanics-presentation";
 import { MechanicsStatBlock } from "@/components/entities/mechanics-stat-block";
+import { mechanicsTemplateFromEntity } from "@/lib/mechanics/templates";
 
 afterEach(cleanup);
 
@@ -117,5 +118,43 @@ describe("MechanicsStatBlock", () => {
     render(<Editable initial={sparse} onChange={vi.fn()}/>);
     await user.click(screen.getByRole("button", { name: "Add statistics" }));
     expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "New mechanical field" }));
+  });
+
+  it("searches reusable templates and confirms before retaining unmapped data", async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(<Editable initial={CUSTOM} onChange={onChange}/>);
+    await user.click(screen.getByText("Template"));
+    await user.type(screen.getByRole("textbox", { name: "Search mechanics templates" }), "adversary");
+    expect(screen.getByText("Adversary · encounter frame")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Use template" }));
+    expect(screen.getByRole("alert").textContent).toContain("keep existing data");
+    await user.click(screen.getByRole("button", { name: "Apply and keep existing data" }));
+    expect(onChange.mock.lastCall?.[0]).toMatchObject({ system: "Generic d20", variant: "adversary" });
+    expect(onChange.mock.lastCall?.[0].fields).toEqual(expect.arrayContaining([expect.objectContaining({ group: "Previous · Statistics" })]));
+  });
+
+  it("searches original entries and inserts a spell into the profile", async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(<Editable initial={CUSTOM} onChange={onChange}/>);
+    await user.click(screen.getByText("Template"));
+    await user.type(screen.getByRole("textbox", { name: "Search original mechanics entries" }), "echo");
+    expect(screen.getByText("Echo thread")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Insert spell" }));
+    expect(onChange.mock.lastCall?.[0].features).toEqual(expect.arrayContaining([expect.objectContaining({ name: "Echo thread" })]));
+  });
+
+  it("offers a GM-authored mechanics template in the builder search", async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    const source = mechanicsTemplateFromEntity({ objectId: "world-source", representation: { label: "Harbour warden", mechanics: FIVE_E } } as Parameters<typeof mechanicsTemplateFromEntity>[0]);
+    render(<MechanicsStatBlock profile={CUSTOM} depth="builder" onChange={onChange} worldTemplates={source ? [source] : []}/>);
+    await user.click(screen.getByText("Template"));
+    await user.type(screen.getByRole("textbox", { name: "Search GM mechanics templates" }), "warden");
+    expect(screen.getByText("Harbour warden · GM template")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Use GM template" }));
+    await user.click(screen.getByRole("button", { name: "Apply and keep existing data" }));
+    expect(onChange.mock.lastCall?.[0].system).toBe("D&D 5e");
   });
 });

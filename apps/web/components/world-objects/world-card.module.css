@@ -11,6 +11,13 @@
   color: var(--ink);
 }
 .card[data-family="fragment"], .card[data-family="note"] { background: var(--canvas-note); }
+/* A face preference changes the projection only. Identity, truth and
+   placement remain shared with every other representation. */
+.card[data-composition="compact"] :is(.labelLine, .byline, .facts, .prose, .quote, .question, .context, .footer, .where) { display: none; }
+.card[data-composition="full-art"][data-family="character"] .split,
+.card[data-composition="cinematic"][data-family="character"] .split { display: block; }
+.card[data-composition="full-art"][data-family="character"] .portrait,
+.card[data-composition="cinematic"][data-family="character"] .portrait { width: 100%; height: 164px; }
 
 .body { display: flex; min-width: 0; flex-direction: column; gap: 4px; padding: 14px 16px; }
 .body[data-spacious] { gap: 6px; padding: 16px; }
@@ -92,3 +99,29 @@
 .faces { display: inline-flex; }
 .face { display: grid; width: 26px; height: 26px; box-sizing: border-box; margin-right: -4px; place-items: center; overflow: hidden; border: 1.5px solid var(--card); border-radius: var(--radius-pill); background: var(--family-tint-cool); color: var(--ink); font: 600 11px/1 var(--font-ui); letter-spacing: .04em; object-fit: cover; }
 .face:last-child { margin-right: 0; }
+
+/* Placement resize allows cards down to 180px. Keep family faces readable at
+   that width instead of letting fixed media columns consume the whole card.
+   The camera still owns semantic zoom. These queries only adapt the authored
+   card face inside an intentionally narrow placement. */
+@container (max-width: 280px) {
+  .body, .body[data-spacious] { padding: 12px; }
+  .portrait { width: clamp(72px, 38cqi, 108px); }
+  .lead { height: clamp(116px, 46cqi, 148px); }
+  .sourceSplit { gap: 8px; padding: 12px; }
+  .scan { width: clamp(56px, 24cqi, 72px); height: auto; aspect-ratio: 3 / 4; }
+  .footer { padding-inline: 12px; gap: 5px; }
+  .facts div { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 6px; }
+  .facts dt { width: auto; }
+}
+
+@container (max-width: 210px) {
+  .split { display: block; }
+  .portrait { width: 100%; height: 104px; }
+  .split .body { padding: 10px 12px; }
+  .cue { gap: 0; font-size: 0; letter-spacing: 0; }
+  .cue svg { width: 14px; height: 14px; }
+  .sourceSplit { display: grid; grid-template-columns: minmax(0, 1fr) 56px; }
+  .scan { width: 56px; }
+  .card[data-family="artifact"] .object { width: 96px; height: 96px; }
+}

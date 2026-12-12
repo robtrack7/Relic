@@ -7,6 +7,8 @@ import { ObjectPicker } from "@/components/world-objects/object-picker";
 import type { DeskStore } from "@/components/desk/use-desk";
 import type { ObjectRef, WorldObjectId } from "@/lib/world/model";
 import { RichContent, RichContentEditor } from "./rich-content";
+import { adaptMechanicsProfile, searchMechanicsTemplates, templateMapping, type MechanicsTemplate } from "@/lib/mechanics/templates";
+import { insertMechanicsCompendiumEntry, searchMechanicsCompendium, type MechanicsCompendiumKind } from "@/lib/mechanics/compendium";
 import styles from "./mechanics.module.css";
 
 export type StatBlockDepth = "card" | "focus" | "builder";
@@ -23,6 +25,10 @@ export type MechanicsStatBlockProps = Readonly<{
   onReference?: (objectId: string) => void;
   /** Lets the equipment add flow link an existing world object. */
   objectPicker?: Readonly<{ store: Pick<DeskStore, "findObjects" | "search">; subject: WorldObjectId }>;
+  /** GM-authored entity mechanics projected into transient reusable templates. */
+  worldTemplates?: readonly MechanicsTemplate[];
+  /** Searches the current world for entities that already have mechanics. */
+  onSearchWorldTemplates?: (query: string) => Promise<readonly MechanicsTemplate[]>;
 }>;
 
 const CARD_FEATURES = 3;
@@ -114,7 +120,7 @@ export function MechanicsVitals({ profile, limit = CARD_VITALS }: { profile: Mec
   return <dl className={styles.vitals} aria-label="Vitals">{vitals.map(vital => <Vital key={vital.kind === "field" ? vital.field.id : vital.resource.id} vital={vital} editable={false} onField={ignore} onResource={ignore}/>)}</dl>;
 }
 
-export function MechanicsStatBlock({ profile, depth, editable = depth === "builder", onChange, onReference, objectPicker }: MechanicsStatBlockProps) {
+export function MechanicsStatBlock({ profile, depth, editable = depth === "builder", onChange, onReference, objectPicker, worldTemplates, onSearchWorldTemplates }: MechanicsStatBlockProps) {
   const canEdit = editable && !!onChange && depth === "builder";
   const update = (next: MechanicsProfile) => onChange?.(next);
   const layout = statBlockLayout(profile, { includeEmpty: canEdit });
@@ -166,7 +172,7 @@ export function MechanicsStatBlock({ profile, depth, editable = depth === "build
     {sections}
     {canEdit && populated < 6 ? <button type="button" className={styles.addStatistics} onClick={() => { setTemplateOpen(true); setAddRequest(count => count + 1); }}>Add statistics</button>
       : empty && !canEdit ? <p className={styles.quiet}>No statistics recorded yet.</p> : null}
-    {canEdit ? <TemplatePanel profile={profile} update={update} open={templateOpen} onOpenChange={setTemplateOpen} objectPicker={objectPicker} addRequest={addRequest}/> : null}
+    {canEdit ? <TemplatePanel profile={profile} update={update} open={templateOpen} onOpenChange={setTemplateOpen} objectPicker={objectPicker} addRequest={addRequest} worldTemplates={worldTemplates} onSearchWorldTemplates={onSearchWorldTemplates}/> : null}
   </div>;
 }
 
@@ -178,7 +184,9 @@ function RowControls({ label, index, count, onMove, onRemove }: { label: string;
   </span>;
 }
 
-function TemplatePanel({ profile, update, open, onOpenChange, objectPicker, addRequest }: { profile: MechanicsProfile; update: (next: MechanicsProfile) => void; open: boolean; onOpenChange: (open: boolean) => void; objectPicker?: MechanicsStatBlockProps["objectPicker"]; addRequest: number }) {
+const EMPTY_WORLD_TEMPLATES: readonly MechanicsTemplate[] = [];
+
+function TemplatePanel({ profile, update, open, onOpenChange, objectPicker, addRequest, worldTemplates = EMPTY_WORLD_TEMPLATES, onSearchWorldTemplates }: { profile: MechanicsProfile; update: (next: MechanicsProfile) => void; open: boolean; onOpenChange: (open: boolean) => void; objectPicker?: MechanicsStatBlockProps["objectPicker"]; addRequest: number; worldTemplates?: readonly MechanicsTemplate[]; onSearchWorldTemplates?: MechanicsStatBlockProps["onSearchWorldTemplates"] }) {
   const addInput = useRef<HTMLInputElement>(null);
   useEffect(() => { if (addRequest) addInput.current?.focus(); }, [addRequest]);
   const [fieldLabel, setFieldLabel] = useState("");
@@ -186,6 +194,12 @@ function TemplatePanel({ profile, update, open, onOpenChange, objectPicker, addR
   const [fieldKind, setFieldKind] = useState<"number" | "text">("number");
   const [equipmentLabel, setEquipmentLabel] = useState("");
   const [equipmentRef, setEquipmentRef] = useState<ObjectRef | null>(null);
+  const [templateQuery, setTemplateQuery] = useState("");
+  const [pendingTemplate, setPendingTemplate] = useState<MechanicsTemplate | null>(null);
+  const [worldQuery, setWorldQuery] = useState("");
+  const [worldMatches, setWorldMatches] = useState<readonly MechanicsTemplate[]>([]);
+  const [compendiumQuery, setCompendiumQuery] = useState("");
+  const [compendiumKind, setCompendiumKind] = useState<MechanicsCompendiumKind | "all">("all");
   const groups = [...new Set(profile.fields.map(field => field.group).filter(Boolean))];
   const addField = (event: FormEvent) => {
     event.preventDefault();
@@ -199,9 +213,46 @@ function TemplatePanel({ profile, update, open, onOpenChange, objectPicker, addR
     update({ ...profile, equipment: [...profile.equipment, { id: newId(), label: equipmentRef?.label || equipmentLabel.trim(), ...(equipmentRef ? { objectId: equipmentRef.objectId } : {}) }] });
     setEquipmentLabel(""); setEquipmentRef(null);
   };
+  const matches = searchMechanicsTemplates(templateQuery);
+  const compendiumMatches = searchMechanicsCompendium(compendiumQuery, compendiumKind === "all" ? undefined : compendiumKind);
+  useEffect(() => {
+    const query = worldQuery.trim();
+    let cancelled = false;
+    const local = searchMechanicsTemplates(query, worldTemplates);
+    setWorldMatches(local);
+    if (!query || !onSearchWorldTemplates) return () => { cancelled = true; };
+    void onSearchWorldTemplates(query).then(found => { if (!cancelled) setWorldMatches(found); }).catch(() => { if (!cancelled) setWorldMatches(local); });
+    return () => { cancelled = true; };
+  }, [onSearchWorldTemplates, worldQuery, worldTemplates]);
+  const chooseTemplate = (candidate: MechanicsTemplate) => {
+    const mapping = templateMapping(profile, candidate);
+    if (mapping.unmatchedFields.length || mapping.unmatchedResources.length) {
+      setPendingTemplate(candidate);
+      return;
+    }
+    update(adaptMechanicsProfile(profile, candidate));
+  };
+  const applyPendingTemplate = () => {
+    if (!pendingTemplate) return;
+    update(adaptMechanicsProfile(profile, pendingTemplate));
+    setPendingTemplate(null);
+  };
   return <details className={styles.template} open={open} onToggle={event => onOpenChange(event.currentTarget.open)}>
     <summary>Template</summary>
     <div className={styles.templateBody}>
+      <fieldset className={styles.templatePicker}><legend>Start from a reusable template</legend>
+        <input aria-label="Search mechanics templates" value={templateQuery} onChange={event => setTemplateQuery(event.target.value)} placeholder="Search character, adversary, or threat" />
+        {matches.length ? <ul className={styles.templateMatches}>{matches.map(candidate => <li key={candidate.id}><span><strong>{candidate.name}</strong><small>{candidate.description}</small></span><button type="button" onClick={() => chooseTemplate(candidate)}>Use template</button></li>)}</ul> : <p className={styles.quiet}>No templates match that search.</p>}
+        {pendingTemplate ? <div className={styles.templateWarning} role="alert"><p><strong>{pendingTemplate.name}</strong> will add a new structure. Existing unmatched mechanics stay on the sheet under “Previous”.</p><div className={styles.templateActions}><button type="button" onClick={applyPendingTemplate}>Apply and keep existing data</button><button type="button" onClick={() => setPendingTemplate(null)}>Cancel</button></div></div> : null}
+      </fieldset>
+      <fieldset className={styles.templatePicker}><legend>Reuse a GM-authored entity</legend>
+        <input aria-label="Search GM mechanics templates" value={worldQuery} onChange={event => setWorldQuery(event.target.value)} placeholder="Search this world's entities with mechanics" />
+        {worldQuery.trim() && worldMatches.length ? <ul className={styles.templateMatches}>{worldMatches.map(candidate => <li key={candidate.id}><span><strong>{candidate.name}</strong><small>{candidate.description}</small></span><button type="button" onClick={() => chooseTemplate(candidate)}>Use GM template</button></li>)}</ul> : worldQuery.trim() ? <p className={styles.quiet}>No GM-authored mechanics match that search.</p> : <p className={styles.quiet}>Search the current world to reuse a mechanics profile without copying its identity.</p>}
+      </fieldset>
+      <fieldset className={styles.templatePicker}><legend>Original Relic entries</legend>
+        <div className={styles.templateRow}><input aria-label="Search original mechanics entries" value={compendiumQuery} onChange={event => setCompendiumQuery(event.target.value)} placeholder="Search bestiary, equipment, or spells"/><select aria-label="Compendium category" value={compendiumKind} onChange={event => setCompendiumKind(event.target.value as MechanicsCompendiumKind | "all")}><option value="all">Everything</option><option value="bestiary">Bestiary</option><option value="equipment">Equipment</option><option value="spell">Spells</option></select></div>
+        <ul className={styles.templateMatches}>{compendiumMatches.map(entry => <li key={entry.id}><span><strong>{entry.name}</strong><small>{entry.description}</small></span><button type="button" onClick={() => update(insertMechanicsCompendiumEntry(profile, entry))}>{entry.kind === "bestiary" ? "Apply creature" : entry.kind === "equipment" ? "Insert equipment" : "Insert spell"}</button></li>)}</ul>
+      </fieldset>
       <div className={styles.templateRow}>
         <label>Ruleset<input aria-label="Ruleset" value={profile.system} onChange={event => update({ ...profile, system: event.target.value })}/></label>
         <label>Role<select aria-label="Mechanical role" value={profile.variant} onChange={event => update({ ...profile, variant: event.target.value as MechanicsProfile["variant"] })}>{ROLES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>

@@ -122,6 +122,19 @@ export const ImagelessCharacter: Story = { args: { card: IMAGELESS_MARA }, rende
   expect(canvasElement.querySelector("[data-initials]")?.textContent).toBe("MV");
 } };
 export const LongContent: Story = { parameters: { layout: "fullscreen" }, render: () => <main className={styles.study}><div className={styles.specimens}>{LONG_NAMES.map((card, index) => <div key={index}><WorldObjectCard card={card}/></div>)}</div></main> };
+/** The smallest legal Desk placement keeps media and identity readable. */
+export const NarrowPlacementFaces: Story = {
+  parameters: { layout: "fullscreen" },
+  render: () => <main style={{ display: "grid", gridTemplateColumns: "repeat(4, 180px)", gap: 16, padding: 24 }}>
+    {[MARA, WATCHERS_SPIRE, TIDE_LEDGER, BELL_THREAD].map(card => <div key={card.cardId} style={{ width: 180 }}><WorldObjectCard card={card}/></div>)}
+  </main>,
+  play: async ({ canvasElement }) => {
+    for (const title of canvasElement.querySelectorAll<HTMLElement>("[data-card-title]")) {
+      expect(title.getBoundingClientRect().width).toBeGreaterThan(0);
+      expect(title.getBoundingClientRect().right).toBeLessThanOrEqual(title.closest<HTMLElement>("[data-object-family]")!.getBoundingClientRect().right + 1);
+    }
+  }
+};
 export const FarTier: Story = { parameters: { layout: "fullscreen" }, render: () => <main className={styles.study}><header><h1>At a distance.</h1><p>Every family at 40% camera scale. Names stay at least 11px on screen.</p></header><FarWorld scale={0.4} cards={[MARA, IMAGELESS_MARA, WATCHERS_SPIRE, BELL_THREAD, TIDE_LEDGER, LOOSE_FRAGMENT, FACTION, ARTIFACT, EVENT]}/></main>, play: async ({ canvasElement }) => {
   for (const title of canvasElement.querySelectorAll<HTMLElement>("[data-card-title]")) {
     expect(title.getBoundingClientRect().height).toBeGreaterThan(0);

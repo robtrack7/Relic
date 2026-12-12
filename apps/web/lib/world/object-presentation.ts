@@ -2,6 +2,8 @@ import type { DeskCard, RepresentationKind } from "./model";
 
 export type ObjectFamily = RepresentationKind | "fragment";
 export type Disclosure = "marker" | "card" | "expanded";
+export type CardFacePreference = "editorial" | "full-art" | "compact" | "cinematic";
+const CARD_FACE_PREFERENCES: readonly CardFacePreference[] = ["editorial", "full-art", "compact", "cinematic"];
 
 export function objectFamily(card: Pick<DeskCard, "representation">): ObjectFamily {
   return card.representation?.kind ?? "fragment";
@@ -11,6 +13,12 @@ export function objectFamily(card: Pick<DeskCard, "representation">): ObjectFami
 export function objectField(card: Pick<DeskCard, "representation">, key: string): string {
   const value = card.representation?.fields[key];
   return value === undefined ? "" : String(value);
+}
+
+/** A presentation preference lives with the representation and survives every placement. */
+export function cardFacePreference(card: Pick<DeskCard, "representation">): CardFacePreference {
+  const value = objectField(card, "composition");
+  return CARD_FACE_PREFERENCES.includes(value as CardFacePreference) ? value as CardFacePreference : "editorial";
 }
 
 export function safeMediaUrl(value: string): string | undefined {
