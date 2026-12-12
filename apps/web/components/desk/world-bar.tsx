@@ -178,6 +178,7 @@ export function WorldBar({
           {error ? <p className={styles.switcherError} role="alert">{error}</p> : null}
           {destination === null || destination === "boards" ? <>
           <p className={styles.switcherHeading}>{workspace.name ?? "This world"} · Now</p>
+          {destination === null && <a className={styles.switcherAdd} href="/worlds">Switch or create a world</a>}
           {places.map((composition) => (
             <button
               key={composition.compositionId}

@@ -60,9 +60,9 @@ const DEV_WORLDS = [
  * A cookie the server reads in `currentWorld()`; switching reloads the Desk.
  */
 function DevWorldSwitch() {
-  const [current, setCurrent] = useState<string>("ironshore");
+  const [current, setCurrent] = useState<string>("");
   useEffect(() => {
-    const chosen = /(?:^|;\s*)relic-world=([a-z]+)/.exec(document.cookie)?.[1];
+    const chosen = /(?:^|;\s*)relic-world=([^;]+)/.exec(document.cookie)?.[1];
     if (chosen) setCurrent(chosen);
   }, []);
   const choose = (key: string) => {

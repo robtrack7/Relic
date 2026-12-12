@@ -1,35 +1,34 @@
+import { cache } from "react";
+import { redirect } from "next/navigation";
+import { ownedWorlds } from "./world-access";
+import { scopedRepository } from "./scoped-repository";
 import { cookies } from "next/headers";
 
-import { isReferenceWorldKey, REFERENCE_WORLD_IDS, type ReferenceWorldKey } from "@/lib/fixtures/worlds/ids";
+import { isReferenceWorldKey, REFERENCE_WORLD_IDS } from "@/lib/fixtures/worlds/ids";
 import { db } from "@/lib/world/db";
 import type { WorldId } from "@/lib/world/model";
 import { PostgresDeskRepository } from "@/lib/world/postgres-store";
 import type { DeskRepository } from "@/lib/world/repository";
 
-/** The cookie the dev-only world switcher writes (Profile menu). */
 export const WORLD_COOKIE = "relic-world";
+export const OWNER_COOKIE = "relic-workspace";
 
-/**
- * Which world this request is in, until Relic grows accounts.
- *
- * Development serves one of the reference worlds (`pnpm world:seed`), chosen
- * in the Profile menu and remembered in a cookie; Ironshore unless chosen
- * otherwise. `RELIC_WORLD` pins it, which is how production and previews name
- * theirs.
- */
-export async function currentWorldKey(): Promise<ReferenceWorldKey> {
-  const pinned = process.env.RELIC_WORLD?.trim();
-  if (isReferenceWorldKey(pinned)) return pinned;
-  if (process.env.NODE_ENV !== "production") {
-    const chosen = (await cookies()).get(WORLD_COOKIE)?.value;
-    if (isReferenceWorldKey(chosen)) return chosen;
-  }
-  return "ironshore";
+export function pinnedWorld() {
+  const key = process.env.RELIC_WORLD?.trim();
+  return isReferenceWorldKey(key) ? REFERENCE_WORLD_IDS[key] : null;
 }
 
-export async function currentWorld(): Promise<WorldId> {
-  return REFERENCE_WORLD_IDS[await currentWorldKey()];
-}
+export const currentWorld = cache(async (): Promise<WorldId> => {
+  const pinned = pinnedWorld();
+  if (pinned) return pinned;
+  const jar = await cookies();
+  const chosen = jar.get(WORLD_COOKIE)?.value;
+  if (process.env.NODE_ENV !== "production" && isReferenceWorldKey(chosen)) return REFERENCE_WORLD_IDS[chosen];
+  const worlds = await ownedWorlds(db(), jar.get(OWNER_COOKIE)?.value);
+  const active = worlds.find(w => w.id === chosen);
+  if (active) return active.id;
+  redirect("/worlds");
+});
 
 /**
  * How the app gets at the world.
@@ -43,5 +42,5 @@ export async function currentWorld(): Promise<WorldId> {
  * has no database.
  */
 export function deskRepository(): DeskRepository {
-  return PostgresDeskRepository.open(db());
+  return scopedRepository(PostgresDeskRepository.open(db()), db(), currentWorld);
 }
