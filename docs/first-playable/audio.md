@@ -4,11 +4,11 @@
 
 Stage recording now has two explicit layers. The existing Session recording manifest still records consent and segment start/stop on the server. After the GM confirms consent, the browser asks for microphone permission and records with `MediaRecorder`. Audio chunks are written to IndexedDB under a Session/recording key and never uploaded by this slice.
 
-Stopping the segment releases the microphone and opens a transcript review panel. The GM can edit the text, capture it as a normal Fragment through the existing Stage capture operation, or discard it. Capture remains Pencil and does not establish world truth. Audio remains on the device until the GM discards the review or the browser retention policy is implemented.
+Stopping the segment releases the microphone and opens a transcript review panel. The GM can edit the text, capture it as a normal Fragment through the existing Stage capture operation, or discard it. Capture remains Pencil and does not establish world truth. Saving the transcript or discarding the review removes local chunks. The GM can download the audio first. Interrupted recordings can be found and deleted on the original device. Clearing browser data can destroy them.
 
 Where supported, speech recognition is started only when the browser reports an installed on-device language pack. `processLocally` is set explicitly and the app does not use a remote transcription endpoint. Browsers without on-device recognition continue recording locally and explain that transcription is unavailable. A transcript is never saved silently.
 
-Recording errors leave an actionable error state, stop the server-side segment, and release media tracks. Microphone denial does not leave an active recording segment. The local chunk store is isolated behind `lib/stage/audio-recorder.ts` so crash recovery and future upload queue work can be added without changing the Stage controls.
+Recording errors leave an actionable error state, stop the server-side segment, and release media tracks. Microphone denial does not leave an active recording segment. The local chunk store is isolated behind `lib/stage/audio-recorder.ts` and read by Local recordings in Stage and Settlement.
 
 ## Contract decision
 
@@ -17,9 +17,9 @@ The current STG-007 contract describes transcription as downstream post-session 
 ## Verification
 
 - `tests/stage-audio.test.tsx` mocks microphone, MediaRecorder, on-device SpeechRecognition, local chunk persistence, and URL handling.
-- Focused audio tests pass with 2 tests.
+- Five focused tests cover consent flow, recording, mocked speech results, permission denial, cancellation and the local recording count.
 - `pnpm --filter @relic/web lint` passes for the current tree.
-- No microphone was accessed during verification.
+- Chrome recorded nine seconds of synthetic Web Audio via MediaRecorder. With speech disabled, a manually entered transcript was captured and IndexedDB contained zero remaining chunks. The stale recording count found here now refreshes after deletion. No real microphone, language pack or multi-speaker session was tested.
 
 ## Browser evidence
 

@@ -17,6 +17,9 @@ These are product-planning findings, not legal advice.
 - Paizo's compatibility FAQ says its Compatibility License applies to printed/electronic books and freely available websites, and is not available for apps. It also says the license does not grant the Pathfinder rules themselves. See [Compatibility License FAQ](https://paizo.com/licenses/compatibility/faq).
 - The Compatibility License restricts trademark references and compatibility logos to products meeting its terms. Relic should avoid presenting an in-app imported bestiary as Paizo-compatible until counsel and a commercial license path are confirmed. See [Compatibility License](https://paizo.com/licenses/compatibility).
 
+- Generic d20 is a field layout. No branded system logo or rulebook text is included. For an SRD import, pin the exact edition, include its attribution statement and license link, identify changes, and check each asset separately against the [CC BY terms](https://creativecommons.org/licenses/by/4.0/).
+- Evil Hat identifies open SRDs for Fate Core, Accelerated, Condensed and the Toolkit. Use the applicable attribution text and review branding separately under the [publisher’s licensing guide](https://evilhat.com/wp-content/uploads/2022/04/Fate-Version-Guide-Spheres-Differences-Licensing-Selections-2021.pdf#page=3).
+
 ## Product decision
 
 Keep first-party seed content system-neutral and authored in Relic. Treat licensed SRD packs as separately versioned content packages with an attribution record, provenance, import policy, and a review gate. Do not bundle third-party bestiary text or art in the application source. A future Pathfinder or D&D package needs an explicit licensing owner, a content manifest, and automated checks that every imported item carries its source and license metadata.
@@ -26,4 +29,3 @@ Keep first-party seed content system-neutral and authored in Relic. Treat licens
 - `tests/mechanics-templates.test.ts` covers search, unmapped-data warnings, value mapping, and retention of authored mechanics.
 - `tests/mechanics-compendium.test.ts` covers original bestiary/equipment/spell search and profile insertion.
 - `tests/mechanics-stat-block.test.tsx` covers the builder's first-party, GM-authored, and original-entry flows. Full Vitest initialization currently needs the local test backend at `127.0.0.1:54422`.
-- Type checking is currently blocked by an unrelated pre-existing missing module import in `app/settlement/page.tsx` (`@/components/settlement/session-review`).
