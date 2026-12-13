@@ -122,9 +122,12 @@ export function usePrep(initial: Prep) {
    * Librarian planning one mid-sentence. Already committed, so nothing can
    * conflict; they are folded in where the running order puts them.
    */
-  const absorb = useCallback((arriving: readonly Beat[]) => {
-    if (arriving.length === 0) return;
-    const fold = (was: Prep) => arriving.reduce(putBeat, was);
+  const absorb = useCallback((arriving: readonly Beat[], capture?: Capture) => {
+    const fold = (was: Prep) => {
+      const next=arriving.reduce(putBeat, was);
+      if (!capture || capture.sessionId!==next.session.id) return next;
+      return withStage(next,{captures:[capture,...next.stage.captures.filter(c=>c.id!==capture.id)]});
+    };
     confirmed.current = fold(confirmed.current);
     setPrep(fold);
   }, []);

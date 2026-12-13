@@ -7,7 +7,7 @@ import { CarriageHeader, CarriageShell } from "@/components/carriage/carriage";
 import { Button } from "@/components/ui/control";
 import { Glyph, type GlyphName } from "@/components/ui/glyph";
 import type { WorkspaceCarriageRenderProps } from "@/components/workspace/workspace-shell";
-import { DiceError, roll } from "@/lib/mechanics/dice";
+import { DiceError, roll, rollReceipt } from "@/lib/mechanics/dice";
 import type { Beat, Capture, ObjectRef, Participant, ParticipantId, Prep, Scene, Session } from "@/lib/world/model";
 import { contextObjects, undoRemaining } from "@/lib/world/session";
 
@@ -113,7 +113,7 @@ export function StageCarriage({
         onClose={() => setFocusId(null)}
         onFullFocus={ref => { setFocusId(null); onOpen(ref, "mechanics"); }}
         onBuilder={ref => { setFocusId(null); onBuilder(ref); }}
-        onRoll={expression => { try { void prep.capture("roll", roll(expression).text); } catch { /* not a roll */ } }}
+        onRoll={expression => { try { void prep.capture("roll", rollReceipt(roll(expression, Math.random, "Sheet"))); } catch { /* not a roll */ } }}
         onHp={value => prep.setHp(focused.id, value)} />, slot) : null}
     </CarriageShell>
   );
@@ -347,7 +347,7 @@ function LiveActions({ prep, now, onEnded }: { prep: PrepStore; now: number; onE
       if (!value || await prep.capture("fragment", value)) setPanel(null);
     }} /> : null}
     {panel === "mark" ? <LinePanel label="Mark this moment" placeholder="What to remember (optional)" allowEmpty onDone={value => { setPanel(null); if (value !== null) void prep.capture("mark", value || "a moment"); }} /> : null}
-    {panel === "roll" ? <DiceTray onRoll={result => { setRolled(result.text); setRollError(null); void prep.capture("roll", result.text); }} onError={message => setRollError(message)} rolled={rolled} error={rollError} /> : null}
+    {panel === "roll" ? <DiceTray onRoll={result => { setRolled(result.text); setRollError(null); void prep.capture("roll", rollReceipt(result)); }} onError={message => setRollError(message)} rolled={rolled} error={rollError} /> : null}
     {panel === "consent" ? <div className={styles.panel} role="dialog" aria-label="Recording consent">
       <p>Local recording keeps audio in this browser. An installed speech pack can draft text. Does everyone agree?</p>
       <p>Cloud transcription sends minute clips via Relic to OpenAI. Relic saves searchable text and speaker labels. Relic keeps audio in this browser only. OpenAI lists no storage for this transcription endpoint. Choose cloud only with everyone’s consent.</p>
@@ -416,7 +416,7 @@ export function DiceTray({ onRoll, onError, rolled, error }: DiceTrayProps) {
     <div className={styles.modifier}><span>Modifier</span><button type="button" aria-label="Decrease modifier" onClick={() => setModifier(value => value - 1)}>−</button><strong>{modifier >= 0 ? "+" : ""}{modifier}</strong><button type="button" aria-label="Increase modifier" onClick={() => setModifier(value => value + 1)}>+</button></div>
     <div className={styles.panelActions}><Button variant="secondary" onClick={() => { setDice({}); setModifier(0); }}>Clear</Button>{rolling?<Button variant="quiet" onClick={()=>setRolling(false)}>Skip</Button>:<Button variant="primary" onClick={rollNow}>Roll dice</Button>}</div>
     {outcome?<div key={sequence} className={styles.faces} data-rolling={rolling||undefined}>
-      {outcome.terms.flatMap(t=>t.kind==="dice"?t.rolls:[]).map((die,i)=><span key={i} data-sides={die.sides} data-kept={die.kept} data-critical={die.kept&&die.sides===20&&die.value===20||undefined} style={{animationDelay:Math.min(i,6)*32+"ms"}} title={"d"+die.sides+(die.kept?"":" · discarded")}>{die.value}</span>)}
+      {outcome.terms.flatMap(t=>t.kind==="dice"?t.rolls:[]).map((die,i)=><span key={die.id} data-sides={die.sides} data-kept={die.kept} data-critical={die.kept&&die.sides===20&&die.value===20||undefined} style={{animationDelay:Math.min(i,6)*32+"ms"}} title={"d"+die.sides+(die.kept?"":" · discarded")}>{die.value}</span>)}
     </div>:null}
     {rolled && !rolling ? <p className={styles.rolled} role="status">{rolled}</p> : null}{error ? <p className={styles.rollError} role="alert">{error}</p> : null}
   </div>;

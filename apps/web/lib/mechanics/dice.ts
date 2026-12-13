@@ -7,11 +7,11 @@
  * not deal damage or change anyone's state.
  */
 
-export type DieRoll = Readonly<{ sides: number; value: number; kept: boolean }>;
+export type DieRoll = Readonly<{ id: string; sides: number; value: number; kept: boolean }>;
 
 export type DiceTerm =
   | Readonly<{ kind: "dice"; sign: 1 | -1; count: number; sides: number; keep: Readonly<{ which: "high" | "low"; count: number }> | null; rolls: readonly DieRoll[]; value: number }>
-  | Readonly<{ kind: "flat"; sign: 1 | -1; value: number }>;
+  | Readonly<{ kind: "flat"; source: string; sign: 1 | -1; value: number }>;
 
 export type DiceResult = Readonly<{
   /** The expression as normalised: "d20 + 7". */
@@ -25,6 +25,14 @@ export type DiceResult = Readonly<{
   text: string;
 }>;
 
+/** Preserve the breakdown in the same searchable Stage capture as its total. */
+export function rollReceipt(result: DiceResult) {
+  const details=result.terms.map(term=>term.kind==="flat"
+    ? term.source+" "+(term.sign>0?"+":"−")+term.value
+    : term.rolls.map(d=>d.id+"="+d.value+(d.kept?"":" (discarded)")).join(", "));
+  return result.text+" · "+details.join(" · ");
+}
+
 export class DiceError extends Error {}
 
 const MAX_DICE = 100;
@@ -32,7 +40,8 @@ const MAX_SIDES = 1000;
 const TERM = /^(\d*)d(\d+|%)(?:(kh|kl)(\d+))?$/;
 
 /** Parses and rolls. `random` returns [0, 1); inject one for deterministic tests. */
-export function roll(input: string, random: () => number = Math.random): DiceResult {
+export function roll(input: string, random: () => number = Math.random, modifierSource = "Tray"): DiceResult {
+  if(input.length>512) throw new DiceError("Roll expression too long.");
   let source = input.trim().toLowerCase().replace(/\s+/g, " ");
   if (!source) throw new DiceError("Nothing to roll.");
 
@@ -49,17 +58,21 @@ export function roll(input: string, random: () => number = Math.random): DiceRes
   const success = /\s*>=\s*(\d+)$/.exec(source);
   if (success) {
     threshold = Number(success[1]);
+    if(!Number.isSafeInteger(threshold)) throw new DiceError("Invalid threshold.");
     source = source.slice(0, success.index);
   }
 
   const tokens = source.replace(/\s+/g, "").match(/[+-]?[^+-]+/g);
-  if (!tokens) throw new DiceError(`“${input}” is not a roll.`);
+  if (!tokens || tokens.join("") !== source.replace(/\s+/g,"") || /\d\s+\d/.test(source)) throw new DiceError(`“${input}” is not a roll.`);
 
   let dice = 0;
   const terms: DiceTerm[] = tokens.map(token => {
     const sign: 1 | -1 = token.startsWith("-") ? -1 : 1;
     const body = token.replace(/^[+-]/, "");
-    if (/^\d+$/.test(body)) return { kind: "flat", sign, value: Number(body) };
+    if (/^\d+$/.test(body)) {
+      if(Number(body)>1e9 || threshold!==null) throw new DiceError("Invalid modifier for this roll.");
+      return { kind: "flat", source: modifierSource, sign, value: Number(body) };
+    }
     const match = TERM.exec(body);
     if (!match) throw new DiceError(`“${body}” is not a die.`);
     const count = match[1] ? Number(match[1]) : 1;
@@ -74,7 +87,7 @@ export function roll(input: string, random: () => number = Math.random): DiceRes
       : new Set(values.map((value, index) => ({ value, index }))
         .sort((a, b) => (match[3] === "kh" ? b.value - a.value : a.value - b.value) || a.index - b.index)
         .slice(0, keepCount).map(item => item.index));
-    const rolls = values.map((value, index) => ({ sides, value, kept: keptIndexes.has(index) }));
+    const rolls = values.map((value, index) => ({ id: `d${dice-count+index+1}`, sides, value, kept: keptIndexes.has(index) }));
     return {
       kind: "dice", sign, count, sides,
       keep: keepCount === null ? null : { which: match[3] === "kh" ? "high" : "low", count: keepCount },

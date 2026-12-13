@@ -9,6 +9,7 @@ import {catalogue} from "./context";
 import {handTools,type Hands} from "./hands";
 import {sagaTool} from "./saga";
 import {artTools} from "./art";
+import {rollTool} from "./roll";
 import {launchTool,explicitStart} from "./launch";
 import {preparationTool} from "./prepare";
 import {builderTool} from "./builder";
@@ -43,7 +44,7 @@ function needsReview(mode:Task["mode"],name:string,{input,before}:Proposal){
 }
 
 export function taskTools(hands:Hands,task:Task){
-  return [...handTools(hands),builderTool(hands,task.world),preparationTool(hands,task.world),launchTool(hands,task.world),...artTools(hands,task.world,db()),sagaTool(hands,task.world,db())].map((tool):LibrarianTool=>({
+  return [...handTools(hands),rollTool(hands),builderTool(hands,task.world),preparationTool(hands,task.world),launchTool(hands,task.world),...artTools(hands,task.world,db()),sagaTool(hands,task.world,db())].map((tool):LibrarianTool=>({
     ...tool, async run(input){
       task.signal?.throwIfAborted();
       const [active]=await db()`select t.goal from librarian_tasks t join world_access a using(world_id)
@@ -51,7 +52,14 @@ export function taskTools(hands:Hands,task:Task){
         and t.composition_id=${hands.compositionId} and t.mode=${task.mode}`;
       if(!active) throw Error("Inactive request");
       if(!tool.writes)return tool.run(input);
-      let confirmStart=false;
+      let requireReview=false;
+      if(tool.name==="roll_dice"){
+        if(hands.prep?.session.state!=="in_play")return {told:"Dice require a live session."};
+        if(typeof input.expression!=="string")return {told:"Supply a dice expression."};
+        const request=String(active.goal).trim().replace(/[.!]$/,"").replace(/^please /i,"").toLowerCase();
+        requireReview=request.replace(/\s/g,"")!=="roll"+input.expression.toLowerCase().replace(/\s/g,"");
+        input={expression:input.expression,sceneId:hands.prep.stage.sceneId};
+      }
       if(tool.name==="start_session"){
         const workspace=await hands.repository.openWorld(task.world);
         const matches=workspace.sessions.filter(s=>s.state==="ready"&&s.title===input.title);
@@ -59,7 +67,7 @@ export function taskTools(hands:Hands,task:Task){
         const prep=await hands.repository.openPrep(matches[0]!.compositionId);
         if(!prep||prep.session.state!=="ready")return {told:"This session is no longer ready."};
         input={title:prep.session.title,launchId:prep.session.id,launchVersion:prep.session.version};
-        confirmStart=!explicitStart(active.goal,prep.session.title);
+        requireReview=!explicitStart(active.goal,prep.session.title);
       }
       const before:EntitySnapshot[]=[];
       const reused=tool.name==="build_saga"&&Array.isArray(input.cast)?input.cast.map(c=>c?.reuse):[];
@@ -75,7 +83,7 @@ export function taskTools(hands:Hands,task:Task){
       const payload:Proposal={input,refs:hands.catalogue.sources(),here:hands.here,prepId:hands.prep?.session.compositionId??null,before};
       const [step]=await db()`insert into librarian_steps(task_id,operation,payload)
         values(${task.id},${tool.name},${db().json(payload as never)}) returning id`;
-      if(confirmStart||needsReview(task.mode,tool.name,payload)) return {told:"Proposed for GM review. No change has been saved. Do not retry."};
+      if(requireReview||needsReview(task.mode,tool.name,payload)) return {told:"Proposed for GM review. No change has been saved. Do not retry."};
       return applyStep(task.world,task.owner,step!.id,hands.catalogue,task.signal);
     }
   }));
@@ -101,6 +109,13 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
         join world_access a using(world_id) where s.id=${id} and t.world_id=${world} and a.owner_digest=${owner}
         and s.status='pending' and t.status not in ('cancelled','undone') for update of s,t`;
       if(!step)return {told:"This change is no longer pending."};
+      if(step.operation==="roll_dice"){
+        const [prior]=await tx`select receipt from librarian_steps where task_id=(select task_id from librarian_steps where id=${id}) and operation='roll_dice' and status='saved'`;
+        if(prior){
+          await tx`update librarian_steps set status='skipped',receipt='Already rolled' where id=${id}`;
+          return {told:"Already rolled for this request. "+prior.receipt};
+        }
+      }
       const repository=scopedRepository(PostgresDeskRepository.within(tx),tx as unknown as Sql,async()=>world);
       if(draft!==undefined){
         if(step.operation!=="build_saga"||!safeRevision(step.payload.input,draft))return {told:"Check your edits. Only campaign wording can change during review."};
@@ -115,7 +130,7 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
       const local=catalogue();
       refs.forEach(ref=>local.cite(ref));
       const hands={repository,compositionId:step.composition_id,catalogue:local,here,prep:prepId?await repository.openPrep(prepId):null};
-      const tool=[...handTools(hands),builderTool(hands,world),preparationTool(hands,world),launchTool(hands,world),...artTools(hands,world,tx as unknown as Sql),sagaTool(hands,world,tx as unknown as Sql)].find(t=>t.name===step.operation&&t.writes);
+      const tool=[...handTools(hands),rollTool(hands),builderTool(hands,world),preparationTool(hands,world),launchTool(hands,world),...artTools(hands,world,tx as unknown as Sql),sagaTool(hands,world,tx as unknown as Sql)].find(t=>t.name===step.operation&&t.writes);
       if(!tool)throw Error("Tool unavailable");
       signal?.throwIfAborted();
       const result=await tool.run(input);

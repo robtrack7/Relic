@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DiceError, roll } from "@/lib/mechanics/dice";
+import { DiceError, roll, rollReceipt } from "@/lib/mechanics/dice";
 
 /** A fixed sequence of die faces for an n-sided die: face f maps to (f - 0.5) / n. */
 const faces = (sides: number, ...values: number[]) => {
@@ -33,6 +33,13 @@ describe("dice engine (STG-008)", () => {
 
   it("counts successes against a threshold", () => {
     expect(roll("8d10 >= 7", faces(10, 7, 1, 10, 6, 9, 2, 3, 4))).toMatchObject({ total: 3, text: "8d10 ≥ 7: 3 successes" });
+  });
+
+  it("records a stable breakdown and rejects incomplete or unsafe expressions",()=>{
+    const result=roll("d20 + 4 adv",faces(20,6,15),"Sheet");
+    expect(rollReceipt(result)).toBe("2d20kh1 + 4 = 19 · d1=6 (discarded), d2=15 · Sheet +4");
+    for(const expression of ["d20+","d20--1","d6++4","1 1d6","d6+100000000000","d6+2>=4"])
+      expect(()=>roll(expression)).toThrow(DiceError);
   });
 
   it("subtracts", () => {

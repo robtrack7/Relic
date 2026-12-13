@@ -329,6 +329,7 @@ export function DeskSurface({
       if(effect.createdCards?.length)store.absorbExternal({kind:"cards",cards:effect.createdCards});
       return;
     }
+    if(effect.kind==="roll"){ prepControls.current?.absorb([],effect.capture); return; }
     if (effect.kind === "beats") {
       prepControls.current?.absorb(effect.beats);
       return;

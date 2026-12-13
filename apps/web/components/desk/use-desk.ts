@@ -1106,7 +1106,7 @@ export function useDesk(initial: DeskView) {
     // Neither touches a card. `attend` moves attention; `beats` changes the
     // running order, which belongs to the session rather than the composition
     // and is absorbed by the Prep rail.
-    if (effect.kind === "session" || effect.kind === "attend" || effect.kind === "beats") return;
+    if (effect.kind === "roll" || effect.kind === "session" || effect.kind === "attend" || effect.kind === "beats") return;
 
     if (effect.kind === "gone") {
       const going = new Set<string>(effect.cardIds);

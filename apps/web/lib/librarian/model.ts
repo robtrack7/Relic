@@ -146,6 +146,7 @@ export type Turn = Readonly<{
  * planned something the GM cannot see.
  */
 export type Effect =
+  | Readonly<{kind:"roll";capture:import("@/lib/world/model").Capture}>
   | Readonly<{kind:"session";sessionId:string;version:number;live?:true;boardId?:string;arcId?:string;createdCards?:readonly DeskCard[]}>
   | Readonly<{ kind: "cards"; cards: readonly DeskCard[] }>
   | Readonly<{ kind: "gone"; cardIds: readonly CardId[] }>

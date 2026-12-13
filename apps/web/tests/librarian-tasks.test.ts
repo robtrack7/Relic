@@ -74,6 +74,17 @@ it.skipIf(MEMORY_REPOSITORY)("prepares a playable session once and rolls back ev
   const live=await repository.openPrep(sessions[0]!.compositionId);
   expect(live?.session.state).toBe("in_play");
   expect(live?.stage.recording).toBeNull();
+  const diceTask={...task,id:randomUUID()};
+  await beginTask(diceTask,hands.compositionId,"Roll d20 + 4 adv");
+  const dice=taskTools({...hands,prep:live},diceTask).find(t=>t.name==="roll_dice")!;
+  expect((await dice.run({expression:"d100"})).told).toMatch(/review/);
+  const request={expression:"d20 + 4 adv"};
+  const outcome=await dice.run(request);
+  expect(outcome.effect?.kind).toBe("roll");
+  expect(outcome.told).toContain("(discarded)");
+  expect((await dice.run(request)).told).toMatch(/Already rolled/);
+  const saved=await repository.openPrep(sessions[0]!.compositionId);
+  expect(saved?.stage.captures.map(c=>c.body)).toEqual([outcome.told]);
 });
 const saga={
   title:"The Forgetting",premise:"A kingdom slowly forgetting itself.",session:"The final census",reminders:["Bring blank name cards"],

@@ -19,7 +19,7 @@ import styles from "./prepare.module.css";
  */
 export type PrepControls = Readonly<{
   /** Take in beats written elsewhere — the Librarian planning, mid-sentence. */
-  absorb(beats: readonly Beat[]): void;
+  absorb(beats: readonly Beat[], capture?: import("@/lib/world/model").Capture): void;
 }>;
 
 /** What the Canvas lens needs: tonight's objects, and what to call them. */
