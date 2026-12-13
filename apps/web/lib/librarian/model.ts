@@ -146,7 +146,7 @@ export type Turn = Readonly<{
  * planned something the GM cannot see.
  */
 export type Effect =
-  | Readonly<{kind:"session";sessionId:string;version:number}>
+  | Readonly<{kind:"session";sessionId:string;version:number;live?:true}>
   | Readonly<{ kind: "cards"; cards: readonly DeskCard[] }>
   | Readonly<{ kind: "gone"; cardIds: readonly CardId[] }>
   | Readonly<{ kind: "attend"; cardIds: readonly CardId[] }>

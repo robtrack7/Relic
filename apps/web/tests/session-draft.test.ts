@@ -23,7 +23,7 @@ it("matches prepared beats only to supplied evidence and keeps ambiguity explici
   expect((await suggest([1]))?.matches?.[0]).toMatchObject({beat:"escape",evidence:["note"]});
   expect(await suggest([2])).toBeNull();
   expect(await suggest([])).toBeNull();
-  expect((await suggest([],"uncertain"))?.matches?.[0].outcome).toBe("uncertain");
+  expect((await suggest([],"uncertain"))?.matches?.[0]?.outcome).toBe("uncertain");
 });
 
 it("keeps the session number once in a manually named heading", () => {

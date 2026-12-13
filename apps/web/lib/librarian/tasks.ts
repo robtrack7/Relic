@@ -7,6 +7,7 @@ import type {CompositionId,DeskCard,ObjectRef,WorldId} from "@/lib/world/model";
 import type {EntitySnapshot} from "@/lib/world/entity-document";
 import {catalogue} from "./context";
 import {handTools,type Hands} from "./hands";
+import {launchTool,explicitStart} from "./launch";
 import {preparationTool} from "./prepare";
 import {builderTool} from "./builder";
 import type {LibrarianTool,ToolOutcome} from "./model";
@@ -39,14 +40,24 @@ function needsReview(mode:Task["mode"],name:string,{input,before}:Proposal){
 }
 
 export function taskTools(hands:Hands,task:Task){
-  return [...handTools(hands),builderTool(hands,task.world),preparationTool(hands,task.world)].map((tool):LibrarianTool=>({
+  return [...handTools(hands),builderTool(hands,task.world),preparationTool(hands,task.world),launchTool(hands,task.world)].map((tool):LibrarianTool=>({
     ...tool, async run(input){
       task.signal?.throwIfAborted();
-      const [active]=await db()`select 1 from librarian_tasks t join world_access a using(world_id)
+      const [active]=await db()`select t.goal from librarian_tasks t join world_access a using(world_id)
         where t.id=${task.id} and t.status='running' and t.world_id=${task.world} and a.owner_digest=${task.owner}
         and t.composition_id=${hands.compositionId} and t.mode=${task.mode}`;
       if(!active) throw Error("Inactive request");
       if(!tool.writes)return tool.run(input);
+      let confirmStart=false;
+      if(tool.name==="start_session"){
+        const workspace=await hands.repository.openWorld(task.world);
+        const matches=workspace.sessions.filter(s=>s.state==="ready"&&s.title===input.title);
+        if(matches.length!==1)return {told:"Ask which ready session to start. No unique title matched."};
+        const prep=await hands.repository.openPrep(matches[0]!.compositionId);
+        if(!prep||prep.session.state!=="ready")return {told:"This session is no longer ready."};
+        input={title:prep.session.title,launchId:prep.session.id,launchVersion:prep.session.version};
+        confirmStart=!explicitStart(active.goal,prep.session.title);
+      }
       const before:EntitySnapshot[]=[];
       const targets=[input.subject,...[input.subjects,input.about].flat()];
       for(const n of new Set(targets)){
@@ -60,7 +71,7 @@ export function taskTools(hands:Hands,task:Task){
       const payload:Proposal={input,refs:hands.catalogue.sources(),here:hands.here,prepId:hands.prep?.session.compositionId??null,before};
       const [step]=await db()`insert into librarian_steps(task_id,operation,payload)
         values(${task.id},${tool.name},${db().json(payload as never)}) returning id`;
-      if(needsReview(task.mode,tool.name,payload)) return {told:"Proposed for GM review. No change has been saved. Do not retry."};
+      if(confirmStart||needsReview(task.mode,tool.name,payload)) return {told:"Proposed for GM review. No change has been saved. Do not retry."};
       return applyStep(task.world,task.owner,step!.id,hands.catalogue,task.signal);
     }
   }));
@@ -84,7 +95,7 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
       const local=catalogue();
       refs.forEach(ref=>local.cite(ref));
       const hands={repository,compositionId:step.composition_id,catalogue:local,here,prep:prepId?await repository.openPrep(prepId):null};
-      const tool=[...handTools(hands),builderTool(hands,world),preparationTool(hands,world)].find(t=>t.name===step.operation&&t.writes);
+      const tool=[...handTools(hands),builderTool(hands,world),preparationTool(hands,world),launchTool(hands,world)].find(t=>t.name===step.operation&&t.writes);
       if(!tool)throw Error("Tool unavailable");
       signal?.throwIfAborted();
       const result=await tool.run(input);

@@ -60,6 +60,18 @@ it.skipIf(MEMORY_REPOSITORY)("prepares a playable session once and rolls back ev
   expect(prep?.beats.map(b=>b.body)).toEqual(["Ask about the king","Choose a memory"]);
   expect(prep?.context).toHaveLength(1);
   expect(prep?.checklist).toHaveLength(1);
+  const attempt=async(goal:string)=>{
+    const next={...task,id:randomUUID()};
+    await beginTask(next,hands.compositionId,goal);
+    return taskTools(hands,next).find(t=>t.name==="start_session")!.run({title:draft.title});
+  };
+  expect((await attempt("Prepare the first session")).told).toMatch(/review/);
+  expect((await repository.openPrep(sessions[0]!.compositionId))?.session.state).toBe("ready");
+  expect((await attempt("Start The missing king")).effect?.kind).toBe("session");
+  expect((await attempt("Start The missing king")).effect).toBeUndefined();
+  const live=await repository.openPrep(sessions[0]!.compositionId);
+  expect(live?.session.state).toBe("in_play");
+  expect(live?.stage.recording).toBeNull();
 });
 const stardust={name:"Stardust",narrative:"A ranger",goals:"Return home",template:"dnd5e-2024-pc",
   fields:[{label:"level",value:5},{label:"dex",value:16},{label:"Moon phase",value:"Waxing"}],

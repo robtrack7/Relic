@@ -107,6 +107,9 @@ export function Librarian({
       if(!response.ok) throw Error();
       const result=await response.json();
       if(result.reload){window.location.reload();return;}
+      if(result.effect?.kind==="session"&&steps.some(s=>s.id===id&&s.operation==="start_session")){
+        window.location.assign("/session/"+result.effect.sessionId);return;
+      }
       if(result.effect) acted.current(result.effect);
       setReviewError(result.told??"");
       setLoaded(false);
@@ -207,6 +210,7 @@ export function Librarian({
       followLatest.current = true;
       setDraft("");
       setTurn({ ask: said, scope, said: "", consulting: null, did: [], failure: null });
+      let launched:string|undefined;
       let completed = false;
       let failed = false;
       const fail = (message: string) => {
@@ -263,6 +267,7 @@ export function Librarian({
                * is still talking, so its work is something the GM watches happen
                * rather than something a panel claims afterwards.
                */
+              if(event.effect.kind==="session"&&event.effect.live)launched=event.effect.sessionId;
               acted.current(event.effect);
               setTurn((was) =>
                 was ? { ...was, consulting: null, did: [...was.did, event.note] } : was
@@ -273,7 +278,7 @@ export function Librarian({
               // The server has recorded the exchange; adopt its version rather
               // than the streamed text, so what is shown is what was stored.
               completed = true;
-              speak(event.body);
+              if(!launched)speak(event.body);
               setMessages((was) => [
                 ...was,
                 provisional("gm", said),
@@ -301,7 +306,8 @@ export function Librarian({
         if (!completed && !failed) fail("The conversation ended before the answer was complete. Your question is kept below.");
         requestPending.current = false;
         abort.current=null;
-        if(request===fetch) setLoaded(false);
+        if(launched&&request===fetch)window.location.assign("/session/"+launched);
+        else if(request===fetch) setLoaded(false);
       }
     },
     [speak,mode, compositionId, focusCardId, here, loaded, ready, request, scope, selectedCardIds, sessionId]
@@ -325,17 +331,18 @@ export function Librarian({
             <p>Each request keeps the context it was sent with.</p>
           </details>
           <a href="/settings">AI settings</a> {voiceSettings}
+          {steps[0]?.session_id&&steps[0].status==="saved"?<p><a href={"/session/"+steps[0].session_id}>{steps[0].operation==="start_session"?"Open Stage":"Open prepared session"} · {String(steps[0].proposal.title)}</a></p>:null}
           {steps.length>0?<details className={styles.librarianContext}>
             <summary>Recent work · {steps.filter(s=>s.status==="pending").length} pending</summary>
             <div style={{maxHeight:"35vh",overflow:"auto",overflowWrap:"anywhere"}}>
             {steps.map(s=><details key={s.id}>
               <summary>{s.status} · {s.operation.replaceAll("_"," ")} · {s.goal.slice(0,45)}</summary>
               <p>{s.receipt}</p>
-              {Object.entries(s.proposal).map(([name,value])=><p key={name}><strong>{name}</strong> {typeof value==="string"?value:JSON.stringify(value)}</p>)}
-              {s.session_id?<a href={"/session/"+s.session_id}>Open prepared session</a>:null}
+              {Object.entries(s.proposal).filter(([k])=>!["launchId","launchVersion"].includes(k)).map(([name,value])=><p key={name}><strong>{name}</strong> {typeof value==="string"?value:JSON.stringify(value)}</p>)}
+              {s.session_id?<a href={"/session/"+s.session_id}>{s.operation==="start_session"?"Open Stage":"Open prepared session"}</a>:null}
               {s.object_id?<button type="button" onClick={()=>onFollowSource({objectId:s.object_id!,label:String(s.proposal.name??"Saved record"),kind:null})}>Open record</button>:null}
               {s.reversible?<button type="button" onClick={()=>void review(s.task,"undo")}>Undo task</button>:null}
-              {s.status==="pending"?<><button type="button" onClick={()=>void review(s.id,"apply")}>Apply</button> <button type="button" onClick={()=>void review(s.id,"skip")}>Skip</button></>:null}
+              {s.status==="pending"?<><button type="button" onClick={()=>void review(s.id,"apply")}>{s.operation==="start_session"?"Start Stage":"Apply"}</button> <button type="button" onClick={()=>void review(s.id,"skip")}>Skip</button></>:null}
             </details>)}
             </div>
           </details>:null}
