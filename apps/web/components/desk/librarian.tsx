@@ -8,6 +8,7 @@ import { sayMoney, saySize, type Reckoning } from "@/lib/librarian/spend";
 import type { CardId, CompositionId, ObjectRef, SessionId } from "@/lib/world/model";
 import { CarriageFooter, CarriageHeader, CarriageLauncher, CarriageSection, CarriageShell } from "@/components/carriage/carriage";
 import { Button } from "@/components/ui/control";
+import {SagaPreview} from "@/components/librarian/saga-preview";
 import {VoiceControls,useReplies} from "./voice-controls";
 import { LibrarianComposer } from "@/components/librarian/librarian-composer";
 import type { WorkspaceCarriageRenderProps } from "@/components/workspace/workspace-shell";
@@ -99,11 +100,11 @@ export function Librarian({
   const [ready, setReady] = useState(true);
   const [mode,setMode]=useState("auto");
   const abort=useRef<AbortController|null>(null);
-  const [steps,setSteps]=useState<{id:string;task:string;goal:string;reversible:boolean;session_id:string|null;operation:string;status:string;receipt:string|null;proposal:Record<string,unknown>;object_id:ObjectRef["objectId"]|null}[]>([]);
+  const [steps,setSteps]=useState<{id:string;task:string;goal:string;reversible:boolean;session_id:string|null;board_id?:string;arc_id?:string;operation:string;status:string;receipt:string|null;proposal:Record<string,unknown>;object_id:ObjectRef["objectId"]|null}[]>([]);
   const [reviewError,setReviewError]=useState("");
-  async function review(id:string,action:string){
+  async function review(id:string,action:string,draft?:Record<string,unknown>){
     try{
-      const response=await request("/api/librarian",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({id,action})});
+      const response=await request("/api/librarian",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({id,action,draft})});
       if(!response.ok) throw Error();
       const result=await response.json();
       if(result.reload){window.location.reload();return;}
@@ -331,6 +332,7 @@ export function Librarian({
             <p>Each request keeps the context it was sent with.</p>
           </details>
           <a href="/settings">AI settings</a> {voiceSettings}
+          {steps[0]?.board_id?<p><a href={"/c/"+steps[0].board_id}>Campaign board</a> · <a href={"/narrative?source="+steps[0].arc_id}>Story arc</a></p>:null}
           {steps[0]?.session_id&&steps[0].status==="saved"?<p><a href={"/session/"+steps[0].session_id}>{steps[0].operation==="start_session"?"Open Stage":"Open prepared session"} · {String(steps[0].proposal.title)}</a></p>:null}
           {steps.length>0?<details className={styles.librarianContext}>
             <summary>Recent work · {steps.filter(s=>s.status==="pending").length} pending</summary>
@@ -338,11 +340,12 @@ export function Librarian({
             {steps.map(s=><details key={s.id}>
               <summary>{s.status} · {s.operation.replaceAll("_"," ")} · {s.goal.slice(0,45)}</summary>
               <p>{s.receipt}</p>
-              {Object.entries(s.proposal).filter(([k])=>!["launchId","launchVersion"].includes(k)).map(([name,value])=><p key={name}><strong>{name}</strong> {typeof value==="string"?value:JSON.stringify(value)}</p>)}
+              {s.operation==="build_saga"?<SagaPreview proposal={s.proposal} apply={s.status==="pending"?draft=>review(s.id,"apply",draft):undefined}/>:Object.entries(s.proposal).filter(([k])=>!["launchId","launchVersion"].includes(k)).map(([name,value])=><p key={name}><strong>{name}</strong> {typeof value==="string"?value:JSON.stringify(value)}</p>)}
+              {s.board_id?<p><a href={"/c/"+s.board_id}>Open board</a> · <a href={"/narrative?source="+s.arc_id}>Open arc</a></p>:null}
               {s.session_id?<a href={"/session/"+s.session_id}>{s.operation==="start_session"?"Open Stage":"Open prepared session"}</a>:null}
               {s.object_id?<button type="button" onClick={()=>onFollowSource({objectId:s.object_id!,label:String(s.proposal.name??"Saved record"),kind:null})}>Open record</button>:null}
               {s.reversible?<button type="button" onClick={()=>void review(s.task,"undo")}>Undo task</button>:null}
-              {s.status==="pending"?<><button type="button" onClick={()=>void review(s.id,"apply")}>{s.operation==="start_session"?"Start Stage":"Apply"}</button> <button type="button" onClick={()=>void review(s.id,"skip")}>Skip</button></>:null}
+              {s.status==="pending"?<>{s.operation!=="build_saga"&&<button type="button" onClick={()=>void review(s.id,"apply")}>{s.operation==="start_session"?"Start Stage":"Apply"}</button>} <button type="button" onClick={()=>void review(s.id,"skip")}>Skip</button></>:null}
             </details>)}
             </div>
           </details>:null}

@@ -22,7 +22,7 @@ function record(value:unknown){
 }
 const text={type:"string",maxLength:500,minLength:1};
 const citation={type:"integer",minimum:1};
-export function preparationTool(hands:Hands,worldId:WorldId):LibrarianTool{
+export function preparationTool(hands:Hands,worldId:WorldId,sources:readonly {id:string;revision:number}[]=[]):LibrarianTool{
   return {
     name:"prepare_session",writes:true,note:()=>"Preparing a session",
     description:"Create a new ready session with ordered scenes, runnable beats, GM reminders, places and characters. Cite existing objects by number. Include encounter participants in beat subjects. Does not start Stage or record.",
@@ -60,7 +60,7 @@ export function preparationTool(hands:Hands,worldId:WorldId):LibrarianTool{
           const beat=record(entry);
           if(++count>100)throw Error("Split this preparation into smaller sessions");
           const refs=list(beat.subjects??[],24).map(n=>resolve(n).objectId);
-          checked(await repo.setBeat({sessionId,sceneId,beatId:asBeatId(randomUUID()),body:line(beat.body,2000),refs,author:"librarian"}));
+          checked(await repo.setBeat({sessionId,sceneId,beatId:asBeatId(randomUUID()),body:line(beat.body,2000),refs,author:"librarian",storySource:sources[count-1]?.id,storyRevision:sources[count-1]?.revision}));
         }
       }
       for(const {objectId} of context.values())checked(await repo.setContextEntry({sessionId,entryId:asContextEntryId(randomUUID()),target:{kind:"object",objectId},relevance:null}));

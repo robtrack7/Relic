@@ -93,7 +93,7 @@ export async function PATCH(request:Request){
   const payload=await request.json().catch(()=>null);
   if(!owner||!identifier(payload?.id))return bad("Invalid operation.");
   if(payload.action==="undo")return Response.json(await undoTask(world,owner,payload.id));
-  if(payload.action==="apply")return Response.json(await applyStep(world,owner,payload.id));
+  if(payload.action==="apply")return Response.json(await applyStep(world,owner,payload.id,undefined,undefined,payload.draft));
   if(payload.action==="skip"){
     await db()`update librarian_steps s set status='skipped' from librarian_tasks t
       where s.id=${payload.id} and t.id=s.task_id and t.world_id=${world} and s.status='pending'`;

@@ -4,6 +4,8 @@ import {afterAll,it,expect} from "vitest";
 import {db,closeDb} from "@/lib/world/db";
 import {createWorld,ownerDigest} from "@/lib/world/world-access";
 import {PostgresDeskRepository} from "@/lib/world/postgres-store";
+import {readStoryItems} from "@/lib/narrative/story-store";
+import {readThreads} from "@/lib/narrative/thread-store";
 import {catalogue} from "@/lib/librarian/context";
 import {beginTask,taskTools,applyStep,undoTask,recentSteps,type Task} from "@/lib/librarian/tasks";
 import {MEMORY_REPOSITORY} from "./support";
@@ -72,6 +74,58 @@ it.skipIf(MEMORY_REPOSITORY)("prepares a playable session once and rolls back ev
   const live=await repository.openPrep(sessions[0]!.compositionId);
   expect(live?.session.state).toBe("in_play");
   expect(live?.stage.recording).toBeNull();
+});
+const saga={
+  title:"The Forgetting",premise:"A kingdom slowly forgetting itself.",session:"The final census",reminders:["Bring blank name cards"],
+  cast:[
+    {name:"June",kind:"character",narrative:"A census clerk hiding the last list.",sheet:{notes:"Fears her own erasure.",resources:[{label:"Memory",current:3,max:3}],features:[{name:"Recall",description:"Restore one name."}]}},
+    {name:"The Archive",kind:"place",narrative:"Ink drains from shelves."}
+  ],
+  threads:[
+    {name:"The names",question:"Who keeps the list?",alternatives:["The guild takes the list","The city shares the list"]},
+    {name:"The crown",question:"Who inherits?",alternatives:["The heir forgets","The crown is sold"]}
+  ],
+  scenes:[
+    {title:"Knock",purpose:"Find the clerk",place:"The Archive",beats:[{title:"Find June",body:"Look behind the shelves",thread:"The names",subjects:["June"]}]},
+    {title:"Choose",purpose:"Make a bargain",place:"The Archive",beats:[{title:"Speak the name",body:"Offer a memory",thread:"The crown",subjects:["June"]}]}
+  ],
+  future:[{title:"The succession",body:"Convene the council",thread:"The crown",subjects:["The Archive"]}]
+};
+it.skipIf(MEMORY_REPOSITORY).each(["auto","collaborative","autonomous"] as const)("builds linked saga once in %s mode",async mode=>{
+  const {owner,world,repository,hands}=await scenario();
+  const task:Task={id:randomUUID(),owner,world,mode};
+  await beginTask(task,hands.compositionId,saga.premise);
+  const build=taskTools(hands,task).find(t=>t.name==="build_saga")!;
+  if(mode==="auto"){
+    expect((await build.run({...saga,future:[{...saga.future[0],subjects:["Missing"]}]})).told).toMatch(/could not save/i);
+    expect(await readStoryItems(db(),world)).toHaveLength(0);
+    expect((await repository.openDesk(world)).cards).toHaveLength(0);
+    expect((await repository.openWorld(world)).sessions).toHaveLength(0);
+  }
+  let outcome=await build.run(saga);
+  if(mode==="collaborative"){
+    expect(outcome.told).toMatch(/review/);
+    expect(await readStoryItems(db(),world)).toHaveLength(0);
+    const [step]=await recentSteps(world);
+    const tamper={...saga,cast:[{...saga.cast[0],reuse:99},saga.cast[1]]};
+    expect((await applyStep(world,owner,step!.id,undefined,undefined,tamper)).effect).toBeUndefined();
+    const revised={...saga,scenes:saga.scenes.map((s,i)=>i===0?{...s,title:"The locked door"}:s)};
+    outcome=await applyStep(world,owner,step!.id,undefined,undefined,revised);
+  }
+  expect(outcome.told).toMatch(/Saved/);
+  const workspace=await repository.openWorld(world);
+  expect(workspace.compositions.find(c=>c.kind==="board")?.cardCount).toBe(4);
+  const prep=await repository.openPrep(workspace.sessions[0]!.compositionId);
+  expect(prep?.session.state).toBe("ready");
+  expect(prep?.scenes).toHaveLength(2);
+  if(mode==="collaborative")expect(prep?.scenes[0]?.title).toBe("The locked door");
+  expect(prep?.beats.every(b=>b.storySource&&b.refs[0]?.label==="June")).toBe(true);
+  expect((await readStoryItems(db(),world)).map(i=>i.state)).toEqual(Array(4).fill("planned"));
+  expect((await readThreads(db(),world)).map(t=>t.plan.branches.length)).toEqual([2,2]);
+  const cards=(await repository.openDesk(world)).cards;
+  expect(cards.find(c=>c.representation?.label==="June")?.representation?.mechanics?.resources[0]?.label).toBe("Memory");
+  if(mode!=="collaborative")expect((await build.run(saga)).effect).toBeUndefined();
+  expect((await repository.openWorld(world)).sessions).toHaveLength(1);
 });
 const stardust={name:"Stardust",narrative:"A ranger",goals:"Return home",template:"dnd5e-2024-pc",
   fields:[{label:"level",value:5},{label:"dex",value:16},{label:"Moon phase",value:"Waxing"}],

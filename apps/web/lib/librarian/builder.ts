@@ -11,7 +11,7 @@ const rows = (properties:Record<string,unknown>) => ({
   type:"array",maxItems:50,items:{type:"object",additionalProperties:false,properties,required:Object.keys(properties)}
 });
 const roles = ["narrative","goals","roleplay","notes"] as const;
-const properties = {
+export const characterFields = {
   subject:{type:"integer",minimum:1,description:"Existing citation. Omit only for creation."},
   name:{...string,description:"New character name only."},
   narrative:string, goals:string, roleplay:string, notes:string,
@@ -75,11 +75,11 @@ export function patchSheet(entity:EntitySnapshot,input:Record<string,unknown>){
 export function builderTool(hands:Hands,worldId:WorldId):LibrarianTool{
   return {name:"build_character",writes:true,
     description:"Create and place a character or creature with name and narrative, or update an existing citation with subject. Supply just changed sections. Use typed fields, resources, features and equipment for all mechanics. Keep secrets in notes.",
-    schema:{type:"object",additionalProperties:false,properties},
+    schema:{type:"object",additionalProperties:false,properties:characterFields},
     note:input=>"Building "+(hands.catalogue.resolve(input.subject)?.label??String(input.name??"character")),
     async run(input){
       const {repository,compositionId,catalogue}=hands;
-      if(Object.keys(input).some(k=>!Object.hasOwn(properties,k))) throw Error("Unknown Builder property");
+      if(Object.keys(input).some(k=>!Object.hasOwn(characterFields,k))) throw Error("Unknown Builder property");
       let ref=catalogue.resolve(input.subject);
       if(input.subject===undefined){
         const name=clean(input.name),text=clean(input.narrative);

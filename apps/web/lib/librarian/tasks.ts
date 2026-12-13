@@ -7,6 +7,7 @@ import type {CompositionId,DeskCard,ObjectRef,WorldId} from "@/lib/world/model";
 import type {EntitySnapshot} from "@/lib/world/entity-document";
 import {catalogue} from "./context";
 import {handTools,type Hands} from "./hands";
+import {sagaTool} from "./saga";
 import {artTools} from "./art";
 import {launchTool,explicitStart} from "./launch";
 import {preparationTool} from "./prepare";
@@ -42,7 +43,7 @@ function needsReview(mode:Task["mode"],name:string,{input,before}:Proposal){
 }
 
 export function taskTools(hands:Hands,task:Task){
-  return [...handTools(hands),builderTool(hands,task.world),preparationTool(hands,task.world),launchTool(hands,task.world),...artTools(hands,task.world,db())].map((tool):LibrarianTool=>({
+  return [...handTools(hands),builderTool(hands,task.world),preparationTool(hands,task.world),launchTool(hands,task.world),...artTools(hands,task.world,db()),sagaTool(hands,task.world,db())].map((tool):LibrarianTool=>({
     ...tool, async run(input){
       task.signal?.throwIfAborted();
       const [active]=await db()`select t.goal from librarian_tasks t join world_access a using(world_id)
@@ -61,7 +62,8 @@ export function taskTools(hands:Hands,task:Task){
         confirmStart=!explicitStart(active.goal,prep.session.title);
       }
       const before:EntitySnapshot[]=[];
-      const targets=[input.subject,...[input.subjects,input.about].flat()];
+      const reused=tool.name==="build_saga"&&Array.isArray(input.cast)?input.cast.map(c=>c?.reuse):[];
+      const targets=[...reused,input.subject,...[input.subjects,input.about].flat()];
       for(const n of new Set(targets)){
         if(n===undefined)continue;
         const ref=hands.catalogue.resolve(n);
@@ -79,7 +81,18 @@ export function taskTools(hands:Hands,task:Task){
   }));
 }
 
-export async function applyStep(world:WorldId,owner:string,id:string,sources?:Hands["catalogue"],signal?:AbortSignal):Promise<ToolOutcome>{
+function safeRevision(original:unknown,next:unknown,key=""):boolean{
+  if(typeof original==="string"&&["title","premise","session","narrative","notes","roleplay","goals","purpose","question","body","description","reminders","alternatives","equipment"].includes(key))
+    return typeof next==="string"&&!!next.trim()&&next.length<=8000;
+  if(Array.isArray(original))return Array.isArray(next)&&original.length===next.length&&original.every((item,i)=>safeRevision(item,next[i],key));
+  if(original&&typeof original==="object"){
+    return !!next&&typeof next==="object"&&!Array.isArray(next)&&Object.keys(original).length===Object.keys(next).length&&
+      Object.entries(original).every(([k,v])=>Object.hasOwn(next,k)&&safeRevision(v,(next as Record<string,unknown>)[k],k));
+  }
+  return original===next;
+}
+
+export async function applyStep(world:WorldId,owner:string,id:string,sources?:Hands["catalogue"],signal?:AbortSignal,draft?:Record<string,unknown>,attempt=0):Promise<ToolOutcome>{
   try{
     return await db().begin("isolation level serializable",async tx=>{
       await tx`set local lock_timeout='5s'`;
@@ -89,6 +102,11 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
         and s.status='pending' and t.status not in ('cancelled','undone') for update of s,t`;
       if(!step)return {told:"This change is no longer pending."};
       const repository=scopedRepository(PostgresDeskRepository.within(tx),tx as unknown as Sql,async()=>world);
+      if(draft!==undefined){
+        if(step.operation!=="build_saga"||!safeRevision(step.payload.input,draft))return {told:"Check your edits. Only campaign wording can change during review."};
+        step.payload.input=draft;
+        await tx`update librarian_steps set payload=${tx.json(step.payload as never)} where id=${id}`;
+      }
       const {input,refs,here,prepId,before}=step.payload;
       for(const previous of before){
         const now=await repository.loadEntity(world,previous.objectId);
@@ -97,11 +115,11 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
       const local=catalogue();
       refs.forEach(ref=>local.cite(ref));
       const hands={repository,compositionId:step.composition_id,catalogue:local,here,prep:prepId?await repository.openPrep(prepId):null};
-      const tool=[...handTools(hands),builderTool(hands,world),preparationTool(hands,world),launchTool(hands,world),...artTools(hands,world,tx as unknown as Sql)].find(t=>t.name===step.operation&&t.writes);
+      const tool=[...handTools(hands),builderTool(hands,world),preparationTool(hands,world),launchTool(hands,world),...artTools(hands,world,tx as unknown as Sql),sagaTool(hands,world,tx as unknown as Sql)].find(t=>t.name===step.operation&&t.writes);
       if(!tool)throw Error("Tool unavailable");
       signal?.throwIfAborted();
       const result=await tool.run(input);
-      const cards=result.effect?.kind==="cards"?result.effect.cards:[];
+      const cards=result.effect?.kind==="cards"?result.effect.cards:result.effect?.kind==="session"?result.effect.createdCards??[]:[];
       const ids=new Set([...before.map(e=>e.objectId),...cards.map(c=>c.objectId)]);
       const after=await Promise.all([...ids].map(objectId=>repository.loadEntity(world,objectId)));
       const changes={after,effect:result.effect};
@@ -113,7 +131,14 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
       if("refs" in result) result.refs.forEach(ref=>sources?.cite(ref));
       return result;
     });
-  }catch{
+  }catch(error){
+    // Postgres explicitly rolled this transaction back. Re-read the pending step,
+    // ownership and all observed versions before attempting the write again.
+    if(attempt<3&&!signal?.aborted&&error instanceof Error&&"code" in error&&
+       (error.code==="40001"||error.code==="40P01")){
+      await new Promise(resolve=>setTimeout(resolve,20*2**attempt));
+      return applyStep(world,owner,id,sources,signal,draft,attempt+1);
+    }
     const told="Could not save this change. Review the latest record before retrying.";
     await db()`update librarian_steps s set status='failed',receipt=${told} from librarian_tasks t join world_access a using(world_id)
       where t.id=s.task_id and t.world_id=${world} and a.owner_digest=${owner} and s.id=${id} and s.status='pending'`;
@@ -179,7 +204,8 @@ export async function undoTask(world:WorldId,owner:string,id:string){
 
 export async function recentSteps(world:WorldId){
   return db()`select s.id,t.id as task,t.goal,s.operation,s.status,s.receipt, (s.status='saved' and t.status in ('finished','cancelled') and not exists (select 1 from librarian_steps other where other.task_id=t.id and other.status='saved' and other.operation not in ('capture','build_character'))) as reversible,s.payload->'input' as proposal,
-      s.changes->'effect'->'cards'->0->>'objectId' as object_id,s.changes->'effect'->>'sessionId' as session_id
+      s.changes->'effect'->'cards'->0->>'objectId' as object_id,s.changes->'effect'->>'sessionId' as session_id,
+      s.changes->'effect'->>'boardId' as board_id,s.changes->'effect'->>'arcId' as arc_id
     from librarian_steps s join librarian_tasks t on t.id=s.task_id where t.world_id=${world}
     order by s.seq desc limit 30`;
 }
