@@ -423,7 +423,7 @@ export function DeskSurface({
         }}
         rightCarriage={{
           id: "librarian", label: "Librarian", title: "Librarian", variant: "librarian", defaultWidth: 352,
-          render: (carriage) => <Librarian open={carriage.open} onOpenChange={setLibrarianOpen}
+          render: (carriage) => <Librarian staging={staging} open={carriage.open} onOpenChange={setLibrarianOpen}
             compositionId={initial.compositionId} compositionName={initial.name ?? "this composition"}
             sessionId={prep?.session.id ?? null} sessionLabel={prep ? `Session ${prep.session.number}` : null}
             focusCardId={focusId} focusLabel={focused ? cardTitle(focused) || "Unnamed" : null}

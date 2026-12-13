@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import {microphone,pcm,commandActive} from "@/lib/stage/microphone";
+import {manifest,saveClip,upload} from "@/lib/stage/segments";
 import { clearLocalAudioChunks, loadLocalAudioChunks, localAudioKey, saveLocalAudioChunk } from "@/lib/stage/audio-recorder";
 
 type SpeechResultEvent = Event & { resultIndex?: number; results: ArrayLike<{ isFinal: boolean; 0?: { transcript?: string } }> };
@@ -39,7 +41,16 @@ function errorMessage(error: unknown): string {
 export function useStageAudio({ onError }: { onError?: (message: string) => void } = {}) {
   const [state, setState] = useState<StageAudioState>(EMPTY);
   const recorder = useRef<MediaRecorder | null>(null);
-  const stream = useRef<MediaStream | null>(null);
+  const lease=useRef<Awaited<ReturnType<typeof microphone>>|null>(null);
+  const controller=useRef<AbortController|null>(null);
+  const [cloudMessage,setCloudMessage]=useState("");
+  const [paused,setPaused]=useState(false);
+  const pauseCloud=useCallback(()=>{
+    controller.current?.abort();
+    setPaused(true);
+    if(key.current)void manifest(key.current,m=>{m.cloud=false}).catch(()=>setCloudMessage("Check local storage."));
+    setCloudMessage("Uploads paused. Recording locally.");
+  },[]);
   const speech = useRef<SpeechLike | null>(null);
   const key = useRef<string | null>(null);
   const chunks = useRef<Blob[]>([]);
@@ -60,8 +71,8 @@ export function useStageAudio({ onError }: { onError?: (message: string) => void
   }, [onError]);
 
   const stopTracks = useCallback(() => {
-    for (const track of stream.current?.getTracks() ?? []) track.stop();
-    stream.current = null;
+    lease.current?.release();
+    lease.current=null;
   }, []);
 
   const startSpeech = useCallback(async (request: number) => {
@@ -71,7 +82,7 @@ export function useStageAudio({ onError }: { onError?: (message: string) => void
       return;
     }
     const availability = await constructor.available({ langs: ["en-US"], processLocally: true });
-    if (pendingStart.current !== request || recorder.current?.state !== "recording") return;
+    if (commandActive() || pendingStart.current !== request || recorder.current?.state !== "recording") return;
     if (availability !== true && availability !== "available") {
       setState(current => ({ ...current, message: "This browser has no installed on-device speech pack. Audio remains local." }));
       return;
@@ -105,7 +116,7 @@ export function useStageAudio({ onError }: { onError?: (message: string) => void
     try { recognition.start(); } catch { speech.current = null; }
   }, []);
 
-  const start = useCallback(async (sessionId: string, recordingId: string): Promise<boolean> => {
+  const start = useCallback(async (sessionId: string, recordingId: string,cloud=false): Promise<boolean> => {
     if (recorder.current) return true;
     const request = pendingStart.current + 1;
     pendingStart.current = request;
@@ -119,12 +130,51 @@ export function useStageAudio({ onError }: { onError?: (message: string) => void
     key.current = localAudioKey(sessionId, recordingId);
     try {
       if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") throw new Error("This browser cannot record audio locally.");
-      const nextStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      setCloudMessage("");setPaused(false);
+      const mic=await microphone("session",()=>fail("Microphone disconnected."));
+      const nextStream=mic.stream;
       if (pendingStart.current !== request) {
-        for (const track of nextStream.getTracks()) track.stop();
+        mic.release();
         return false;
       }
-      stream.current = nextStream;
+      lease.current=mic;
+      const localKey=key.current;
+      const control=new AbortController();
+      controller.current=cloud?control:null;
+      let finish:(()=>Promise<void>)|undefined;
+      let saved=Promise.resolve(),sent=Promise.resolve(),broken=false;
+      function status(value:string){if(key.current===localKey&&!control.signal.aborted)setCloudMessage(value)}
+      function schedule(){
+        if(control.signal.aborted)return;
+        sent=sent.then(()=>upload(localKey,control.signal,status)).catch(error=>{
+          status((error instanceof Error?error.message:"Upload interrupted.")+" Audio stays local. Resume in Local recordings.");
+          control.abort();
+        });
+      }
+      if(cloud){
+        try{
+          await manifest(localKey,()=>{},true);
+          finish=await pcm(nextStream,60,(blob,offset)=>{
+            saved=saved.then(()=>saveClip(localKey,blob,offset)).then(schedule).catch(()=>{
+              broken=true;control.abort();setCloudMessage("Segment storage failed. Check free space. Local recording continues.");
+            });
+          });
+          status("OpenAI · waiting for first minute");
+        }catch{broken=true;setCloudMessage("Cloud capture unavailable. Recording locally.")}
+      }
+      if(pendingStart.current!==request){control.abort();await finish?.();mic.release();return false}
+      function command(event:Event){
+        const muted=(event as CustomEvent<boolean>).detail;
+        if(muted){
+          if(speech.current){speech.current.onresult=null;speech.current.stop();speech.current=null}
+        }else if(!cloud&&pendingStart.current===request){
+          speechIndex.current=0;void startSpeech(request).catch(()=>{});
+        }
+        if(cloud)void manifest(localKey,m=>{
+          const time=Date.now()-m.started;
+          if(muted)m.commands.push([time]);else m.commands.at(-1)?.push(time);
+        }).catch(()=>{});
+      }
       const nextRecorder = new MediaRecorder(nextStream);
       recorder.current = nextRecorder;
       nextRecorder.ondataavailable = event => {
@@ -139,6 +189,17 @@ export function useStageAudio({ onError }: { onError?: (message: string) => void
       nextRecorder.onerror = event => fail(errorMessage((event as Event & { error?: DOMException }).error));
       nextRecorder.onstop = () => {
         void (async () => {
+          window.removeEventListener("relic:command",command);
+          stopTracks();
+          if(finish){
+            try{
+              await finish();await saved;
+              await manifest(localKey,m=>{
+                m.sealed=!broken&&!fatal.current;
+                if(m.sealed&&m.days&&m.clips.every(c=>c.done))m.expires??=Date.now()+m.days*86400000;
+              });
+            }catch{status("Audio kept locally. Segmentation was interrupted.")}
+          }
           await Promise.allSettled(writes.current);
           const stored = key.current ? await loadLocalAudioChunks(key.current).catch(() => []) : [];
           const complete = stored.length === chunks.current.length ? stored : chunks.current;
@@ -149,8 +210,9 @@ export function useStageAudio({ onError }: { onError?: (message: string) => void
         })().catch(error => fail(errorMessage(error)));
       };
       nextRecorder.start(1000);
+      window.addEventListener("relic:command",command);
       setState({ ...EMPTY, status: "recording" });
-      void startSpeech(request).catch(error => setState(current => ({ ...current, message: errorMessage(error) })));
+      if(!cloud&&!commandActive())void startSpeech(request).catch(error => setState(current => ({ ...current, message: errorMessage(error) })));
       return true;
     } catch (error) {
       if (pendingStart.current !== request) return false;
@@ -174,6 +236,7 @@ export function useStageAudio({ onError }: { onError?: (message: string) => void
   const updateTranscript = useCallback((transcript: string) => setState(current => ({ ...current, transcript })), []);
 
   const discard = useCallback(async () => {
+    controller.current?.abort();
     if (key.current) {
       try { await clearLocalAudioChunks(key.current); }
       catch {
@@ -194,8 +257,8 @@ export function useStageAudio({ onError }: { onError?: (message: string) => void
     speech.current?.stop();
     if (recorder.current?.state !== "inactive") recorder.current?.stop();
     stopTracks();
-    if (state.audioUrl) URL.revokeObjectURL(state.audioUrl);
-  }, [state.audioUrl, stopTracks]);
+  }, [stopTracks]);
+  useEffect(()=>()=>{if(state.audioUrl)URL.revokeObjectURL(state.audioUrl)},[state.audioUrl]);
 
-  return { state, start, stop, updateTranscript, discard };
+  return { state, start, stop, updateTranscript, discard,cloudMessage,pauseCloud,paused };
 }

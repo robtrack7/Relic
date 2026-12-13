@@ -2,6 +2,7 @@ import type { DeskRepository } from "@/lib/world/repository";
 
 import { buildBrief, catalogue, searchTool } from "./context";
 import {taskTools,type Task} from "./tasks";
+import {transcriptTool} from "./transcripts";
 import {meter} from "./budget";
 import {db} from "@/lib/world/db";
 import { handTools } from "./hands";
@@ -85,6 +86,7 @@ export async function runTurn({
   if(task && task.world!==view.worldId) return null;
   const tools = [
     searchTool(repository, view.worldId, sources.cite),
+    ...(task?[transcriptTool(view.worldId,named?.sessionId)]:[]),
     ...(task ? taskTools({repository,compositionId:view.compositionId,catalogue:sources,here:vantage.here,prep},task) : handTools({
       repository,
       compositionId: view.compositionId,

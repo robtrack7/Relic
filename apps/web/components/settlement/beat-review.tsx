@@ -1,0 +1,53 @@
+"use client";
+import {useState} from "react";
+import type {Beat,SessionSummary} from "@/lib/world/model";
+import type {SessionDraft} from "@/lib/librarian/session-draft";
+import type {BeatReview,Resolution} from "@/lib/narrative/reconcile";
+import {Button} from "@/components/ui/control";
+import styles from "./settlement.module.css";
+
+export function BeatDecision({beat,initial,proposal,evidence,targets,save}:{
+  beat:Beat;initial?:BeatReview;proposal:SessionDraft|null;evidence:{id:string;label:string;current:boolean}[];
+  targets:readonly SessionSummary[];save:(input:Resolution)=>Promise<BeatReview|null>
+}){
+  const [saved,setSaved]=useState(initial);
+  const [selected,setSelected]=useState(saved?.evidence??[]);
+  const [choice,setChoice]=useState<Resolution["disposition"]>(saved?.disposition??"unknown");
+  const [target,setTarget]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const match=proposal?.matches?.find(m=>m.beat===beat.id);
+  async function commit(){
+    setBusy(true);setError("");
+    try{
+      const result=await save({session:beat.sessionId,beat:beat.id,version:beat.version,revision:saved?.revision??0,
+        disposition:choice,evidence:selected,target});
+      if(result)setSaved(result);
+      else setError("Check the evidence and target. The beat may have changed or already been scheduled.");
+    }catch{setError("Couldn’t confirm the save. Reload to check this beat.")}
+    finally{setBusy(false)}
+  }
+  return <details className={styles.review}>
+    <summary>{saved?.disposition??"Unreviewed"} · {beat.body}</summary>
+    {beat.storySource&&<a href={"/narrative?source="+encodeURIComponent(beat.storySource)}>Story source · {beat.sourceTitle}</a>}
+    {match&&<p>Suggested · {match.outcome} · {match.reason}</p>}
+    <fieldset disabled={busy||!!saved?.successor}>
+      {match&&<Button variant="quiet" onClick={()=>setSelected([...new Set([...selected,...match.evidence])])}>Include suggested evidence</Button>}
+      <details><summary>Evidence · {selected.length}</summary><div className={styles.sources}>
+        {evidence.filter(c=>c.current||selected.includes(c.id)).map(c=><label key={c.id}><input type="checkbox" checked={selected.includes(c.id)}
+          onChange={e=>setSelected(e.target.checked?[...selected,c.id]:selected.filter(id=>id!==c.id))}/>{!c.current?"Earlier version · ":match?.evidence.includes(c.id)?"Suggested · ":""}{c.label}</label>)}
+      </div></details>
+      <label>Outcome <select value={choice} onChange={e=>setChoice(e.target.value as Resolution["disposition"])}>
+        <option value="unknown">Unknown</option><option value="completed">Completed</option><option value="changed">Changed</option>
+        <option value="deferred">Defer</option><option value="retired">Retire from this session</option><option value="rescheduled">Reschedule</option>
+      </select></label>
+      {choice==="rescheduled"&&<label>Move forward to <select value={target} onChange={e=>setTarget(e.target.value)}>
+        <option value="">Choose a prepared session</option>{targets.map(s=><option key={s.sessionId} value={s.sessionId}>{s.title}</option>)}
+      </select></label>}
+      {choice==="rescheduled"&&!targets.length&&<p>Prepare another session first. You can defer this beat in the meantime.</p>}
+      {["completed","changed"].includes(choice)&&!selected.length&&<p>Link evidence for this outcome.</p>}
+      {!saved?.successor&&<Button variant="secondary" onClick={commit} disabled={(choice==="rescheduled"&&!target)||(["completed","changed"].includes(choice)&&!selected.length)}>Save beat decision</Button>}
+    </fieldset>
+    {error?<p role="alert">{error}</p>:null}
+  </details>;
+}

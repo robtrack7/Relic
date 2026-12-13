@@ -1,0 +1,57 @@
+import {randomUUID} from "node:crypto";
+import type {Sql} from "postgres";
+import type {WorldId} from "@/lib/world/model";
+import {passageEvidence} from "./review-store";
+
+export const outcomes=["completed","changed","deferred","retired","rescheduled","unknown"] as const;
+export type BeatReview={beat:string;revision:number;disposition:typeof outcomes[number];evidence:string[];successor:string|null};
+export type Resolution=Omit<BeatReview,"successor">&{version:number;target?:string;session:string};
+
+export async function beatReviews(sql:Sql,world:WorldId,session:string){
+  return sql<BeatReview[]>`select distinct on (b.id) b.id beat,r.revision,r.disposition,r.evidence,r.successor
+    from beat_reviews r join session_beats b on b.id=r.beat_id join sessions s on s.id=b.session_id
+    where s.world_id=${world} and s.id=${session} order by b.id,r.revision desc`;
+}
+
+export async function resolveBeat(sql:Sql,world:WorldId,input:Resolution){
+  if(!outcomes.includes(input.disposition)||!Array.isArray(input.evidence)||input.evidence.length>100||
+     input.evidence.some(v=>typeof v!=="string")||new Set(input.evidence).size!==input.evidence.length)return null;
+  const {beat,session,revision,disposition,evidence,target}=input;
+  if(["completed","changed"].includes(disposition)&&!evidence.length)return null;
+  return sql.begin(async tx=>{
+    const [source]=await tx`select b.* from session_beats b join sessions s on b.session_id=s.id
+      where s.world_id=${world} and s.id=${session} and b.id=${beat} and s.state='played'
+      and s.ended_at<=now()-interval '60 seconds' and b.lifecycle='active' and b.version=${input.version} for update of s,b`;
+    if(!source)return null;
+    const [prior]=await tx`select revision,successor from beat_reviews where beat_id=${beat} order by revision desc limit 1`;
+    if((prior?.revision??0)!==revision||prior?.successor)return null;
+    if(evidence.length){
+      const captures=await tx`select id from session_captures where session_id=${session}`;
+      const passages=evidence.some(e=>e.startsWith("voice:"))?await passageEvidence(tx as unknown as Sql,world,session,evidence):[];
+      const accounts=await tx`select 'review:'||r.revision||':'||(e->>'id') as id
+        from session_reviews r cross join lateral jsonb_array_elements(r.entries) e
+        where r.session_id=${session} and r.revision=(select max(revision) from session_reviews where session_id=${session})
+          and e->>'decision'='accepted'`;
+      const available=new Set([...captures,...passages,...accounts].map(c=>c.id));
+      if(evidence.some(id=>!available.has(id)))return null;
+    }
+    let successor=null;
+    if(disposition==="rescheduled"){
+      if(!target||!(await tx`select id from sessions where world_id=${world} and id=${target} and state in ('planned','ready') for update`).length)return null;
+      if(source.story_source){
+        const [plan]=await tx`select revision from current_story_sources where world_id=${world} and source=${source.story_source}`;
+        if(plan?.revision!==source.story_revision)return null;
+        if((await tx`select id from session_beats where session_id=${target} and lifecycle='active' and story_source=${source.story_source}`).length)return null;
+      }
+      successor=randomUUID();
+      await tx`insert into session_beats(id,session_id,body,position,author,lifecycle,version,created_at,story_source,story_revision,source_title)
+        select ${successor},${target},${source.body},coalesce(max(position),0)+1,'gm','active',1,now(),${source.story_source},${source.story_revision},${source.source_title}
+        from session_beats where session_id=${target} and scene_id is null and lifecycle='active'`;
+      await tx`insert into session_beat_refs(beat_id,object_id,seq) select ${successor},r.object_id,r.seq from session_beat_refs r
+        join world_objects o on o.id=r.object_id where r.beat_id=${beat} and o.world_id=${world} and o.lifecycle='active'`;
+    }
+    await tx`insert into beat_reviews(beat_id,revision,disposition,evidence,successor)
+      values(${beat},${revision+1},${disposition},${tx.json(evidence)},${successor})`;
+    return {beat,revision:revision+1,disposition,evidence,successor};
+  });
+}

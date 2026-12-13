@@ -2,8 +2,10 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, expect, it } from "vitest";
 import { db, closeDb } from "@/lib/world/db";
-import { asCaptureId, asCompositionId, asSessionId, asWorldId, asWorldObjectId } from "@/lib/world/model";
+import { asBeatId,asCaptureId, asCompositionId, asSessionId, asWorldId, asWorldObjectId } from "@/lib/world/model";
 import { reviewedSaga, reviewEntries, validateReview } from "@/lib/narrative/session-review";
+import {resolveBeat,beatReviews} from "@/lib/narrative/reconcile";
+import {correctHistory,historicalImpact} from "@/lib/narrative/history";
 import { readReviews, saveReview, subjectEvents, reviewSubjects } from "@/lib/narrative/review-store";
 import { MEMORY_REPOSITORY, must, testRepository } from "./support";
 
@@ -18,6 +20,13 @@ it("rejects incomplete, duplicate, foreign and malformed reviews", () => {
   expect(validateReview([entry, entry], ["a", "b"])).toBeNull();
 });
 
+it("accepts a GM account with no captures and keeps unknown outcomes out of history",()=>{
+  const row={id:"gm-"+randomUUID(),title:"The guard vanished",decision:"unknown",order:1};
+  expect(validateReview([row],[])).toEqual([row]);
+  expect(validateReview([row,row],[])).toBeNull();
+  expect(validateReview([{...row,evidence:["foreign"]}],[])).toBeNull();
+});
+
 it("keeps evidence separate, saves only explicit history and protects revisions", async () => {
   const repo = testRepository();
   const world = asWorldId(randomUUID());
@@ -27,6 +36,7 @@ it("keeps evidence separate, saves only explicit history and protects revisions"
   const sessionId = asSessionId(randomUUID());
   const compositionId = asCompositionId(randomUUID());
   const prep = must(await repo.createSession({ worldId: world, sessionId, compositionId, title: "Low Tide" }), "create");
+  const beat=must(await repo.setBeat({sessionId,beatId:asBeatId(randomUUID()),body:"Explore the hidden passage",refs:[subjectId],author:"gm"}),"prepare");
   const live = must(await repo.moveSession({ sessionId, move: "start", observedVersion: prep.session.version }), "start");
   for (const body of ["Mara fled", "The gate fell"]) {
     must(await repo.capture({ sessionId, captureId: asCaptureId(randomUUID()), objectId: asWorldObjectId(randomUUID()),
@@ -50,14 +60,40 @@ it("keeps evidence separate, saves only explicit history and protects revisions"
   expect(await saveReview(sql, world, sessionId, 0, entries)).toHaveProperty("error");
   await sql`update sessions set ended_at = now() - interval '2 minutes', started_at = now() - interval '3 minutes' where id = ${sessionId}`;
   expect(await saveReview(sql, asWorldId(randomUUID()), sessionId, 0, entries)).toHaveProperty("error");
+  const target=must(await repo.createSession({worldId:world,sessionId:asSessionId(randomUUID()),compositionId:asCompositionId(randomUUID()),title:"Return"}),"next");
+  const resolution={beat:beat.id,session:sessionId,version:beat.version,revision:0,disposition:"deferred" as const,evidence:[]};
+  expect(await resolveBeat(sql,world,{...resolution,disposition:"completed"})).toBeNull();
+  expect(await resolveBeat(sql,world,{...resolution,disposition:"changed",evidence:[randomUUID()]})).toBeNull();
+  expect(await resolveBeat(sql,world,resolution)).toMatchObject({revision:1});
+  expect(await resolveBeat(sql,world,resolution)).toBeNull();
+  const move={...resolution,disposition:"rescheduled" as const,revision:1,target:target.session.id};
+  expect(await resolveBeat(sql,world,move)).toMatchObject({revision:2});
+  expect(await resolveBeat(sql,world,move)).toBeNull();
+  expect((await beatReviews(sql,world,sessionId))[0]?.disposition).toBe("rescheduled");
+  expect((await repo.openPrep(target.session.compositionId))!.beats).toMatchObject([{body:beat.body,refs:[{objectId:subjectId}]}]);
   expect(await reviewSubjects(sql, world)).toContainEqual({id: subjectId, name:"Mara · character"});
   expect(await saveReview(sql, world, sessionId, 0, [{...entries[0], subjectId:randomUUID()},entries[1]])).toHaveProperty("error");
   expect(await saveReview(sql, world, sessionId, 0, entries)).toEqual({revision: 1});
   expect(await saveReview(sql, world, sessionId, 0, entries)).toHaveProperty("error");
   expect(await readReviews(sql, world)).toEqual([review]);
   expect(await subjectEvents(sql, world, subjectId)).toEqual([{sessionId, number:1, title:"Mara swam ashore", position:3}]);
+  const impact=await historicalImpact(sql,world,entries[0].id);
+  expect(impact?.linked).toContain("Subject · Mara");
+  expect(await historicalImpact(sql,asWorldId(randomUUID()),entries[0].id)).toBeNull();
   entries[0].decision = "declined";
   expect(await saveReview(sql, world, sessionId, 1, entries)).toEqual({ revision: 2 });
   expect(await subjectEvents(sql, world, subjectId)).toEqual([]);
   expect(reviewedSaga(workspace, null, await readReviews(sql, world))).toBeNull();
+  const manual={id:"gm-"+randomUUID(),title:"Harbour burned",decision:"accepted" as const,order:10,evidence:entries.map(e=>e.id)};
+  const revised=[...entries,manual];
+  expect(await saveReview(sql,world,sessionId,2,[...entries,{...manual,evidence:[randomUUID()]}])).toHaveProperty("error");
+  expect(await saveReview(sql,world,sessionId,2,revised)).toEqual({revision:3});
+  const [saved]=await readReviews(sql,world);
+  expect(reviewEntries(captures,saved!.entries,10)).toEqual(revised);
+  expect(reviewedSaga(workspace,null,[saved!])?.beats[0]?.title).toBe(manual.title);
+  expect(await correctHistory(sql,world,manual.id,3,"Harbour flooded",11,false)).toEqual({revision:4});
+  expect(await correctHistory(sql,world,manual.id,3,"Stale",12,false)).toHaveProperty("error");
+  expect((await readReviews(sql,world))[0]?.entries.at(-1)?.evidence).toEqual(manual.evidence);
+  expect(await correctHistory(sql,world,manual.id,4,"Harbour flooded",11,true)).toEqual({revision:5});
+  expect(reviewedSaga(workspace,null,await readReviews(sql,world))).toBeNull();
 });

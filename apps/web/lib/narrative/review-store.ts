@@ -36,6 +36,22 @@ export async function subjectEvents(sql: Sql, world: WorldId, id: string) {
     order by position, s.number`;
 }
 
+export async function passageEvidence(sql:Sql,world:WorldId,sessionId:string,previous:string[]=[]){
+  return sql<{id:string;label:string;current:boolean}[]>`
+    select 'voice:'||t.id||':'||(p.n-1)||':'||v.revision as id,
+      to_char(r.started_at + (t.position_ms/1000.0+(p.line->>'start')::numeric)*interval '1 second','HH24:MI:SS')
+        ||' UTC · '||(p.line->>'speaker')||' · '||(p.line->>'text') as label,
+      v.revision=t.revision as current
+    from transcript_segments t join session_recordings r on r.id=t.recording_id
+    join sessions s on s.id=r.session_id
+    cross join lateral (select t.revision,t.passages union all
+      select revision,passages from transcript_versions where segment_id=t.id) v
+    cross join lateral jsonb_array_elements(v.passages) with ordinality p(line,n)
+    where s.world_id=${world} and s.id=${sessionId}
+    and (v.revision=t.revision or 'voice:'||t.id||':'||(p.n-1)||':'||v.revision = any(${sql.array(previous)}::text[]))
+    order by r.started_at,t.position_ms,p.n`;
+}
+
 export async function saveReview(sql: Sql, world: WorldId, sessionId: string, revision: number, input: unknown, recap = "") {
   if (typeof recap !== "string" || recap.length > 4000) return {error: "Keep the recap under 4,001 characters."};
   return sql.begin(async tx => {
@@ -45,8 +61,11 @@ export async function saveReview(sql: Sql, world: WorldId, sessionId: string, re
     if (!session) return { error: "Wait until the session’s undo period ends, then try again." };
     const [latest] = await tx`select coalesce(max(revision), 0) as revision from session_reviews where session_id = ${sessionId}`;
     if (revision !== latest?.revision) return { error: "This review changed in another tab. Copy your edits before reloading." };
-    const captures = await tx<{ id: string }[]>`select id from session_captures where session_id = ${sessionId} and kind = 'fragment'`;
-    const entries = validateReview(input, captures.map(row => row.id));
+    const captures = await tx<{ id: string;kind:string }[]>`select id,kind from session_captures where session_id = ${sessionId}`;
+    const refs=Array.isArray(input)?input.flatMap(e=>Array.isArray(e?.evidence)?e.evidence.filter((id:unknown)=>typeof id==="string"&&id.startsWith("voice:")):[]):[];
+    const passages=refs.length?await passageEvidence(tx as unknown as Sql,world,sessionId,refs):[];
+    const entries = validateReview(input, captures.filter(c=>c.kind==="fragment").map(row => row.id),
+      [...captures,...passages].map(row=>row.id));
     if (!entries) return { error: "Check each event’s wording and whole-number story position." };
     const subjects = [...new Set(entries.flatMap(e => e.subjectId ? [e.subjectId] : []))];
     if (subjects.length) {

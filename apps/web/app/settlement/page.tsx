@@ -1,7 +1,9 @@
 import { suggestRecap, settleEvents } from "./actions";
+import {beatReviews} from "@/lib/narrative/reconcile";
+import {reviewBeat} from "./actions";
 import { notFound, redirect } from "next/navigation";
 import { SessionReview } from "@/components/settlement/session-review";
-import { readReviews, reviewHistory, reviewSubjects } from "@/lib/narrative/review-store";
+import { passageEvidence, readReviews, reviewHistory, reviewSubjects } from "@/lib/narrative/review-store";
 import { reviewEntries, reviewedSaga } from "@/lib/narrative/session-review";
 import { projectWorldSaga } from "@/lib/narrative/project-world";
 import { db } from "@/lib/world/db";
@@ -23,6 +25,8 @@ export default async function SettlementPage({ searchParams }: { searchParams: P
   const previous = reviews.find(r => r.sessionId === summary.sessionId);
   const saga = reviewedSaga(workspace, projectWorldSaga(workspace, desk.cards), reviews);
   const captures = prep.stage.captures;
+  const decisions=await beatReviews(db(),world,summary.sessionId);
+  const passages=await passageEvidence(db(),world,summary.sessionId,[...decisions.flatMap(d=>d.evidence),...history.flatMap(r=>r.entries.flatMap(e=>e.evidence??[]))]);
   return <SessionReview subjects={[...subjects].sort((a,b) => a.name.localeCompare(b.name))} history={history} suggest={suggestRecap} initialRecap={previous?.recap} save={settleEvents} key={summary.sessionId} workspace={workspace} session={summary} captures={captures}
-    initial={reviewEntries(captures, previous?.entries ?? [], saga?.now.order ?? 0)} revision={previous?.revision ?? 0} />;
+    reviewBeat={reviewBeat} beats={prep.beats} decisions={[...decisions]} passages={[...passages]} initial={reviewEntries(captures, previous?.entries ?? [], saga?.now.order ?? 0)} revision={previous?.revision ?? 0} />;
 }

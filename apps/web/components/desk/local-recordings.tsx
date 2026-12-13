@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import {Recovery} from "./transcripts";
 import { Button } from "@/components/ui/control";
 import { clearLocalAudioChunks, interruptedSegments, loadLocalAudioChunks } from "@/lib/stage/audio-recorder";
 
@@ -46,6 +47,7 @@ export function LocalRecordings({ sessionId }: { sessionId: string }) {
   return <details><summary>Local recordings ({keys.length})</summary>
     <p>These recordings remain in this browser. Interrupted recordings may be incomplete.</p>
     {keys.map((key,i) => <div key={key}>
+      <Recovery id={key}/>
       <Button variant="secondary" onClick={() => void open(key)}>Review audio {i+1}</Button>
       {current?.key === key && <><audio controls style={{width:"100%"}} src={current.url} />
         <a href={current.url} download={"session-audio-" + (i+1)}>Download</a>

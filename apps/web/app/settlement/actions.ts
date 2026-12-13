@@ -6,7 +6,8 @@ import { meter } from "@/lib/librarian/budget";
 import { draftSession } from "@/lib/librarian/session-draft";
 import { librarian } from "@/lib/librarian/store";
 import { currentWorld, deskRepository } from "@/lib/world/store";
-import { saveReview, subjectEvents } from "@/lib/narrative/review-store";
+import {resolveBeat,type Resolution} from "@/lib/narrative/reconcile";
+import { passageEvidence,saveReview, subjectEvents } from "@/lib/narrative/review-store";
 
 export async function historyEvents(worldId: string, id: string) {
   const world = await currentWorld();
@@ -25,6 +26,12 @@ export async function settleEvents(sessionId: string, revision: number, entries:
 }
 
 
+export async function reviewBeat(input:Resolution){
+  const saved=await resolveBeat(db(),await currentWorld(),input);
+  if(saved){revalidatePath("/settlement");revalidatePath("/session/[sessionId]","page")}
+  return saved;
+}
+
 export async function suggestRecap(sessionId: string) {
   const world = await currentWorld();
   const repo = deskRepository();
@@ -33,5 +40,5 @@ export async function suggestRecap(sessionId: string) {
   if (!session) return null;
   const prep = await repo.openPrep(session.compositionId);
   if (!prep || prep.session.id !== sessionId) return null;
-  return draftSession(librarian(), world, prep.stage.captures, meter(db(),world,"recap"));
+  return draftSession(librarian(), world, prep.stage.captures, meter(db(),world,"recap"),prep.beats,await passageEvidence(db(),world,sessionId));
 }

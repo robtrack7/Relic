@@ -4,6 +4,21 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import type { ThreadPlan } from "@/lib/narrative/thread-plan";
 import { writePlan } from "@/lib/narrative/thread-store";
+import {correctHistory,historicalImpact} from "@/lib/narrative/history";
+export async function inspectEvent(id:string){
+  return historicalImpact(db(),await currentWorld(),id);
+}
+export async function reviseEvent(id:string,revision:number,title:string,order:number,withdraw:boolean){
+  if(typeof withdraw!=="boolean")return {error:"Invalid decision."};
+  const result=await correctHistory(db(),await currentWorld(),id,revision,title,order,withdraw);
+  if("revision" in result){
+    revalidatePath("/narrative");
+    revalidatePath("/settlement");
+    revalidatePath("/session/[sessionId]","page");
+  }
+  return result;
+}
+
 import { db } from "@/lib/world/db";
 import { asWorldObjectId } from "@/lib/world/model";
 import { currentWorld, deskRepository } from "@/lib/world/store";

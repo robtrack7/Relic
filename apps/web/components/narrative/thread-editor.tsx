@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/control";
 import styles from "./narrative.module.css";
 
 export type Planning = {
+  inspectEvent?:typeof import("@/app/narrative/actions").inspectEvent;
+  reviseEvent?:typeof import("@/app/narrative/actions").reviseEvent;
   source?:string;
   items?:import("@/lib/narrative/story-store").StoryItem[];
   saveStory?:(draft:import("@/lib/narrative/author").Draft)=>Promise<import("@/lib/narrative/story-store").StoryItem|null>;

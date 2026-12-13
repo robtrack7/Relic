@@ -48,7 +48,7 @@ class MockSpeech {
 afterEach(() => { cleanup(); vi.clearAllMocks(); latestRecorder = null; latestSpeech = null; });
 
 beforeEach(() => {
-  getUserMedia = vi.fn(async () => ({ getTracks: () => [{ stop: vi.fn() }] }) as unknown as MediaStream);
+  getUserMedia = vi.fn(async () => ({ clone(){return this},getTracks: () => [{ stop: vi.fn(),addEventListener:vi.fn() }] }) as unknown as MediaStream);
   Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
   vi.stubGlobal("MediaRecorder", MockRecorder);
   vi.stubGlobal("SpeechRecognition", MockSpeech);
@@ -83,12 +83,12 @@ describe("useStageAudio", () => {
 
   it("cancels a pending permission request when the Stage unmounts or the user stops", async () => {
     let resolvePermission!: (stream: MediaStream) => void;
-    const tracks = [{ stop: vi.fn() }];
+    const tracks = [{ stop: vi.fn(),addEventListener:vi.fn() }];
     getUserMedia.mockImplementationOnce(() => new Promise(resolve => { resolvePermission = resolve; }));
     const { result } = renderHook(() => useStageAudio());
     const starting = result.current.start("session-1", "recording-3");
     await act(async () => result.current.stop());
-    resolvePermission({ getTracks: () => tracks } as unknown as MediaStream);
+    resolvePermission({clone(){return this}, getTracks: () => tracks } as unknown as MediaStream);
     await expect(starting).resolves.toBe(false);
     expect(tracks[0]!.stop).toHaveBeenCalled();
     expect(result.current.state.status).toBe("idle");

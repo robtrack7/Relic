@@ -13,6 +13,7 @@ import { contextObjects, undoRemaining } from "@/lib/world/session";
 
 import type { PrepControls, PrepLens } from "./prepare-carriage";
 import { StageFocus } from "./stage-focus";
+import {Transcripts} from "./transcripts";
 import { LocalRecordings } from "./local-recordings";
 import { useStageAudio } from "./use-stage-audio";
 import { usePrep, type PrepStore } from "./use-prep";
@@ -103,6 +104,7 @@ export function StageCarriage({
             </li>)}
           </ul>
         </section> : null}
+        <Transcripts sessionId={session.id}/>
         {!stage.recording && <LocalRecordings sessionId={session.id} />}
         <Captured captures={stage.captures} now={now} onReveal={onReveal} />
       </div>
@@ -320,7 +322,7 @@ function LiveActions({ prep, now, onEnded }: { prep: PrepStore; now: number; onE
   </footer>;
 
   const toggle = (next: Panel) => { setRolled(null); setRollError(null); setAudioError(null); setPanel(was => (was === next ? null : next)); };
-  const beginRecording = async (consent: boolean) => {
+  const beginRecording = async (consent: boolean,cloud=false) => {
     setStarting(true);
     const saved = await prep.startRecording(consent);
     if (!mounted.current) {
@@ -329,7 +331,7 @@ function LiveActions({ prep, now, onEnded }: { prep: PrepStore; now: number; onE
     }
     setStarting(false);
     if (!saved) return;
-    const started = await audio.start(String(session.id), String(saved.id));
+    const started = await audio.start(String(session.id), String(saved.id),cloud);
     if (!started) setPanel("transcript");
   };
   const record = () => {
@@ -338,6 +340,7 @@ function LiveActions({ prep, now, onEnded }: { prep: PrepStore; now: number; onE
   };
 
   return <footer className={styles.live}>
+    {recording&&audio.cloudMessage?<p role="status">{audio.cloudMessage} {!audio.paused?<button type="button" onClick={audio.pauseCloud}>Pause uploads</button>:null}</p>:null}
     {recording && audio.state.status === "recording" && audio.state.message && <p role="status" className={styles.meta}>{audio.state.message}</p>}
     {recording && audio.state.status === "idle" && <p className={styles.meta}>No microphone is active in this tab. Stop the open segment before starting another.</p>}
     {panel === "capture" ? <LinePanel label="Capture" placeholder="What happened?" onDone={async value => {
@@ -346,13 +349,15 @@ function LiveActions({ prep, now, onEnded }: { prep: PrepStore; now: number; onE
     {panel === "mark" ? <LinePanel label="Mark this moment" placeholder="What to remember (optional)" allowEmpty onDone={value => { setPanel(null); if (value !== null) void prep.capture("mark", value || "a moment"); }} /> : null}
     {panel === "roll" ? <DiceTray onRoll={result => { setRolled(result.text); setRollError(null); void prep.capture("roll", result.text); }} onError={message => setRollError(message)} rolled={rolled} error={rollError} /> : null}
     {panel === "consent" ? <div className={styles.panel} role="dialog" aria-label="Recording consent">
-      <p>Audio stays in this browser. If available, on-device speech recognition drafts a transcript. Saving a transcript sends its text to your world and deletes the local audio. Does everyone agree?</p>
-      <div className={styles.panelActions}>
-        <Button variant="primary" onClick={() => { setPanel(null); void beginRecording(true); }}>Everyone agrees · Record</Button>
+      <p>Local recording keeps audio in this browser. An installed speech pack can draft text. Does everyone agree?</p>
+      <p>Cloud transcription sends minute clips via Relic to OpenAI. Relic saves searchable text and speaker labels. Relic keeps audio in this browser only. OpenAI lists no storage for this transcription endpoint. Choose cloud only with everyone’s consent.</p>
+      <div className={styles.panelActions} style={{flexDirection:"column"}}>
+        <Button variant="primary" onClick={() => { setPanel(null); void beginRecording(true); }}>Everyone agrees · Record locally</Button>
+        <Button variant="secondary" onClick={() => { setPanel(null); void beginRecording(true,true); }}>Everyone agrees · OpenAI</Button>
         <Button variant="secondary" onClick={() => setPanel(null)}>Not now</Button>
       </div>
     </div> : null}
-    {panel === "transcript" ? <TranscriptPanel onClose={() => setPanel(null)} audio={audio} error={audioError} onCapture={async text => { const saved = await prep.capture("fragment", text); if (saved) { audio.updateTranscript(""); if (await audio.discard()) setPanel(null); } }} /> : null}
+    {panel === "transcript" ? <TranscriptPanel onClose={() => setPanel(null)} audio={audio} error={audioError} onCapture={async text => { const saved = await prep.capture("fragment", text); if (saved) { audio.updateTranscript(""); setPanel(null); } }} /> : null}
     {panel === "end" ? <div className={styles.panel} role="dialog" aria-label="End the session">
       <p>End Session {session.number}?{recording ? " Recording stops." : ""} You can undo for a minute before Settlement begins.</p>
       <div className={styles.panelActions}>
@@ -454,10 +459,11 @@ export function TranscriptPanel({ audio, error, onCapture, onClose }: { onClose?
     {state.message && !error ? <p className={styles.meta}>{state.message}</p> : null}
     {state.audioUrl && <><audio controls src={state.audioUrl} style={{width:"100%"}} />
       <a download="session-audio" href={state.audioUrl}>Download audio</a>
-      <p className={styles.meta}>Capturing the transcript or discarding this review deletes the local recording.</p></>}
+      <p className={styles.meta}>Capture keeps audio. Discard deletes this recording from the browser.</p></>}
     {transcript.length > 12000 && <p role="alert">Shorten the transcript to 12,000 characters before capture. Download the audio first to keep the full recording.</p>}
-    <div className={styles.panelActions}>
+    <div className={styles.panelActions} style={{flexDirection:"column"}}>
       <Button variant="primary" disabled={!ready || !transcript || transcript.length > 12000 || saving} onClick={() => { setSaving(true); void onCapture(transcript).finally(() => setSaving(false)); }}>{saving ? "Saving…" : "Capture transcript"}</Button>
+      {onClose?<Button variant="quiet" disabled={!ready || saving} onClick={onClose}>Keep audio</Button>:null}
       <Button variant="secondary" disabled={!ready || saving} onClick={() => { void audio.discard().then(ok => { if (ok !== false) onClose?.(); }); }}>Discard</Button>
     </div>
   </div>;

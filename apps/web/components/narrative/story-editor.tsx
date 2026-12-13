@@ -1,4 +1,5 @@
 "use client";
+import {HistoryEditor} from "./history-editor";
 import {useState} from "react";
 import type {Saga} from "@/lib/narrative/model";
 import type {Draft} from "@/lib/narrative/author";
@@ -32,8 +33,11 @@ export function StoryEditor({planning,saga,tool,selected,pick}:{planning:Plannin
     <legend>{title}</legend>
     {choices.map(c=><label key={c.id}><input type="checkbox" checked={draft[field].includes(c.id)} onChange={e=>change({[field]:e.target.checked?[...draft[field],c.id]:draft[field].filter(id=>id!==c.id)})}/> {c.name}</label>)}
   </fieldset>:null;
+  const event=planning.events.find(e=>e.id===selected);
+  if(event&&tool!=="Select"&&planning.inspectEvent&&planning.reviseEvent)return <HistoryEditor key={event.id} event={event} close={()=>pick("")} inspectEvent={planning.inspectEvent} reviseEvent={planning.reviseEvent}/>;
   if(tool==="Select"||(!current&&tool!=="Create"))return <section className={styles.threadDialog}>
     <p>Select a story element or choose Create to write one.</p>
+    {planning.events.map(e=><button type="button" key={e.id} className={styles.storyRow} onClick={()=>pick(e.id)}><small>Recorded · session {e.session}</small>{e.title}</button>)}
     {items.map(item=><button key={item.id} className={styles.storyRow} onClick={()=>pick(item.id)}>
       <small>{item.kind} · {item.state} · {item.storyOrder}</small>{item.title}
     </button>)}

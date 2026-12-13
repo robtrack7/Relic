@@ -8,6 +8,7 @@ import { sayMoney, saySize, type Reckoning } from "@/lib/librarian/spend";
 import type { CardId, CompositionId, ObjectRef, SessionId } from "@/lib/world/model";
 import { CarriageFooter, CarriageHeader, CarriageLauncher, CarriageSection, CarriageShell } from "@/components/carriage/carriage";
 import { Button } from "@/components/ui/control";
+import {VoiceControls,useReplies} from "./voice-controls";
 import { LibrarianComposer } from "@/components/librarian/librarian-composer";
 import type { WorkspaceCarriageRenderProps } from "@/components/workspace/workspace-shell";
 
@@ -51,6 +52,7 @@ type Streaming = Readonly<{
 const IDLE: Streaming | null = null;
 
 export function Librarian({
+  staging=false,
   open,
   onOpenChange,
   compositionId,
@@ -66,6 +68,7 @@ export function Librarian({
   carriage,
   request = fetch
 }: {
+  staging?:boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   compositionId: CompositionId;
@@ -193,6 +196,7 @@ export function Librarian({
     if (node && followLatest.current && open) node.scrollTop = node.scrollHeight;
   }, [messages, turn, open]);
 
+  const {speak,controls:voiceSettings}=useReplies(staging);
   const ask = useCallback(
     async (question: string) => {
       const said = question.trim();
@@ -269,6 +273,7 @@ export function Librarian({
               // The server has recorded the exchange; adopt its version rather
               // than the streamed text, so what is shown is what was stored.
               completed = true;
+              speak(event.body);
               setMessages((was) => [
                 ...was,
                 provisional("gm", said),
@@ -299,7 +304,7 @@ export function Librarian({
         if(request===fetch) setLoaded(false);
       }
     },
-    [mode, compositionId, focusCardId, here, loaded, ready, request, scope, selectedCardIds, sessionId]
+    [speak,mode, compositionId, focusCardId, here, loaded, ready, request, scope, selectedCardIds, sessionId]
   );
 
   if (!open && !carriage) {
@@ -319,7 +324,7 @@ export function Librarian({
             <dl>{session ? <div><dt>Session</dt><dd>{session}</dd></div> : null}<div><dt>Workspace</dt><dd>{compositionName}</dd></div><div><dt>Focus</dt><dd>{focusLabel ?? "No object in Focus"}</dd></div><div><dt>Selection</dt><dd>{selectedCardIds.length ? `${selectedCardIds.length} objects` : "No selected objects"}</dd></div></dl>
             <p>Each request keeps the context it was sent with.</p>
           </details>
-          <a href="/settings">AI settings</a>
+          <a href="/settings">AI settings</a> {voiceSettings}
           {steps.length>0?<details className={styles.librarianContext}>
             <summary>Recent work · {steps.filter(s=>s.status==="pending").length} pending</summary>
             <div style={{maxHeight:"35vh",overflow:"auto",overflowWrap:"anywhere"}}>
@@ -345,6 +350,7 @@ export function Librarian({
           {mode==="auto"?"Protect continuity":mode==="autonomous"?"Act on my request":"Review each edit"}
         </label>
         {turn&&!turn.failure?<button type="button" onClick={()=>abort.current?.abort()}>Stop</button>:null}
+        {open?<VoiceControls key={mode+compositionId+sessionId+String(staging)+focusCardId+selectedCardIds.join()} disabled={!ready||!loaded||Boolean(turn&&!turn.failure)||Boolean(draft)} submit={text=>void ask(text)}/>:null}
         <LibrarianComposer value={draft} onChange={setDraft} onSubmit={() => { void ask(draft); }} inputRef={field}
           status={!loaded ? "opening" : !ready ? "unavailable" : turn && !turn.failure ? "submitting" : "idle"}
           scope={session
@@ -358,7 +364,7 @@ export function Librarian({
 
         {loaded && ready && messages.length === 0 && !turn ? (
           <p className={styles.carriageNote}>
-            Ask about this world to find records and sources. Enable edits to create Pencil material, arrange cards or plan beats. Only you can establish Ink.
+            Ask about this world to find records and sources. Ask for a character, a board or a session plan. Auto protects existing continuity. Only you can establish Ink.
           </p>
         ) : null}
 
@@ -512,7 +518,20 @@ function Said({
   );
 }
 
-const CITATION = /\[(\d{1,3})\]/g;
+function Evidence({id,index,revision}:{id:string;index:number;revision:string}){
+  const [quote,setQuote]=useState("");
+  return <><button type="button" className={styles.citation} onClick={async()=>{
+    if(quote){setQuote("");return}
+    try{
+      const r=await fetch("/api/voice?"+new URLSearchParams({segment:id,revision}));
+      const data=await r.json();
+      const line=data.passages[index];
+      const time=new Date(Date.parse(data.started_at)+data.position_ms+line.start*1000);
+      setQuote(data.title+" · "+time.toLocaleString()+" · "+line.speaker+" “"+line.text+"”");
+    }catch{setQuote("Passage unavailable.")}
+  }}>Passage</button>{quote?<span> {quote} </span>:null}</>;
+}
+const CITATION = /\[(?:(\d{1,3})|voice:([\da-f-]{36}):(\d+):(\d+))\]/g;
 
 /**
  * Turns `[3]` into something that can be followed.
@@ -538,6 +557,11 @@ function Cited({
   for (const match of body.matchAll(CITATION)) {
     const source = byNumber.get(Number(match[1]));
     const start = match.index ?? 0;
+    if(match[2]&&match[4]){
+      parts.push(body.slice(at,start),<Evidence key={start} id={match[2]} index={Number(match[3])} revision={match[4]}/>);
+      at=start+match[0].length;
+      continue;
+    }
     if (!source) continue;
 
     if (start > at) parts.push(body.slice(at, start));
