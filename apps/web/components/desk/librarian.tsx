@@ -94,7 +94,21 @@ export function Librarian({
   const [messages, setMessages] = useState<readonly LibrarianMessage[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [ready, setReady] = useState(true);
-  const [allowEdits, setAllowEdits] = useState(false);
+  const [mode,setMode]=useState("auto");
+  const abort=useRef<AbortController|null>(null);
+  const [steps,setSteps]=useState<{id:string;task:string;goal:string;reversible:boolean;session_id:string|null;operation:string;status:string;receipt:string|null;proposal:Record<string,unknown>;object_id:ObjectRef["objectId"]|null}[]>([]);
+  const [reviewError,setReviewError]=useState("");
+  async function review(id:string,action:string){
+    try{
+      const response=await request("/api/librarian",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({id,action})});
+      if(!response.ok) throw Error();
+      const result=await response.json();
+      if(result.reload){window.location.reload();return;}
+      if(result.effect) acted.current(result.effect);
+      setReviewError(result.told??"");
+      setLoaded(false);
+    }catch{setReviewError("Could not confirm this change. Check recent work before retrying.")}
+  }
   const [draft, setDraft] = useState("");
   const [turn, setTurn] = useState<Streaming | null>(IDLE);
   /*
@@ -135,9 +149,11 @@ export function Librarian({
           const body = (await response.json()) as {
             ready: boolean;
             messages: readonly LibrarianMessage[];
+            steps?:typeof steps;
             spent?: Reckoning;
           };
           if (!live) return;
+          setSteps(body.steps??[]);
           setMessages(body.messages);
           setReady(body.ready);
           // Optional, and defaulted rather than trusted. A meter is the least
@@ -183,7 +199,7 @@ export function Librarian({
       if (!said || said.length > 4000 || !loaded || !ready || requestPending.current) return;
 
       requestPending.current = true;
-      setAllowEdits(false);
+      abort.current=new AbortController();
       followLatest.current = true;
       setDraft("");
       setTurn({ ask: said, scope, said: "", consulting: null, did: [], failure: null });
@@ -199,6 +215,7 @@ export function Librarian({
       try {
         const response = await request("/api/librarian", {
           method: "POST",
+          signal:abort.current.signal,
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             compositionId,
@@ -208,7 +225,7 @@ export function Librarian({
             // Where the GM is looking, so what the Librarian brings arrives in
             // front of them rather than wherever the world happens to be empty.
             here: here(),
-            allowEdits,
+            mode,taskId:crypto.randomUUID(),
             ask: said
           })
         });
@@ -278,9 +295,11 @@ export function Librarian({
       } finally {
         if (!completed && !failed) fail("The conversation ended before the answer was complete. Your question is kept below.");
         requestPending.current = false;
+        abort.current=null;
+        if(request===fetch) setLoaded(false);
       }
     },
-    [allowEdits, compositionId, focusCardId, here, loaded, ready, request, scope, selectedCardIds, sessionId]
+    [mode, compositionId, focusCardId, here, loaded, ready, request, scope, selectedCardIds, sessionId]
   );
 
   if (!open && !carriage) {
@@ -300,13 +319,32 @@ export function Librarian({
             <dl>{session ? <div><dt>Session</dt><dd>{session}</dd></div> : null}<div><dt>Workspace</dt><dd>{compositionName}</dd></div><div><dt>Focus</dt><dd>{focusLabel ?? "No object in Focus"}</dd></div><div><dt>Selection</dt><dd>{selectedCardIds.length ? `${selectedCardIds.length} objects` : "No selected objects"}</dd></div></dl>
             <p>Each request keeps the context it was sent with.</p>
           </details>
+          <a href="/settings">AI settings</a>
+          {steps.length>0?<details className={styles.librarianContext}>
+            <summary>Recent work · {steps.filter(s=>s.status==="pending").length} pending</summary>
+            <div style={{maxHeight:"35vh",overflow:"auto",overflowWrap:"anywhere"}}>
+            {steps.map(s=><details key={s.id}>
+              <summary>{s.status} · {s.operation.replaceAll("_"," ")} · {s.goal.slice(0,45)}</summary>
+              <p>{s.receipt}</p>
+              {Object.entries(s.proposal).map(([name,value])=><p key={name}><strong>{name}</strong> {typeof value==="string"?value:JSON.stringify(value)}</p>)}
+              {s.session_id?<a href={"/session/"+s.session_id}>Open prepared session</a>:null}
+              {s.object_id?<button type="button" onClick={()=>onFollowSource({objectId:s.object_id!,label:String(s.proposal.name??"Saved record"),kind:null})}>Open record</button>:null}
+              {s.reversible?<button type="button" onClick={()=>void review(s.task,"undo")}>Undo task</button>:null}
+              {s.status==="pending"?<><button type="button" onClick={()=>void review(s.id,"apply")}>Apply</button> <button type="button" onClick={()=>void review(s.id,"skip")}>Skip</button></>:null}
+            </details>)}
+            </div>
+          </details>:null}
+          {reviewError?<p role="status">{reviewError}</p>:null}
       </CarriageSection>}
       scrollRef={scroller}
       footer={<CarriageFooter>
         <label className={styles.editPermission}>
-          <input type="checkbox" checked={allowEdits} disabled={!ready || Boolean(turn && !turn.failure)} onChange={e => setAllowEdits(e.target.checked)} />
-          Allow edits for this request
+          <select aria-label="Working mode" value={mode} disabled={Boolean(turn&&!turn.failure)} onChange={e=>setMode(e.target.value)}>
+            <option value="auto">Auto</option><option value="autonomous">Autonomous</option><option value="collaborative">Collaborative</option>
+          </select>
+          {mode==="auto"?"Protect continuity":mode==="autonomous"?"Act on my request":"Review each edit"}
         </label>
+        {turn&&!turn.failure?<button type="button" onClick={()=>abort.current?.abort()}>Stop</button>:null}
         <LibrarianComposer value={draft} onChange={setDraft} onSubmit={() => { void ask(draft); }} inputRef={field}
           status={!loaded ? "opening" : !ready ? "unavailable" : turn && !turn.failure ? "submitting" : "idle"}
           scope={session
@@ -492,6 +530,7 @@ function Cited({
   sources: readonly Source[];
   onFollowSource: (ref: ObjectRef) => void;
 }) {
+  body=body.replace(/\*\*([^*]+)\*\*/g,"$1");
   const byNumber = new Map(sources.map((source) => [source.n, source]));
   const parts: React.ReactNode[] = [];
   let at = 0;

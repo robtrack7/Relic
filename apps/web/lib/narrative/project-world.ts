@@ -1,4 +1,4 @@
-import { cardTitle, type DeskCard, type Workspace } from "@/lib/world/model";
+import { type DeskCard, type Workspace } from "@/lib/world/model";
 import type { Saga, StoryBeat } from "./model";
 
 /**
@@ -12,7 +12,9 @@ import type { Saga, StoryBeat } from "./model";
  *
  * Returns null when there is nothing to draw yet: no Thread with a placed Event.
  */
-export function projectWorldSaga(workspace: Workspace, cards: readonly DeskCard[]): Saga | null {
+type StorySource=Pick<DeskCard,"objectId"|"representation"|"links"|"claims"|"maturity"|"body">;
+const cardTitle=(event:StorySource)=>event.representation?.label?.trim()||event.body.trim().split("\n")[0];
+export function projectWorldSaga(workspace: Workspace, cards: readonly StorySource[]): Saga | null {
   const threads = uniqueObjects(cards.filter(card => card.representation?.kind === "thread"));
   const events = uniqueObjects(cards.filter(card => card.representation?.kind === "event"));
   if (!threads.length || !events.length) return null;
@@ -26,7 +28,7 @@ export function projectWorldSaga(workspace: Workspace, cards: readonly DeskCard[
     for (const link of event.links) if (threadIds.has(link.other.objectId)) members.add(link.other.objectId);
     for (const thread of threads) if (thread.links.some(link => link.other.objectId === event.objectId)) members.add(thread.objectId);
     if (!members.size) continue;
-    const settled = event.maturity === "ink" || event.claims.some(claim => claim.truthState === "ink");
+    const settled = event.claims.some(claim => claim.truthState === "ink" && claim.story?.order===order);
     beats.push({
       id: event.objectId, order, arcId: "A1", state: settled ? "established" : "planned",
       weight: members.size > 2 ? 3 : members.size > 1 ? 2 : 1,
@@ -49,13 +51,13 @@ export function projectWorldSaga(workspace: Workspace, cards: readonly DeskCard[
   };
 }
 
-function uniqueObjects(cards: readonly DeskCard[]) {
+function uniqueObjects(cards: readonly StorySource[]) {
   const seen = new Set<string>();
   return cards.filter(card => !seen.has(card.objectId) && seen.add(card.objectId));
 }
 
 /** The earliest placed story position the object carries, if any. */
-function storyOrder(card: DeskCard): number | null {
+function storyOrder(card: StorySource): number | null {
   const orders = [
     ...card.claims.map(claim => claim.story?.order),
     ...card.links.map(link => link.story?.order)

@@ -127,7 +127,7 @@ describe("MechanicsStatBlock", () => {
     await user.click(screen.getByText("Template"));
     await user.type(screen.getByRole("textbox", { name: "Search mechanics templates" }), "adversary");
     expect(screen.getByText("Adversary · encounter frame")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Use template" }));
+    await user.click(screen.getByRole("button", { name: "Use template Adversary · encounter frame" }));
     expect(screen.getByRole("alert").textContent).toContain("keep existing data");
     await user.click(screen.getByRole("button", { name: "Apply and keep existing data" }));
     expect(onChange.mock.lastCall?.[0]).toMatchObject({ system: "Generic d20", variant: "adversary" });

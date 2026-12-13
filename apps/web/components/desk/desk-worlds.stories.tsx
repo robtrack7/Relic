@@ -113,7 +113,12 @@ export const IronshoreStage: Story = {
     await expect(carriage.getByText("Live")).toBeVisible();
     await expect(carriage.getByText("scene 3 of 3")).toBeVisible();
     await expect(carriage.getByRole("button", { name: /Night at the Spire/ })).toBeVisible();
-    await expect(carriage.getByText("Beat 2 · The bell cage is warm")).toBeVisible();
+    await expect(carriage.getByText(/^Beat 2 of /)).toBeVisible();
+    await expect(carriage.getByText("The bell cage is warm")).toBeVisible();
+    await expect(carriage.getByRole("button",{name:"Next scene"})).toBeDisabled();
+    await userEvent.selectOptions(carriage.getByRole("combobox",{name:"Stage layout"}),"running-order");
+    await expect(carriage.getByRole("list",{name:"Running order"})).toBeVisible();
+    await userEvent.selectOptions(carriage.getByRole("combobox",{name:"Stage layout"}),"focused");
     await expect(carriage.getByText("round 2 · ranked")).toBeVisible();
     const acting = carriage.getByText("Acting").closest("li")!;
     await expect(within(acting).getByText("Kael Durin")).toBeVisible();

@@ -124,13 +124,32 @@
 .emptyStory { margin: 20vh auto 0; width: min(420px, 60%); color: var(--ink); font: var(--type-focus-prose); }
 .emptyStory h2 { font: 600 30px/1.1 var(--font-editorial); }
 .emptyStory a { display: inline-block; margin-right: 18px; color: var(--ink); font: 500 14px/1.5 var(--font-ui); }
-.threadDialog { margin: auto; width: min(510px, 88vw); max-height: 82dvh; padding: 22px; border-radius: var(--radius-surface); border: 1px solid var(--rule-strong); background: var(--paper); color: var(--ink); box-shadow: var(--chrome-lift); font: 500 14px/1.5 var(--font-ui); }
+.stage[data-story-open] { left:var(--workspace-left-inset,0px); overflow:auto; }
+.stage[data-story-open] > .stage { min-width:760px; }
+.storyTools { display:flex; gap:4px; position:absolute; z-index:32; bottom:20px; left:clamp(88px,calc(50% - 180px),calc(100% - 692px)); padding:5px; border-radius:24px; border:1px solid var(--rule); background:var(--chrome-surface); box-shadow:var(--chrome-lift); }
+.storyTools button,.storyRow { padding:9px; border:0; border-radius:20px; background:none; color:var(--ink); font:500 13px var(--font-ui); cursor:pointer; }
+.storyTools button:hover,.storyRow:hover { background:var(--rule); }
+.storyTools button[aria-pressed=true] { background:var(--ink); color:var(--paper); }
+.storyRow { width:100%; display:grid; text-align:left; gap:4px; overflow-wrap:anywhere; border-radius:8px; }
+.storyRow small { color:var(--ink-quiet); }
+@media(max-width:1100px){ .storyTools { left:72px; gap:0; } .storyTools button,.switcherView {padding-inline:8px;} }
+.stage[data-temporal-view] { container-type:inline-size; }
+@container(max-width:720px){
+  .storyTools { left:8px; bottom:18px; gap:0; }
+  .switcher { right:8px; bottom:18px; gap:0; }
+  .storyTools button,.switcherView { padding:9px 6px; font-size:12px; }
+  .stage[data-temporal-view] .stage .readingKey {max-width:calc(100cqi - 140px);max-height:72px;overflow:auto;}
+}
+@container(max-width:490px){.switcher {bottom:72px;} .stage .readingKey {display:none;}}
+.stage[data-temporal-view] .title p { max-width:200px; overflow:hidden; text-overflow:ellipsis; }
+.stage[data-temporal-view] .readingKey { max-width:calc(100% - 170px); max-height:62px; overflow:auto; }
+.threadDialog { box-sizing:border-box; width:100%; padding:0 16px 20px; color: var(--ink); font: 500 14px/1.5 var(--font-ui); }
 .threadDialog::backdrop { background: rgb(28 24 21 / 28%); }
 .threadDialog header { display: flex; align-items: center; justify-content: space-between; }
 .threadDialog h2 { margin: 0; font: 600 28px/1.1 var(--font-editorial); }
 .threadDialog fieldset { min-width: 0; margin: 16px 0; padding: 12px; border: 1px solid var(--rule); background: var(--card); border-radius: 8px; }
 .threadDialog label { display: block; margin: 12px 0; overflow-wrap: anywhere; }
-.threadDialog input:not([type=checkbox]), .threadDialog select { display: block; width: 100%; box-sizing: border-box; padding: 9px; margin-top: 4px; border: 1px solid var(--rule-strong); border-radius: 6px; background: var(--card-raised); color: inherit; font: inherit; }
+.threadDialog textarea,.threadDialog input:not([type=checkbox]), .threadDialog select { display: block; width: 100%; box-sizing: border-box; padding: 9px; margin-top: 4px; border: 1px solid var(--rule-strong); border-radius: 6px; background: var(--card-raised); color: inherit; font: inherit; }
 .threadDialog p { color: var(--ink-quiet); font-weight: 400; }
 .threadDialog form > button { margin-right: 8px; }
 .eventIndex { position: absolute; left: 104px; width: min(720px, calc(100% - 164px)); bottom: 96px; overflow-y: auto; }

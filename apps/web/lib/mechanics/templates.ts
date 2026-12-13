@@ -1,4 +1,4 @@
-import { richText, type EntitySnapshot, type MechanicsProfile } from "@/lib/world/entity-document";
+import { richText, type EntitySnapshot, type MechanicsEdition, type MechanicsProfile } from "@/lib/world/entity-document";
 
 /** A first-party mechanics starting point. The content is Relic-authored and intentionally rules-neutral. */
 export type MechanicsTemplate = Readonly<{
@@ -7,17 +7,50 @@ export type MechanicsTemplate = Readonly<{
   description: string;
   system: string;
   variant: MechanicsProfile["variant"];
+  edition?: MechanicsEdition;
   tags: readonly string[];
   profile: MechanicsProfile;
 }>;
 
 const field = (id: string, label: string, group: string, value: string | number = "") => ({ id, label, group, value });
-const emptyProfile = (system: string, variant: MechanicsProfile["variant"], fields: MechanicsProfile["fields"], features: MechanicsProfile["features"] = []): MechanicsProfile => ({
-  schemaVersion: 1, system, variant, fields, resources: [], features, equipment: [], notes: richText("")
+const emptyProfile = (system: string, variant: MechanicsProfile["variant"], fields: MechanicsProfile["fields"], features: MechanicsProfile["features"] = [], edition?: MechanicsEdition, resources: MechanicsProfile["resources"] = []): MechanicsProfile => ({
+  schemaVersion: 1, system, variant, ...(edition ? { edition } : {}), fields, resources, features, equipment: [], notes: richText("")
 });
 
+const dndFields = (adversary = false): MechanicsProfile["fields"] => [
+  field("level", adversary ? "Challenge level" : "Level", "Identity"), field("proficiency", "Proficiency bonus", "Derived"),
+  field("hp", "Hit points", "Defenses"), field("ac", "Armor class", "Defenses"), field("speed", "Speed", "Movement"), field("initiative", "Initiative", "Derived"),
+  field("str", "Strength", "Abilities"), field("strMod", "STR modifier", "Derived"), field("dex", "Dexterity", "Abilities"), field("dexMod", "DEX modifier", "Derived"),
+  field("con", "Constitution", "Abilities"), field("conMod", "CON modifier", "Derived"), field("int", "Intelligence", "Abilities"), field("intMod", "INT modifier", "Derived"),
+  field("wis", "Wisdom", "Abilities"), field("wisMod", "WIS modifier", "Derived"), field("cha", "Charisma", "Abilities"), field("chaMod", "CHA modifier", "Derived"),
+  ...["str","dex","con","int","wis","cha"].flatMap(id=>[field(id+"Trained",id.toUpperCase()+" trained (0/1)","Training",0),field(id+"Save",id.toUpperCase()+" save","Saves")]),
+  field("skills", "Skills", "Reference"), field("attacks", "Attacks", "Actions"), field("spells", "Spells", "Powers")
+];
+const pf2Fields = (adversary = false): MechanicsProfile["fields"] => [
+  field("level", adversary ? "Creature level" : "Level", "Identity"), field("proficiencyRank", "Proficiency rank", "Derived"), field("proficiency", "Proficiency", "Derived"),
+  field("hp", "Hit points", "Defenses"), field("ac", "Armor class", "Defenses"), field("perception", "Perception", "Defenses"), field("speed", "Speed", "Movement"), field("initiative", "Initiative", "Derived"),
+  ...["str","dex","con","int","wis","cha"].map(id=>field(id,id.toUpperCase()+" modifier","Abilities")),
+  ...["fortitude","reflex","will","perception"].map(id=>field(id+"Rank",id+" rank (0/2/4/6/8)","Training",0)),
+  field("fortitude", "Fortitude", "Saves"), field("reflex", "Reflex", "Saves"), field("will", "Will", "Saves"), field("actions", "Actions", "Actions"), field("spells", "Spells", "Powers")
+];
+const rulesFeatures = (edition: MechanicsEdition) => [{ id: `${edition}:actions`, name: edition === "pf2e-remaster" ? "Three-action economy" : "Action economy", description: richText(edition === "pf2e-remaster" ? "Record actions, reactions, and free actions with their table-facing traits." : "Record actions, bonus actions, and reactions with their timing and usage.") }];
+
 /** Original starter sheets. They provide structure and prompts, not imported game text. */
+const editions = ["dnd5e-2014", "dnd5e-2024", "pf2e-remaster"] as const;
 export const MECHANICS_TEMPLATES: readonly MechanicsTemplate[] = [
+  ...editions.flatMap(edition => (["pc", "adversary"] as const).map(variant => {
+    const pf = edition === "pf2e-remaster";
+    const system = pf ? "Pathfinder 2e Remaster" : "D&D 5e " + edition.slice(-4);
+    const adversary = variant === "adversary";
+    return {
+      id: edition + "-" + variant, edition, system, variant,
+      name: system + (adversary ? " · Adversary" : " · Player"),
+      description: "Editable test sheet with calculated modifiers and proficiency.",
+      tags: [edition, variant, pf ? "PF2e" : "D&D"],
+      profile: emptyProfile(system, variant, pf ? pf2Fields(adversary) : dndFields(adversary),
+        rulesFeatures(edition), edition)
+    };
+  })),
   {
     id: "relic-character",
     name: "Character · core d20",

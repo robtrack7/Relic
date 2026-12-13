@@ -1508,6 +1508,17 @@
  * more or less of itself. Content tiers cross-fade rather than snapping, and
  * the object's position and identity stay anchored through the change.
  */
+.overviewGroup { position:absolute; width:max-content; transform-origin:center; }
+.overviewGroup button { cursor:pointer; background:var(--card); color:var(--ink); border:none; font:500 13px/1.4 var(--font-ui); }
+.overviewGroup > button { display:flex; align-items:center; justify-content:center; min-width:36px; height:36px; padding:4px 9px; border:1px solid var(--rule); border-radius:20px; box-shadow:var(--lift-raised); }
+.overviewGroup img { width:24px; height:24px; border-radius:50%; object-fit:cover; margin-left:-6px; }
+.overviewGroup strong { margin-inline-start:4px; }
+.overviewGroup > div { position:absolute; display:none; width:196px; padding:6px; max-height:180px; overflow:auto; background:var(--card); border:1px solid var(--rule); border-radius:12px; box-shadow:var(--lift-raised); }
+.overviewGroup:is(:hover,:focus-within) { z-index:2147483646 !important; }
+.overviewGroup:is(:hover,:focus-within) > div { display:grid; }
+.overviewGroup > div button { padding:6px; text-align:left; overflow-wrap:anywhere; }
+.overviewGroup > div button:is(:hover,:focus-visible) { background:var(--rule); }
+
 .card[data-tier="far"] {
   gap: 4px;
   padding: 9px 11px 6px;
@@ -3006,7 +3017,10 @@
 .liveSurface { container-type: normal; }
 .objectProposalPlacement { position: absolute; z-index: 300; padding: 20px; border-radius: 14px; background: var(--paper); box-shadow: var(--lift-raised); }
 .liveSurface .inspector { z-index: 50; top: 80px; right: 20px; bottom: 20px; border-color: var(--chrome-rule); border-radius: var(--radius-surface); background: var(--chrome-surface); }
-.liveSurface .library { z-index: 50; top: var(--workspace-content-top); right: calc(var(--workspace-right-inset, 0px) + var(--workspace-edge)); bottom: var(--workspace-edge); min-width: 0; min-height: 0; overflow: hidden; }
+.liveShell[data-library-open] .liveSurface::before { content:""; position:absolute; inset:0; z-index:49; background:var(--paper); }
+.liveSurface .libraryHead { flex-wrap:wrap; gap:10px; }
+.liveSurface .libraryBody { scroll-padding-block:12px; overscroll-behavior:contain; scrollbar-gutter:stable; }
+.liveSurface .library { grid-template-rows:auto auto minmax(0,1fr) auto; z-index: 50; top: var(--workspace-content-top); right: calc(var(--workspace-right-inset, 0px) + var(--workspace-edge)); bottom: var(--workspace-edge); min-width: 0; min-height: 0; overflow: hidden; }
 .liveSurface .inspectorClose { display: grid; place-items: center; width: 40px; min-height: 40px; border-radius: 50%; }
 @media (max-width: 720px), (pointer: coarse) { .liveSurface .inspector { top: auto; right: 12px; bottom: 12px; } }
 .canvas:focus-visible { box-shadow: inset 0 0 0 1px var(--workflow-ink); }

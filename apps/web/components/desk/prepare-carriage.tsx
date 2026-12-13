@@ -88,11 +88,11 @@ export function PrepareCarriage({
         {initial.plans?.length ? <details className={styles.section}>
           <summary>From the Weave ({initial.plans.length})</summary>
           {initial.plans.map(plan => {
-            const included = prep.beats.some(b => b.body === plan.title && b.refs.some(r => r.objectId === plan.thread.objectId));
+            const included = prep.beats.some(b => b.storySource===plan.id);
             return <div key={plan.id}>
-              <p className={styles.meta}>{plan.thread.label}</p>
+              <p className={styles.meta}>{plan.refs.map(r=>r.label).join(" · ")||"Story"} · revision {plan.revision}</p>
               <p className={styles.brief}>{plan.title}</p>
-              <Button density="compact" disabled={included} onClick={() => prep.add(plan.title,[plan.thread])}>
+              <Button density="compact" disabled={included} onClick={() => prep.add(plan.title,plan.refs,null,plan)}>
                 {included ? "Added to beats" : "Add to beats"}
               </Button>
             </div>;
@@ -201,6 +201,7 @@ function SceneRow({ scene, beats, open, onToggle, prep, selected }: {
 function BeatLine({ beat, first, last, prep }: { beat: Beat; first: boolean; last: boolean; prep: PrepStore }) {
   const [editing, setEditing] = useState(false);
   if (editing) return <li className={styles.beatEditing}>
+    {beat.storySource?<p className={styles.meta}>This session only · <a onMouseDown={e=>e.preventDefault()} href={"/narrative?view=weave&source="+encodeURIComponent(beat.storySource)}>Edit story</a></p>:null}
     <LineInput label="Beat" initial={beat.body} multiline onDone={value => { setEditing(false); if (value) prep.reword(beat.id, value); }} />
     <div className={styles.sceneActions}>
       <button type="button" disabled={first} onMouseDown={event => event.preventDefault()} onClick={() => prep.shift(beat.id, -1)}>Earlier</button>
@@ -210,7 +211,7 @@ function BeatLine({ beat, first, last, prep }: { beat: Beat; first: boolean; las
   </li>;
   return <li className={styles.beat}>
     <button type="button" className={styles.beatButton} onClick={() => setEditing(true)} title={beat.refs.length ? `About ${beat.refs.map(ref => ref.label).join(", ")}` : undefined}>
-      · {beat.body}{beat.author === "librarian" ? <span className={styles.proposed}> · proposed</span> : null}
+      · {beat.body}{beat.storySource?<span className={styles.proposed}> · Linked v{beat.storyRevision}{beat.sourceTitle!==beat.body?" · Session wording":""}</span>:null}{beat.author === "librarian" ? <span className={styles.proposed}> · proposed</span> : null}
     </button>
   </li>;
 }

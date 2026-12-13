@@ -22,6 +22,7 @@ export async function createWorld(sql: Sql, token: string, name: string) {
   if (!digest || worldNameRefusal(title)) throw new Error("Invalid world details");
   const id = asWorldId(randomUUID());
   await sql.begin(async tx => {
+    await tx`insert into ai_workspaces(owner_digest) values (${digest}) on conflict do nothing`;
     await tx`insert into worlds (id, name, created_at) values (${id}, ${title}, now())`;
     await tx`insert into world_access (world_id, owner_digest) values (${id}, ${digest})`;
     await tx`insert into compositions (id, world_id, kind, name, version, created_at)
@@ -52,6 +53,7 @@ export async function recoverWorkspace(sql: Sql, key: string, replacement: strin
   return sql.begin(async tx => {
     const [match] = await tx`delete from workspace_recovery where recovery_digest=${digest} returning owner_digest`;
     if (!match) return false;
+    await tx`update ai_workspaces set owner_digest=${next} where owner_digest=${match.owner_digest}`;
     const moved = await tx`update world_access set owner_digest=${next} where owner_digest=${match.owner_digest} returning world_id`;
     return moved.length > 0;
   });

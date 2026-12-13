@@ -535,6 +535,7 @@ function toSession(row: SessionRow): Session {
 }
 
 type BeatRow = {
+  story_source?:string|null; story_revision?:number;source_title?:string;
   id: string;
   session_id: string;
   scene_id: string | null;
@@ -546,6 +547,7 @@ type BeatRow = {
 
 function toBeat(row: BeatRow, refs: readonly ObjectRef[]): Beat {
   return {
+    ...(row.story_source?{storySource:row.story_source,storyRevision:row.story_revision,sourceTitle:row.source_title}:{}),
     id: asBeatId(row.id),
     sessionId: asSessionId(row.session_id),
     sceneId: row.scene_id ? asSceneId(row.scene_id) : null,
@@ -759,8 +761,12 @@ function mechanicsReferenceIds(profile: MechanicsProfile): readonly string[] {
 export class PostgresDeskRepository implements DeskRepository {
   readonly #sql: postgres.Sql;
 
-  constructor(sql: postgres.Sql) {
+  constructor(sql: postgres.Sql, private readonly transaction?: Tx) {
     this.#sql = sql;
+  }
+
+  static within(tx: Tx) {
+    return new PostgresDeskRepository(tx as unknown as postgres.Sql, tx);
   }
 
   static open(sql: postgres.Sql = db()): PostgresDeskRepository {
@@ -776,6 +782,7 @@ export class PostgresDeskRepository implements DeskRepository {
    * array of queries. Ours never does.
    */
   async #tx<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
+    if (this.transaction) return work(this.transaction);
     return (await this.#sql.begin(async (tx) => {
       await tx`set local lock_timeout = '5s'`;
       return await work(tx as Tx);
@@ -1493,7 +1500,7 @@ export class PostgresDeskRepository implements DeskRepository {
   /** The whole running order: scene by scene, then the beats in no scene. */
   async #beatsOf(sql: Sql, sessionId: SessionId): Promise<Beat[]> {
     const rows = (await sql`
-      select b.id, b.session_id, b.scene_id, b.body, b.position, b.author, b.version
+      select b.id, b.session_id, b.scene_id, b.body, b.position, b.author, b.version,b.story_source,b.story_revision,b.source_title
         from session_beats b
         left join session_scenes sc on sc.id = b.scene_id
        where b.session_id = ${sessionId} and b.lifecycle = 'active'
@@ -2182,10 +2189,21 @@ export class PostgresDeskRepository implements DeskRepository {
       if (input.sceneId && !(await this.#hasScene(tx, input.sessionId, input.sceneId))) return missing<Beat>();
 
       const existing = (await tx`
-        select position, scene_id from session_beats
+        select position, scene_id,version,story_source from session_beats
          where id = ${input.beatId} and session_id = ${input.sessionId} and lifecycle = 'active'
-      `) as unknown as { position: number; scene_id: string | null }[];
+      `) as unknown as { position: number; scene_id: string | null; version:number;story_source:string|null }[];
       const before = existing[0];
+      if(before&&input.observedVersion!==undefined&&input.observedVersion!==before.version)return refused<Beat>("This beat changed. Reload before editing.");
+      let sourceTitle:string|null=null;
+      if(input.storySource){
+        if(before&&before.story_source!==input.storySource)return refused<Beat>("Choose a new beat for this source.");
+        if(session.state==="played"||session.state==="in_play")return refused<Beat>("The session has already started.");
+        const [source]=await tx`select title,revision from current_story_sources where world_id=${session.world_id} and source=${input.storySource}`;
+        if(!source||source.revision!==input.storyRevision)return refused<Beat>("This plan changed. Reload before adding it.");
+        const [duplicate]=await tx`select id from session_beats where session_id=${input.sessionId} and story_source=${input.storySource} and lifecycle='active' and id<>${input.beatId}`;
+        if(duplicate)return refused<Beat>("This plan is already in the session.");
+        sourceTitle=source.title;
+      }
 
       const sceneId = input.sceneId === undefined ? before?.scene_id ?? null : input.sceneId;
       const tail = (await tx`
@@ -2199,11 +2217,11 @@ export class PostgresDeskRepository implements DeskRepository {
 
       const written = (await tx`
         insert into session_beats (
-          id, session_id, scene_id, body, position, author, lifecycle, version, created_at
+          id, session_id, scene_id, body, position, author, lifecycle, version, created_at,story_source,story_revision,source_title
         )
         values (
           ${input.beatId}, ${input.sessionId}, ${sceneId}, ${input.body}, ${position},
-          ${input.author}, 'active', 1, ${now()}
+          ${input.author}, 'active', 1, ${now()},${input.storySource??null},${input.storyRevision??null},${sourceTitle}
         )
         on conflict (id) do update
            set body = excluded.body,
@@ -2216,7 +2234,7 @@ export class PostgresDeskRepository implements DeskRepository {
                version = session_beats.version + 1
          where session_beats.session_id = ${input.sessionId}
            and session_beats.lifecycle = 'active'
-        returning id, session_id, scene_id, body, position, author, version
+        returning id, session_id, scene_id, body, position, author, version,story_source,story_revision,source_title
       `) as unknown as BeatRow[];
 
       const row = written[0];

@@ -197,10 +197,11 @@ export function usePrep(initial: Prep) {
 
   // Beats -----------------------------------------------------------------
 
-  const write = useCallback((beat: Beat, sceneId?: SceneId | null) => change(
+  const write = useCallback((beat: Beat, sceneId?: SceneId | null, creating=false) => change(
     was => putBeat(was, beat),
     () => setBeatAction({
       sessionId: beat.sessionId, beatId: beat.id, body: beat.body,
+      ...(creating?{storySource:beat.storySource,storyRevision:beat.storyRevision}:beat.storySource?{observedVersion:beat.version}:{}),
       refs: beat.refs.map(ref => ref.objectId as string),
       ...(sceneId === undefined ? {} : { sceneId })
     }),
@@ -208,11 +209,11 @@ export function usePrep(initial: Prep) {
     "Relic could not save that beat."
   ), [change]);
 
-  const add = useCallback((body: string, refs: readonly ObjectRef[] = [], sceneId: SceneId | null = null): BeatId => {
+  const add = useCallback((body: string, refs: readonly ObjectRef[] = [], sceneId: SceneId | null = null,source?:{id:string;revision:number}): BeatId => {
     const beatId = asBeatId(crypto.randomUUID());
     const was = current.current;
     const position = was.beats.filter(beat => beat.sceneId === sceneId).reduce((top, beat) => Math.max(top, beat.position), 0) + 1;
-    void write({ id: beatId, sessionId: was.session.id, sceneId, body, position, refs, author: "gm", version: 1 }, sceneId);
+    void write({ id: beatId, sessionId: was.session.id, sceneId, body, position, refs, author: "gm", version: 1,...(source?{storySource:source.id,storyRevision:source.revision,sourceTitle:body}:{}) }, sceneId,true);
     return beatId;
   }, [write]);
 

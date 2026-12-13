@@ -1,12 +1,15 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { StoryBeat } from "@/lib/narrative/model";
 import type { ThreadPlan, ThreadRecord } from "@/lib/narrative/thread-plan";
 import { Button } from "@/components/ui/control";
 import styles from "./narrative.module.css";
 
 export type Planning = {
+  source?:string;
+  items?:import("@/lib/narrative/story-store").StoryItem[];
+  saveStory?:(draft:import("@/lib/narrative/author").Draft)=>Promise<import("@/lib/narrative/story-store").StoryItem|null>;
   threads: ThreadRecord[];
   events: StoryBeat[];
   create: (name: string) => Promise<boolean>;
@@ -14,8 +17,8 @@ export type Planning = {
 };
 
 export function ThreadEditor({ planning }: { planning: Planning }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [selected, select] = useState("");
+
+  const [selected, select] = useState(planning.source?.includes("/")?planning.source.split("/")[0]!:"");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -25,14 +28,12 @@ export function ThreadEditor({ planning }: { planning: Planning }) {
     setError("");
     try {
       if (!await action()) setError("This thread changed or contains an invalid entry. Check your edits and reload before retrying.");
-      else { setName(""); dialog.current?.close(); }
+      else { setName("");  }
     } catch { setError("Couldn’t save the thread. Your edits are still here."); }
     finally { setBusy(false); }
   }
   return <>
-    <button className={styles.switcherView} onClick={() => dialog.current?.showModal()}>Threads</button>
-    <dialog className={styles.threadDialog} ref={dialog} aria-label="Story threads">
-      <header><h2>Story threads</h2><Button variant="quiet" onClick={() => dialog.current?.close()}>Close</Button></header>
+    <section className={styles.threadDialog} aria-label="Story threads">
       <label>Thread
         <select value={selected} disabled={busy} onChange={e => { select(e.target.value); setError(""); }}>
           <option value="">New thread</option>
@@ -47,7 +48,7 @@ export function ThreadEditor({ planning }: { planning: Planning }) {
           <Button type="submit" variant="primary" disabled={busy || !name.trim()}>Create thread</Button>
         </form>}
       {error && <p role="alert">{error}</p>}
-    </dialog>
+    </section>
   </>;
 }
 

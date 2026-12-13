@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  clusterCards, overviewFor,
   claimBudget,
   FAR_EDGE,
   HYSTERESIS,
@@ -9,6 +10,20 @@ import {
   tierFor,
   type Tier
 } from "@/lib/desk/zoom";
+
+it("keeps the overview stable across reversals and respects named collections",()=>{
+  expect(overviewFor(.29)).toBe("miniature");
+  expect(overviewFor(.31,"miniature")).toBe("miniature");
+  expect(overviewFor(.14)).toBe("cluster");
+  expect(overviewFor(.16,"cluster")).toBe("cluster");
+  expect(overviewFor(1,"cluster")).toBe("individual");
+  const cards=["a","b","c","d"].map((cardId,i)=>({cardId,layout:{x:i===3?1000:0,y:0,width:200,height:160}}));
+  const snapshot=JSON.stringify(cards);
+  const project=(input:typeof cards)=>clusterCards(input,.08,c=>c.cardId==="c"?"named":"");
+  expect(project(cards)[0]?.members.map(c=>c.cardId)).toEqual(["a","b"]);
+  expect(project([...cards].reverse())).toEqual(project(cards));
+  expect(JSON.stringify(cards)).toBe(snapshot);
+});
 
 describe("semantic zoom tiers", () => {
   it("reads the obvious scales without any history", () => {

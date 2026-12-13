@@ -17,6 +17,8 @@
 
 /* Change set (REV-004) */
 .changeSet { display: flex; min-height: 0; flex-direction: column; gap: 18px; overflow-y: auto; padding-bottom: 24px; scrollbar-width: thin; scrollbar-color: var(--rule-strong) transparent; }
+[data-left-mode="closed"] .layout { padding-top:136px; }
+.changeSet { width:100%; max-width:960px; justify-self:center; }
 .changeSetHeader { display: flex; flex-direction: column; }
 .changeSetHeader h2 { margin: 0; color: var(--ink); font: 600 30px/1.06 var(--font-editorial); letter-spacing: -0.01em; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 0; padding: 0; list-style: none; }
@@ -110,7 +112,7 @@
   .after { max-width: 560px; }
 }
 .changeSet:focus-visible, .after:focus-visible { outline: 2px solid var(--focus-ring, var(--workflow-accent)); outline-offset: 2px; }
-.review { min-width: 0; margin: 0; padding: 14px; border: 1px solid var(--rule); border-radius: var(--radius-inset); background: var(--card); color: var(--ink); font: 500 13px/1.5 var(--font-ui); }
+.review { flex:none; min-width: 0; margin: 0; padding: 14px; border: 1px solid var(--rule); border-radius: var(--radius-inset); background: var(--card); color: var(--ink); font: 500 13px/1.5 var(--font-ui); }
 .recap, .review textarea, .review select, .review input { box-sizing: border-box; border: 1px solid var(--rule-strong); background: var(--card-raised); color: var(--ink); border-radius: 6px; padding: 6px 8px; }
 .recap, .review textarea { resize: vertical; width: 100%; min-height: 72px; font: var(--type-focus-prose); }
 .review input { width: 84px; font: inherit; }

@@ -6,6 +6,41 @@
  * the question is "what is over there" rather than "what does it say".
  */
 
+export type Overview = "individual" | "miniature" | "cluster";
+export function overviewFor(scale:number,previous:Overview="individual"):Overview {
+  if(scale < (previous==="cluster" ? .165 : .15)) return "cluster";
+  if(scale < (previous!=="individual" ? .315 : .30)) return "miniature";
+  return "individual";
+}
+
+// Anchors are chosen in identity order and indexed in world space, independent of pan.
+// Bound the distance from the anchor so a long chain never joins an entire board.
+export function clusterCards<T extends {cardId:string;layout:{x:number;y:number;width:number;height:number}}>(
+  cards:readonly T[],scale:number,groupOf:(card:T)=>string=()=>""
+){
+  type Group={x:number;y:number;members:T[]};
+  const groups:Group[]=[], bins=new Map<string,Group[]>();
+  const radius=56/scale;
+  for(const card of [...cards].sort((a,b)=>a.cardId.localeCompare(b.cardId))){
+    const x=card.layout.x+card.layout.width/2,y=card.layout.y+card.layout.height/2;
+    const col=Math.floor(x/radius),row=Math.floor(y/radius),scope=groupOf(card);
+    const key=(a:number,b:number)=>scope+"/"+a+"/"+b;
+    let closest:Group|undefined, distance=radius;
+    for(let a=col-1;a<=col+1;a++) for(let b=row-1;b<=row+1;b++){
+      for(const group of bins.get(key(a,b))??[]){
+        const d=Math.hypot(group.x-x,group.y-y);
+        if(d<distance){closest=group;distance=d;}
+      }
+    }
+    if(closest){closest.members.push(card);continue;}
+    const group={x,y,members:[card]};
+    groups.push(group);
+    const bin=key(col,row);
+    bins.set(bin,[...bins.get(bin)??[],group]);
+  }
+  return groups.filter(g=>g.members.length>1);
+}
+
 export type Tier = "far" | "mid" | "near";
 
 /** Below this, a card is a mark in a cluster. */

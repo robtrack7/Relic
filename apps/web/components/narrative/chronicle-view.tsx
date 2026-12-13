@@ -15,7 +15,7 @@ const CLOCKS = [{ id: "story", label: "Story order" }, { id: "played", label: "A
  * "when did it happen, and what was true then?" on two clocks, and lets the
  * GM stand at any past position. Threads and Beats are made in the Weave.
  */
-export function ChronicleView({ saga, onOpenInWeave }: { saga: Saga; onOpenInWeave?: (beatId: string) => void }) {
+export function ChronicleView({ saga, onOpenInWeave,onPick }: { saga: Saga; onPick?:(id:string)=>void; onOpenInWeave?: (beatId: string) => void }) {
   const [stage, size] = useStageSize();
   const [clock, setClock] = useState<ChronicleClock>("story");
   const [asOf, setAsOf] = useState<number | null>(null);
@@ -98,8 +98,8 @@ export function ChronicleView({ saga, onOpenInWeave }: { saga: Saga; onOpenInWea
         const isSelected = selected === beatId;
         return <g key={beatId} className={`${styles.mark} ${beat && !isSelected ? styles.receded : ""}`} data-tone={marks[0]!.tone} data-told-late={marks[0]!.toldLate || undefined} data-selected={isSelected || undefined}
           role="button" tabIndex={0} aria-pressed={isSelected} aria-label={beatAccessibleName(story, saga)}
-          onClick={() => setSelected(isSelected ? null : beatId)}
-          onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelected(isSelected ? null : beatId); } }}>
+          onClick={() => {setSelected(isSelected ? null : beatId);onPick?.(beatId);}}
+          onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onPick?.(beatId); setSelected(isSelected ? null : beatId); } }}>
           {tie ? <line className={styles.tie} data-tone={tie.tone} data-selected={isSelected || undefined} x1={tie.x + 0.5} x2={tie.x + 0.5} y1={tie.y1} y2={tie.y2} /> : null}
           {marks.map(mark => <g key={mark.rowId}>
             <circle className={styles.hitArea} cx={mark.x} cy={mark.y} r={12} />
@@ -129,10 +129,10 @@ export function ChronicleView({ saga, onOpenInWeave }: { saga: Saga; onOpenInWea
     <ReadingKey items={CHRONICLE_KEY} top={Math.min(size.height - 144, layout.bottom + 74)} />
     {saga.source === "world" && size.height - layout.bottom > 275 && <section className={styles.eventIndex}
       aria-label="Story events" style={{top: layout.bottom + 145}}>
-      {saga.beats.filter(item => item.state === "established" && (asOf === null || item.order <= asOf))
+      {saga.beats.filter(item => item.state !== "set-aside" && (asOf === null || item.order <= asOf))
         .sort((a,b) => (clock === "played" ? (b.session ?? 0) - (a.session ?? 0) : 0) || b.order - a.order)
-        .map(item => <button type="button" key={item.id} onClick={() => setSelected(item.id)}>
-          <small>{item.session ? "Session " + item.session + " · " : ""}Position {item.order}</small>
+        .map(item => <button type="button" key={item.id} onClick={() => {setSelected(item.id);onPick?.(item.id);}}>
+          <small>{item.state} · {item.session ? "Session " + item.session + " · " : ""}Position {item.order}</small>
           <span>{item.title}</span>
         </button>)}
     </section>}

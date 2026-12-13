@@ -8,6 +8,14 @@ import { db } from "@/lib/world/db";
 import { asWorldObjectId } from "@/lib/world/model";
 import { currentWorld, deskRepository } from "@/lib/world/store";
 
+import {authorStory,type Draft} from "@/lib/narrative/author";
+
+export async function saveStory(draft:Draft){
+  const result=await authorStory(db(),await currentWorld(),draft);
+  if(result)revalidatePath("/narrative");
+  return result;
+}
+
 export async function newThread(name: string) {
   if (typeof name !== "string" || !name.trim() || name.length > 120) return false;
   const result = await deskRepository().createEntity({

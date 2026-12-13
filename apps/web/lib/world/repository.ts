@@ -575,6 +575,9 @@ export type EditSessionInput = Readonly<{
 }>;
 
 export type SetBeatInput = Readonly<{
+  storySource?:string;
+  storyRevision?:number;
+  observedVersion?:number;
   sessionId: SessionId;
   beatId: BeatId;
   /**

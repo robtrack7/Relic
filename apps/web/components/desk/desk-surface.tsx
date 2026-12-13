@@ -313,6 +313,7 @@ export function DeskSurface({
     }
     // The running order is the session's, not the composition's, so it goes to
     // the rail rather than to the store that holds cards.
+    if(effect.kind==="session")return;
     if (effect.kind === "beats") {
       prepControls.current?.absorb(effect.beats);
       return;

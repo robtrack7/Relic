@@ -7,6 +7,7 @@ import { ObjectPicker } from "@/components/world-objects/object-picker";
 import type { DeskStore } from "@/components/desk/use-desk";
 import type { ObjectRef, WorldObjectId } from "@/lib/world/model";
 import { RichContent, RichContentEditor } from "./rich-content";
+import {calculateMechanicsProfile,setMechanicsField,sheetCalculations} from "@/lib/mechanics/calculations";
 import { adaptMechanicsProfile, searchMechanicsTemplates, templateMapping, type MechanicsTemplate } from "@/lib/mechanics/templates";
 import { insertMechanicsCompendiumEntry, searchMechanicsCompendium, type MechanicsCompendiumKind } from "@/lib/mechanics/compendium";
 import styles from "./mechanics.module.css";
@@ -122,13 +123,15 @@ export function MechanicsVitals({ profile, limit = CARD_VITALS }: { profile: Mec
 
 export function MechanicsStatBlock({ profile, depth, editable = depth === "builder", onChange, onReference, objectPicker, worldTemplates, onSearchWorldTemplates }: MechanicsStatBlockProps) {
   const canEdit = editable && !!onChange && depth === "builder";
-  const update = (next: MechanicsProfile) => onChange?.(next);
+  const update = (next: MechanicsProfile) => onChange?.(next.edition?calculateMechanicsProfile(next):next);
   const layout = statBlockLayout(profile, { includeEmpty: canEdit });
   const { attributes, groups } = layout;
   const vitals = depth === "card" ? layout.vitals.slice(0, CARD_VITALS) : layout.vitals;
   const [templateOpen, setTemplateOpen] = useState(false);
   const [addRequest, setAddRequest] = useState(0);
-  const setField = (field: Field, raw: string) => update({ ...profile, fields: profile.fields.map(current => current.id === field.id ? { ...current, value: coerceField(current.value, raw) } : current) });
+  const setField = (field: Field, raw: string) => profile.edition
+    ? update(setMechanicsField(profile,field.id,raw.trim()!==""&&Number.isFinite(Number(raw))?Number(raw):raw))
+    : update({ ...profile, fields: profile.fields.map(current => current.id === field.id ? { ...current, value: coerceField(current.value, raw) } : current) });
   const setResource = (resource: Resource, patch: Partial<Resource>) => update({ ...profile, resources: profile.resources.map(current => current.id === resource.id ? { ...current, ...patch } : current) });
   const setFeature = (feature: Feature, patch: Partial<Feature>) => update({ ...profile, features: profile.features.map(current => current.id === feature.id ? { ...current, ...patch } : current) });
   const features = depth === "card" ? profile.features.slice(0, CARD_FEATURES) : profile.features;
@@ -170,6 +173,13 @@ export function MechanicsStatBlock({ profile, depth, editable = depth === "build
   return <div className={styles.statBlock} data-depth={depth} data-editable={canEdit || undefined}>
     {depth !== "card" ? <p className={styles.system}><span>{profile.system || "Mechanics"}</span>{profile.variant !== "general" ? <span>{ROLES.find(([value]) => value === profile.variant)?.[1]}</span> : null}</p> : null}
     {sections}
+    {canEdit&&profile.edition?<details><summary>Calculations &amp; overrides</summary>
+      {profile.fields.map(field=>{
+        const calculation=sheetCalculations(profile).get(field.id);
+        return calculation?<p key={field.id}><strong>{field.label}</strong> · {calculation.formula} = {calculation.value===""?"Needs inputs":calculation.value}
+          {profile.overrides?.some(o=>o.fieldId===field.id)?<button type="button" onClick={()=>setField(field,"")}>Reset {field.label}</button>:null}</p>:null;
+      })}
+    </details>:null}
     {canEdit && populated < 6 ? <button type="button" className={styles.addStatistics} onClick={() => { setTemplateOpen(true); setAddRequest(count => count + 1); }}>Add statistics</button>
       : empty && !canEdit ? <p className={styles.quiet}>No statistics recorded yet.</p> : null}
     {canEdit ? <TemplatePanel profile={profile} update={update} open={templateOpen} onOpenChange={setTemplateOpen} objectPicker={objectPicker} addRequest={addRequest} worldTemplates={worldTemplates} onSearchWorldTemplates={onSearchWorldTemplates}/> : null}
@@ -242,7 +252,7 @@ function TemplatePanel({ profile, update, open, onOpenChange, objectPicker, addR
     <div className={styles.templateBody}>
       <fieldset className={styles.templatePicker}><legend>Start from a reusable template</legend>
         <input aria-label="Search mechanics templates" value={templateQuery} onChange={event => setTemplateQuery(event.target.value)} placeholder="Search character, adversary, or threat" />
-        {matches.length ? <ul className={styles.templateMatches}>{matches.map(candidate => <li key={candidate.id}><span><strong>{candidate.name}</strong><small>{candidate.description}</small></span><button type="button" onClick={() => chooseTemplate(candidate)}>Use template</button></li>)}</ul> : <p className={styles.quiet}>No templates match that search.</p>}
+        {matches.length ? <ul className={styles.templateMatches}>{matches.map(candidate => <li key={candidate.id}><span><strong>{candidate.name}</strong><small>{candidate.description}</small></span><button type="button" aria-label={"Use template " + candidate.name} onClick={() => chooseTemplate(candidate)}>Use template</button></li>)}</ul> : <p className={styles.quiet}>No templates match that search.</p>}
         {pendingTemplate ? <div className={styles.templateWarning} role="alert"><p><strong>{pendingTemplate.name}</strong> will add a new structure. Existing unmatched mechanics stay on the sheet under “Previous”.</p><div className={styles.templateActions}><button type="button" onClick={applyPendingTemplate}>Apply and keep existing data</button><button type="button" onClick={() => setPendingTemplate(null)}>Cancel</button></div></div> : null}
       </fieldset>
       <fieldset className={styles.templatePicker}><legend>Reuse a GM-authored entity</legend>

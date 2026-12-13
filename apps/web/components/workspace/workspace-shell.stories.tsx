@@ -60,6 +60,7 @@ export const StableDesktop: Story = {
     const workspace = scene.getByLabelText("Relic workspace");
     // Measured within the workspace: a 1440 desk in a narrower frame may scroll the page itself.
     const place = () => { const c = card.getBoundingClientRect(), w = workspace.getBoundingClientRect(); return { x: c.x - w.x, y: c.y - w.y }; };
+    await waitFor(()=>expect(camera(scene)).not.toBe("translate(0px, 0px) scale(1)"));
     const before = { camera: camera(scene), card: place() };
     // Carriages overlay a stable Canvas: opening and closing them never moves the world.
     for (const name of ["Open Stage carriage", "Open Librarian carriage", "Collapse Stage carriage", "Collapse Librarian carriage"]) {

@@ -5,7 +5,10 @@ import { runTurn } from "@/lib/librarian/turn";
 import { asCompositionId, asSessionId } from "@/lib/world/model";
 import { db } from "@/lib/world/db";
 import { readReviews } from "@/lib/narrative/review-store";
-import { currentWorld, deskRepository } from "@/lib/world/store";
+import {cookies} from "next/headers";
+import {ownerDigest} from "@/lib/world/world-access";
+import {applyStep,beginTask,recentSteps,undoTask} from "@/lib/librarian/tasks";
+import { currentWorld, deskRepository, OWNER_COOKIE } from "@/lib/world/store";
 
 /**
  * The Librarian's boundary.
@@ -73,11 +76,34 @@ export async function GET(request: Request) {
   return Response.json({
     ready: librarian().ready,
     messages,
+    steps:await recentSteps(view.worldId),
     spent: reckon(tally)
   });
 }
 
+function sameOrigin(request:Request){
+  const origin=request.headers.get("origin");
+  return origin!==null && new URL(origin).host===request.headers.get("host");
+}
+
+export async function PATCH(request:Request){
+  if(!sameOrigin(request)) return bad("Invalid origin.",403);
+  const world=await currentWorld();
+  const owner=ownerDigest((await cookies()).get(OWNER_COOKIE)?.value);
+  const payload=await request.json().catch(()=>null);
+  if(!owner||!identifier(payload?.id))return bad("Invalid operation.");
+  if(payload.action==="undo")return Response.json(await undoTask(world,owner,payload.id));
+  if(payload.action==="apply")return Response.json(await applyStep(world,owner,payload.id));
+  if(payload.action==="skip"){
+    await db()`update librarian_steps s set status='skipped' from librarian_tasks t
+      where s.id=${payload.id} and t.id=s.task_id and t.world_id=${world} and s.status='pending'`;
+    return Response.json({});
+  }
+  return bad("Unknown operation.");
+}
+
 export async function POST(request: Request) {
+  if(!sameOrigin(request)) return bad("Invalid origin.",403);
   let payload: unknown;
   try {
     payload = await request.json();
@@ -92,7 +118,8 @@ export async function POST(request: Request) {
     selectedCardIds: string[];
     here: { x: number; y: number } | null;
     ask: string;
-    allowEdits: boolean;
+    mode:"auto"|"autonomous"|"collaborative";
+    taskId:string;
   }>;
 
   const ask = typeof input.ask === "string" ? input.ask.trim() : "";
@@ -114,12 +141,19 @@ export async function POST(request: Request) {
     sessionId: sessionId === null ? null : asSessionId(sessionId)
   };
 
-  const reviews = await readReviews(db(), await currentWorld());
+  const world=await currentWorld();
+  const owner=ownerDigest((await cookies()).get(OWNER_COOKIE)?.value);
+  if(!owner) return bad("Use a private workspace to run the Librarian.",403);
+  const mode=input.mode??"auto";
+  if(!["auto","autonomous","collaborative"].includes(mode)||!identifier(input.taskId)) return bad("Invalid request mode or ID.");
+  const task={world,owner,id:input.taskId,mode,signal:request.signal};
+  if(!await beginTask(task,vantage.compositionId,ask))return bad("Request already received or workspace unavailable. Check recent work.",409);
+  const reviews = await readReviews(db(), world);
   const settledEvents = reviews.flatMap(r => r.entries.filter(e => e.decision === "accepted")
     .map(e => ({ session: r.number, order: e.order, title: e.title }))).sort((a,b) => a.order - b.order);
   const conversation = await runTurn({
     settledEvents,
-    allowEdits: input.allowEdits === true,
+    task,
     repository: deskRepository(),
     provider: librarian(),
     vantage,
@@ -138,6 +172,7 @@ export async function POST(request: Request) {
       } catch {
         send({ type: "failed", message: "The conversation was interrupted." });
       } finally {
+        await db()`update librarian_tasks set status=${request.signal.aborted?"cancelled":"finished"} where id=${task.id} and status='running'`;
         controller.close();
       }
     }

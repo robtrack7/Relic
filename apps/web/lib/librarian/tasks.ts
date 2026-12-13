@@ -1,0 +1,172 @@
+import {isDeepStrictEqual} from "node:util";
+import type {Sql} from "postgres";
+import {db} from "@/lib/world/db";
+import {PostgresDeskRepository} from "@/lib/world/postgres-store";
+import {scopedRepository} from "@/lib/world/scoped-repository";
+import type {CompositionId,DeskCard,ObjectRef,WorldId} from "@/lib/world/model";
+import type {EntitySnapshot} from "@/lib/world/entity-document";
+import {catalogue} from "./context";
+import {handTools,type Hands} from "./hands";
+import {preparationTool} from "./prepare";
+import {builderTool} from "./builder";
+import type {LibrarianTool,ToolOutcome} from "./model";
+
+export type Task={id:string; world:WorldId; owner:string; mode:"auto"|"autonomous"|"collaborative"; signal?:AbortSignal};
+type Proposal={input:Record<string,unknown>;refs:readonly ObjectRef[];here:Hands["here"];prepId:CompositionId|null;before:EntitySnapshot[]};
+export async function beginTask(task:Task,composition:CompositionId,goal:string){
+  const result=await db()`insert into librarian_tasks(id,world_id,composition_id,mode,goal)
+    select ${task.id},c.world_id,c.id,${task.mode},${goal} from compositions c join world_access a using(world_id)
+    where c.id=${composition} and c.world_id=${task.world} and a.owner_digest=${task.owner}
+    on conflict do nothing returning id`;
+  return result.length===1;
+}
+
+function needsReview(mode:Task["mode"],name:string,{input,before}:Proposal){
+  if(mode==="collaborative"||name==="clear") return true;
+  if(mode==="autonomous") return false;
+  if(["rewrite","assert","deepen"].includes(name)) return true;
+  if(name!=="build_character"||!before.length) return false;
+  const entity=before[0]!;
+  if(entity.maturity==="ink" || input.template && entity.representation?.mechanics) return true;
+  if(entity.document.blocks.some(b=>b.kind==="text"&&input[b.role]!==undefined&&b.content.content?.some(n=>n.content?.length))) return true;
+  const profile=entity.representation?.mechanics;
+  if(!profile) return false;
+  return ["fields","features","resources"].some(k=>Array.isArray(input[k])&&input[k].some(row=>{
+    const label=String(row?.label??row?.name).toLowerCase();
+    return [...profile.fields,...profile.resources,...profile.features].some(f=>
+      f.id.toLowerCase()===label||("name" in f?f.name:f.label).toLowerCase()===label);
+  }));
+}
+
+export function taskTools(hands:Hands,task:Task){
+  return [...handTools(hands),builderTool(hands,task.world),preparationTool(hands,task.world)].map((tool):LibrarianTool=>({
+    ...tool, async run(input){
+      task.signal?.throwIfAborted();
+      const [active]=await db()`select 1 from librarian_tasks t join world_access a using(world_id)
+        where t.id=${task.id} and t.status='running' and t.world_id=${task.world} and a.owner_digest=${task.owner}
+        and t.composition_id=${hands.compositionId} and t.mode=${task.mode}`;
+      if(!active) throw Error("Inactive request");
+      if(!tool.writes)return tool.run(input);
+      const before:EntitySnapshot[]=[];
+      const targets=[input.subject,...[input.subjects,input.about].flat()];
+      for(const n of new Set(targets)){
+        if(n===undefined)continue;
+        const ref=hands.catalogue.resolve(n);
+        if(!ref) return {told:"Unknown citation. Search before making changes."};
+        const entity=await hands.repository.loadEntity(task.world,ref.objectId);
+        if(!entity) return {told:"That record is unavailable."};
+        before.push(entity);
+      }
+      const payload:Proposal={input,refs:hands.catalogue.sources(),here:hands.here,prepId:hands.prep?.session.compositionId??null,before};
+      const [step]=await db()`insert into librarian_steps(task_id,operation,payload)
+        values(${task.id},${tool.name},${db().json(payload as never)}) returning id`;
+      if(needsReview(task.mode,tool.name,payload)) return {told:"Proposed for GM review. No change has been saved. Do not retry."};
+      return applyStep(task.world,task.owner,step!.id,hands.catalogue,task.signal);
+    }
+  }));
+}
+
+export async function applyStep(world:WorldId,owner:string,id:string,sources?:Hands["catalogue"],signal?:AbortSignal):Promise<ToolOutcome>{
+  try{
+    return await db().begin("isolation level serializable",async tx=>{
+      await tx`set local lock_timeout='5s'`;
+      const [step]=await tx<{operation:string;payload:Proposal;composition_id:CompositionId}[]>`
+        select s.operation,s.payload,t.composition_id from librarian_steps s join librarian_tasks t on t.id=s.task_id
+        join world_access a using(world_id) where s.id=${id} and t.world_id=${world} and a.owner_digest=${owner}
+        and s.status='pending' and t.status not in ('cancelled','undone') for update of s,t`;
+      if(!step)return {told:"This change is no longer pending."};
+      const repository=scopedRepository(PostgresDeskRepository.within(tx),tx as unknown as Sql,async()=>world);
+      const {input,refs,here,prepId,before}=step.payload;
+      for(const previous of before){
+        const now=await repository.loadEntity(world,previous.objectId);
+        if(!isDeepStrictEqual(JSON.parse(JSON.stringify(now)),previous))throw Error("Source changed");
+      }
+      const local=catalogue();
+      refs.forEach(ref=>local.cite(ref));
+      const hands={repository,compositionId:step.composition_id,catalogue:local,here,prep:prepId?await repository.openPrep(prepId):null};
+      const tool=[...handTools(hands),builderTool(hands,world),preparationTool(hands,world)].find(t=>t.name===step.operation&&t.writes);
+      if(!tool)throw Error("Tool unavailable");
+      signal?.throwIfAborted();
+      const result=await tool.run(input);
+      const cards=result.effect?.kind==="cards"?result.effect.cards:[];
+      const ids=new Set([...before.map(e=>e.objectId),...cards.map(c=>c.objectId)]);
+      const after=await Promise.all([...ids].map(objectId=>repository.loadEntity(world,objectId)));
+      const changes={after,effect:result.effect};
+      signal?.throwIfAborted();
+      await tx`update librarian_steps set status=${result.effect?"saved":"skipped"},receipt=${result.told},
+        changes=${tx.json(changes as never)} where id=${id}`;
+      return {...result,refs:local.sources()};
+    }).then(result=>{
+      if("refs" in result) result.refs.forEach(ref=>sources?.cite(ref));
+      return result;
+    });
+  }catch{
+    const told="Could not save this change. Review the latest record before retrying.";
+    await db()`update librarian_steps s set status='failed',receipt=${told} from librarian_tasks t join world_access a using(world_id)
+      where t.id=s.task_id and t.world_id=${world} and a.owner_digest=${owner} and s.id=${id} and s.status='pending'`;
+    return {told};
+  }
+}
+
+type SavedStep={payload:Proposal;operation:string;changes:{after:EntitySnapshot[];effect:{cards:DeskCard[]}}};
+export async function undoTask(world:WorldId,owner:string,id:string){
+  return db().begin("isolation level serializable",async tx=>{
+    const [task]=await tx<{composition_id:CompositionId}[]>`select composition_id from librarian_tasks t join world_access a using(world_id)
+      where t.id=${id} and t.world_id=${world} and a.owner_digest=${owner} and t.status in ('finished','cancelled') for update of t`;
+    if(!task)return {told:"Task unavailable or still running."};
+    const steps=await tx<SavedStep[]>`select payload,operation,changes from librarian_steps where task_id=${id} and status='saved' order by seq for update`;
+    if(!steps.length||steps.some(s=>!["build_character","capture"].includes(s.operation))) return {told:"This task includes work that cannot yet be undone together."};
+    const repo=PostgresDeskRepository.within(tx);
+    const view=await repo.openComposition(task.composition_id);
+    if(view?.worldId!==world)throw Error("Missing board");
+    const edits=new Map<string,{first?:EntitySnapshot;last:EntitySnapshot;created?:DeskCard}>();
+    for(const {payload,changes} of steps){
+      for(const last of changes.after){
+        const previous=edits.get(last.objectId);
+        const before=payload.before.find(e=>e.objectId===last.objectId);
+        if(previous&&!isDeepStrictEqual(previous.last,before))throw Error("Interleaved edits");
+        edits.set(last.objectId,{first:previous?previous.first:before,last,created:previous?.created??(!before?changes.effect.cards.find(c=>c.objectId===last.objectId):undefined)});
+      }
+    }
+    for(const {first,last,created} of edits.values()){
+      const current=await repo.loadEntity(world,last.objectId);
+      if(!isDeepStrictEqual(JSON.parse(JSON.stringify(current)),last)){
+        return {told:"Later edits preserved. Saved document revision "+last.document.version+", current revision "+(current?.document.version??"unavailable")+". Saved sheet revision "+last.representation?.version+", current revision "+current?.representation?.version+"."};
+      }
+      if(!first){
+        const [placements]=await tx`select count(*)::int as n from composition_items where object_id=${last.objectId} and lifecycle='active'`;
+        if(!created||placements?.n!==1||!view.cards.some(c=>c.cardId===created.cardId&&c.cardVersion===created.cardVersion))
+          return {told:"This card was moved or placed elsewhere. Your changes were preserved."};
+      }
+    }
+    for(const {first,last,created} of edits.values()){
+      if(created){
+        const result=await repo.removeCards({compositionId:view.compositionId,cardIds:[created.cardId]});
+        if(result.state!=="ok"||result.data.length!==1)throw Error("Card changed");
+      }else if(first){
+        if(first.document.version!==last.document.version){
+          const result=await repo.saveEntityDocument({worldId:world,objectId:last.objectId,observedVersion:last.document.version,document:first.document});
+          if(result.state!=="ok")throw Error("Document changed");
+        }
+        const rep=first.representation;
+        if(rep&&rep.version!==last.representation?.version){
+          // Restore both projections. Profile merging would retain newly introduced field keys.
+          const restored=await tx`update representations set fields=${tx.json(rep.fields as never)},
+            mechanics=${rep.mechanics?tx.json(rep.mechanics as never):null},version=version+1
+            where id=${rep.id} and object_id=${last.objectId} and version=${last.representation!.version} returning id`;
+          if(!restored.length)throw Error("Sheet changed");
+        }
+      }else throw Error("Unknown change");
+    }
+    await tx`update librarian_steps set status=case when status='saved' then 'undone' else 'skipped' end where task_id=${id} and status in ('pending','saved')`;
+    await tx`update librarian_tasks set status='undone' where id=${id}`;
+    return {told:"Task undone. Provider charges are unchanged.",reload:true};
+  });
+}
+
+export async function recentSteps(world:WorldId){
+  return db()`select s.id,t.id as task,t.goal,s.operation,s.status,s.receipt, (s.status='saved' and t.status in ('finished','cancelled') and not exists (select 1 from librarian_steps other where other.task_id=t.id and other.status='saved' and other.operation not in ('capture','build_character'))) as reversible,s.payload->'input' as proposal,
+      s.changes->'effect'->'cards'->0->>'objectId' as object_id,s.changes->'effect'->>'sessionId' as session_id
+    from librarian_steps s join librarian_tasks t on t.id=s.task_id where t.world_id=${world}
+    order by s.seq desc limit 30`;
+}

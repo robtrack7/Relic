@@ -555,6 +555,7 @@ function beatRefs(value: unknown): readonly WorldObjectId[] {
 }
 
 export async function setBeatAction(raw: {
+  storySource?:string;storyRevision?:number;observedVersion?:number;
   sessionId: string;
   beatId: string;
   /** Omitted keeps the beat where it is; null takes it out of any scene. */
@@ -564,6 +565,7 @@ export async function setBeatAction(raw: {
 }): Promise<ActionResult<Beat>> {
   return run(() =>
     deskRepository().setBeat({
+      storySource:raw.storySource,storyRevision:raw.storyRevision,observedVersion:raw.observedVersion,
       sessionId: asSessionId(id(raw.sessionId, "sessionId")),
       beatId: asBeatId(id(raw.beatId, "beatId")),
       ...(raw.sceneId === undefined ? {} : { sceneId: raw.sceneId === null ? null : asSceneId(id(raw.sceneId, "sceneId")) }),

@@ -593,6 +593,9 @@ export type Scene = Readonly<{
  * Harbour Guild reads correctly after the Guild is renamed.
  */
 export type Beat = Readonly<{
+  storySource?:string;
+  storyRevision?:number;
+  sourceTitle?:string;
   id: BeatId;
   sessionId: SessionId;
   /** The scene it belongs to; null for a beat not yet placed in one. */
@@ -642,7 +645,7 @@ export type ChecklistItem = Readonly<{
  * `beats` is the whole running order — scene by scene, then the unplaced.
  */
 export type Prep = Readonly<{
-  plans?: { id: string; title: string; thread: ObjectRef }[];
+  plans?: { id: string; title: string; revision:number; refs: ObjectRef[] }[];
   previous?: { sessionId: string; number: number; recap: string; events: string[] };
   session: Session;
   scenes: readonly Scene[];

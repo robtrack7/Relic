@@ -72,6 +72,7 @@ export function StageCarriage({
 
   // Focus, centred in Stage (STG-013): one participant's Encounter Reference.
   const [focusId, setFocusId] = useState<ParticipantId | null>(null);
+  const [stageLayout, setStageLayout] = useState<StageLayout>("focused");
   const focused = stage.encounter?.participants.find(item => item.id === focusId) ?? null;
   const slot = useSlot("stage-focus-slot");
 
@@ -88,7 +89,7 @@ export function StageCarriage({
     >
       <div className={styles.body}>
         {prep.problem ? <p className={styles.problem} role="alert">{prep.problem} <button type="button" onClick={prep.dismissProblem}>Dismiss</button></p> : null}
-        <Now prep={prep} scene={scene} />
+        <Now prep={prep} scene={scene} layout={stageLayout} onLayout={setStageLayout} />
         <EncounterSection prep={prep} sceneRefs={sceneRefs} onReveal={onReveal} onFocus={setFocusId} />
         {sceneRefs.length ? <section className={styles.section} aria-label="In this scene">
           <Head title="In this scene" meta="rail" />
@@ -131,9 +132,11 @@ function refsOf(scene: Scene | null, beats: readonly Beat[]): ObjectRef[] {
 
 // Now (STG-004) --------------------------------------------------------------
 
-function Now({ prep, scene }: { prep: PrepStore; scene: Scene | null }) {
+type StageLayout = "focused" | "current-next" | "running-order";
+
+function Now({ prep, scene, layout, onLayout }: { prep: PrepStore; scene: Scene | null; layout: StageLayout; onLayout: (layout: StageLayout) => void }) {
   const [choosing, setChoosing] = useState(false);
-  const beats = scene ? prep.beats.filter(beat => beat.sceneId === scene.id) : [];
+  const beats = prep.beats.filter(beat => beat.sceneId === (scene?.id??null));
   const at = beats.findIndex(beat => beat.id === prep.stage.beatId);
   const index = scene ? prep.scenes.indexOf(scene) : -1;
   const choose = (next: Scene) => {
@@ -141,21 +144,40 @@ function Now({ prep, scene }: { prep: PrepStore; scene: Scene | null }) {
     prep.setPosition(next.id, prep.beats.find(beat => beat.sceneId === next.id)?.id ?? null);
   };
   return <section className={styles.section} aria-label="Now">
-    <Head title="Now" meta={scene ? `scene ${index + 1} of ${prep.scenes.length}` : prep.scenes.length ? `${prep.scenes.length} ${prep.scenes.length === 1 ? "scene" : "scenes"}` : undefined} />
-    {prep.scenes.length === 0 ? <p className={styles.empty}>No scenes prepared. Play on; capture what happens.</p> : <>
+    <Head title="Now" meta={scene ? `scene ${index + 1} of ${prep.scenes.length}` : prep.scenes.length ? `${prep.scenes.length} ${prep.scenes.length === 1 ? "scene" : "scenes"}` : undefined}>
+      <label className={styles.layoutPicker}><span className={styles.srOnly}>Stage layout</span><select aria-label="Stage layout" value={layout} onChange={event => onLayout(event.target.value as StageLayout)}>
+        <option value="focused">Focused</option><option value="current-next">Current &amp; next</option><option value="running-order">Running order</option>
+      </select></label>
+    </Head>
+    {prep.scenes.length === 0 && !beats.length ? <p className={styles.empty}>No scenes prepared. Play on; capture what happens.</p> : <>
       <button type="button" className={styles.sceneTitle} aria-expanded={choosing} aria-label={scene ? `${scene.title}: change scene` : "Choose the current scene"} onClick={() => setChoosing(was => !was)}>
-        {scene ? scene.title : "Choose a scene"}
+        {scene ? scene.title : beats.length ? "Loose beats" : "Choose a scene"}
       </button>
+      {scene ? <div className={styles.sceneNav} aria-label="Scene navigation">
+        <Button density="compact" variant="quiet" aria-label="Previous scene" disabled={index <= 0}
+          onClick={() => choose(prep.scenes[index - 1]!)}><span aria-hidden="true">‹</span></Button>
+        <span className={styles.sceneNavLabel}>Scene {index + 1} of {prep.scenes.length}</span>
+        <Button density="compact" variant="quiet" aria-label="Next scene" disabled={index === prep.scenes.length - 1}
+          onClick={() => choose(prep.scenes[index + 1]!)}><Glyph name="chevron-right" size={14} /></Button>
+      </div> : null}
       {choosing ? <ul className={styles.sceneChoices} aria-label="Scenes">
+        <li><button type="button" onClick={()=>{setChoosing(false);prep.setPosition(null,null);}}>Unscripted play</button></li>
+        {prep.beats.filter(beat=>!beat.sceneId).map(beat=><li key={beat.id}><button type="button" onClick={()=>{setChoosing(false);prep.setPosition(null,beat.id);}}>Loose beat · {beat.body}</button></li>)}
         {prep.scenes.map(item => <li key={item.id}><button type="button" aria-current={item.id === scene?.id || undefined} onClick={() => choose(item)}>{item.title}</button></li>)}
       </ul> : null}
       {beats.length ? <div className={styles.progress}>
         <span className={styles.segments}>
           {beats.map((beat, position) => <button key={beat.id} type="button" className={styles.segment} data-on={position <= at || undefined}
-            aria-label={`Beat ${position + 1}: ${beat.body}`} aria-current={position === at ? "step" : undefined} onClick={() => prep.setPosition(scene!.id, beat.id)} />)}
+            aria-label={`Beat ${position + 1}: ${beat.body}`} aria-current={position === at ? "step" : undefined} onClick={() => prep.setPosition(scene?.id??null, beat.id)} />)}
         </span>
-        <span className={styles.beatLine}>{at >= 0 ? `Beat ${at + 1} · ${beats[at]!.body}` : `${beats.length} ${beats.length === 1 ? "beat" : "beats"} prepared`}</span>
+        <span className={styles.beatLine}>{at >= 0 ? `Beat ${at + 1} of ${beats.length}` : `${beats.length} ${beats.length === 1 ? "beat" : "beats"} prepared`}</span>
       </div> : null}
+      {at >= 0 ? <div className={styles.beatDetail}>
+        <p>{beats[at]!.body}</p>
+        <div className={styles.beatNav}><Button density="compact" variant="secondary" disabled={at === 0} onClick={() => prep.setPosition(scene?.id??null, beats[at - 1]!.id)}>Previous beat</Button><Button density="compact" variant="secondary" disabled={at === beats.length - 1} onClick={() => prep.setPosition(scene?.id??null, beats[at + 1]!.id)}>Next beat</Button></div>
+      </div> : null}
+      {layout === "current-next" && at >= 0 && beats[at + 1] ? <div className={styles.nextBeat}><span className={styles.meta}>Up next</span><p>{beats[at + 1]!.body}</p></div> : null}
+      {layout === "running-order" ? <ol className={styles.runningOrder} aria-label="Running order">{prep.scenes.flatMap(current => prep.beats.filter(beat => beat.sceneId === current.id).map(beat => ({ scene: current, beat }))).map(item => <li key={item.beat.id}><button type="button" aria-current={item.beat.id === prep.stage.beatId || undefined} onClick={() => prep.setPosition(item.scene.id, item.beat.id)}><span>{item.scene.title}</span>{item.beat.body}</button></li>)}</ol> : null}
     </>}
   </section>;
 }
@@ -322,21 +344,7 @@ function LiveActions({ prep, now, onEnded }: { prep: PrepStore; now: number; onE
       if (!value || await prep.capture("fragment", value)) setPanel(null);
     }} /> : null}
     {panel === "mark" ? <LinePanel label="Mark this moment" placeholder="What to remember (optional)" allowEmpty onDone={value => { setPanel(null); if (value !== null) void prep.capture("mark", value || "a moment"); }} /> : null}
-    {panel === "roll" ? <div className={styles.panel}>
-      <LinePanel label="Roll" placeholder="d20 + 7, 4d6kh3, 8d10 >= 7" keepOpen onDone={value => {
-        if (!value) { setPanel(null); return; }
-        try {
-          const result = roll(value);
-          setRolled(result.text);
-          setRollError(null);
-          void prep.capture("roll", result.text);
-        } catch (error) {
-          setRollError(error instanceof DiceError ? error.message : "That is not a roll.");
-        }
-      }} />
-      {rolled ? <p className={styles.rolled} role="status">{rolled}</p> : null}
-      {rollError ? <p className={styles.rollError} role="alert">{rollError}</p> : null}
-    </div> : null}
+    {panel === "roll" ? <DiceTray onRoll={result => { setRolled(result.text); setRollError(null); void prep.capture("roll", result.text); }} onError={message => setRollError(message)} rolled={rolled} error={rollError} /> : null}
     {panel === "consent" ? <div className={styles.panel} role="dialog" aria-label="Recording consent">
       <p>Audio stays in this browser. If available, on-device speech recognition drafts a transcript. Saving a transcript sends its text to your world and deletes the local audio. Does everyone agree?</p>
       <div className={styles.panelActions}>
@@ -364,6 +372,49 @@ function LiveActions({ prep, now, onEnded }: { prep: PrepStore; now: number; onE
       <Action glyph="sessions" label="End" pressed={panel === "end"} disabled={starting || panel === "transcript" || Boolean(recording)} title={recording ? "Stop recording before ending play" : undefined} onClick={() => toggle("end")} />
     </div>
   </footer>;
+}
+
+type DiceTrayProps = { onRoll: (result: ReturnType<typeof roll>) => void; onError: (message: string) => void; rolled: string | null; error: string | null };
+/** Shared graphical 2D tray. It produces one engine result and never mutates mechanics. */
+export function DiceTray({ onRoll, onError, rolled, error }: DiceTrayProps) {
+  const [mode, setMode] = useState<"animated" | "instant">("animated");
+  const [dice, setDice] = useState<Record<number, number>>({ 4: 0, 6: 0, 8: 0, 10: 0, 12: 0, 20: 1, 100: 0 });
+  const [modifier, setModifier] = useState(0);
+  const [rolling, setRolling] = useState(false);
+  const [outcome,setOutcome]=useState<ReturnType<typeof roll>|null>(null);
+  const [sequence,setSequence]=useState(0);
+  useEffect(()=>{
+    const stored=localStorage.getItem("relic.dice.mode");
+    if(stored==="instant")setMode(stored);
+  },[]);
+  useEffect(()=>{
+    if(!rolling)return;
+    const timer=window.setTimeout(()=>setRolling(false),680);
+    return ()=>window.clearTimeout(timer);
+  },[rolling]);
+  const expression = Object.entries(dice).filter(([, count]) => count > 0).map(([sides, count]) => `${count === 1 ? "" : count}d${sides}`).join(" + ") + (modifier ? `${modifier >= 0 ? " + " : " - "}${Math.abs(modifier)}` : "");
+  const rollNow = () => {
+    if (!Object.values(dice).some(Boolean)) return onError("Choose a die first.");
+    try {
+      const result = roll(expression);
+      onError("");
+      setOutcome(result);
+      setSequence(s=>s+1);
+      setRolling(mode==="animated" && !window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+      onRoll(result);
+    } catch (e) { onError(e instanceof DiceError ? e.message : "That is not a roll."); }
+  };
+  return <div className={styles.diceTray} role="group" aria-label="Dice tray">
+    <div className={styles.diceTrayHead}><strong>Roll dice</strong><label><span className={styles.srOnly}>Dice result mode</span><select aria-label="Dice result mode" value={mode} onChange={e => {setMode(e.target.value as typeof mode);localStorage.setItem("relic.dice.mode",e.target.value);}}><option value="animated">Animated</option><option value="instant">Instant</option></select></label></div>
+    <div className={styles.dieButtons}>{[4, 6, 8, 10, 12, 20, 100].map(sides => <button key={sides} type="button" className={styles.dieButton} data-sides={sides} data-active={Boolean(dice[sides])} onClick={() => setDice(current => ({ ...current, [sides]: (current[sides] ?? 0) + 1 }))}><span><b className={styles.srOnly}>Add </b>{`d${sides}`}</span>{dice[sides] ? <small> {dice[sides]}<b className={styles.srOnly}> selected</b></small> : null}</button>)}</div>
+    <div className={styles.diceExpression} aria-live="polite">{expression || "Choose a die"}</div>
+    <div className={styles.modifier}><span>Modifier</span><button type="button" aria-label="Decrease modifier" onClick={() => setModifier(value => value - 1)}>−</button><strong>{modifier >= 0 ? "+" : ""}{modifier}</strong><button type="button" aria-label="Increase modifier" onClick={() => setModifier(value => value + 1)}>+</button></div>
+    <div className={styles.panelActions}><Button variant="secondary" onClick={() => { setDice({}); setModifier(0); }}>Clear</Button>{rolling?<Button variant="quiet" onClick={()=>setRolling(false)}>Skip</Button>:<Button variant="primary" onClick={rollNow}>Roll dice</Button>}</div>
+    {outcome?<div key={sequence} className={styles.faces} data-rolling={rolling||undefined}>
+      {outcome.terms.flatMap(t=>t.kind==="dice"?t.rolls:[]).map((die,i)=><span key={i} data-sides={die.sides} data-kept={die.kept} data-critical={die.kept&&die.sides===20&&die.value===20||undefined} style={{animationDelay:Math.min(i,6)*32+"ms"}} title={"d"+die.sides+(die.kept?"":" · discarded")}>{die.value}</span>)}
+    </div>:null}
+    {rolled && !rolling ? <p className={styles.rolled} role="status">{rolled}</p> : null}{error ? <p className={styles.rollError} role="alert">{error}</p> : null}
+  </div>;
 }
 
 function Action({ glyph, label, pressed, disabled, title, onClick }: { glyph: GlyphName; label: string; pressed: boolean; disabled?: boolean; title?: string; onClick: () => void }) {

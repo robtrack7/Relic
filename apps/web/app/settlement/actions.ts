@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/world/db";
+import { meter } from "@/lib/librarian/budget";
 import { draftSession } from "@/lib/librarian/session-draft";
 import { librarian } from "@/lib/librarian/store";
 import { currentWorld, deskRepository } from "@/lib/world/store";
@@ -32,5 +33,5 @@ export async function suggestRecap(sessionId: string) {
   if (!session) return null;
   const prep = await repo.openPrep(session.compositionId);
   if (!prep || prep.session.id !== sessionId) return null;
-  return draftSession(librarian(), world, prep.stage.captures);
+  return draftSession(librarian(), world, prep.stage.captures, meter(db(),world,"recap"));
 }

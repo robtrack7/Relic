@@ -47,7 +47,7 @@ const MAX_TOKENS = 8000;
  * Identical to the Anthropic adapter's, because it is a product decision about
  * patience rather than a property of either model.
  */
-const MAX_LOOKUPS = 4;
+const MAX_LOOKUPS = 10;
 
 /**
  * The output items a turn configured with function tools alone can produce, and
@@ -63,7 +63,7 @@ export class OpenAILibrarian implements LibrarianProvider {
   readonly #client: OpenAI | null;
 
   constructor(apiKey: string | undefined) {
-    this.#client = apiKey ? new OpenAI({ apiKey }) : null;
+    this.#client = apiKey ? new OpenAI({ apiKey, maxRetries: 0 }) : null;
   }
 
   static open(): OpenAILibrarian {
@@ -130,6 +130,7 @@ export class OpenAILibrarian implements LibrarianProvider {
 
     try {
       for (let lookup = 0; ; lookup += 1) {
+        const settle = await turn.meter?.(MODEL, {instructions,input,definitions}, MAX_TOKENS);
         const stream = await client.responses.create({
           model: MODEL,
           instructions,
@@ -147,7 +148,7 @@ export class OpenAILibrarian implements LibrarianProvider {
           store: false,
           include: ["reasoning.encrypted_content"],
           stream: true
-        });
+        }, {signal:turn.signal});
 
         let reply: OpenAI.Responses.Response | null = null;
 
@@ -173,6 +174,7 @@ export class OpenAILibrarian implements LibrarianProvider {
         // Before anything that can return. A round trip that ends in a refusal
         // or a tool loop still cost what it cost, and a meter that only counts
         // the turns that went well is a meter that under-reports.
+        if (reply.usage) await settle?.(spent(reply.usage));
         if (reply.usage) yield { type: "spent", spend: spent(reply.usage) };
 
         // A refusal is a decision, not a failure, and the Soul's laws are not
@@ -344,6 +346,7 @@ function spent(usage: OpenAI.Responses.ResponseUsage): Spend {
  * carries the key: the SDK's errors report status and body, never credentials.
  */
 function explain(error: unknown): string {
+  if (error instanceof Error && error.name === "BudgetError") return error.message;
   console.error("[librarian] OpenAI request failed", error instanceof OpenAI.APIError ? error.status : "unavailable");
 
   if (error instanceof OpenAI.AuthenticationError) {

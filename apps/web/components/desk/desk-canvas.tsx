@@ -38,7 +38,8 @@ import {
   within,
   type Selection
 } from "@/lib/desk/selection";
-import { tierFor, type Tier } from "@/lib/desk/zoom";
+import {objectMedia} from "@/lib/world/object-presentation";
+import {overviewFor,clusterCards,type Overview, tierFor, type Tier } from "@/lib/desk/zoom";
 import { cardRef, cardTitle, DEFAULT_CARD_WIDTH, DEFAULT_CARD_HEIGHT, type CardId, type RepresentationKind } from "@/lib/world/model";
 
 import { DeskCard } from "./desk-card";
@@ -704,8 +705,15 @@ export function DeskCanvas({
    * because hysteresis needs to know where it came from — that is what stops a
    * card rewriting itself on every frame of a pinch.
    */
+  const [overview,setOverview]=useState<Overview>(()=>overviewFor(viewport.scale));
+  const clusters=useMemo(()=>overview==="cluster"?clusterCards(
+    cards.filter(card=>!selection.has(card.cardId)&&!expandedCards.has(card.cardId)&&editing!==card.cardId&&focusId!==card.cardId),
+    viewport.scale,card=>collectionFor(collections,card.cardId)?.id??"") : [],
+    [cards,overview,viewport.scale,collections,selection,expandedCards,editing,focusId]);
+  const grouped=new Set(clusters.flatMap(g=>g.members.map(c=>c.cardId)));
   const [tier, setTier] = useState<Tier>(() => tierFor(viewport.scale));
   useEffect(() => {
+    setOverview(previous=>overviewFor(viewport.scale,previous));
     setTier((previous) => tierFor(viewport.scale, previous));
   }, [viewport.scale]);
 
@@ -954,7 +962,7 @@ export function DeskCanvas({
           {selectionActions}
         </CanvasSelectionToolbar> : null}
         <div
-          className={styles.world}
+          className={styles.world} data-overview={overview}
           style={{
             transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.scale})`,
             // Lets screen-space affordances (card actions, handles) keep their hit size at any zoom.
@@ -979,7 +987,21 @@ export function DeskCanvas({
                 onActivate={() => onFocusChange((edgeCard?.cardId ?? tie.from) as CardId, "relationships")} />;
             })}</TieLayers>
           </svg> : null}
-          {cards.map((card) => (
+          {clusters.map(({x,y,members})=><div className={styles.overviewGroup} key={members[0]!.cardId}
+            style={{left:x,top:y,zIndex:activePlacementZ+10,transform:"translate(-50%, -50%) scale("+(1/viewport.scale)+")"}}
+            onPointerDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()}>
+            <button type="button" aria-label={"Fit "+members.length+" cards"} onClick={()=>navigate(fitToBounds(boundsOf(members.map(c=>c.layout)),size,48))}>
+              {members.map(objectMedia).filter(Boolean).slice(0,2).map((media,i)=><img key={i} alt="" src={media!.src} style={{objectPosition:media!.position}}/>)}
+              <strong>{members.length}</strong>
+            </button>
+            <div role="group" aria-label="Cluster members">
+              {members.map(c=><button type="button" key={c.cardId} onClick={()=>{
+                onSelectionChange(only(c.cardId));
+                navigate(fitToBounds(c.layout,size));
+              }}>{cardTitle(c)||"Untitled"}</button>)}
+            </div>
+          </div>)}
+          {cards.filter(c=>!grouped.has(c.cardId)).map((card) => (
             <DeskCard
               key={card.cardId}
               card={{ ...card, z: expandedCards.has(card.cardId) || editing === card.cardId || (interacting === "drag" && selection.has(card.cardId)) || pulledLayout.has(card.cardId) ? activePlacementZ : card.z, layout: { ...(pulledLayout.get(card.cardId) ?? card.layout), height: resizePreview?.cardId === card.cardId ? resizePreview.height : store.byId.get(card.cardId)?.layout.height ?? card.layout.height } }}

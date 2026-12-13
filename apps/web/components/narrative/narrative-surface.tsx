@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import {useEffect, useState } from "react";
 
 import { ProfileControl, WorkspaceTopbar } from "@/components/canvas/canvas-controls";
 import { WorldBar, type WorldNavigationRequest } from "@/components/desk/world-bar";
@@ -11,6 +11,7 @@ import { WorkspaceShell } from "@/components/workspace/workspace-shell";
 import { carryPossibility, type Saga, type TemporalView } from "@/lib/narrative/model";
 import type { Workspace } from "@/lib/world/model";
 import deskStyles from "@/components/desk/desk.module.css";
+import {StoryEditor,type StoryTool} from "./story-editor";
 import { ThreadEditor, type Planning } from "./thread-editor";
 import { ChronicleView } from "./chronicle-view";
 import { TemporalViewSwitcher } from "./narrative-chrome";
@@ -36,6 +37,22 @@ export function NarrativeSurface({ saga: initialSaga, workspace, initialView = "
   // Live worlds persist the branch before switching views. Stories use a local preview.
   const [planError, setPlanError] = useState("");
   const [saga, setSaga] = useState(initialSaga);
+  useEffect(()=>setSaga(initialSaga),[initialSaga]);
+  const [open,setOpen]=useState(Boolean(planning?.source));
+  const [tool,setTool]=useState<StoryTool>(planning?.source?.includes("/")?"Threads":planning?.source?"Compose":"Select");
+  const [selected,setSelected]=useState(planning?.source??"");
+  const item=planning?.items?.find(i=>i.id===selected);
+  const pick=(id:string)=>{
+    if(!planning?.items)return;
+    setSelected(id);
+    setTool(t=>t==="Connect"?"Connect":"Compose");
+    setOpen(true);
+  };
+  const choose=(next:StoryTool)=>{
+    if(next==="Create")setSelected("");
+    setTool(next);
+    setOpen(true);
+  };
   const [view, setView] = useState<TemporalView>(initialView);
   const [navigation, setNavigation] = useState<WorldNavigationRequest | null>(null);
   const [query, setQuery] = useState("");
@@ -62,6 +79,10 @@ export function NarrativeSurface({ saga: initialSaga, workspace, initialView = "
 
   return <div className={deskStyles.liveShell}>
     <WorkspaceShell ariaLabel="Relic narrative" minCenterWidth={720}
+      leftOpen={open} onLeftOpenChange={setOpen}
+      leftCarriage={planning?{id:"story",label:"Story",title:tool==="Threads"?"Threads":tool+" story",variant:"neutral",
+        defaultWidth:320,footer:false,content:tool==="Threads"?<ThreadEditor planning={planning}/>:
+        <StoryEditor key={(item?.id??"new")+":"+item?.revision+":"+(tool==="Select")} planning={planning} tool={tool} selected={selected} pick={pick} saga={saga}/>} : undefined}
       navigation={() => <WorkspaceNavigation active={navigation?.destination ?? "narrative"} expanded={navigation?.destination}
         onNavigate={(destination, trigger) => {
           if (destination === "desk") router.push(desk ? `/c/${desk.compositionId}` : "/");
@@ -82,22 +103,23 @@ export function NarrativeSurface({ saga: initialSaga, workspace, initialView = "
         </form>}
         actions={<ProfileControl label="GM" />}
       />}>
-      <div className={styles.stage} data-temporal-view={view}>
+      <div className={styles.stage} data-story-open={open||undefined} data-temporal-view={view}>
         {!saga.beats.length && !(view === "ripples" && saga.possibilities.length) ? <div className={styles.emptyStory}>
           <h2>{view === "chronicle" ? "No story events yet" : "Plan a consequence"}</h2>
-          <p>Open Threads below to create a thread, add a ripple and plan it in the Weave.</p>
+          <p>Choose Create for an arc, beat or event. Open Threads to explore possible consequences.</p>
           <p>Capture what happens on Stage, then accept events in Settlement to add them to the Chronicle.</p>
           {workspace.sessions.filter(s => s.state === "played").slice(0, 1).map(s =>
             <a key={s.sessionId} href={`/settlement?session=${s.sessionId}`}>Review {s.title}</a>)}
           <a href="/">Back to Desk</a>
-        </div> : view === "chronicle" ? <ChronicleView saga={saga} onOpenInWeave={() => changeView("weave")} />
-          : view === "weave" ? <WeaveView saga={saga} />
+        </div> : view === "chronicle" ? <ChronicleView onPick={pick} saga={saga} onOpenInWeave={() => changeView("weave")} />
+          : view === "weave" ? <WeaveView onPick={pick} saga={saga} />
           : <RipplesView saga={saga} onCarry={carry} />}
         {saga.source === "sample" ? <p className={styles.sampleNote}><strong>Sample saga.</strong> This world has no Threads with placed Events yet, so Narrative shows {saga.worldName}, the reference saga. Place Events on Threads to see your own.</p> : null}
         {planError && <p role="alert" className={styles.sampleNote}>{planError}</p>}
-        <TemporalViewSwitcher view={view} onViewChange={changeView}>
-          {planning && <ThreadEditor planning={planning} />}
-        </TemporalViewSwitcher>
+        {planning?<div className={styles.storyTools} role="group" aria-label="Story tools">
+          {(["Select","Create","Compose","Connect","Threads"] as const).map(name=><button type="button" key={name} aria-pressed={open&&name===tool} onClick={()=>choose(name)}>{name}</button>)}
+        </div>:null}
+        <TemporalViewSwitcher view={view} onViewChange={changeView} />
       </div>
     </WorkspaceShell>
   </div>;

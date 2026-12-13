@@ -1,4 +1,5 @@
-import { newThread, savePlan } from "./actions";
+import {readStoryItems,applyStoryItems} from "@/lib/narrative/story-store";
+import { newThread, savePlan, saveStory } from "./actions";
 import { readThreads } from "@/lib/narrative/thread-store";
 import { applyPlans } from "@/lib/narrative/thread-plan";
 import { NarrativeSurface } from "@/components/narrative/narrative-surface";
@@ -17,18 +18,22 @@ const VIEWS: readonly TemporalView[] = ["chronicle", "weave", "ripples"];
  * The Narrative destination (D26): the world's story read as Chronicle, Weave
  * or Ripples. Defaults to the Chronicle.
  */
-export default async function NarrativePage({ searchParams }: { searchParams: Promise<{ view?: string }> }) {
-  const { view } = await searchParams;
+export default async function NarrativePage({ searchParams }: { searchParams: Promise<{ view?: string; source?:string }> }) {
+  const { view,source } = await searchParams;
   const repository = deskRepository();
   const world = await currentWorld();
-  const [workspace, desk] = await Promise.all([repository.openWorld(world), repository.openDesk(world)]);
-  const base = reviewedSaga(workspace, projectWorldSaga(workspace, desk.cards), await readReviews(db(), world)) ?? {
+  const [workspace, items, objects] = await Promise.all([repository.openWorld(world),readStoryItems(db(),world),
+    db()<{id:import("@/lib/world/model").WorldObjectId;kind:string;name:string}[]>`select distinct on(o.id) o.id,r.kind,coalesce(r.label,'Untitled') as name
+      from world_objects o join representations r on r.object_id=o.id where o.world_id=${world}
+      and o.lifecycle='active' and r.lifecycle='active' order by o.id,r.seq`]);
+  const sources=await Promise.all(objects.filter(o=>o.kind==="event"||o.kind==="thread").map(o=>repository.loadEntity(world,o.id)));
+  const base = reviewedSaga(workspace, projectWorldSaga(workspace, sources.filter(s=>s!==null)), await readReviews(db(), world)) ?? {
     source: "world" as const, worldName: workspace.name ?? "This world", sessionsPlayed: 0,
     now: { order: 0, label: "Now" }, arcs: [{ id: "A1", numeral: "", name: "The story so far", span: "Plans", state: "current" as const }], threads: [], beats: [], forks: [], objects: [], pressures: [], possibilities: []
   };
   const threads = await readThreads(db(), world);
-  const saga = applyPlans(base, threads);
+  const saga = applyPlans(applyStoryItems({...base,objects:objects.map(o=>({...o,family:o.kind}))},items), threads);
   const events = base.beats.filter(e => e.state === "established" && e.threadIds.includes("session-log"));
   const initialView = VIEWS.includes(view as TemporalView) ? view as TemporalView : "chronicle";
-  return <NarrativeSurface key={initialView + threads.map(t => t.id + ":" + t.revision).join(",")} planning={{ threads, events, create: newThread, save: savePlan }} saga={saga} workspace={workspace} initialView={initialView} />;
+  return <NarrativeSurface planning={{ source, items, saveStory, threads, events, create: newThread, save: savePlan }} saga={saga} workspace={workspace} initialView={initialView} />;
 }

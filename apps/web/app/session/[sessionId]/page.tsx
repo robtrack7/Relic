@@ -33,9 +33,13 @@ export default async function SessionPage({ params }: { params: Promise<{ sessio
   if (prep.session.state === "played" && undoRemaining(prep.session, Date.now()) === 0) redirect(`/settlement?session=${summary.sessionId}`);
 
   const [reviews, threads] = await Promise.all([readReviews(db(), world), readThreads(db(), world)]);
+  const story=await import("@/lib/narrative/story-store").then(m=>m.readStoryItems(db(),world));
   const plans = threads.flatMap(t => t.plan.branches.filter(b => b.carried).map(b => ({
-    id: t.id + "/" + b.id, title: b.title, thread: { objectId: asWorldObjectId(t.id), kind: "thread" as const, label: t.name }
+    id: t.id + "/" + b.id, title: b.title, revision:t.revision,refs:[{ objectId: asWorldObjectId(t.id), kind: "thread" as const, label: t.name }]
   })));
+  for(const item of story.filter(i=>i.kind!=="arc"&&i.state==="planned")){
+    plans.push({id:item.id,title:item.title,revision:item.revision,refs:threads.filter(t=>item.threadIds.includes(t.id)).map(t=>({objectId:asWorldObjectId(t.id),kind:"thread" as const,label:t.name}))});
+  }
   const review = reviews.filter(r => r.number < summary.number)
     .sort((a,b) => b.number - a.number)[0];
   const previous = review && {

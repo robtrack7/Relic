@@ -14,7 +14,7 @@ import styles from "./narrative.module.css";
  */
 function laneLabel(name: string) { return name.length > 22 ? name.slice(0,21) + "…" : name; }
 
-export function WeaveView({ saga }: { saga: Saga }) {
+export function WeaveView({ saga,onPick }: { saga: Saga;onPick?:(id:string)=>void }) {
   const [stage, size] = useStageSize();
   const [thread, setThread] = useState<string | null>(null);
   const [node, setNode] = useState<string | null>(null);
@@ -60,7 +60,7 @@ export function WeaveView({ saga }: { saga: Saga }) {
         </g>;
       })}
       {layout.nodes.map(candidate => <WeaveNodeMark key={candidate.id} node={candidate} selected={node === candidate.id} receded={focused && !candidate.threadIds.some(id => focusThreads.has(id))}
-        onSelect={() => { setThread(null); setNode(current => current === candidate.id ? null : candidate.id); }} />)}
+        onSelect={() => { if(candidate.beatIds[0])onPick?.(candidate.beatIds[0]); setThread(null); setNode(current => current === candidate.id ? null : candidate.id); }} />)}
       {layout.labels.map(label => {
         const owner = layout.nodes.find(candidate => candidate.id === label.id);
         const receded = focused && !owner?.threadIds.some(id => focusThreads.has(id));

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, userEvent, within, waitFor } from "storybook/test";
 
 import { IRONSHORE } from "@/lib/narrative/fixtures/ironshore";
 import { OBJECT_WORKSPACE } from "@/components/world-objects/object-fixtures";
@@ -15,6 +15,22 @@ const meta = {
 } satisfies Meta<typeof NarrativeSurface>;
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+export const BlankAuthoring:Story={
+  args:{saga:{...IRONSHORE,source:"world",beats:[],threads:[],pressures:[],possibilities:[]},
+    planning:{items:[],events:[],threads:[],create:async()=>true,save:async()=>true,saveStory:async()=>null}},
+  play:async({canvasElement})=>{
+    const scene=within(canvasElement);
+    await userEvent.click(scene.getByRole("button",{name:"Create"}));
+    await userEvent.type(await scene.findByRole("textbox",{name:"Title"}),"The Missing King");
+    await userEvent.click(scene.getByRole("button",{name:"Save plan"}));
+    await waitFor(()=>expect(scene.getByRole("alert")).toBeVisible());
+    await expect(scene.getByRole("textbox",{name:"Title"})).toHaveValue("The Missing King");
+    await userEvent.click(scene.getByRole("button",{name:"Threads"}));
+    await expect(await scene.findByRole("region",{name:"Story threads"})).toBeVisible();
+    await expect(scene.queryByRole("dialog")).toBeNull();
+  }
+};
 
 /** F1 · Story order: the whole record. */
 export const Chronicle: Story = {
