@@ -56,6 +56,7 @@ export default async function Page({searchParams}:{searchParams:Promise<{status?
  <h2>Campaign preferences</h2>
  <label>Automatic artwork <select name="art" defaultValue={row.art}>
  <option value="selective">Prioritize important objects</option><option value="all">Every eligible new object</option><option value="off">Off</option></select></label>
+ <p>When enabled on the server, automatic artwork sends the name and type of a new record to OpenAI. Selective covers characters and places. All also includes artifacts and factions. Unused generated candidates expire after 30 days. Choose Off to stop new requests.</p>
  <div><label>Delete audio after transcription (days) <input name="days" type="number" min={1} max={3650} required defaultValue={row.days}/></label></div>
  <p>Pending and preserved recordings are exempt. Transcripts remain searchable.</p>
  <button type="submit">Save settings</button></form></main>;

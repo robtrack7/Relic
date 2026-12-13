@@ -7,6 +7,7 @@ import type {CompositionId,DeskCard,ObjectRef,WorldId} from "@/lib/world/model";
 import type {EntitySnapshot} from "@/lib/world/entity-document";
 import {catalogue} from "./context";
 import {handTools,type Hands} from "./hands";
+import {artTools} from "./art";
 import {launchTool,explicitStart} from "./launch";
 import {preparationTool} from "./prepare";
 import {builderTool} from "./builder";
@@ -23,6 +24,7 @@ export async function beginTask(task:Task,composition:CompositionId,goal:string)
 }
 
 function needsReview(mode:Task["mode"],name:string,{input,before}:Proposal){
+  if(name==="attach_artwork"&&(before[0]?.representation?.fields.image||before[0]?.maturity==="ink"))return true;
   if(mode==="collaborative"||name==="clear") return true;
   if(mode==="autonomous") return false;
   if(["rewrite","assert","deepen"].includes(name)) return true;
@@ -40,7 +42,7 @@ function needsReview(mode:Task["mode"],name:string,{input,before}:Proposal){
 }
 
 export function taskTools(hands:Hands,task:Task){
-  return [...handTools(hands),builderTool(hands,task.world),preparationTool(hands,task.world),launchTool(hands,task.world)].map((tool):LibrarianTool=>({
+  return [...handTools(hands),builderTool(hands,task.world),preparationTool(hands,task.world),launchTool(hands,task.world),...artTools(hands,task.world,db())].map((tool):LibrarianTool=>({
     ...tool, async run(input){
       task.signal?.throwIfAborted();
       const [active]=await db()`select t.goal from librarian_tasks t join world_access a using(world_id)
@@ -95,7 +97,7 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
       const local=catalogue();
       refs.forEach(ref=>local.cite(ref));
       const hands={repository,compositionId:step.composition_id,catalogue:local,here,prep:prepId?await repository.openPrep(prepId):null};
-      const tool=[...handTools(hands),builderTool(hands,world),preparationTool(hands,world),launchTool(hands,world)].find(t=>t.name===step.operation&&t.writes);
+      const tool=[...handTools(hands),builderTool(hands,world),preparationTool(hands,world),launchTool(hands,world),...artTools(hands,world,tx as unknown as Sql)].find(t=>t.name===step.operation&&t.writes);
       if(!tool)throw Error("Tool unavailable");
       signal?.throwIfAborted();
       const result=await tool.run(input);

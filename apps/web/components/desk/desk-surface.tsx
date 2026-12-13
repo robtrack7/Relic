@@ -113,6 +113,18 @@ export function DeskSurface({
     if (origin?.focusId) openEntity(origin.focusId, origin.page, false); else setEntityFocusId(null);
     builderOrigin.current = null;
   };
+  useEffect(()=>{
+    const refresh=()=>{
+      void store.refreshObjects();
+      for(const id of new Set([builderId,entityFocusId])){
+        if(!id)continue;
+        const session=entitySession(initial.worldId,id);
+        if(session.getSnapshot().status==="saved")void session.load(true);
+      }
+    };
+    window.addEventListener("relic:art",refresh);
+    return ()=>window.removeEventListener("relic:art",refresh);
+  },[initial.worldId,builderId,entityFocusId,store.refreshObjects]);
   useEffect(() => onEntityCommitted(entity => {
     if (entity.worldId !== initial.worldId) return;
     const cards = store.cards.filter(card => card.objectId === entity.objectId).map(card => ({ ...card, body: entity.body, bodyVersion: entity.bodyVersion, representation: entity.representation, claims: entity.claims, links: entity.links, maturity: entity.maturity, settled: entity.settled, written: entity.written }));

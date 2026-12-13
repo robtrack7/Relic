@@ -1,5 +1,6 @@
 "use client";
 
+import {ArtCollection} from "./art-collection";
 import { historyEvents } from "@/app/settlement/actions";
 import { useEffect, useRef, useState } from "react";
 import { richPlainText, richText, legacyMechanics, type EntityBlock, type EntitySnapshot, type MechanicsProfile } from "@/lib/world/entity-document";
@@ -93,7 +94,8 @@ export function EntityMedia({ entity, session, editable = false }: { entity: Ent
   return <section className={styles.mediaBlock}>
     {media ? <img src={media.src} alt={media.alt} style={{ objectPosition: previewPosition }} draggable={false}/> : null}
     {editable && entity.representation ? <><button type="button" className={styles.revealAction} onClick={() => setEditing(current => !current)}>{media ? "Change image" : "Add image"}</button>{editing ? <div className={styles.compactForm}>
-      <label>Image URL<input type="url" value={url} onChange={event => setUrl(event.target.value)} onBlur={() => { if (url !== media?.src) saveImage({ image: url, imageAlt: alt }); }}/></label>
+      <ArtCollection existing={!!media} attach={fields=>saveImage(fields)}/>
+      <label>Image URL<input type="text" value={url} onChange={event => setUrl(event.target.value)} onBlur={() => { if (url !== media?.src) saveImage({ image: url, imageAlt: alt }); }}/></label>
       <label>Description<input value={alt} onChange={event => setAlt(event.target.value)} onBlur={() => { if (alt !== media?.alt) saveImage({ image: url, imageAlt: alt }); }}/></label>
       {media ? <fieldset className={styles.focalControls}><legend>Image focal point</legend><label>Horizontal <input type="range" min="0" max="100" value={focus.x} onChange={event => setFocus(current => ({ ...current, x: Number(event.target.value) }))} onBlur={saveFocus}/><output>{focus.x}%</output></label><label>Vertical <input type="range" min="0" max="100" value={focus.y} onChange={event => setFocus(current => ({ ...current, y: Number(event.target.value) }))} onBlur={saveFocus}/><output>{focus.y}%</output></label><p>Drag the sliders to keep the important part in the card crop.</p></fieldset> : null}
       <label>Card face<select value={face} onChange={event => { const value = event.target.value as typeof face; setFace(value); saveImage({ composition: value }); }}><option value="editorial">Editorial</option><option value="full-art">Full art</option><option value="compact">Compact</option>{entity.representation.kind === "place" ? <option value="cinematic">Cinematic</option> : null}</select></label>

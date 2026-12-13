@@ -1,4 +1,5 @@
 import {createHash} from "node:crypto";
+import {sameOrigin} from "@/lib/world/request-origin";
 import {cookies} from "next/headers";
 import {db} from "@/lib/world/db";
 import {currentWorld,OWNER_COOKIE} from "@/lib/world/store";
@@ -9,7 +10,7 @@ import {wav} from "@/lib/stage/microphone";
 const uuid=/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const error=(message:string,status=400)=>Response.json({message},{status});
 async function access(req:Request){
-  if(req.method!=="GET"&&req.headers.get("origin")!==new URL(req.url).origin)return;
+  if(req.method!=="GET"&&!sameOrigin(req))return;
   const owner=ownerDigest((await cookies()).get(OWNER_COOKIE)?.value);
   if(!owner)return;
   const world=await currentWorld();

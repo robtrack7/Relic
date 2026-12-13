@@ -1,5 +1,6 @@
 "use client";
 
+import {thumbnail} from "@/lib/art/media";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { objectInitials, objectMedia, type ObjectFamily } from "@/lib/world/object-presentation";
 import type { DeskCard, Link } from "@/lib/world/model";
@@ -71,7 +72,7 @@ export function ObjectMedia({ card, className = "", focal }: { card: DeskCard; c
   if (!media || failed) return null;
   // Ordinary images support authored external media without an image-optimizer allowlist.
   // eslint-disable-next-line @next/next/no-img-element
-  return <img ref={image} className={className} data-shared="media" src={media.src} alt={media.alt} style={{ objectPosition: media.position }} loading="lazy" draggable={false} onError={() => setFailed(true)} />;
+  return <img ref={image} className={className} data-shared="media" src={thumbnail(media.src)} alt={media.alt} style={{ objectPosition: media.position }} loading="lazy" draggable={false} onError={() => setFailed(true)} />;
 }
 
 /** The composed image-less identity mark: initials on the family tint, never an empty slab. */
