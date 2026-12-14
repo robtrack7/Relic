@@ -2,7 +2,7 @@ import {redirect} from "next/navigation";
 import type {Sql} from "postgres";
 import {currentWorld} from "@/lib/world/store";
 import {db} from "@/lib/world/db";
-import {categories, type Limits, settings, ledger, totals} from "@/lib/librarian/budget";
+import {dollars,parseLimit,categories, type Limits, settings, ledger, totals} from "@/lib/librarian/budget";
 import styles from "../worlds/worlds.module.css";
 
 const labels={total:"All AI work",assistant:"Librarian",art:"Artwork",speech:"Voice commands",recap:"Settlement",transcript:"Transcription"};
@@ -11,8 +11,9 @@ function limits(form:FormData,scope:string){
   for(const key of categories){
     const raw=form.get(scope+key);
     if(raw==="") continue;
-    if(typeof raw!=="string"||!/^\d{1,6}(\.\d{1,2})?$/.test(raw)) redirect("/settings?status=invalid");
-    values[key]=Math.round(Number(raw)*1e6);
+    const limit=typeof raw==="string"?parseLimit(raw):null;
+    if(limit===null)redirect("/settings?status=invalid");
+    values[key]=limit;
   }
   return values;
 }
@@ -49,8 +50,8 @@ export default async function Page({searchParams}:{searchParams:Promise<{status?
   const {used,held}=totals(rows,scope==="global"?undefined:world,key);
   const cap=row[scope][key];
   return <div key={key} style={{alignItems:"center",justifyContent:"space-between"}}>
-  <label htmlFor={scope+key}>{labels[key]}<br/><small>${(used/1e6).toFixed(4)} used · ${(held/1e6).toFixed(4)} reserved</small></label>
-  <input style={{maxWidth:140}} type="number" step="0.01" min={0} max={999999} placeholder="No limit" id={scope+key} name={scope+key} defaultValue={cap===undefined?"":cap/1e6}/>
+  <label htmlFor={scope+key}>{labels[key]}<br/><small>{dollars(used)} used · {dollars(held)} reserved · {cap===undefined?"No limit":dollars(Math.max(0,cap-used-held))+" remaining"}</small></label>
+  <input style={{maxWidth:140}} type="number" step="0.01" min={0} max={999999} placeholder="No limit" id={scope+key} name={scope+key} defaultValue={cap===undefined?"":dollars(cap).slice(1)}/>
   </div>;
  })}</section>)}
  <h2>Campaign preferences</h2>

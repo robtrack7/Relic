@@ -3,9 +3,24 @@ import {randomUUID,randomBytes} from "node:crypto";
 import {afterAll,it,expect} from "vitest";
 import {db,closeDb} from "@/lib/world/db";
 import {createWorld,recoverWorkspace,replaceRecoveryKey} from "@/lib/world/world-access";
-import {settings,ledger,reserve,reconcile,totals} from "@/lib/librarian/budget";
+import {audioCharge,tokenCharge,dollars,parseLimit,settings,ledger,reserve,reconcile,totals} from "@/lib/librarian/budget";
 import {MEMORY_REPOSITORY} from "./support";
 afterAll(closeDb);
+it("rounds bills once and keeps microdollar balances visible",()=>{
+ const rate={input:0.07,cacheRead:0.1,cacheWrite:1.25,output:0.25};
+ const counts={input:100,output:0,cacheRead:0,cacheWrite:0};
+ expect(tokenCharge(counts,rate)).toBe(7);
+ expect(tokenCharge({...counts,cacheRead:5,output:2},rate)).toBe(8);
+ expect(tokenCharge({...counts,cacheRead:6,output:2},rate)).toBe(9);
+ expect(()=>tokenCharge({...counts,input:-1},rate)).toThrow();
+ expect(audioCharge(60001,60000)).toBe(60001);
+ expect(audioCharge(1,30)).toBe(1);
+ expect(parseLimit("0.29")).toBe(290000);
+ expect(parseLimit("1e3")).toBeNull();
+ expect(dollars(290000)).toBe("$0.29");
+ expect(dollars(1)).toBe("$0.000001");
+ expect(dollars(0)).toBe("$0.00");
+});
 it.skipIf(MEMORY_REPOSITORY)("serializes global and campaign reservations and preserves the meter on recovery",async()=>{
  const sql=db(), key=()=>randomBytes(32).toString("hex"), token=key(), recovery=key();
  const a=await createWorld(sql,token,"North"), b=await createWorld(sql,token,"South");

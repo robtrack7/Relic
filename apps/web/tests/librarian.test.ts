@@ -701,13 +701,13 @@ describe("what the Librarian costs", () => {
   });
 
   /*
-   * A typo in a cost estimate must not be able to stop the Librarian answering,
-   * so a malformed rate falls back rather than throwing.
+   * A malformed override must stay unpriced even for a known model.
    */
   it("ignores a rate it cannot read", () => {
-    for (const bad of ["5/25", "a/b/c/d", "5/6.25/0.5/25/9", "-1/0/0/0", ""]) {
+    for (const bad of ["5/25", "5//1/2", "1e3/2/3/4", "a/b/c/d", "5/6.25/0.5/25/9", "-1/0/0/0", ""]) {
       process.env.LIBRARIAN_RATES = bad;
       expect(ratesFor("gpt-5.6-luna")).toBeNull();
+      if(bad)expect(ratesFor("claude-opus-5")).toBeNull();
     }
     delete process.env.LIBRARIAN_RATES;
   });

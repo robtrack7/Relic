@@ -4,7 +4,7 @@ import {cookies} from "next/headers";
 import {db} from "@/lib/world/db";
 import {currentWorld,OWNER_COOKIE} from "@/lib/world/store";
 import {ownerDigest} from "@/lib/world/world-access";
-import {BudgetError,reconcile,reserve,settings} from "@/lib/librarian/budget";
+import {audioCharge,BudgetError,reconcile,reserve,settings} from "@/lib/librarian/budget";
 import {wav} from "@/lib/stage/microphone";
 
 const uuid=/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
@@ -90,7 +90,7 @@ export async function POST(req:Request){
   const rate=Number(process.env.RELIC_TRANSCRIPTION_MICRODOLLARS_PER_MINUTE);
   if(!key||!Number.isSafeInteger(rate)||rate<=0)return error("Cloud transcription is not configured.",503);
   const duration=Math.ceil((size-44)/32);
-  const amount=Math.ceil(duration/60000*rate);
+  const amount=audioCharge(duration,rate);
   const model="gpt-4o-transcribe-diarize";
   try{
     await reserve(sql,{id,task:command?id:recording,world,model,amount,capability:command?"speech":"transcript",rates:{perMinute:rate}});

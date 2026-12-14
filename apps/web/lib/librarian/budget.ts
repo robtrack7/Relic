@@ -1,6 +1,6 @@
 import {randomUUID} from "node:crypto";
 import type {Sql} from "postgres";
-import {ratesFor, type Spend} from "./spend";
+import {ratesFor, type Rates, type Spend} from "./spend";
 
 export const categories = ["total","assistant","recap","art","speech","transcript"] as const;
 export type Capability = Exclude<(typeof categories)[number],"total">;
@@ -53,14 +53,49 @@ export async function reconcile(sql:Sql,id:string,cost:number){
   if(!Number.isSafeInteger(cost)||cost<0) throw new BudgetError("Invalid usage.");
   await sql`update ai_usage set cost=${cost} where id=${id} and cost is null`;
 }
+// USD per million tokens is also microdollars per token. Accumulate all
+// buckets as integer millionths of a microdollar, then round up exactly once.
+function units(value:number){
+  if(!Number.isSafeInteger(value)||value<0)throw new BudgetError("Invalid billing quantity.");
+  return BigInt(value);
+}
+function ceiling(numerator:bigint,divisor:bigint){
+  const amount=Number((numerator+divisor-1n)/divisor);
+  if(!Number.isSafeInteger(amount))throw new BudgetError("Charge exceeds accounting range.");
+  return amount;
+}
+export function audioCharge(milliseconds:number,perMinute:number){
+  return ceiling(units(milliseconds)*units(perMinute),60000n);
+}
+export function tokenCharge(usage:Pick<Spend,keyof Rates>,rates:Rates){
+  let sum=0n;
+  for(const key of ["input","output","cacheRead","cacheWrite"] as const){
+    const rate=String(rates[key]);
+    if(!/^\d+(\.\d{1,6})?$/.test(rate))throw new BudgetError("Invalid token rate. Use up to six decimal places.");
+    const [whole,fraction=""]=rate.split(".");
+    sum+=units(usage[key])*BigInt(whole+fraction.padEnd(6,"0"));
+  }
+  return ceiling(sum,1000000n);
+}
+export function parseLimit(raw:string){
+  if(!/^\d{1,6}(\.\d{1,2})?$/.test(raw))return null;
+  const [dollars,cents=""]=raw.split(".");
+  return Number(dollars+cents.padEnd(6,"0"));
+}
+export function dollars(micros:number){
+  const amount=units(micros);
+  return "$"+String(amount/1000000n)+"."+String(amount%1000000n).padStart(6,"0").replace(/^(\d{2,}?)0+$/,"$1");
+}
+
 export type Meter = (model:string,input:unknown,maxOutput:number)=>Promise<(usage:Spend)=>Promise<void>>;
 export function meter(sql:Sql,world:string,capability:Capability,task=randomUUID() as string):Meter{
   return async(model,input,maxOutput)=>{
     const rates=ratesFor(model);
     if(!rates) throw new BudgetError("Configure LIBRARIAN_RATES for this model before using paid tools.");
     const bytes=Buffer.byteLength(JSON.stringify(input))+4096;
-    const amount=Math.ceil(bytes*Math.max(rates.input,rates.cacheWrite,rates.cacheRead)+maxOutput*rates.output);
-    const id=await reserve(sql,{world,task,capability,model,amount,rates});
-    return usage=>reconcile(sql,id,Math.ceil(usage.input*rates.input+usage.cacheRead*rates.cacheRead+usage.cacheWrite*rates.cacheWrite+usage.output*rates.output));
+    const highest=Math.max(rates.input,rates.cacheWrite,rates.cacheRead);
+    const amount=tokenCharge({input:bytes,cacheRead:0,cacheWrite:0,output:maxOutput},{...rates,input:highest});
+    const id=await reserve(sql,{world,task,capability,model,amount,rates:{...rates,version:1}});
+    return usage=>reconcile(sql,id,tokenCharge(usage,rates));
   };
 }

@@ -160,19 +160,20 @@ const PUBLISHED: Readonly<Record<string, Rates>> = {
  * cached Librarian is most of the tokens and a small fraction of the cost, and
  * conflating them would make the meter wrong in the direction that matters.
  *
- * Anything unparseable is ignored rather than thrown. A malformed rate is a
- * typo in a cost estimate, and it must not be able to stop the Librarian from
- * answering.
+ * An invalid override leaves the price unknown. The budget meter must be
+ * able to refuse an unpriced request before contacting the provider.
  */
 export function ratesFor(model: string): Rates | null {
-  return declared() ?? PUBLISHED[model] ?? null;
+  return process.env.LIBRARIAN_RATES?.trim() ? declared() : PUBLISHED[model] ?? null;
 }
 
 function declared(): Rates | null {
   const raw = process.env.LIBRARIAN_RATES?.trim();
   if (!raw) return null;
 
-  const parts = raw.split("/").map((part) => Number(part.trim()));
+  const pieces = raw.split("/").map(part=>part.trim());
+  if(pieces.some(piece=>!/^\d+(\.\d{1,6})?$/.test(piece)))return null;
+  const parts = pieces.map(Number);
   if (parts.length !== 4) return null;
   if (parts.some((n) => !Number.isFinite(n) || n < 0)) return null;
 
