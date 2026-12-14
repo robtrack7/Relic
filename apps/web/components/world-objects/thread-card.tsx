@@ -6,8 +6,8 @@ import { Developments, ObjectGlyph, ObjectMaturity, ObjectReferences } from "./o
 import styles from "./object-cards.module.css";
 
 function ThreadLead({ card, claims, expanded = false }: Pick<ObjectCardContentProps, "card" | "claims"> & { expanded?: boolean }) {
-  const status = claimValue(claims, "status") || "Unresolved";
-  const question = claimValue(claims, "open_question") || firstSentence(objectProse(card));
+  const status = card.threadPlan?.pressure || claimValue(claims, "status") || "Unresolved";
+  const question = card.threadPlan?.question?.trim() || claimValue(claims, "open_question") || firstSentence(objectProse(card));
   const pressure = claimValue(claims, "next") || claimValue(claims, "stakes");
   return <>
     <div className={styles.metaRow}><span className={styles.familyCue}><ObjectGlyph family="thread"/>Thread</span><span className={styles.threadStatus}><i aria-hidden="true"/>{status}</span></div>

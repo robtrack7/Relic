@@ -91,12 +91,12 @@ export function worldCardView(card: DeskCard, claims: readonly Claim[], links: r
       return { ...identity, family, date: field(card, "date"), description, where: place?.other.label ?? claim("location") };
     }
     case "thread": {
-      const established = Number(field(card, "established")), total = Number(field(card, "beats"));
-      const pressure = field(card, "pressure");
+      const established = card.threadPlan?.established ?? Number(field(card, "established")), total = card.threadPlan?.threshold ?? Number(field(card, "beats"));
+      const pressure = card.threadPlan?.pressure ?? field(card, "pressure");
       return {
         ...identity, family,
         pressure: isPressure(pressure) ? pressure : null,
-        question: claim("open_question"),
+        question: card.threadPlan?.question?.trim() || claim("open_question") || (description!==title && description?.endsWith("?")?description:null),
         progress: total > 0 ? { established: Math.min(established || 0, total), total } : null,
         movedIn: Number(field(card, "movedIn")) || null
       };

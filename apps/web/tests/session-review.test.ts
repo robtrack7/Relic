@@ -2,7 +2,9 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, expect, it } from "vitest";
 import { db, closeDb } from "@/lib/world/db";
-import { asBeatId,asCaptureId, asCompositionId, asSessionId, asWorldId, asWorldObjectId } from "@/lib/world/model";
+import {writePlan} from "@/lib/narrative/thread-store";
+import {emptyPlan} from "@/lib/narrative/thread-plan";
+import { asCardId,emptyLayoutAt,asBeatId,asCaptureId, asCompositionId, asSessionId, asWorldId, asWorldObjectId } from "@/lib/world/model";
 import { reviewedSaga, reviewEntries, validateReview } from "@/lib/narrative/session-review";
 import {resolveBeat,beatReviews} from "@/lib/narrative/reconcile";
 import {correctHistory,historicalImpact} from "@/lib/narrative/history";
@@ -77,7 +79,16 @@ it("keeps evidence separate, saves only explicit history and protects revisions"
   expect(await saveReview(sql, world, sessionId, 0, entries)).toHaveProperty("error");
   expect(await readReviews(sql, world)).toEqual([review]);
   expect(await subjectEvents(sql, world, subjectId)).toEqual([{sessionId, number:1, title:"Mara swam ashore", position:3}]);
+  const threadId=asWorldObjectId(randomUUID());
+  must(await repo.createEntity({worldId:world,objectId:threadId,kind:"thread",label:"The gate"}),"thread");
+  const desk=await repo.openDesk(world);
+  must(await repo.referenceObjects({compositionId:desk.compositionId,placements:[{objectId:threadId,cardId:asCardId(randomUUID()),layout:emptyLayoutAt(0,0)}]}),"placement");
+  const question="Will Mara return?";
+  expect(await writePlan(sql,world,threadId,0,{...emptyPlan(),threshold:1,question,evidence:[entries[0].id]})).toBe(true);
+  const readMeter=async()=> (await repo.openDesk(world)).cards.find(c=>c.objectId===threadId)?.threadPlan;
+  expect(await readMeter()).toMatchObject({question,pressure:"escalating",established:1});
   const impact=await historicalImpact(sql,world,entries[0].id);
+  expect(impact?.linked).toContain("Thread evidence · The gate");
   expect(impact?.linked).toContain("Subject · Mara");
   expect(await historicalImpact(sql,asWorldId(randomUUID()),entries[0].id)).toBeNull();
   must(await repo.setBeat({sessionId:target.session.id,beatId:asBeatId(randomUUID()),body:"Ask Mara at the harbour",refs:[subjectId],author:"gm"}),"new link");
@@ -86,6 +97,7 @@ it("keeps evidence separate, saves only explicit history and protects revisions"
   entries[0].decision = "declined";
   expect(await saveReview(sql, world, sessionId, 1, entries)).toEqual({ revision: 2 });
   expect(await subjectEvents(sql, world, subjectId)).toEqual([]);
+  expect(await readMeter()).toMatchObject({question,pressure:"active",established:0});
   expect(reviewedSaga(workspace, null, await readReviews(sql, world))).toBeNull();
   const manual={id:"gm-"+randomUUID(),title:"Harbour burned",decision:"accepted" as const,order:10,evidence:entries.map(e=>e.id)};
   const revised=[...entries,manual];

@@ -5,6 +5,7 @@ import {db,closeDb} from "@/lib/world/db";
 import {createWorld,ownerDigest} from "@/lib/world/world-access";
 import {PostgresDeskRepository} from "@/lib/world/postgres-store";
 import {changeDefinition,readDefinitions} from "@/lib/mechanics/definitions";
+import {worldCardView} from "@/lib/world/world-card";
 import {readStoryItems} from "@/lib/narrative/story-store";
 import {readThreads} from "@/lib/narrative/thread-store";
 import {catalogue} from "@/lib/librarian/context";
@@ -163,6 +164,8 @@ it.skipIf(MEMORY_REPOSITORY).each(["auto","collaborative","autonomous"] as const
   expect(outcome.told).toMatch(/Saved/);
   const workspace=await repository.openWorld(world);
   expect(workspace.compositions.find(c=>c.kind==="board")?.cardCount).toBe(4);
+  const card=(await repository.openDesk(world)).cards.find(c=>c.representation?.label==="The names")!;
+  expect(worldCardView(card,[],[])).toMatchObject({question:"Who keeps the list?",pressure:"active",progress:{established:0,total:3}});
   const prep=await repository.openPrep(workspace.sessions[0]!.compositionId);
   expect(prep?.session.state).toBe("ready");
   expect(prep?.scenes).toHaveLength(2);

@@ -415,6 +415,8 @@ export type Composition = Readonly<{
  * stored twice.
  */
 export type DeskCard = Readonly<{
+  /** Projection of the active Narrative plan, independent of card placement. */
+  threadPlan?: Readonly<{question?:string;pressure:import("../narrative/model").ThreadPressure;established:number;threshold:number}>;
   cardId: CardId;
   objectId: WorldObjectId;
   layout: Layout;

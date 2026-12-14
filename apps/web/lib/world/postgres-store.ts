@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import {threadPressure,type ThreadPlan} from "@/lib/narrative/thread-plan";
 
 import type postgres from "postgres";
 
@@ -844,14 +845,53 @@ export class PostgresDeskRepository implements DeskRepository {
 
     const links = await this.#linksFor(sql, objectIds, claimRows, inboundRows);
 
-    return rows.map((row) =>
-      toDeskCard(
+    // Read all visible thread plans together. Recount accepted events on read
+    // so withdrawing evidence doesn't leave a stale pressure meter on a Board.
+    const threads=representationRows.filter(r=>r.kind==="thread").map(r=>r.object_id);
+    const plans=new Map<string,DeskCard["threadPlan"]>();
+    if(threads.length){
+      const records=await sql<{id:string;plan:ThreadPlan;progress:number}[]>`
+        with latest as (
+          select distinct on(p.thread_id) p.thread_id id,o.world_id,p.plan
+          from thread_plans p join world_objects o on o.id=p.thread_id
+          where p.thread_id=any(${threads}::uuid[]) order by p.thread_id,p.revision desc
+        ), accepted as (
+          select s.world_id,e->>'id' event from sessions s
+          join lateral (select entries from session_reviews where session_id=s.id order by revision desc limit 1) r on true
+          cross join lateral jsonb_array_elements(r.entries) e
+          where s.world_id in (select world_id from latest) and s.state='played' and e->>'decision'='accepted'
+        )
+        select l.id,l.plan,(
+          select count(*)::int from (
+            select event from accepted where world_id=l.world_id and (l.plan->'evidence') ? event
+            union
+            select i.id::text from story_items i where i.world_id=l.world_id and i.state='established'
+              and i.kind<>'arc' and i.thread_ids ? l.id::text
+            union
+            select o.id::text from claims link
+              join world_objects o on o.id=case when link.subject_id=l.id then link.object_value else link.subject_id end
+              join representations r on r.object_id=o.id and r.kind='event' and r.lifecycle='active'
+              where (link.subject_id=l.id or link.object_value=l.id) and link.lifecycle='active'
+                and o.world_id=l.world_id and o.lifecycle='active'
+                and exists(select 1 from claims fact where fact.subject_id=o.id and fact.truth_state='ink'
+                  and fact.lifecycle='active' and fact.story_order=(select min(c.story_order) from claims c
+                    where c.lifecycle='active' and (c.subject_id=o.id or c.object_value=o.id)))
+          ) linked
+        ) progress from latest l`;
+      for(const {id,plan,progress} of records)plans.set(id,{
+        question:plan.question,pressure:threadPressure(plan,progress),threshold:plan.threshold,established:progress
+      });
+    }
+    return rows.map((row) => {
+      const card=toDeskCard(
         row,
         representations.get(row.object_id) ?? null,
         claims.get(row.object_id) ?? [],
         links.get(row.object_id) ?? []
-      )
-    );
+      );
+      const threadPlan=plans.get(row.object_id);
+      return threadPlan?{...card,threadPlan}:card;
+    });
   }
 
   /**

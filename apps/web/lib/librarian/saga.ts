@@ -86,7 +86,7 @@ export function sagaTool(hands:Hands,world:WorldId,sql:Sql):LibrarianTool{
         refs.set(key(name),cardRef(card));created.add(card.objectId);
         if(kind==="thread"){
           const branches=rows(member.alternatives,2,5).map(t=>({id:randomUUID(),title:line(t,180),from:"now",carried:false}));
-          await sql`insert into thread_plans(thread_id,revision,plan) values(${card.objectId},1,${sql.json({threshold:3,override:"auto",evidence:[],branches})})`;
+          await sql`insert into thread_plans(thread_id,revision,plan) values(${card.objectId},1,${sql.json({question:narrative,threshold:3,override:"auto",evidence:[],branches})})`;
         }
       }
       function resolve(value:unknown){

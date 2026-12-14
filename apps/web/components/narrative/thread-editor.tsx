@@ -65,8 +65,12 @@ function PlanForm({ thread, events, onSave, busy }: {
     update({ branches: plan.branches.map(b => b.id === id ? {...b, ...changes} : b) });
   return <form onSubmit={e => { e.preventDefault(); onSave(plan); }}>
     <fieldset disabled={busy}>
+      <legend>Open question</legend>
+      <label>What remains unresolved?<textarea rows={3} maxLength={500} value={plan.question??""} onChange={e=>update({question:e.target.value})}/></label>
+    </fieldset>
+    <fieldset disabled={busy}>
       <legend>Settled events</legend>
-      {!events.length && <p>Accept a captured event in Settlement to link it here.</p>}
+      {!events.length && <p>Accept an event in Settlement to link it here.</p>}
       {events.map(e => <label key={e.id}><input type="checkbox" checked={plan.evidence.includes(e.id)}
         onChange={event => update({ evidence: event.target.checked ? [...plan.evidence, e.id] : plan.evidence.filter(id => id !== e.id) })} />
         Session {e.session} · {e.title}</label>)}
