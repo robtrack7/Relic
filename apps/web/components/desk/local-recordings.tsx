@@ -30,7 +30,7 @@ export function LocalRecordings({ sessionId }: { sessionId: string }) {
   async function open(key: string) {
     try {
       const parts = await loadLocalAudioChunks(key);
-      if (!parts.length) throw new Error();
+      if (!parts.length) { setError("No playback stream is available. Pending clips can still be transcribed."); return; }
       setCurrent({ key, url: URL.createObjectURL(new Blob([...parts], { type: parts[0]?.type || "audio/webm" })) });
       setError("");
     } catch { setError("Couldn’t load the recording. It may have been deleted in another tab."); }
@@ -51,7 +51,8 @@ export function LocalRecordings({ sessionId }: { sessionId: string }) {
       <Button variant="secondary" onClick={() => void open(key)}>Review audio {i+1}</Button>
       {current?.key === key && <><audio controls style={{width:"100%"}} src={current.url} />
         <a href={current.url} download={"session-audio-" + (i+1)}>Download</a>
-        <Button variant="quiet" onClick={() => void remove(key)}>Delete audio</Button></>}
+        </>}
+      <Button variant="quiet" onClick={() => void remove(key)}>Delete audio</Button>
     </div>)}
     {error && <p role="alert">{error}</p>}
   </details>;

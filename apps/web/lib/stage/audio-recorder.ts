@@ -60,9 +60,12 @@ export async function interruptedSegments(sessionId: string) {
   try {
     return await new Promise<string[]>((resolve, reject) => {
       const range = IDBKeyRange.bound([sessionId + "/"], [sessionId + "0"], false, true);
-      const request = db.transaction(STORE).objectStore(STORE).getAllKeys(range);
-      request.onsuccess = () => resolve([...new Set(request.result.map(k => String((k as IDBValidKey[])[0])))]);
-      request.onerror = () => reject(request.error);
+      // A crash or storage quota can leave a pending WAV without the playback
+      // stream. Keep the transcription recovery controls reachable in that case.
+      const tx=db.transaction([STORE,"clips"]);
+      const requests=[STORE,"clips"].map(name=>tx.objectStore(name).getAllKeys(range));
+      tx.oncomplete=()=>resolve([...new Set(requests.flatMap(r=>r.result.map(k=>String((k as IDBValidKey[])[0]))))]);
+      tx.onabort=()=>reject(tx.error);
     });
   } finally { db.close(); }
 }

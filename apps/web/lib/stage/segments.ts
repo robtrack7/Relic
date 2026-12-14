@@ -27,12 +27,12 @@ export function manifest(key:string,change?:Change,create=false){
     };
   });
 }
-export async function expireAudio(){
+export async function expireAudio(only?:ReadonlySet<string>){
   const removed=await transaction<string[]>((tx,finish)=>{
     const all=tx.objectStore("manifests").getAll();
     all.onsuccess=()=>{
       const keys:string[]=[];
-      for(const row of all.result as Manifest[])if(canExpire(row,Date.now())){
+      for(const row of all.result as Manifest[])if((!only||only.has(row.key))&&canExpire(row,Date.now())){
         tx.objectStore("manifests").delete(row.key);
         for(const name of ["clips","chunks"])tx.objectStore(name).delete(IDBKeyRange.bound([row.key,0],[row.key,Infinity]));
         keys.push(row.key);
@@ -52,7 +52,7 @@ export async function saveClip(key:string,blob:Blob,offset:number){
     tx.objectStore("clips").add({key,offset,blob});
   });
 }
-export async function upload(key:string,signal:AbortSignal,progress:(text:string)=>void){
+export async function upload(key:string,signal:AbortSignal,progress:(text:string)=>void,send:typeof fetch=fetch){
   if(signal.aborted)return;
   const row=await manifest(key);
   if(!row?.cloud)return;
@@ -65,8 +65,10 @@ export async function upload(key:string,signal:AbortSignal,progress:(text:string
     if(!blob||await digest(blob)!==clip.hash)throw new Error("Local clip missing or damaged.");
     const latest=await manifest(key);
     if(!latest?.cloud||signal.aborted)return;
+    const pending=latest.clips.find(c=>c.id===clip.id);
+    if(!pending||pending.done)continue;
     const url=new URLSearchParams({recording:key.split("/")[1]!,id:clip.id,offset:String(clip.offset)});
-    const res=await fetch("/api/voice?"+url,{method:"POST",headers:{"x-relic-consent":"openai-session"},body:blob,signal});
+    const res=await send("/api/voice?"+url,{method:"POST",headers:{"x-relic-consent":"openai-session"},body:blob,signal});
     const result=await res.json();
     if(!res.ok){
       if(result.retry)await manifest(key,m=>{const c=m.clips.find(c=>c.id===clip.id);if(c)c.id=crypto.randomUUID()});
