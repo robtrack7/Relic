@@ -1,6 +1,7 @@
 import type { DeskRepository } from "@/lib/world/repository";
 
 import { buildBrief, catalogue, searchTool } from "./context";
+import {storyContext} from "./story";
 import {taskTools,type Task} from "./tasks";
 import {transcriptTool} from "./transcripts";
 import {meter} from "./budget";
@@ -79,15 +80,17 @@ export async function runTurn({
   // anything the Librarian creates all draw from it — so an object reached three
   // ways is one number, and a number is the only way to name anything.
   const sources = catalogue();
+  if(task && task.world!==view.worldId) return null;
+  const story=task&&vantage.story?await storyContext(db(),task.world,vantage.story):null;
   const brief = buildBrief({ workspace, view, prep, vantage, cite: sources.cite }) +
+    (story?"\n"+story.brief:"") +
     (settledEvents.length ? "\nSettled events in story order (recent selection, GM only)\n" +
       JSON.stringify(settledEvents.slice(-24).map(e => ({ ...e, title: e.title.slice(0, 500) }))) : "");
 
-  if(task && task.world!==view.worldId) return null;
   const tools = [
     searchTool(repository, view.worldId, sources.cite),
     ...(task?[transcriptTool(view.worldId,named?.sessionId)]:[]),
-    ...(task ? taskTools({repository,compositionId:view.compositionId,catalogue:sources,here:vantage.here,prep},task) : handTools({
+    ...(task ? taskTools({repository,compositionId:view.compositionId,catalogue:sources,here:vantage.here,prep},{...task,storyTarget:story?.target,storyThread:story?.thread}) : handTools({
       repository,
       compositionId: view.compositionId,
       catalogue: sources,

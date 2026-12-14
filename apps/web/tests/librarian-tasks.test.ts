@@ -6,6 +6,7 @@ import {createWorld,ownerDigest} from "@/lib/world/world-access";
 import {PostgresDeskRepository} from "@/lib/world/postgres-store";
 import {changeDefinition,readDefinitions} from "@/lib/mechanics/definitions";
 import {worldCardView} from "@/lib/world/world-card";
+import {storyContext} from "@/lib/librarian/story";
 import {readStoryItems} from "@/lib/narrative/story-store";
 import {readThreads} from "@/lib/narrative/thread-store";
 import {catalogue} from "@/lib/librarian/context";
@@ -123,6 +124,36 @@ it.skipIf(MEMORY_REPOSITORY)("undo removes only the task's shared links and pres
     expect(definitions[0]?.holders.length??0).toBe(mode==="changed"?2:0);
     expect((await repository.openDesk(world)).cards).toHaveLength(mode==="changed"?2:0);
   }
+});
+it.skipIf(MEMORY_REPOSITORY)("uses the selected plan revision and ignores an injected target",async()=>{
+  const {world,owner,hands}=await scenario();
+  async function compose(mode:Task["mode"],storyTarget?:Task["storyTarget"]){
+    const task={id:randomUUID(),owner,world,mode,storyTarget};
+    await beginTask(task,hands.compositionId,"Develop the scene");
+    return taskTools(hands,task).find(t=>t.name==="compose_story")!;
+  }
+  const draft={action:"create",kind:"beat",title:"Forgotten gate",summary:"Pay the guard",order:4};
+  const tool=await compose("auto");
+  const made=await tool.run(draft);
+  expect(made.effect?.kind).toBe("story");
+  const [item]=await readStoryItems(db(),world);
+  const context=await storyContext(db(),world,{view:"weave",id:item!.id});
+  expect(context.brief).toContain("Pay the guard");
+  const other=await scenario();
+  expect((await storyContext(db(),other.world,{view:"weave",id:item!.id})).brief).not.toContain("Pay the guard");
+  const change={...draft,action:"revise",summary:"Offer a favour",target:randomUUID()};
+  expect((await tool.run(change)).told).toMatch(/Select/);
+  expect((await (await compose("auto",context.target)).run(change)).told).toMatch(/review/);
+  const [pending]=await recentSteps(world);
+  expect((await (await compose("autonomous",context.target)).run({...change,summary:"Keep the coin"})).effect?.kind).toBe("story");
+  expect((await applyStep(world,owner,pending!.id)).told).toMatch(/changed/);
+  expect(await readStoryItems(db(),world)).toMatchObject([{summary:"Keep the coin",metadata:{author:"librarian"}}]);
+  const latest=await storyContext(db(),world,{view:"weave",id:item!.id});
+  const extend=await compose("auto",latest.target);
+  expect((await extend.run({...draft,action:"extend",title:"Open the gate",order:5})).effect?.kind).toBe("story");
+  const updated=await readStoryItems(db(),world);
+  expect(updated[1]?.metadata.follows).toEqual([item!.id]);
+  expect(updated[0]?.summary).toBe("Keep the coin");
 });
 const saga={
   title:"The Forgetting",premise:"A kingdom slowly forgetting itself.",session:"The final census",reminders:["Bring blank name cards"],

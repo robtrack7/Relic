@@ -34,10 +34,17 @@ export function useReplies(stage:boolean){
 type Run={abort:AbortController;release?:()=>void;finish?:()=>Promise<void>;timer?:number;ending?:boolean};
 export function VoiceControls({submit,disabled}:{submit:(text:string)=>void;disabled:boolean}){
   const [allowed,setAllowed]=useState(false);
+  const [shortcut,setShortcut]=useState("");
+  const held=useRef(false);
+  useEffect(()=>{
+    const saved=localStorage.getItem("relic.voice.shortcut");
+    if(saved&&["F2","F4","F8","F9"].includes(saved))setShortcut(saved);
+  },[]);
   const [label,setLabel]=useState("");
   const [listening,setListening]=useState(false);
   const current=useRef<Run|null>(null);
   const cancel=useCallback(()=>{
+    held.current=false;
     const run=current.current;
     if(!run)return;
     current.current=null;
@@ -89,8 +96,31 @@ export function VoiceControls({submit,disabled}:{submit:(text:string)=>void;disa
     try{await run.finish()}catch(e){if(!run.abort.signal.aborted)setLabel(e instanceof Error?e.message:"Could not hear command.")}
     finally{if(current.current===run)current.current=null}
   }
+  useEffect(()=>{
+    if(!allowed||!shortcut||disabled)return;
+    const down=(e:KeyboardEvent)=>{
+      if(e.key==="Escape"&&held.current){e.preventDefault();cancel();return}
+      if(e.key!==shortcut||e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.isComposing)return;
+      e.preventDefault();
+      if(e.repeat||current.current)return;
+      held.current=true;
+      void begin();
+    };
+    const up=(e:KeyboardEvent)=>{
+      if(!held.current||e.key!==shortcut)return;
+      held.current=false;e.preventDefault();void end();
+    };
+    window.addEventListener("keydown",down);
+    window.addEventListener("keyup",up);
+    return ()=>{window.removeEventListener("keydown",down);window.removeEventListener("keyup",up)};
+  });
   return <div style={{fontSize:12,display:"flex",alignItems:"center",flexWrap:"wrap",gap:6}}>
     <label><input type="checkbox" checked={allowed} onChange={e=>{cancel();setAllowed(e.target.checked)}}/> Send voice commands to OpenAI</label>
+    {allowed?<label>Hold key <select value={shortcut} onChange={e=>{
+      cancel();setShortcut(e.target.value);localStorage.setItem("relic.voice.shortcut",e.target.value);
+    }}>
+      <option value="">Button only</option>{["F2","F4","F8","F9"].map(key=><option key={key}>{key}</option>)}
+    </select></label>:null}
     {allowed?<button type="button" disabled={disabled} aria-pressed={listening} style={{touchAction:"none",userSelect:"none",padding:"6px 10px"}}
       onPointerDown={e=>{if(e.button===0){e.currentTarget.setPointerCapture(e.pointerId);void begin()}}}
       onPointerUp={()=>void end()} onPointerCancel={cancel} onBlur={()=>{if(!current.current?.ending)cancel()}}

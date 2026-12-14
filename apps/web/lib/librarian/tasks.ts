@@ -1,4 +1,5 @@
 import {isDeepStrictEqual} from "node:util";
+import {storyTool} from "./story";
 import type {Sql} from "postgres";
 import {db} from "@/lib/world/db";
 import {PostgresDeskRepository} from "@/lib/world/postgres-store";
@@ -15,7 +16,7 @@ import {preparationTool} from "./prepare";
 import {builderTool,type SharedReceipt} from "./builder";
 import type {LibrarianTool,ToolOutcome} from "./model";
 
-export type Task={id:string; world:WorldId; owner:string; mode:"auto"|"autonomous"|"collaborative"; signal?:AbortSignal};
+export type Task={storyThread?:{id:string;revision:number};storyTarget?:{id:string;revision:number};id:string; world:WorldId; owner:string; mode:"auto"|"autonomous"|"collaborative"; signal?:AbortSignal};
 type Proposal={input:Record<string,unknown>;refs:readonly ObjectRef[];here:Hands["here"];prepId:CompositionId|null;before:EntitySnapshot[]};
 export async function beginTask(task:Task,composition:CompositionId,goal:string){
   const result=await db()`insert into librarian_tasks(id,world_id,composition_id,mode,goal)
@@ -29,6 +30,7 @@ function needsReview(mode:Task["mode"],name:string,{input,before}:Proposal){
   if(name==="attach_artwork"&&(before[0]?.representation?.fields.image||before[0]?.maturity==="ink"))return true;
   if(mode==="collaborative"||name==="clear") return true;
   if(mode==="autonomous") return false;
+  if(name==="compose_story"&&input.action==="revise")return true;
   if(["rewrite","assert","deepen"].includes(name)) return true;
   if(name!=="build_character"||!before.length) return false;
   const entity=before[0]!;
@@ -44,7 +46,7 @@ function needsReview(mode:Task["mode"],name:string,{input,before}:Proposal){
 }
 
 export function taskTools(hands:Hands,task:Task){
-  return [...handTools(hands),rollTool(hands),builderTool(hands,task.world,db()),preparationTool(hands,task.world),launchTool(hands,task.world),...artTools(hands,task.world,db()),sagaTool(hands,task.world,db())].map((tool):LibrarianTool=>({
+  return [...handTools(hands),storyTool(task.world),rollTool(hands),builderTool(hands,task.world,db()),preparationTool(hands,task.world),launchTool(hands,task.world),...artTools(hands,task.world,db()),sagaTool(hands,task.world,db())].map((tool):LibrarianTool=>({
     ...tool, async run(input){
       task.signal?.throwIfAborted();
       const [active]=await db()`select t.goal from librarian_tasks t join world_access a using(world_id)
@@ -53,6 +55,16 @@ export function taskTools(hands:Hands,task:Task){
       if(!active) throw Error("Inactive request");
       if(!tool.writes)return tool.run(input);
       let requireReview=false;
+      if(tool.name==="compose_story"){
+        const {action,kind,title,summary,order}=input;
+        if(action!=="create"&&action!=="revise"&&action!=="extend")return {told:"Choose create, extend or revise."};
+        if(action==="revise"&&!task.storyTarget)return {told:"Select a planned story item first. Historical corrections require impact review."};
+        if(action==="extend"&&!task.storyTarget&&!task.storyThread)return {told:"Select a thread, arc or planned beat first."};
+        const source=action==="create"?{}:task.storyTarget?
+          {target:task.storyTarget.id,revision:task.storyTarget.revision}:
+          {thread:task.storyThread!.id,revision:task.storyThread!.revision};
+        input={action,kind,title,summary,order,...source};
+      }
       if(tool.name==="roll_dice"){
         if(hands.prep?.session.state!=="in_play")return {told:"Dice require a live session."};
         if(typeof input.expression!=="string")return {told:"Supply a dice expression."};
@@ -131,7 +143,7 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
       refs.forEach(ref=>local.cite(ref));
       const hands={repository,compositionId:step.composition_id,catalogue:local,here,prep:prepId?await repository.openPrep(prepId):null};
       const shared:SharedReceipt[]=[];
-      const tool=[...handTools(hands),rollTool(hands),builderTool(hands,world,tx as unknown as Sql,shared),preparationTool(hands,world),launchTool(hands,world),...artTools(hands,world,tx as unknown as Sql),sagaTool(hands,world,tx as unknown as Sql)].find(t=>t.name===step.operation&&t.writes);
+      const tool=[...handTools(hands),storyTool(world,tx),rollTool(hands),builderTool(hands,world,tx as unknown as Sql,shared),preparationTool(hands,world),launchTool(hands,world),...artTools(hands,world,tx as unknown as Sql),sagaTool(hands,world,tx as unknown as Sql)].find(t=>t.name===step.operation&&t.writes);
       if(!tool)throw Error("Tool unavailable");
       signal?.throwIfAborted();
       const result=await tool.run(input);
@@ -245,7 +257,7 @@ export async function undoTask(world:WorldId,owner:string,id:string){
 export async function recentSteps(world:WorldId){
   return db()`select s.id,t.id as task,t.goal,s.operation,s.status,s.receipt, (s.status='saved' and t.status in ('finished','cancelled') and not exists (select 1 from librarian_steps other where other.task_id=t.id and other.status='saved' and (other.operation not in ('capture','build_character') or (other.payload->'input'->'shared' is not null and other.changes->'shared' is null)))) as reversible,s.payload->'input' as proposal,
       s.changes->'effect'->'cards'->0->>'objectId' as object_id,s.changes->'effect'->>'sessionId' as session_id,
-      s.changes->'effect'->>'boardId' as board_id,s.changes->'effect'->>'arcId' as arc_id
+      s.changes->'effect'->>'storyId' as story_id,s.changes->'effect'->>'boardId' as board_id,s.changes->'effect'->>'arcId' as arc_id
     from librarian_steps s join librarian_tasks t on t.id=s.task_id where t.world_id=${world}
     order by s.seq desc limit 30`;
 }

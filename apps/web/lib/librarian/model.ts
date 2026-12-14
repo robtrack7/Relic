@@ -74,6 +74,7 @@ export type LibrarianMessage = Readonly<{
  * is looking at, never about what is on one.
  */
 export type Vantage = Readonly<{
+  story?:{view:"chronicle"|"weave"|"ripples"|"settlement";id?:string};
   compositionId: CompositionId;
   /** The card the entity surface is open on, if any. */
   focusCardId: string | null;
@@ -146,6 +147,7 @@ export type Turn = Readonly<{
  * planned something the GM cannot see.
  */
 export type Effect =
+  | Readonly<{kind:"story";storyId:string;revision:number}>
   | Readonly<{kind:"roll";capture:import("@/lib/world/model").Capture}>
   | Readonly<{kind:"session";sessionId:string;version:number;live?:true;boardId?:string;arcId?:string;createdCards?:readonly DeskCard[]}>
   | Readonly<{ kind: "cards"; cards: readonly DeskCard[] }>

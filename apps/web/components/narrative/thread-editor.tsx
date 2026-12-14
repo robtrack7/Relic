@@ -18,7 +18,7 @@ export type Planning = {
   save: (id: string, revision: number, plan: ThreadPlan) => Promise<boolean>;
 };
 
-export function ThreadEditor({ planning }: { planning: Planning }) {
+export function ThreadEditor({ planning,onPick }: { planning: Planning;onPick?:(id:string)=>void }) {
 
   const [selected, select] = useState(planning.source?.includes("/")?planning.source.split("/")[0]!:"");
   const [name, setName] = useState("");
@@ -37,7 +37,7 @@ export function ThreadEditor({ planning }: { planning: Planning }) {
   return <>
     <section className={styles.threadDialog} aria-label="Story threads">
       <label>Thread
-        <select value={selected} disabled={busy} onChange={e => { select(e.target.value); setError(""); }}>
+        <select value={selected} disabled={busy} onChange={e => { select(e.target.value); onPick?.(e.target.value); setError(""); }}>
           <option value="">New thread</option>
           {planning.threads.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>

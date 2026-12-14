@@ -1,5 +1,6 @@
 "use client";
 
+import {useStoryCarriage} from "@/components/librarian/story-carriage";
 import { useRouter } from "next/navigation";
 import {useEffect, useState } from "react";
 
@@ -58,6 +59,11 @@ export function NarrativeSurface({ saga: initialSaga, workspace, initialView = "
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const desk = workspace.compositions.find(composition => composition.kind === "desk");
+  const [thread,setThread]=useState(planning?.source?.includes("/")?planning.source.split("/")[0]!:"");
+  const focus=tool==="Threads"?thread:selected;
+  const label=tool==="Threads"?planning?.threads.find(t=>t.id===focus)?.name:
+    item?.title??saga.beats.find(b=>b.id===focus)?.title;
+  const librarian=useStoryCarriage(workspace,{view,id:focus||undefined},label);
   const changeView = (next: TemporalView) => {
     setView(next);
     if (planning) window.history.replaceState(null, "", "/narrative?view=" + next);
@@ -79,9 +85,10 @@ export function NarrativeSurface({ saga: initialSaga, workspace, initialView = "
 
   return <div className={deskStyles.liveShell}>
     <WorkspaceShell ariaLabel="Relic narrative" minCenterWidth={720}
+      rightCarriage={planning?librarian:undefined}
       leftOpen={open} onLeftOpenChange={setOpen}
       leftCarriage={planning?{id:"story",label:"Story",title:tool==="Threads"?"Threads":tool+" story",variant:"neutral",
-        defaultWidth:320,footer:false,content:tool==="Threads"?<ThreadEditor planning={planning}/>:
+        defaultWidth:320,footer:false,content:tool==="Threads"?<ThreadEditor planning={{...planning,source:thread?thread+"/":undefined}} onPick={setThread}/>:
         <StoryEditor key={(item?.id??"new")+":"+item?.revision+":"+(tool==="Select")} planning={planning} tool={tool} selected={selected} pick={pick} saga={saga}/>} : undefined}
       navigation={() => <WorkspaceNavigation active={navigation?.destination ?? "narrative"} expanded={navigation?.destination}
         onNavigate={(destination, trigger) => {

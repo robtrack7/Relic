@@ -1,4 +1,5 @@
 "use client";
+import {useStoryCarriage} from "@/components/librarian/story-carriage";
 
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -103,8 +104,10 @@ export function SettlementShell({ workspace, session, carriageBody, carriageActi
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const desk = workspace.compositions.find(composition => composition.kind === "desk");
+  const played=workspace.sessions.find(s=>s.number===session.number&&s.state==="played");
+  const librarian=useStoryCarriage(workspace,{view:"settlement"},session.title,played?.sessionId);
   return <div className={deskStyles.liveShell}>
-    <WorkspaceShell ariaLabel="Relic settlement" minCenterWidth={720} defaultLeftOpen
+    <WorkspaceShell rightCarriage={played?librarian:undefined} ariaLabel="Relic settlement" minCenterWidth={720} defaultLeftOpen
       leftCarriage={{
         id: "settlement", label: "Settlement", title: "Settlement", variant: "settlement", defaultWidth: 336,
         eyebrow: `Session ${session.number} · ${session.title} · ${session.ended}`,

@@ -1,4 +1,4 @@
-import type {Sql} from "postgres";
+import type {Sql,TransactionSql} from "postgres";
 import {randomUUID} from "node:crypto";
 import {createStoryItem,updateStoryItem,type StoryItem} from "./story-store";
 
@@ -9,7 +9,10 @@ const idPattern=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const ids=(value:unknown):value is string[]=>Array.isArray(value)&&value.length<=100&&value.every(v=>typeof v==="string"&&idPattern.test(v))&&new Set(value).size===value.length;
 
 export async function authorStory(sql:Sql,world:string,draft:Draft){
-  return sql.begin(async tx=>{
+  return sql.begin(tx=>authorStoryIn(tx,world,draft,"gm"));
+}
+
+export async function authorStoryIn(tx:TransactionSql,world:string,draft:Draft,author:"gm"|"librarian"){
     // Serialize edits to the dependency graph so concurrent opposite edges cannot form a cycle.
     if(!(await tx`select id from worlds where id=${world} for update`).length)return null;
     const id=draft.id??randomUUID();
@@ -47,12 +50,11 @@ export async function authorStory(sql:Sql,world:string,draft:Draft){
     }
     if(state==="retired"&&(await tx`select 1 from story_links where world_id=${world} and from_item_id=${id}`).length)return null;
     const item:StoryItem={id,worldId:world,kind:draft.kind,state,title:draft.title.trim(),summary:draft.summary,storyOrder:draft.storyOrder,
-      arcId:draft.arcId,threadIds:draft.threadIds,revision:existing?.revision??0,metadata:{...existing?.metadata,participants:draft.participants,follows:draft.follows,author:"gm"}};
+      arcId:draft.arcId,threadIds:draft.threadIds,revision:existing?.revision??0,metadata:{...existing?.metadata,participants:draft.participants,follows:draft.follows,author}};
     const scoped=tx as unknown as Sql;
     const saved=existing?await updateStoryItem(scoped,world,id,existing.revision,item):await createStoryItem(scoped,world,item);
     if(!saved)return null;
     await tx`delete from story_links where world_id=${world} and to_item_id=${id} and kind='follows'`;
     if(state!=="retired")for(const source of draft.follows)await tx`insert into story_links(world_id,from_item_id,to_item_id,kind) values(${world},${source},${id},'follows')`;
     return saved;
-  });
 }

@@ -54,6 +54,7 @@ const IDLE: Streaming | null = null;
 
 export function Librarian({
   staging=false,
+  story,
   open,
   onOpenChange,
   compositionId,
@@ -70,6 +71,7 @@ export function Librarian({
   request = fetch
 }: {
   staging?:boolean;
+  story?:import("@/lib/librarian/model").Vantage["story"];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   compositionId: CompositionId;
@@ -100,7 +102,7 @@ export function Librarian({
   const [ready, setReady] = useState(true);
   const [mode,setMode]=useState("auto");
   const abort=useRef<AbortController|null>(null);
-  const [steps,setSteps]=useState<{id:string;task:string;goal:string;reversible:boolean;session_id:string|null;board_id?:string;arc_id?:string;operation:string;status:string;receipt:string|null;proposal:Record<string,unknown>;object_id:ObjectRef["objectId"]|null}[]>([]);
+  const [steps,setSteps]=useState<{id:string;task:string;goal:string;reversible:boolean;session_id:string|null;board_id?:string;arc_id?:string;story_id?:string;operation:string;status:string;receipt:string|null;proposal:Record<string,unknown>;object_id:ObjectRef["objectId"]|null}[]>([]);
   const [reviewError,setReviewError]=useState("");
   async function review(id:string,action:string,draft?:Record<string,unknown>){
     try{
@@ -228,6 +230,7 @@ export function Librarian({
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             compositionId,
+            story,
             sessionId,
             focusCardId,
             selectedCardIds,
@@ -311,7 +314,7 @@ export function Librarian({
         else if(request===fetch) setLoaded(false);
       }
     },
-    [speak,mode, compositionId, focusCardId, here, loaded, ready, request, scope, selectedCardIds, sessionId]
+    [speak,mode,story, compositionId, focusCardId, here, loaded, ready, request, scope, selectedCardIds, sessionId]
   );
 
   if (!open && !carriage) {
@@ -341,6 +344,7 @@ export function Librarian({
               <summary>{s.status} · {s.operation.replaceAll("_"," ")} · {s.goal.slice(0,45)}</summary>
               <p>{s.receipt}</p>
               {s.operation==="build_saga"?<SagaPreview proposal={s.proposal} apply={s.status==="pending"?draft=>review(s.id,"apply",draft):undefined}/>:Object.entries(s.proposal).filter(([k])=>!["launchId","launchVersion"].includes(k)).map(([name,value])=><p key={name}><strong>{name}</strong> {typeof value==="string"?value:JSON.stringify(value)}</p>)}
+              {s.story_id?<a href={"/narrative?view=weave&source="+s.story_id}>Open story element</a>:null}
               {s.board_id?<p><a href={"/c/"+s.board_id}>Open board</a> · <a href={"/narrative?source="+s.arc_id}>Open arc</a></p>:null}
               {s.session_id?<a href={"/session/"+s.session_id}>{s.operation==="start_session"?"Open Stage":"Open prepared session"}</a>:null}
               {s.object_id?<button type="button" onClick={()=>onFollowSource({objectId:s.object_id!,label:String(s.proposal.name??"Saved record"),kind:null})}>Open record</button>:null}
@@ -360,7 +364,7 @@ export function Librarian({
           {mode==="auto"?"Protect continuity":mode==="autonomous"?"Act on my request":"Review each edit"}
         </label>
         {turn&&!turn.failure?<button type="button" onClick={()=>abort.current?.abort()}>Stop</button>:null}
-        {open?<VoiceControls key={mode+compositionId+sessionId+String(staging)+focusCardId+selectedCardIds.join()} disabled={!ready||!loaded||Boolean(turn&&!turn.failure)||Boolean(draft)} submit={text=>void ask(text)}/>:null}
+        {open?<VoiceControls key={mode+compositionId+sessionId+String(staging)+(story?.id??"")+focusCardId+selectedCardIds.join()} disabled={!ready||!loaded||Boolean(turn&&!turn.failure)||Boolean(draft)} submit={text=>void ask(text)}/>:null}
         <LibrarianComposer value={draft} onChange={setDraft} onSubmit={() => { void ask(draft); }} inputRef={field}
           status={!loaded ? "opening" : !ready ? "unavailable" : turn && !turn.failure ? "submitting" : "idle"}
           scope={session

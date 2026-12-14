@@ -114,6 +114,7 @@ export async function POST(request: Request) {
   const input = payload as Partial<{
     compositionId: string;
     sessionId: string | null;
+    story:Vantage["story"];
     focusCardId: string | null;
     selectedCardIds: string[];
     here: { x: number; y: number } | null;
@@ -131,7 +132,11 @@ export async function POST(request: Request) {
   const sessionId = input.sessionId ?? null;
   if (sessionId !== null && !identifier(sessionId)) return bad("That is not a session.");
 
+  const story=input.story;
+  if(story!==undefined&&(!story||!["chronicle","weave","ripples","settlement"].includes(story.view)||
+    (story.id!==undefined&&(typeof story.id!=="string"||story.id.length>100))))return bad("Unknown story selection.");
   const vantage: Vantage = {
+    ...(story?{story:{view:story.view,id:story.id}}:{}),
     compositionId: asCompositionId(input.compositionId),
     focusCardId: typeof input.focusCardId === "string" ? input.focusCardId : null,
     selectedCardIds: Array.isArray(input.selectedCardIds)
