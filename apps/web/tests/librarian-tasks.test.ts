@@ -4,6 +4,7 @@ import {afterAll,it,expect} from "vitest";
 import {db,closeDb} from "@/lib/world/db";
 import {createWorld,ownerDigest} from "@/lib/world/world-access";
 import {PostgresDeskRepository} from "@/lib/world/postgres-store";
+import {readDefinitions} from "@/lib/mechanics/definitions";
 import {readStoryItems} from "@/lib/narrative/story-store";
 import {readThreads} from "@/lib/narrative/thread-store";
 import {catalogue} from "@/lib/librarian/context";
@@ -86,6 +87,18 @@ it.skipIf(MEMORY_REPOSITORY)("prepares a playable session once and rolls back ev
   const saved=await repository.openPrep(sessions[0]!.compositionId);
   expect(saved?.stage.captures.map(c=>c.body)).toEqual([outcome.told]);
 });
+it.skipIf(MEMORY_REPOSITORY)("creates a reusable ability with the sheet and rejects conflicting names atomically",async()=>{
+  const {start,world,hands}=await scenario();
+  const build=await start("auto");
+  const power={name:"Echo",kind:"ability",description:"Return a memory.",expression:"2d8+1"};
+  expect((await build.run({...stardust,shared:[power]})).told).toMatch(/Saved/);
+  const objectId=hands.catalogue.resolve(1)!.objectId;
+  expect((await readDefinitions(db(),world,{objectId})).uses).toHaveLength(1);
+  expect((await build.run({...stardust,name:"Mica",shared:[{...power,expression:"d20"}]})).told).toMatch(/could not save/i);
+  expect((await build.run({...stardust,name:"Mica",shared:[power]})).told).toMatch(/Saved/);
+  expect((await readDefinitions(db(),world)).definitions[0]!.holders.sort()).toEqual(["Mica","Stardust"]);
+});
+
 const saga={
   title:"The Forgetting",premise:"A kingdom slowly forgetting itself.",session:"The final census",reminders:["Bring blank name cards"],
   cast:[

@@ -1,4 +1,5 @@
 "use client";
+import {MechanicsLibrary} from "@/components/entities/shared-mechanics";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -292,7 +293,7 @@ export function Library({
             <strong>{compositionName}</strong> as a reference — nothing is copied or moved.
           </p>
         </div>
-        <div className={styles.entryActions}>{onCreateEntity ? <button type="button" className={styles.primaryAction} onClick={onCreateEntity}>Create entity</button> : null}<button type="button" className={styles.ghostAction} onClick={onClose}>Back to the desk</button></div>
+        <div className={styles.entryActions}>{worldId?<MechanicsLibrary world={worldId} className={styles.ghostAction!}/>:null}{onCreateEntity ? <button type="button" className={styles.primaryAction} onClick={onCreateEntity}>Create entity</button> : null}<button type="button" className={styles.ghostAction} onClick={onClose}>Back to the desk</button></div>
       </header>
 
       <div className={styles.libraryControls} inert={Boolean(inspected && mode === "builder" && !onBuildEntity)}>

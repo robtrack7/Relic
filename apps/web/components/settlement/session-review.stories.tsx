@@ -27,7 +27,7 @@ export const Review: Story = {
     const ui = within(canvasElement);
     await userEvent.selectOptions(ui.getAllByRole("combobox", { name: "Affected object" })[0]!, "mara");
     await userEvent.click(ui.getAllByRole("button", { name: "Accept" })[0]!);
-    await expect(ui.getByText("1 · Mara opened the floodgate.")).toBeVisible();
+    await expect(within(ui.getByText("Chronicle preview").closest("aside")!).getByText("1 · Mara opened the floodgate.")).toBeVisible();
     await userEvent.click(ui.getByRole("button", { name: "Save & settle" }));
     await expect(await ui.findByText("Saved · revision 1")).toBeVisible();
   }

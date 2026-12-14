@@ -44,7 +44,7 @@ function needsReview(mode:Task["mode"],name:string,{input,before}:Proposal){
 }
 
 export function taskTools(hands:Hands,task:Task){
-  return [...handTools(hands),rollTool(hands),builderTool(hands,task.world),preparationTool(hands,task.world),launchTool(hands,task.world),...artTools(hands,task.world,db()),sagaTool(hands,task.world,db())].map((tool):LibrarianTool=>({
+  return [...handTools(hands),rollTool(hands),builderTool(hands,task.world,db()),preparationTool(hands,task.world),launchTool(hands,task.world),...artTools(hands,task.world,db()),sagaTool(hands,task.world,db())].map((tool):LibrarianTool=>({
     ...tool, async run(input){
       task.signal?.throwIfAborted();
       const [active]=await db()`select t.goal from librarian_tasks t join world_access a using(world_id)
@@ -130,7 +130,7 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
       const local=catalogue();
       refs.forEach(ref=>local.cite(ref));
       const hands={repository,compositionId:step.composition_id,catalogue:local,here,prep:prepId?await repository.openPrep(prepId):null};
-      const tool=[...handTools(hands),rollTool(hands),builderTool(hands,world),preparationTool(hands,world),launchTool(hands,world),...artTools(hands,world,tx as unknown as Sql),sagaTool(hands,world,tx as unknown as Sql)].find(t=>t.name===step.operation&&t.writes);
+      const tool=[...handTools(hands),rollTool(hands),builderTool(hands,world,tx as unknown as Sql),preparationTool(hands,world),launchTool(hands,world),...artTools(hands,world,tx as unknown as Sql),sagaTool(hands,world,tx as unknown as Sql)].find(t=>t.name===step.operation&&t.writes);
       if(!tool)throw Error("Tool unavailable");
       signal?.throwIfAborted();
       const result=await tool.run(input);
@@ -168,7 +168,7 @@ export async function undoTask(world:WorldId,owner:string,id:string){
       where t.id=${id} and t.world_id=${world} and a.owner_digest=${owner} and t.status in ('finished','cancelled') for update of t`;
     if(!task)return {told:"Task unavailable or still running."};
     const steps=await tx<SavedStep[]>`select payload,operation,changes from librarian_steps where task_id=${id} and status='saved' order by seq for update`;
-    if(!steps.length||steps.some(s=>!["build_character","capture"].includes(s.operation))) return {told:"This task includes work that cannot yet be undone together."};
+    if(!steps.length||steps.some(s=>s.payload.input.shared!==undefined||!["build_character","capture"].includes(s.operation))) return {told:"This task includes work that cannot yet be undone together."};
     const repo=PostgresDeskRepository.within(tx);
     const view=await repo.openComposition(task.composition_id);
     if(view?.worldId!==world)throw Error("Missing board");
@@ -218,7 +218,7 @@ export async function undoTask(world:WorldId,owner:string,id:string){
 }
 
 export async function recentSteps(world:WorldId){
-  return db()`select s.id,t.id as task,t.goal,s.operation,s.status,s.receipt, (s.status='saved' and t.status in ('finished','cancelled') and not exists (select 1 from librarian_steps other where other.task_id=t.id and other.status='saved' and other.operation not in ('capture','build_character'))) as reversible,s.payload->'input' as proposal,
+  return db()`select s.id,t.id as task,t.goal,s.operation,s.status,s.receipt, (s.status='saved' and t.status in ('finished','cancelled') and not exists (select 1 from librarian_steps other where other.task_id=t.id and other.status='saved' and (other.operation not in ('capture','build_character') or other.payload->'input'->'shared' is not null))) as reversible,s.payload->'input' as proposal,
       s.changes->'effect'->'cards'->0->>'objectId' as object_id,s.changes->'effect'->>'sessionId' as session_id,
       s.changes->'effect'->>'boardId' as board_id,s.changes->'effect'->>'arcId' as arc_id
     from librarian_steps s join librarian_tasks t on t.id=s.task_id where t.world_id=${world}

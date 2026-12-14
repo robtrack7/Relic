@@ -1,4 +1,5 @@
 "use client";
+import {SharedMechanics} from "./shared-mechanics";
 
 import { useCallback } from "react";
 import * as entityActions from "@/app/entity-actions";
@@ -29,5 +30,6 @@ export function EntityMechanics({ entity, session, editable = true, onReference 
   }, [entity.objectId, entity.worldId, session]);
   return <section className={mechanicsStyles.mechanics} aria-label="Mechanical profile" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) void session.flush(); }}>
     <MechanicsStatBlock profile={profile} depth={editable ? "builder" : "focus"} editable={editable} onChange={next => session.setMechanicsDraft(next)} onReference={onReference} objectPicker={{ store: session, subject: entity.objectId }} onSearchWorldTemplates={searchWorldTemplates}/>
+    <SharedMechanics key={entity.objectId} world={entity.worldId} holder={{objectId:entity.objectId}}/>
   </section>;
 }

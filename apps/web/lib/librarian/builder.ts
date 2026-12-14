@@ -1,3 +1,5 @@
+import {changeDefinition, type DefinitionFields} from "@/lib/mechanics/definitions";
+import type {Sql} from "postgres";
 import {randomUUID} from "node:crypto";
 import {adaptMechanicsProfile, MECHANICS_TEMPLATES} from "@/lib/mechanics/templates";
 import {calculateMechanicsProfile} from "@/lib/mechanics/calculations";
@@ -19,6 +21,7 @@ export const characterFields = {
   fields:rows({label:string,value:{type:["string","number"]}}),
   resources:rows({label:string,current:{type:"integer"},max:{type:"integer"}}),
   features:rows({name:string,description:string}),
+  shared:rows({kind:{type:"string",enum:["spell","ability","equipment"]},name:string,description:string,expression:{type:"string",maxLength:128}}),
   equipment:{type:"array",items:string,maxItems:50}
 };
 
@@ -72,9 +75,9 @@ export function patchSheet(entity:EntitySnapshot,input:Record<string,unknown>){
 }
 
 // Called inside the task transaction. Any failure must roll back creation and placement too.
-export function builderTool(hands:Hands,worldId:WorldId):LibrarianTool{
+export function builderTool(hands:Hands,worldId:WorldId,sql:Sql):LibrarianTool{
   return {name:"build_character",writes:true,
-    description:"Create and place a character or creature with name and narrative, or update an existing citation with subject. Supply just changed sections. Use typed fields, resources, features and equipment for all mechanics. Keep secrets in notes.",
+    description:"Create and place a character or creature with name and narrative, or update an existing citation with subject. Supply just changed sections. Use typed fields, resources, features and equipment for all mechanics. Use shared for reusable spells, equipment or abilities. Give an empty expression for a non-rolling ability. Keep secrets in notes.",
     schema:{type:"object",additionalProperties:false,properties:characterFields},
     note:input=>"Building "+(hands.catalogue.resolve(input.subject)?.label??String(input.name??"character")),
     async run(input){
@@ -96,7 +99,7 @@ export function builderTool(hands:Hands,worldId:WorldId):LibrarianTool{
       if(!entity||entity.lifecycle!=="active"||entity.maturity!=="pencil"||entity.representation?.kind!=="character") throw Error("Choose an active Pencil character");
       const blocks=[...entity.document.blocks];
       const sections=roles.filter(role=>input[role]!==undefined);
-      const sheet=["template","fields","resources","features","equipment"].some(k=>input[k]!==undefined);
+      const sheet=["template","fields","resources","features","equipment","shared"].some(k=>input[k]!==undefined);
       if(!sections.length&&!sheet) throw Error("No changes requested");
       for(const role of sections){
         const index=blocks.findIndex(b=>b.kind==="text"&&b.role===role);
@@ -112,6 +115,18 @@ export function builderTool(hands:Hands,worldId:WorldId):LibrarianTool{
       if(sheet){
         const result=await repository.saveEntityMechanics({worldId,objectId,observedVersion:entity.representation!.version,profile:patchSheet(entity,input)});
         if(result.state!=="ok") throw Error("Mechanics conflict");
+      }
+      for(const entry of list(input.shared)){
+        const row=record(entry);
+        const name=clean(row.name),description=clean(row.description);
+        if(!["spell","ability","equipment"].includes(String(row.kind))||typeof row.expression!=="string")throw Error("Invalid shared mechanic");
+        const fields={name,description,kind:row.kind as DefinitionFields["kind"],expression:row.expression.trim()};
+        const matches=await sql`select id,description,expression from mechanic_definitions
+          where world_id=${worldId} and kind=${fields.kind} and lower(name)=lower(${name})`;
+        const match=matches[0];
+        if(matches.length>1||match&&(match.description!==description||match.expression!==fields.expression))
+          throw Error("Ambiguous shared mechanic");
+        await changeDefinition(sql,worldId,{objectId},match?{action:"link",id:match.id}:{action:"create",fields});
       }
       const cards=(await repository.openComposition(compositionId))!.cards.filter(c=>c.objectId===objectId);
       return {told:"Saved ["+catalogue.cite(ref)+"] "+ref.label+" · "+[...sections,...(sheet?["mechanics"]:[])].join(", "),effect:{kind:"cards",cards}};

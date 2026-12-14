@@ -1,4 +1,5 @@
 "use client";
+import {SharedMechanics} from "@/components/entities/shared-mechanics";
 
 import { useEffect, useRef, useState } from "react";
 
@@ -118,6 +119,7 @@ export function StageFocus({
           </> : null}
           {reference.defences ? <p className={styles.defences}>{reference.defences}</p> : null}
         </>}
+      <SharedMechanics key={participant.id} world={worldId} holder={subject.kind==="object"?{objectId:subject.object.objectId}:{instanceId:subject.instance.id}} onRoll={onRoll}/>
     </div>
   </section>;
 }

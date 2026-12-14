@@ -79,7 +79,7 @@ export function sagaTool(hands:Hands,world:WorldId,sql:Sql):LibrarianTool{
         const narrative=line(kind==="thread"?member.question:member.narrative);
         const sheet=member.sheet?record(member.sheet):{};
         if(sheet.subject!==undefined||sheet.name!==undefined||sheet.narrative!==undefined)throw Error("Invalid nested target");
-        const result=kind==="character"?await builderTool(hands,world).run({...sheet,name,narrative})
+        const result=kind==="character"?await builderTool(hands,world,sql).run({...sheet,name,narrative})
           :await capture.run({kind,name,text:narrative});
         const card=result.effect?.kind==="cards"?result.effect.cards[0]:undefined;
         if(!card||card.representation?.kind!==kind)throw Error("Could not create cast");
