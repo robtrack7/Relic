@@ -5,12 +5,12 @@ import { revalidatePath } from "next/cache";
 import type { ThreadPlan } from "@/lib/narrative/thread-plan";
 import { writePlan } from "@/lib/narrative/thread-store";
 import {correctHistory,historicalImpact} from "@/lib/narrative/history";
-export async function inspectEvent(id:string){
-  return historicalImpact(db(),await currentWorld(),id);
+export async function inspectEvent(id:string,order:number){
+  return historicalImpact(db(),await currentWorld(),id,order);
 }
-export async function reviseEvent(id:string,revision:number,title:string,order:number,withdraw:boolean){
+export async function reviseEvent(id:string,revision:number,title:string,order:number,withdraw:boolean,fingerprint:string){
   if(typeof withdraw!=="boolean")return {error:"Invalid decision."};
-  const result=await correctHistory(db(),await currentWorld(),id,revision,title,order,withdraw);
+  const result=await correctHistory(db(),await currentWorld(),id,revision,title,order,withdraw,fingerprint);
   if("revision" in result){
     revalidatePath("/narrative");
     revalidatePath("/settlement");

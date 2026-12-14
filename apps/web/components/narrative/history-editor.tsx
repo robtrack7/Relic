@@ -18,13 +18,13 @@ export function HistoryEditor({event,close,inspectEvent,reviseEvent}:{event:Stor
     setBusy(true);setError("");
     try{
       if(!impact){
-        const result=await inspectEvent(event.id);
+        const result=await inspectEvent(event.id,order);
         if(!result||result.event.title!==event.title||result.event.order!==event.order)setError("This event changed. Reload before editing.");
         else setImpact(result);
         return;
       }
-      const result=await reviseEvent(event.id,impact.revision,title,order,withdraw);
-      if("error" in result)setError(result.error??"Could not save this correction.");
+      const result=await reviseEvent(event.id,impact.revision,title,order,withdraw,impact.fingerprint);
+      if("error" in result){setImpact(null);setError(result.error??"Could not save this correction.");}
       else{close();router.refresh()}
     }catch{setError("Could not reach the world. Your edits are still here.")}
     finally{setBusy(false)}

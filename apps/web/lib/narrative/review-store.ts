@@ -52,7 +52,7 @@ export async function passageEvidence(sql:Sql,world:WorldId,sessionId:string,pre
     order by r.started_at,t.position_ms,p.n`;
 }
 
-export async function saveReview(sql: Sql, world: WorldId, sessionId: string, revision: number, input: unknown, recap = "") {
+export async function saveReview(sql: Sql, world: WorldId, sessionId: string, revision: number, input: unknown, recap = "", checkImpact?:(tx:Sql)=>Promise<boolean>) {
   if (typeof recap !== "string" || recap.length > 4000) return {error: "Keep the recap under 4,001 characters."};
   return sql.begin(async tx => {
     const [session] = await tx`
@@ -73,6 +73,8 @@ export async function saveReview(sql: Sql, world: WorldId, sessionId: string, re
         and id in ${tx(subjects)} and lifecycle='active' for share`;
       if (found.length !== subjects.length) return { error: "An event links to an unavailable object. Clear the link or choose another." };
     }
+    if(checkImpact&&!await checkImpact(tx as unknown as Sql))
+      return {error:"Links changed after your preview. Review the impact again before saving."};
     await tx`insert into session_reviews (session_id, revision, entries, recap)
       values (${sessionId}, ${revision + 1}, ${tx.json(entries)}, ${recap})`;
     return { revision: revision + 1 };

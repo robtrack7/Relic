@@ -80,6 +80,9 @@ it("keeps evidence separate, saves only explicit history and protects revisions"
   const impact=await historicalImpact(sql,world,entries[0].id);
   expect(impact?.linked).toContain("Subject · Mara");
   expect(await historicalImpact(sql,asWorldId(randomUUID()),entries[0].id)).toBeNull();
+  must(await repo.setBeat({sessionId:target.session.id,beatId:asBeatId(randomUUID()),body:"Ask Mara at the harbour",refs:[subjectId],author:"gm"}),"new link");
+  expect(await correctHistory(sql,world,entries[0].id,1,"She stayed",3,false,impact!.fingerprint)).toMatchObject({error:expect.stringMatching(/Links changed/)});
+  expect((await historicalImpact(sql,world,entries[0].id))?.linked.join(" ")).toContain("Ask Mara at the harbour");
   entries[0].decision = "declined";
   expect(await saveReview(sql, world, sessionId, 1, entries)).toEqual({ revision: 2 });
   expect(await subjectEvents(sql, world, subjectId)).toEqual([]);
@@ -91,9 +94,10 @@ it("keeps evidence separate, saves only explicit history and protects revisions"
   const [saved]=await readReviews(sql,world);
   expect(reviewEntries(captures,saved!.entries,10)).toEqual(revised);
   expect(reviewedSaga(workspace,null,[saved!])?.beats[0]?.title).toBe(manual.title);
-  expect(await correctHistory(sql,world,manual.id,3,"Harbour flooded",11,false)).toEqual({revision:4});
-  expect(await correctHistory(sql,world,manual.id,3,"Stale",12,false)).toHaveProperty("error");
+  const preview=await historicalImpact(sql,world,manual.id,11);
+  expect(await correctHistory(sql,world,manual.id,3,"Harbour flooded",11,false,preview!.fingerprint)).toEqual({revision:4});
+  expect(await correctHistory(sql,world,manual.id,3,"Stale",12,false,preview!.fingerprint)).toHaveProperty("error");
   expect((await readReviews(sql,world))[0]?.entries.at(-1)?.evidence).toEqual(manual.evidence);
-  expect(await correctHistory(sql,world,manual.id,4,"Harbour flooded",11,true)).toEqual({revision:5});
+  expect(await correctHistory(sql,world,manual.id,4,"Harbour flooded",11,true,(await historicalImpact(sql,world,manual.id))!.fingerprint)).toEqual({revision:5});
   expect(reviewedSaga(workspace,null,await readReviews(sql,world))).toBeNull();
 });
