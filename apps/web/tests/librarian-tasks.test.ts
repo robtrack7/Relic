@@ -4,7 +4,7 @@ import {afterAll,it,expect} from "vitest";
 import {db,closeDb} from "@/lib/world/db";
 import {createWorld,ownerDigest} from "@/lib/world/world-access";
 import {PostgresDeskRepository} from "@/lib/world/postgres-store";
-import {readDefinitions} from "@/lib/mechanics/definitions";
+import {changeDefinition,readDefinitions} from "@/lib/mechanics/definitions";
 import {readStoryItems} from "@/lib/narrative/story-store";
 import {readThreads} from "@/lib/narrative/thread-store";
 import {catalogue} from "@/lib/librarian/context";
@@ -99,6 +99,30 @@ it.skipIf(MEMORY_REPOSITORY)("creates a reusable ability with the sheet and reje
   expect((await readDefinitions(db(),world)).definitions[0]!.holders.sort()).toEqual(["Mica","Stardust"]);
 });
 
+it.skipIf(MEMORY_REPOSITORY)("undo removes only the task's shared links and preserves later counter changes",async()=>{
+  const power={name:"Vigil",kind:"ability" as const,description:"Recall a name.",expression:"d6"};
+  for(const mode of ["new","existing","changed"]){
+    const {start,world,hands,owner,repository}=await scenario();
+    if(mode==="existing")await changeDefinition(db(),world,undefined,{action:"create",fields:power});
+    const build=await start("auto");
+    for(const name of ["Mara","Elise"])
+      expect((await build.run({...stardust,name,shared:[power]})).told).toMatch(/Saved/);
+    const [step]=await recentSteps(world);
+    await db()`update librarian_tasks set status='finished' where id=${step!.task}`;
+    expect((await recentSteps(world))[0]!.reversible).toBe(true);
+    if(mode==="changed"){
+      const holder={objectId:hands.catalogue.resolve(1)!.objectId};
+      const use=(await readDefinitions(db(),world,holder)).uses[0]!;
+      await changeDefinition(db(),world,holder,{action:"update",use:{...use,spent:1}});
+    }
+    const result=await undoTask(world,owner,step!.task);
+    expect(result.told).toMatch(mode==="changed"?/preserved/:/undone/);
+    const {definitions}=await readDefinitions(db(),world);
+    expect(definitions).toHaveLength(mode==="new"?0:1);
+    expect(definitions[0]?.holders.length??0).toBe(mode==="changed"?2:0);
+    expect((await repository.openDesk(world)).cards).toHaveLength(mode==="changed"?2:0);
+  }
+});
 const saga={
   title:"The Forgetting",premise:"A kingdom slowly forgetting itself.",session:"The final census",reminders:["Bring blank name cards"],
   cast:[

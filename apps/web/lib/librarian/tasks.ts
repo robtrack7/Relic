@@ -12,7 +12,7 @@ import {artTools} from "./art";
 import {rollTool} from "./roll";
 import {launchTool,explicitStart} from "./launch";
 import {preparationTool} from "./prepare";
-import {builderTool} from "./builder";
+import {builderTool,type SharedReceipt} from "./builder";
 import type {LibrarianTool,ToolOutcome} from "./model";
 
 export type Task={id:string; world:WorldId; owner:string; mode:"auto"|"autonomous"|"collaborative"; signal?:AbortSignal};
@@ -130,14 +130,15 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
       const local=catalogue();
       refs.forEach(ref=>local.cite(ref));
       const hands={repository,compositionId:step.composition_id,catalogue:local,here,prep:prepId?await repository.openPrep(prepId):null};
-      const tool=[...handTools(hands),rollTool(hands),builderTool(hands,world,tx as unknown as Sql),preparationTool(hands,world),launchTool(hands,world),...artTools(hands,world,tx as unknown as Sql),sagaTool(hands,world,tx as unknown as Sql)].find(t=>t.name===step.operation&&t.writes);
+      const shared:SharedReceipt[]=[];
+      const tool=[...handTools(hands),rollTool(hands),builderTool(hands,world,tx as unknown as Sql,shared),preparationTool(hands,world),launchTool(hands,world),...artTools(hands,world,tx as unknown as Sql),sagaTool(hands,world,tx as unknown as Sql)].find(t=>t.name===step.operation&&t.writes);
       if(!tool)throw Error("Tool unavailable");
       signal?.throwIfAborted();
       const result=await tool.run(input);
       const cards=result.effect?.kind==="cards"?result.effect.cards:result.effect?.kind==="session"?result.effect.createdCards??[]:[];
       const ids=new Set([...before.map(e=>e.objectId),...cards.map(c=>c.objectId)]);
       const after=await Promise.all([...ids].map(objectId=>repository.loadEntity(world,objectId)));
-      const changes={after,effect:result.effect};
+      const changes={after,effect:result.effect,shared};
       signal?.throwIfAborted();
       await tx`update librarian_steps set status=${result.effect?"saved":"skipped"},receipt=${result.told},
         changes=${tx.json(changes as never)} where id=${id}`;
@@ -161,14 +162,14 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
   }
 }
 
-type SavedStep={payload:Proposal;operation:string;changes:{after:EntitySnapshot[];effect:{cards:DeskCard[]}}};
+type SavedStep={payload:Proposal;operation:string;changes:{after:EntitySnapshot[];effect:{cards:DeskCard[]};shared?:SharedReceipt[]}};
 export async function undoTask(world:WorldId,owner:string,id:string){
   return db().begin("isolation level serializable",async tx=>{
     const [task]=await tx<{composition_id:CompositionId}[]>`select composition_id from librarian_tasks t join world_access a using(world_id)
       where t.id=${id} and t.world_id=${world} and a.owner_digest=${owner} and t.status in ('finished','cancelled') for update of t`;
     if(!task)return {told:"Task unavailable or still running."};
     const steps=await tx<SavedStep[]>`select payload,operation,changes from librarian_steps where task_id=${id} and status='saved' order by seq for update`;
-    if(!steps.length||steps.some(s=>s.payload.input.shared!==undefined||!["build_character","capture"].includes(s.operation))) return {told:"This task includes work that cannot yet be undone together."};
+    if(!steps.length||steps.some(s=>(s.payload.input.shared!==undefined&&!s.changes.shared)||!["build_character","capture"].includes(s.operation))) return {told:"This task includes work that cannot yet be undone together."};
     const repo=PostgresDeskRepository.within(tx);
     const view=await repo.openComposition(task.composition_id);
     if(view?.worldId!==world)throw Error("Missing board");
@@ -191,6 +192,30 @@ export async function undoTask(world:WorldId,owner:string,id:string){
         if(!created||placements?.n!==1||!view.cards.some(c=>c.cardId===created.cardId&&c.cardVersion===created.cardVersion))
           return {told:"This card was moved or placed elsewhere. Your changes were preserved."};
       }
+    }
+    // Validate every shared link before changing anything. A later holder,
+    // rules edit or spent charge makes the whole undo ineligible.
+    const links=steps.flatMap(s=>s.changes.shared??[]);
+    const groups=new Map<string,SharedReceipt[]>();
+    for(const link of links){
+      const group=groups.get(link.definition)??[];
+      group.push(link);
+      groups.set(link.definition,group);
+    }
+    for(const [definition,group] of groups){
+      const [record]=await tx`select version from mechanic_definitions where world_id=${world} and id=${definition} for update`;
+      const uses=await tx`select id,version from mechanic_uses where world_id=${world} and definition_id=${definition} for update`;
+      const intact=group.every((link,index)=>link.version===group[0]!.version+index &&
+        uses.some(u=>u.id===link.use&&u.version===1));
+      if(!intact || record?.version!==group.at(-1)!.version || (group[0]!.created&&uses.length!==group.length))
+        return {told:"Shared mechanics changed after this task. Later edits and holders were preserved."};
+    }
+    for(const [definition,group] of groups){
+      await tx`delete from mechanic_uses where world_id=${world} and definition_id=${definition} and id in ${tx(group.map(g=>g.use))}`;
+      if(group[0]!.created)
+        await tx`delete from mechanic_definitions where world_id=${world} and id=${definition}`;
+      else
+        await tx`update mechanic_definitions set version=version+1 where world_id=${world} and id=${definition}`;
     }
     for(const {first,last,created} of edits.values()){
       if(created){
@@ -218,7 +243,7 @@ export async function undoTask(world:WorldId,owner:string,id:string){
 }
 
 export async function recentSteps(world:WorldId){
-  return db()`select s.id,t.id as task,t.goal,s.operation,s.status,s.receipt, (s.status='saved' and t.status in ('finished','cancelled') and not exists (select 1 from librarian_steps other where other.task_id=t.id and other.status='saved' and (other.operation not in ('capture','build_character') or other.payload->'input'->'shared' is not null))) as reversible,s.payload->'input' as proposal,
+  return db()`select s.id,t.id as task,t.goal,s.operation,s.status,s.receipt, (s.status='saved' and t.status in ('finished','cancelled') and not exists (select 1 from librarian_steps other where other.task_id=t.id and other.status='saved' and (other.operation not in ('capture','build_character') or (other.payload->'input'->'shared' is not null and other.changes->'shared' is null)))) as reversible,s.payload->'input' as proposal,
       s.changes->'effect'->'cards'->0->>'objectId' as object_id,s.changes->'effect'->>'sessionId' as session_id,
       s.changes->'effect'->>'boardId' as board_id,s.changes->'effect'->>'arcId' as arc_id
     from librarian_steps s join librarian_tasks t on t.id=s.task_id where t.world_id=${world}

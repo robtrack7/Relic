@@ -75,7 +75,8 @@ export function patchSheet(entity:EntitySnapshot,input:Record<string,unknown>){
 }
 
 // Called inside the task transaction. Any failure must roll back creation and placement too.
-export function builderTool(hands:Hands,worldId:WorldId,sql:Sql):LibrarianTool{
+export type SharedReceipt={definition:string;version:number;use:string;created:boolean};
+export function builderTool(hands:Hands,worldId:WorldId,sql:Sql,receipts?:SharedReceipt[]):LibrarianTool{
   return {name:"build_character",writes:true,
     description:"Create and place a character or creature with name and narrative, or update an existing citation with subject. Supply just changed sections. Use typed fields, resources, features and equipment for all mechanics. Use shared for reusable spells, equipment or abilities. Give an empty expression for a non-rolling ability. Keep secrets in notes.",
     schema:{type:"object",additionalProperties:false,properties:characterFields},
@@ -126,7 +127,13 @@ export function builderTool(hands:Hands,worldId:WorldId,sql:Sql):LibrarianTool{
         const match=matches[0];
         if(matches.length>1||match&&(match.description!==description||match.expression!==fields.expression))
           throw Error("Ambiguous shared mechanic");
-        await changeDefinition(sql,worldId,{objectId},match?{action:"link",id:match.id}:{action:"create",fields});
+        const definition=await changeDefinition(sql,worldId,{objectId},match?{action:"link",id:match.id}:{action:"create",fields});
+        if(receipts){
+          const [saved]=await sql`select u.id,d.version from mechanic_uses u join mechanic_definitions d on d.id=u.definition_id
+            where u.world_id=${worldId} and u.object_id=${objectId} and d.id=${definition}`;
+          if(!saved)throw Error("Missing shared ability");
+          receipts.push({definition,version:saved.version,use:saved.id,created:!match});
+        }
       }
       const cards=(await repository.openComposition(compositionId))!.cards.filter(c=>c.objectId===objectId);
       return {told:"Saved ["+catalogue.cite(ref)+"] "+ref.label+" · "+[...sections,...(sheet?["mechanics"]:[])].join(", "),effect:{kind:"cards",cards}};
