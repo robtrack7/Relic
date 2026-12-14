@@ -1,3 +1,4 @@
+import {createHash,randomUUID} from "node:crypto";
 import {isDeepStrictEqual} from "node:util";
 import {storyTool} from "./story";
 import type {Sql} from "postgres";
@@ -47,7 +48,7 @@ function needsReview(mode:Task["mode"],name:string,{input,before}:Proposal){
 
 export function taskTools(hands:Hands,task:Task){
   return [...handTools(hands),storyTool(task.world),rollTool(hands),builderTool(hands,task.world,db()),preparationTool(hands,task.world),launchTool(hands,task.world),...artTools(hands,task.world,db()),sagaTool(hands,task.world,db())].map((tool):LibrarianTool=>({
-    ...tool, async run(input){
+    ...tool, async run(input,callId){
       task.signal?.throwIfAborted();
       const [active]=await db()`select t.goal from librarian_tasks t join world_access a using(world_id)
         where t.id=${task.id} and t.status='running' and t.world_id=${task.world} and a.owner_digest=${task.owner}
@@ -93,8 +94,14 @@ export function taskTools(hands:Hands,task:Task){
         before.push(entity);
       }
       const payload:Proposal={input,refs:hands.catalogue.sources(),here:hands.here,prepId:hands.prep?.session.compositionId??null,before};
-      const [step]=await db()`insert into librarian_steps(task_id,operation,payload)
-        values(${task.id},${tool.name},${db().json(payload as never)}) returning id`;
+      // Provider retries race on the existing primary key, including during review.
+      // PostgreSQL accepts the first 128 digest bits as an unhyphenated UUID.
+      const stepId=callId?createHash("sha256").update(JSON.stringify([task.id,callId])).digest("hex").slice(0,32):randomUUID();
+      const [step]=await db()`insert into librarian_steps(id,task_id,operation,payload)
+        select ${stepId},t.id,${tool.name},${db().json(payload as never)} from librarian_tasks t
+        where t.id=${task.id} and t.status='running' for update of t
+        on conflict(id) do nothing returning id`;
+      if(!step)return {told:"Operation already received or request stopped. Check Recent work before continuing."};
       if(requireReview||needsReview(task.mode,tool.name,payload)) return {told:"Proposed for GM review. No change has been saved. Do not retry."};
       return applyStep(task.world,task.owner,step!.id,hands.catalogue,task.signal);
     }

@@ -257,7 +257,7 @@ export type LibrarianTool = Readonly<{
   writes: boolean;
   /** A short human line for the event, from the model's own input. */
   note: (input: Record<string, unknown>) => string;
-  run: (input: Record<string, unknown>) => Promise<ToolOutcome>;
+  run: (input: Record<string, unknown>, callId?: string) => Promise<ToolOutcome>;
 }>;
 
 /**

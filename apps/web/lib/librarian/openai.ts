@@ -252,7 +252,7 @@ export class OpenAILibrarian implements LibrarianProvider {
           yield { type: "consulting", note: tool.note(asked) };
 
           try {
-            const outcome = await tool.run(asked);
+            const outcome = await tool.run(asked, call.call_id);
             // The effect goes to the browser and the prose goes back to the
             // model. This adapter reads neither — it only knows an outcome has
             // two halves and which way each one travels.

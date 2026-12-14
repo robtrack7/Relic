@@ -29,6 +29,17 @@ it.skipIf(MEMORY_REPOSITORY)("undo respects subsequent GM edits and reverses a c
     expect((await repository.openDesk(world)).cards).toHaveLength(changed?1:0);
   }
 });
+it.skipIf(MEMORY_REPOSITORY)("concurrent provider retries create one step per task, including proposals",async()=>{
+  const {start,world,repository}=await scenario();
+  for(const mode of ["auto","collaborative"] as const){
+    const build=await start(mode);
+    const input={...stardust,name:mode};
+    const replies=await Promise.all([build.run(input,"retry"),build.run(input,"retry")]);
+    expect(replies.filter(r=>r.told.includes("already received"))).toHaveLength(1);
+  }
+  expect(await recentSteps(world)).toHaveLength(2);
+  expect((await repository.openDesk(world)).cards).toHaveLength(1);
+});
 const scenario=async()=>{
   const sql=db(),token=randomBytes(32).toString("hex"),owner=ownerDigest(token)!;
   const world=await createWorld(sql,token,"Moonfall"),repository=PostgresDeskRepository.open(sql);

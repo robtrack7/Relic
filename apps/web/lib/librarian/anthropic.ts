@@ -184,7 +184,7 @@ export class AnthropicLibrarian implements LibrarianProvider {
           yield { type: "consulting", note: tool.note(input) };
 
           try {
-            const outcome = await tool.run(input);
+            const outcome = await tool.run(input, call.id);
             // The effect goes to the browser and the prose goes back to the
             // model. This adapter reads neither — it only knows an outcome has
             // two halves and which way each one travels.
