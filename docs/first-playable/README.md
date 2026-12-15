@@ -10,7 +10,7 @@ Start at [/worlds](http://127.0.0.1:3000/worlds) on the running local app. Creat
 2. Prepare Session 1. Write a brief and add a scene and a beat. A loose beat can stand alone. Enter Stage and capture notes as events unfold. Recording is optional.
 3. End the session. Undo is available for one minute. In Settlement, correct wording, choose story positions, optionally link an affected object, accept or exclude events and save the review. Rolls and marks stay with the evidence.
 4. Open Chronicle. Create a thread, link an event and plan a possible consequence in Weave. Prepare the next session. Expand the previous recap and add chosen plans to beats.
-5. For help, ask the Librarian about a selection. Enable edits for a specific request to create Pencil material or arrange it. In Settlement, choose whether to send original notes for a draft. Review each suggestion before saving.
+5. For help, ask the Librarian about a selection. Auto saves new drafts and protects continuity. Choose Collaborative to review changes before saving or Autonomous to delegate eligible edits. In Settlement, choose whether to send original notes for a draft. Review each suggestion before saving.
 
 ## Workplan and acceptance matrix
 

@@ -8,14 +8,26 @@ In a disposable Chrome profile against local test Postgres, create a world and o
 
 [1280px view](evidence/narrative-threads-1280.png) · [900px view](evidence/narrative-threads-900.png)
 
+## Assisted browser rehearsal
+
+In Chrome, a scripted local provider answered “A kingdom slowly forgetting itself.” The application used real task tools and disposable Postgres. Collaborative proposed The Forgetting. The GM changed the opening scene to The sealed registry and applied the proposal. The campaign board, two threads, three planned beats and The final census appeared. After selecting Find June, the GM asked Auto to continue the scene. Ink returns appeared at position 8 after reload.
+
+[Chronicle at 900px](evidence/chronicle-librarian-900.png) · [Compose at 1280px](evidence/compose-librarian-1280.png)
+
+“Start The final census” opened Stage. Choosing The sealed registry exposed the full opening beat and June as an encounter participant. Recall rolled 7 plus 3 from encounter Focus and 3 plus 3 from full Focus. A new Chrome context with the same test workspace access and empty local storage reopened that scene and both captures. The only console error was a missing favicon.
+
+[Live sheet and matching capture at 1600px](evidence/assisted-stage.png)
+
+The manual rehearsal covered a bribed guard, a skipped passage, a burned palace and a later correction. The shared ability rehearsal linked Silver Echo to Nara, changed the holder’s roll to 2d8+2 and rolled it during play.
+
 ## Integration evidence
 
 - The isolated database tests in `tests/librarian-tasks.test.ts` use the real task tools with synthetic inputs. They check persisted Builder sections, rejected invalid writes, duplicate tasks, Collaborative approval, world isolation, undo, later changes and session readiness. These tests do not exercise a paid model.
 - `tests/story-author.test.ts` checks cycle prevention, stale writes, revision restore and two sessions following a story source. A started session keeps its snapshot and a future session keeps its GM wording.
 - `tests/budget.test.ts` checks concurrent reservations, recovery and campaign limits. Unconfirmed costs stay reserved.
 - `tests/calculations.test.ts` covers six edition and role combinations. See [2014 ability checks](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/using-ability-scores), [2024 playing the game](https://www.dndbeyond.com/sources/dnd/br-2024/playing-the-game) and [Pathfinder Player Core](https://2e.aonprd.com/Rules.aspx?ID=2263). These starter sheets do not cover every class or situational modifier.
-- The application suite passed 567 tests with one skipped, canvas passed 172, and Chrome Storybook passed 169 with one skipped file. TypeScript and production build passed. Narrative legend spacing, Library bounds and Settlement margins received a subsequent CSS pass.
+- The application suite passed 585 tests with one skipped, canvas passed 172, and Chrome Storybook passed 172 with one skipped file. These runs include the live sheet and storage fallback changes. The subsequent story undo checks passed all 12 Librarian task tests, including revision zero and a multi-step rollback when a later dependency blocks removal.
 
 ## Remaining evidence
 
-Exercise a complete short-prompt campaign with an actual provider, interruption and recovery, mixed-operation undo, saved reusable mechanics and media, consented voice and budget exhaustion, and historical impact review. Verify the full manual and assisted routes independently before release.
+Verify creative quality in all three modes with an approved live provider, generated art delivery, long consented multi-speaker audio, retention and budget recovery under real service conditions. The scripted provider tests exercise integration only. Rehearse interruption, full campaign rollback, and linked historical changes independently before release.
