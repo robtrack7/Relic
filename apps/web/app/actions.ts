@@ -544,7 +544,8 @@ function beatBody(value: unknown): string {
   return trimmed;
 }
 
-const MAX_BEAT_REFS = 24;
+// A plan may carry up to 100 participants and 100 threads, plus local references.
+const MAX_BEAT_REFS = 224;
 
 function beatRefs(value: unknown): readonly WorldObjectId[] {
   if (value === undefined || value === null) return [];

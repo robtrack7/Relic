@@ -1,6 +1,7 @@
 import {randomUUID} from "node:crypto";
 import type {Sql} from "postgres";
 import type {WorldId} from "@/lib/world/model";
+import {refreshPlannedLinks} from "./prepared-links";
 import {passageEvidence} from "./review-store";
 
 export const outcomes=["completed","changed","deferred","retired","rescheduled","unknown"] as const;
@@ -70,6 +71,13 @@ export async function resolveBeat(sql:Sql,world:WorldId,input:Resolution):Promis
         from session_beats where session_id=${target} and scene_id is null and lifecycle='active'`;
       await tx`insert into session_beat_refs(beat_id,object_id,seq) select ${successor},r.object_id,r.seq from session_beat_refs r
         join world_objects o on o.id=r.object_id where r.beat_id=${beat} and o.world_id=${world} and o.lifecycle='active'`;
+      if(input.sourceChoice==="follow"&&link&&!link.includes("/")){
+        const [delta]=await tx`select r.snapshot,i.thread_ids,i.metadata from story_items i
+          join story_revisions r on r.item_id=i.id and r.world_id=i.world_id and r.revision=${source.story_revision}
+          where i.world_id=${world} and i.id=${link} and i.revision=${version}`;
+        if(!delta)throw Error("The original story revision is unavailable.");
+        await refreshPlannedLinks(tx,world,link,delta.snapshot,{threadIds:delta.thread_ids,metadata:delta.metadata},successor);
+      }
     }
     await tx`insert into beat_reviews(beat_id,revision,disposition,evidence,successor)
       values(${beat},${revision+1},${disposition},${tx.json(evidence)},${successor})`;

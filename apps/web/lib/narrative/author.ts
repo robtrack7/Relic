@@ -1,4 +1,5 @@
 import type {Sql,TransactionSql} from "postgres";
+import {refreshPlannedLinks} from "./prepared-links";
 import {randomUUID} from "node:crypto";
 import {createStoryItem,updateStoryItem,type StoryItem} from "./story-store";
 
@@ -54,6 +55,9 @@ export async function authorStoryIn(tx:TransactionSql,world:string,draft:Draft,a
     const scoped=tx as unknown as Sql;
     const saved=existing?await updateStoryItem(scoped,world,id,existing.revision,item):await createStoryItem(scoped,world,item);
     if(!saved)return null;
+    if(existing&&saved.state==="planned"&&saved.kind!=="arc"){
+      await refreshPlannedLinks(tx,world,id,{thread_ids:existing.thread_ids,metadata:existing.metadata},saved);
+    }
     await tx`delete from story_links where world_id=${world} and to_item_id=${id} and kind='follows'`;
     if(state!=="retired")for(const source of draft.follows)await tx`insert into story_links(world_id,from_item_id,to_item_id,kind) values(${world},${source},${id},'follows')`;
     return saved;

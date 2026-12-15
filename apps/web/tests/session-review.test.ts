@@ -33,18 +33,21 @@ it("accepts a GM account with no captures and keeps unknown outcomes out of hist
 it.skipIf(MEMORY_REPOSITORY).each(["follow","snapshot","archived"] as const)("reschedules a changed source with reviewed wording · %s",async mode=>{
   const sql=db(),repo=testRepository(),world=asWorldId(randomUUID());
   await repo.openDesk(world);
-  const plan={title:"Explore the passage",kind:"beat" as const,storyOrder:1,summary:"",arcId:null,threadIds:[],participants:[],follows:[]};
+  const guard=asWorldObjectId(randomUUID()),clerk=asWorldObjectId(randomUUID());
+  for(const [objectId,label] of [[guard,"Guard"],[clerk,"Clerk"]] as const)
+    must(await repo.createEntity({worldId:world,objectId,kind:"character",label}),"cast");
+  const plan={title:"Explore the passage",kind:"beat" as const,storyOrder:1,summary:"",arcId:null,threadIds:[],participants:[guard],follows:[]};
   const source=(await authorStory(sql,world,plan))!;
   const create=async(title:string)=>must(await repo.createSession({worldId:world,sessionId:asSessionId(randomUUID()),compositionId:asCompositionId(randomUUID()),title}),"create").session;
   const played=await create("The gates"),next=await create("Return");
-  const beat=must(await repo.setBeat({sessionId:played.id,beatId:asBeatId(randomUUID()),storySource:source.id,storyRevision:source.revision,body:plan.title,refs:[],author:"gm"}),"link");
+  const beat=must(await repo.setBeat({sessionId:played.id,beatId:asBeatId(randomUUID()),storySource:source.id,storyRevision:source.revision,body:plan.title,refs:[guard],author:"gm"}),"link");
   const live=must(await repo.moveSession({sessionId:played.id,move:"start",observedVersion:played.version}),"start");
   must(await repo.moveSession({sessionId:played.id,move:"end",observedVersion:live.version}),"end");
   await sql`update sessions set ended_at=now()-interval '2 minutes',started_at=now()-interval '3 minutes' where id=${played.id}`;
   const event={id:"gm-"+randomUUID(),decision:"accepted",title:"The party skipped the passage",order:1};
   expect(await saveReview(sql,world,played.id,0,[event])).toEqual({revision:1});
   const preview=(await historicalImpact(sql,world,event.id))!;
-  const changed=(await authorStory(sql,world,{...plan,id:source.id,revision:source.revision,title:"Use the floodgate",retire:mode==="archived"}))!;
+  const changed=(await authorStory(sql,world,{...plan,id:source.id,revision:source.revision,title:"Use the floodgate",participants:[clerk],retire:mode==="archived"}))!;
   const move={disposition:"rescheduled" as const,beat:beat.id,session:played.id,target:next.id,version:beat.version,revision:0,evidence:["review:1:"+event.id]};
   expect(await resolveBeat(sql,world,move)).toBeNull();
   expect(await resolveBeat(sql,world,{...move,sourceChoice:"follow",observedSource:0})).toBeNull();
@@ -56,6 +59,7 @@ it.skipIf(MEMORY_REPOSITORY).each(["follow","snapshot","archived"] as const)("re
   const resulting=(await repo.openPrep(next.compositionId))!.beats;
   expect(resulting).toHaveLength(1);
   expect(resulting[0]!.body).toBe(mode==="follow"?changed.title:plan.title);
+  expect(resulting[0]!.refs.map(r=>r.objectId)).toEqual([mode==="follow"?clerk:guard]);
   expect(resulting[0]!.storySource).toBe(mode==="follow"?source.id:undefined);
   expect((await repo.openPrep(played.compositionId))!.beats[0]!.body).toBe(plan.title);
   const impact=(await historicalImpact(sql,world,event.id))!;

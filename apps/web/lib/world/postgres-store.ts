@@ -2222,10 +2222,8 @@ export class PostgresDeskRepository implements DeskRepository {
    * at archived material, which is allowed and is the ordinary state of a plan
    * about something the GM tidied away last week.
    *
-   * No observed version. Beats are edited by one GM in a rail, and the
-   * Librarian may only add — so last-write-wins here costs a keystroke rather
-   * than a fact, unlike prose or a claim. The column exists for the day that
-   * stops being true.
+   * A shared plan can refresh while the GM edits the session. Require the
+   * observed beat version for linked edits to protect both wording and cast.
    */
   async setBeat(input: SetBeatInput): Promise<WriteResult<Beat>> {
     return await this.#tx(async (tx) => {
@@ -2244,7 +2242,7 @@ export class PostgresDeskRepository implements DeskRepository {
          where id = ${input.beatId} and session_id = ${input.sessionId} and lifecycle = 'active'
       `) as unknown as { position: number; scene_id: string | null; version:number;story_source:string|null }[];
       const before = existing[0];
-      if(before&&input.observedVersion!==undefined&&input.observedVersion!==before.version)return refused<Beat>("This beat changed. Reload before editing.");
+      if(before&&(before.story_source||input.observedVersion!==undefined)&&input.observedVersion!==before.version)return refused<Beat>("This beat changed. Reload before editing.");
       let sourceTitle:string|null=null;
       if(input.storySource){
         if(before&&before.story_source!==input.storySource)return refused<Beat>("Choose a new beat for this source.");

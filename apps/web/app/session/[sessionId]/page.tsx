@@ -1,8 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 
 import { DeskSurface } from "@/components/desk/desk-surface";
-import { readThreads } from "@/lib/narrative/thread-store";
-import { asWorldObjectId } from "@/lib/world/model";
+import {preparedPlans} from "@/lib/narrative/prepared-links";
 import { db } from "@/lib/world/db";
 import { readReviews } from "@/lib/narrative/review-store";
 import { undoRemaining } from "@/lib/world/session";
@@ -32,14 +31,7 @@ export default async function SessionPage({ params }: { params: Promise<{ sessio
   // Just ended, Stage stays up for the undo window (STG-015); after it, Settlement.
   if (prep.session.state === "played" && undoRemaining(prep.session, Date.now()) === 0) redirect(`/settlement?session=${summary.sessionId}`);
 
-  const [reviews, threads] = await Promise.all([readReviews(db(), world), readThreads(db(), world)]);
-  const story=await import("@/lib/narrative/story-store").then(m=>m.readStoryItems(db(),world));
-  const plans = threads.flatMap(t => t.plan.branches.filter(b => b.carried).map(b => ({
-    id: t.id + "/" + b.id, title: b.title, revision:t.revision,refs:[{ objectId: asWorldObjectId(t.id), kind: "thread" as const, label: t.name }]
-  })));
-  for(const item of story.filter(i=>i.kind!=="arc"&&i.state==="planned")){
-    plans.push({id:item.id,title:item.title,revision:item.revision,refs:threads.filter(t=>item.threadIds.includes(t.id)).map(t=>({objectId:asWorldObjectId(t.id),kind:"thread" as const,label:t.name}))});
-  }
+  const [reviews,plans] = await Promise.all([readReviews(db(),world),preparedPlans(db(),world)]);
   const review = reviews.filter(r => r.number < summary.number)
     .sort((a,b) => b.number - a.number)[0];
   const previous = review && {
