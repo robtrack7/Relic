@@ -166,7 +166,7 @@ export function layoutRipples(saga: Saga, field: { left: number; top: number; wi
       const t = stops.length === 1 ? 0 : index / stops.length;
       const x = left + (ox - left - 40) * t;
       const y = oy + 120 * (1 - t) * (1 - t);
-      wake.push({ id, title: id === "now" ? `Now · ${saga.now.label}` : saga.possibilities.find(possibility => possibility.id === id)?.title ?? id, x, y, now: id === "now" });
+      wake.push({ id, title: id === "now" ? (saga.now.label==="Now"?"Now":`Now · ${saga.now.label}`) : saga.possibilities.find(possibility => possibility.id === id)?.title ?? id, x, y, now: id === "now" });
     });
   }
   const wakePath = wake.length ? `M${wake.map(stone => `${stone.x} ${stone.y}`).join("L")}L${ox} ${oy}` : null;

@@ -75,7 +75,7 @@ export function WeaveView({ saga,onPick }: { saga: Saga;onPick?:(id:string)=>voi
       })}
       <line className={styles.frontier} x1={layout.nowX} x2={layout.nowX} y1={layout.top - 8} y2={layout.bottom + 10} />
     </svg>
-    <span className={styles.nowPill} style={{ left: layout.nowX, top: layout.top - 34 }}>Now · {saga.now.label}</span>
+    <span className={styles.nowPill} style={{ left: layout.nowX, top: layout.top - 34 }}>{saga.now.label==="Now"?"Now":"Now · "+saga.now.label}</span>
 
     <ReadingKey items={WEAVE_KEY} top={Math.min(size.height - 144, layout.bottom + 50)} />
     {beat ? <BeatEntry saga={saga} beat={{ ...beat, title: selectedNode!.title }} onClose={() => setNode(null)} /> : null}

@@ -125,7 +125,12 @@
 .emptyStory h2 { font: 600 30px/1.1 var(--font-editorial); }
 .emptyStory a { display: inline-block; margin-right: 18px; color: var(--ink); font: 500 14px/1.5 var(--font-ui); }
 .stage[data-story-open] { left:var(--workspace-left-inset,0px); overflow:auto; }
-.stage[data-story-open] > .stage { min-width:760px; }
+.stage[data-temporal-view] { right:var(--workspace-right-inset,0px); }
+.stage[data-temporal-view]:not([data-story-open]) .title { left:154px; }
+.stage[data-temporal-view]:not([data-story-open]) .title h1 { font-size:26px; }
+.stage[data-temporal-view]:not([data-story-open]) .title p { max-width:162px; }
+.stage[data-temporal-view] > .stage { overflow:auto; scrollbar-width:thin; }
+.stage[data-temporal-view] .spanMeta { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .storyTools { display:flex; gap:4px; position:absolute; z-index:32; bottom:20px; left:clamp(88px,calc(50% - 180px),calc(100% - 692px)); padding:5px; border-radius:24px; border:1px solid var(--rule); background:var(--chrome-surface); box-shadow:var(--chrome-lift); }
 .storyTools button,.storyRow { padding:9px; border:0; border-radius:20px; background:none; color:var(--ink); font:500 13px var(--font-ui); cursor:pointer; }
 .storyTools button:hover,.storyRow:hover { background:var(--rule); }
@@ -140,7 +145,12 @@
   .storyTools button,.switcherView { padding:9px 6px; font-size:12px; }
   .stage[data-temporal-view] .stage .readingKey {max-width:calc(100cqi - 140px);max-height:72px;overflow:auto;}
 }
-@container(max-width:490px){.switcher {bottom:72px;} .stage .readingKey {display:none;}}
+@container(max-width:575px){
+  .switcher { bottom:70px; right:auto; left:8px; }
+  .stage .readingKey { display:none; }
+  .stage .eventIndex { bottom:128px; }
+  .controlsNote { display:none; }
+}
 .stage[data-temporal-view] .title p { max-width:200px; overflow:hidden; text-overflow:ellipsis; }
 .stage[data-temporal-view] .readingKey { max-width:calc(100% - 170px); max-height:62px; overflow:auto; }
 .threadDialog { box-sizing:border-box; width:100%; padding:0 16px 20px; color: var(--ink); font: 500 14px/1.5 var(--font-ui); }

@@ -334,12 +334,12 @@ export function Librarian({
             <dl>{session ? <div><dt>Session</dt><dd>{session}</dd></div> : null}<div><dt>Workspace</dt><dd>{compositionName}</dd></div><div><dt>Focus</dt><dd>{focusLabel ?? "No object in Focus"}</dd></div><div><dt>Selection</dt><dd>{selectedCardIds.length ? `${selectedCardIds.length} objects` : "No selected objects"}</dd></div></dl>
             <p>Each request keeps the context it was sent with.</p>
           </details>
-          <a href="/settings">AI settings</a> {voiceSettings}
+          <div style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:10}}><a href="/settings">AI settings</a> {voiceSettings}</div>
           {steps[0]?.board_id?<p><a href={"/c/"+steps[0].board_id}>Campaign board</a> · <a href={"/narrative?source="+steps[0].arc_id}>Story arc</a></p>:null}
-          {steps[0]?.session_id&&steps[0].status==="saved"?<p><a href={"/session/"+steps[0].session_id}>{steps[0].operation==="start_session"?"Open Stage":"Open prepared session"} · {String(steps[0].proposal.title)}</a></p>:null}
+          {steps[0]?.session_id&&steps[0].status==="saved"?<p><a href={"/session/"+steps[0].session_id}>{steps[0].operation==="start_session"?"Open Stage":"Open prepared session"} · {String(steps[0].proposal.session??steps[0].proposal.title)}</a></p>:null}
           {steps.length>0?<details className={styles.librarianContext}>
             <summary>Recent work · {steps.filter(s=>s.status==="pending").length} pending</summary>
-            <div style={{maxHeight:"35vh",overflow:"auto",overflowWrap:"anywhere"}}>
+            <div style={{overflowWrap:"anywhere"}}>
             {steps.map(s=><details key={s.id}>
               <summary>{s.status} · {s.operation.replaceAll("_"," ")} · {s.goal.slice(0,45)}</summary>
               <p>{s.receipt}</p>

@@ -213,7 +213,7 @@ export function layoutChronicle(saga: Saga, box: ChronicleBox, { clock = "story"
   return {
     rows, marks, ties, labels, arcs, toldLate,
     slots: [...slotX.entries()].map(([order, x]) => ({ order, x })).sort((a, b) => a.order - b.order),
-    now: { x: asOf === null ? nowX : (slotX.get(asOf) ?? nowX) + pitch / 2, top: box.top, bottom, label: asOf === null ? `Now · ${saga.now.label}` : `As of ${asOfLabel(saga, asOf)}` },
+    now: { x: asOf === null ? nowX : (slotX.get(asOf) ?? nowX) + pitch / 2, top: box.top, bottom, label: asOf === null ? (saga.now.label==="Now"?"Now":`Now · ${saga.now.label}`) : `As of ${asOfLabel(saga, asOf)}` },
     breakX, plotLeft, plotRight: box.right, top: box.top, bottom
   };
 }

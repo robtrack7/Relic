@@ -51,6 +51,27 @@
 .headerActions > button { border-radius: var(--radius-pill); }
 .sectionActions button { display: grid; place-items: center; min-width: 32px; min-height: 32px; padding: 4px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-quiet); }
 .sectionActions button:hover { background: var(--chrome-hover, var(--paper-deep)); color: var(--ink); }
+.shell[data-carriage-variant="librarian"] .context {
+  max-height: 32%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.shell[data-carriage-variant="librarian"] .footer {
+  max-height: 45%;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.shell[data-carriage-variant="librarian"] :is(.context,.footer) :is(button,select) {
+  background: var(--chrome-surface);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  font: 500 12px var(--font-ui);
+  padding: 5px 8px;
+  cursor: pointer;
+}
+.shell[data-carriage-variant="librarian"] .context a { color:var(--workflow-ink); text-underline-offset:3px; }
 .context { flex: none; background: var(--carriage-context, rgb(247 244 239 / 35%)); border-bottom: 1px solid var(--chrome-rule, var(--rule)); }
 .scrollRegion { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--rule-strong) transparent; }
 .section { padding: 20px 18px; border-bottom: 1px solid var(--chrome-rule, var(--rule)); }
