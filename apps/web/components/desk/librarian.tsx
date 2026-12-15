@@ -102,6 +102,19 @@ export function Librarian({
   const [ready, setReady] = useState(true);
   const [mode,setMode]=useState("auto");
   const abort=useRef<AbortController|null>(null);
+  const activeTask=useRef<string|null>(null);
+  function stop(){
+    const id=activeTask.current;
+    if(!id)return;
+    activeTask.current=null;
+    abort.current?.abort();
+    void request("/api/librarian",{method:"PATCH",headers:{"content-type":"application/json"},
+      body:JSON.stringify({action:"cancel",id}),keepalive:true})
+      .then(response=>{
+        if(!response.ok)throw Error();
+        if(!activeTask.current)setLoaded(false);
+      }).catch(()=>setReviewError("Could not confirm Stop. Check Recent work before retrying."));
+  }
   const [steps,setSteps]=useState<{id:string;task:string;goal:string;reversible:boolean;session_id:string|null;board_id?:string;arc_id?:string;story_id?:string;operation:string;status:string;receipt:string|null;proposal:Record<string,unknown>;object_id:ObjectRef["objectId"]|null}[]>([]);
   const [reviewError,setReviewError]=useState("");
   async function review(id:string,action:string,draft?:Record<string,unknown>){
@@ -210,6 +223,7 @@ export function Librarian({
 
       requestPending.current = true;
       abort.current=new AbortController();
+      activeTask.current=crypto.randomUUID();
       followLatest.current = true;
       setDraft("");
       setTurn({ ask: said, scope, said: "", consulting: null, did: [], failure: null });
@@ -237,7 +251,7 @@ export function Librarian({
             // Where the GM is looking, so what the Librarian brings arrives in
             // front of them rather than wherever the world happens to be empty.
             here: here(),
-            mode,taskId:crypto.randomUUID(),
+            mode,taskId:activeTask.current,
             ask: said
           })
         });
@@ -305,11 +319,12 @@ export function Librarian({
           reader.releaseLock();
         }
       } catch {
-        if (!completed && !failed) fail("The conversation was interrupted. Your question is kept below.");
+        if (!completed && !failed) fail(abort.current?.signal.aborted?"Request stopped. Check Recent work for saved changes.":"The conversation was interrupted. Your question is kept below.");
       } finally {
         if (!completed && !failed) fail("The conversation ended before the answer was complete. Your question is kept below.");
         requestPending.current = false;
         abort.current=null;
+        activeTask.current=null;
         if(launched&&request===fetch)window.location.assign("/session/"+launched);
         else if(request===fetch) setLoaded(false);
       }
@@ -363,7 +378,7 @@ export function Librarian({
           </select>
           {mode==="auto"?"Protect continuity":mode==="autonomous"?"Act on my request":"Review each edit"}
         </label>
-        {turn&&!turn.failure?<button type="button" onClick={()=>abort.current?.abort()}>Stop</button>:null}
+        {turn&&!turn.failure?<button type="button" onClick={stop}>Stop</button>:null}
         {open?<VoiceControls key={mode+compositionId+sessionId+String(staging)+(story?.id??"")+focusCardId+selectedCardIds.join()} disabled={!ready||!loaded||Boolean(turn&&!turn.failure)||Boolean(draft)} submit={text=>void ask(text)}/>:null}
         <LibrarianComposer value={draft} onChange={setDraft} onSubmit={() => { void ask(draft); }} inputRef={field}
           status={!loaded ? "opening" : !ready ? "unavailable" : turn && !turn.failure ? "submitting" : "idle"}

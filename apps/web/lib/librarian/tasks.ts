@@ -28,6 +28,20 @@ export async function beginTask(task:Task,composition:CompositionId,goal:string)
   return result.length===1;
 }
 
+// Serialize cancellation against step creation and application. Committed
+// receipts remain available for inspection and undo if the stream breaks.
+export async function cancelTask(world:WorldId,owner:string,id:string){
+  return db().begin(async tx=>{
+    const [cancelled]=await tx`update librarian_tasks t set status='cancelled' from world_access a
+      where t.id=${id} and t.world_id=${world} and t.world_id=a.world_id and a.owner_digest=${owner}
+      and t.status='running' returning t.id`;
+    if(!cancelled)return false;
+    await tx`update librarian_steps set status='skipped',receipt='Cancelled before saving.'
+      where task_id=${id} and status='pending'`;
+    return true;
+  });
+}
+
 function needsReview(mode:Task["mode"],name:string,{input,before}:Proposal){
   if(name==="attach_artwork"&&(before[0]?.representation?.fields.image||before[0]?.maturity==="ink"))return true;
   if(mode==="collaborative"||name==="clear") return true;

@@ -87,6 +87,25 @@ describe("Librarian carriage UI boundary", () => {
     expect(request.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
   });
 
+  it("Stop aborts the stream and cancels its exact server task",async()=>{
+    const request=vi.fn<typeof fetch>().mockImplementation(async(_,init)=>{
+      if(init?.method==="POST")return new Promise<Response>((_,reject)=>{
+        init.signal?.addEventListener("abort",()=>reject(new Error("aborted")));
+      });
+      return getResponse();
+    });
+    render(<Librarian {...baseProps(request)}/>);
+    await waitUntilReady(request);
+    await userEvent.type(screen.getByRole("textbox",{name:"Ask the Librarian"}),"Plan a session");
+    await userEvent.click(screen.getByRole("button",{name:"Send message"}));
+    await userEvent.click(await screen.findByRole("button",{name:"Stop"}));
+    const sent=request.mock.calls.find(([,init])=>init?.method==="POST")![1]!;
+    const stop=request.mock.calls.find(([,init])=>init?.method==="PATCH")![1]!;
+    expect(sent.signal?.aborted).toBe(true);
+    expect(JSON.parse(String(stop.body))).toEqual({action:"cancel",id:JSON.parse(String(sent.body)).taskId});
+    expect((screen.getByRole("textbox",{name:"Ask the Librarian"}) as HTMLTextAreaElement).value).toBe("Plan a session");
+  });
+
   it("freezes the sent vantage and ignores a duplicate synchronous submit", async () => {
     const post = deferred<Response>();
     const request = vi.fn<typeof fetch>().mockImplementation(async (_input, init) => init?.method === "POST" ? post.promise : getResponse());

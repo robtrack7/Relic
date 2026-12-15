@@ -7,7 +7,7 @@ import { db } from "@/lib/world/db";
 import { readReviews } from "@/lib/narrative/review-store";
 import {cookies} from "next/headers";
 import {ownerDigest} from "@/lib/world/world-access";
-import {applyStep,beginTask,recentSteps,undoTask} from "@/lib/librarian/tasks";
+import {applyStep,beginTask,cancelTask,recentSteps,undoTask} from "@/lib/librarian/tasks";
 import { currentWorld, deskRepository, OWNER_COOKIE } from "@/lib/world/store";
 
 /**
@@ -92,11 +92,12 @@ export async function PATCH(request:Request){
   const owner=ownerDigest((await cookies()).get(OWNER_COOKIE)?.value);
   const payload=await request.json().catch(()=>null);
   if(!owner||!identifier(payload?.id))return bad("Invalid operation.");
+  if(payload.action==="cancel")return Response.json({cancelled:await cancelTask(world,owner,payload.id)});
   if(payload.action==="undo")return Response.json(await undoTask(world,owner,payload.id));
   if(payload.action==="apply")return Response.json(await applyStep(world,owner,payload.id,undefined,undefined,payload.draft));
   if(payload.action==="skip"){
-    await db()`update librarian_steps s set status='skipped' from librarian_tasks t
-      where s.id=${payload.id} and t.id=s.task_id and t.world_id=${world} and s.status='pending'`;
+    await db()`update librarian_steps s set status='skipped' from librarian_tasks t join world_access a using(world_id)
+      where a.owner_digest=${owner} and s.id=${payload.id} and t.id=s.task_id and t.world_id=${world} and s.status='pending'`;
     return Response.json({});
   }
   return bad("Unknown operation.");
@@ -151,35 +152,45 @@ export async function POST(request: Request) {
   if(!owner) return bad("Use a private workspace to run the Librarian.",403);
   const mode=input.mode??"auto";
   if(!["auto","autonomous","collaborative"].includes(mode)||!identifier(input.taskId)) return bad("Invalid request mode or ID.");
-  const task={world,owner,id:input.taskId,mode,signal:request.signal};
+  const disconnect=new AbortController();
+  const task={world,owner,id:input.taskId,mode,signal:AbortSignal.any([request.signal,disconnect.signal])};
   if(!await beginTask(task,vantage.compositionId,ask))return bad("Request already received or workspace unavailable. Check recent work.",409);
-  const reviews = await readReviews(db(), world);
-  const settledEvents = reviews.flatMap(r => r.entries.filter(e => e.decision === "accepted")
-    .map(e => ({ session: r.number, order: e.order, title: e.title }))).sort((a,b) => a.order - b.order);
-  const conversation = await runTurn({
-    settledEvents,
-    task,
-    repository: deskRepository(),
-    provider: librarian(),
-    vantage,
-    ask
+  const conversation = await (async()=>{
+    const reviews = await readReviews(db(), world);
+    const settledEvents = reviews.flatMap(r => r.entries.filter(e => e.decision === "accepted")
+      .map(e => ({ session: r.number, order: e.order, title: e.title }))).sort((a,b) => a.order - b.order);
+    return runTurn({ settledEvents, task, repository: deskRepository(), provider: librarian(), vantage, ask });
+  })().catch(async error=>{
+    await cancelTask(world,owner,task.id);
+    throw error;
   });
-  if (!conversation) return bad("That composition does not exist.", 404);
+  if (!conversation || request.signal.aborted) {
+    await cancelTask(world,owner,task.id);
+    return bad("Conversation unavailable.", conversation ? 409 : 404);
+  }
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      const send = (event: WireEvent) =>
-        controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
-
-      try {
-        for await (const event of conversation) send(event);
-      } catch {
-        send({ type: "failed", message: "The conversation was interrupted." });
-      } finally {
-        await db()`update librarian_tasks set status=${request.signal.aborted?"cancelled":"finished"} where id=${task.id} and status='running'`;
-        controller.close();
-      }
+    cancel() {
+      disconnect.abort();
+      return cancelTask(world,owner,task.id).then(()=>undefined);
+    },
+    start(controller) {
+      const send = (event: WireEvent) => {
+        if(!task.signal.aborted)controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+      };
+      // Let stream cancellation reach the provider while it is still responding.
+      void (async () => {
+        try {
+          for await (const event of conversation) send(event);
+        } catch {
+          send({ type: "failed", message: "The conversation was interrupted." });
+        } finally {
+          if (task.signal.aborted) await cancelTask(world, owner, task.id);
+          else await db()`update librarian_tasks set status='finished' where id=${task.id} and status='running'`;
+          if (!disconnect.signal.aborted) controller.close();
+        }
+      })().catch(error => controller.error(error));
     }
   });
 

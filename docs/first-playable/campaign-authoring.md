@@ -26,7 +26,7 @@ The manual rehearsal covered a bribed guard, a skipped passage, a burned palace 
 - `tests/story-author.test.ts` checks cycle prevention, stale writes, revision restore and two sessions following a story source. A started session keeps its snapshot and a future session keeps its GM wording.
 - `tests/budget.test.ts` checks concurrent reservations, recovery and campaign limits. Unconfirmed costs stay reserved.
 - `tests/calculations.test.ts` covers six edition and role combinations. See [2014 ability checks](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/using-ability-scores), [2024 playing the game](https://www.dndbeyond.com/sources/dnd/br-2024/playing-the-game) and [Pathfinder Player Core](https://2e.aonprd.com/Rules.aspx?ID=2263). These starter sheets do not cover every class or situational modifier.
-- The application suite passed 585 tests with one skipped, canvas passed 172, and Chrome Storybook passed 172 with one skipped file. These runs include the live sheet and storage fallback changes. The subsequent story undo checks passed all 12 Librarian task tests, including revision zero and a multi-step rollback when a later dependency blocks removal.
+- The application suite passed 590 tests with one skipped, canvas passed 172, and Chrome Storybook passed 172 with one skipped file. These runs include the live sheet and storage fallback changes. Task tests cover revision zero, multi-step rollback when a later dependency blocks removal, cancellation, disconnected streams and failed setup. TypeScript and the production build passed.
 
 ## Remaining evidence
 

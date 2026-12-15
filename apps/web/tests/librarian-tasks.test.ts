@@ -10,7 +10,7 @@ import {storyContext} from "@/lib/librarian/story";
 import {readStoryItems} from "@/lib/narrative/story-store";
 import {readThreads} from "@/lib/narrative/thread-store";
 import {catalogue} from "@/lib/librarian/context";
-import {beginTask,taskTools,applyStep,undoTask,recentSteps,type Task} from "@/lib/librarian/tasks";
+import {beginTask,cancelTask,taskTools,applyStep,undoTask,recentSteps,type Task} from "@/lib/librarian/tasks";
 import {MEMORY_REPOSITORY} from "./support";
 afterAll(closeDb);
 it.skipIf(MEMORY_REPOSITORY)("undo respects subsequent GM edits and reverses a complete creation",async()=>{
@@ -39,6 +39,23 @@ it.skipIf(MEMORY_REPOSITORY)("concurrent provider retries create one step per ta
   }
   expect(await recentSteps(world)).toHaveLength(2);
   expect((await repository.openDesk(world)).cards).toHaveLength(1);
+});
+it.skipIf(MEMORY_REPOSITORY)("stops new work, closes pending proposals and keeps committed changes reversible",async()=>{
+  const {world,owner,repository,start}=await scenario();
+  const other=await scenario();
+  const build=await start("auto");
+  await build.run(stardust);
+  await build.run({subject:1,narrative:"Replace the existing narrative."});
+  const [pending,saved]=await recentSteps(world);
+  expect(pending!.status).toBe("pending");
+  expect(await cancelTask(world,other.owner,pending!.task)).toBe(false);
+  expect(await cancelTask(world,owner,pending!.task)).toBe(true);
+  expect(await cancelTask(world,owner,pending!.task)).toBe(false);
+  await expect(build.run(stardust)).rejects.toThrow("Inactive request");
+  expect((await applyStep(world,owner,pending!.id)).effect).toBeUndefined();
+  expect((await recentSteps(world)).map(s=>s.status)).toEqual(["skipped","saved"]);
+  expect((await undoTask(world,owner,saved!.task)).told).toContain("undone");
+  expect((await repository.openDesk(world)).cards).toHaveLength(0);
 });
 const scenario=async()=>{
   const sql=db(),token=randomBytes(32).toString("hex"),owner=ownerDigest(token)!;
