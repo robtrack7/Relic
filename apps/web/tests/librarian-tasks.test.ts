@@ -309,7 +309,7 @@ it.skipIf(MEMORY_REPOSITORY)("undo retires only generated cast and abilities whi
   expect((await repository.openDesk(world)).cards.map(c=>c.objectId)).toEqual([location!.objectId]);
   expect(await repository.loadEntity(world,location!.objectId)).toEqual(before);
 });
-it.skipIf(MEMORY_REPOSITORY).each(["ambiguous","proposed","interrupted","failed"] as const)("grounds saga answers in actual receipts when %s",async reason=>{
+it.skipIf(MEMORY_REPOSITORY).each(["ambiguous","proposed","interrupted","failed","saved"] as const)("grounds saga answers in actual receipts when %s",async reason=>{
   const {world,owner,hands,repository,start}=await scenario();
   if(reason==="ambiguous")await (await start("auto")).run({name:"June",narrative:"A different clerk"});
   const task:Task={id:randomUUID(),owner,world,mode:reason==="proposed"?"collaborative":"auto"};
@@ -332,9 +332,9 @@ it.skipIf(MEMORY_REPOSITORY).each(["ambiguous","proposed","interrupted","failed"
   const answer=events.find(e=>e.type==="done")?.body;
   expect(answer).not.toContain("started the campaign");
   expect(answer).toContain({ambiguous:"Which existing June",proposed:"Awaiting your approval",
-    interrupted:"Saved The Forgetting",failed:"Could not save"}[reason]);
+    saved:"Ready for the GM to start.",interrupted:"Saved The Forgetting",failed:"Could not save"}[reason]);
   expect((await repository.librarianHistory(world)).at(-1)?.body).toBe(answer);
-  expect((await repository.openWorld(world)).sessions.map(s=>s.state)).toEqual(reason==="interrupted"?["ready"]:[]);
+  expect((await repository.openWorld(world)).sessions.map(s=>s.state)).toEqual(reason==="interrupted"||reason==="saved"?["ready"]:[]);
   if(reason==="interrupted"){
     expect(answer).toContain("interrupted");
     const retry=await taskTools(hands,task).find(t=>t.name==="build_saga")!.run(saga,"first");

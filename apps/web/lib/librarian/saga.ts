@@ -135,7 +135,9 @@ export function sagaTool(hands:Hands,world:WorldId,sql:Sql,shared?:SharedReceipt
       for(const entry of rows(input.future))await plan(entry);
       const createdCards:DeskCard[]=(await repo.openComposition(hands.compositionId))!.cards.filter(c=>created.has(c.objectId));
       const citations=[...refs.values()].map(ref=>"["+hands.catalogue.cite(ref)+"] "+ref.label).join(", ");
-      return {told:"Saved "+title+" · "+sources.length+" planned beats. "+prepared.told+" Board references "+citations,
+      return {told:"Saved "+title+" · "+sources.length+" planned beats. "+prepared.told+
+          "\n\n"+premise+"\n\n"+scenes.map((scene,index)=>(index+1)+". "+scene.title+" — "+scene.purpose).join("\n")+
+          "\n\nBoard references "+citations,
         effect:{...prepared.effect,boardId,arcId,createdCards}};
     }
   };

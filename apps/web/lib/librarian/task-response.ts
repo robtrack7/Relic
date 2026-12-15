@@ -1,23 +1,20 @@
 import type {LibrarianEvent,LibrarianProvider,LibrarianTool,Turn} from "./model";
 
-// When the worker cannot finish, or part of its request was refused, use
-// receipts from the actual tool boundary for the answer and conversation log.
+// A successful write can still be followed by an invented claim (for
+// example, that a ready session is live). Report what the tools confirmed.
 // Keep ordinary questions and creative writing on the normal streaming path.
 export async function* taskResponse(provider:LibrarianProvider,turn:Turn,tools:readonly LibrarianTool[]):AsyncIterable<LibrarianEvent>{
   const receipts:string[]=[];
-  let incomplete=false;
   const checked=tools.map((tool):LibrarianTool=>!tool.writes?tool:{
     ...tool,
     async run(input,callId){
       try{
         const outcome=await tool.run(input,callId);
-        if(!outcome.effect)incomplete=true;
         receipts.push(outcome.told.startsWith("Proposed for GM review.")
           ?"Awaiting your approval in Recent work. This proposal is still a draft."
           :outcome.told);
         return outcome;
       }catch(error){
-        incomplete=true;
         receipts.push("Could not confirm this operation. Check Recent work before retrying.");
         throw error;
       }
@@ -34,10 +31,10 @@ export async function* taskResponse(provider:LibrarianProvider,turn:Turn,tools:r
         return;
       }
       if(event.type==="done"){
-        yield incomplete?{type:"done",body:summary()}:event;
+        yield receipts.length?{type:"done",body:summary()}:event;
         return;
       }
-      if(incomplete&&event.type==="text")continue;
+      if(receipts.length&&event.type==="text")continue;
       yield event;
     }
   }catch(error){
