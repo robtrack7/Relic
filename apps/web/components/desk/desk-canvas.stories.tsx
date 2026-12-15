@@ -102,6 +102,17 @@ export const RegroupedCollection: Story = {
     const canvas = within(canvasElement);
     const surface = canvas.getByRole("application", { name: "Desk canvas" });
     const world = [...surface.querySelectorAll<HTMLElement>("[style]")].find(element => element.style.transform.includes("scale("))!;
+    // ResizeObserver centres the negative-coordinate fixture after mounting.
+    // Record the baseline only once the expanded collection fits on the Desk.
+    await waitFor(() => {
+      const frame = surface.getBoundingClientRect();
+      const rect = canvas.getByRole("region", { name: "Collection: Research collection" }).getBoundingClientRect();
+      expect(rect.width).toBeGreaterThan(0);
+      expect(rect.left).toBeGreaterThanOrEqual(frame.left);
+      expect(rect.top).toBeGreaterThanOrEqual(frame.top);
+      expect(rect.right).toBeLessThanOrEqual(frame.right);
+      expect(rect.bottom).toBeLessThanOrEqual(frame.bottom);
+    });
     const camera = world.style.transform;
     const authored = args.initial.cards.map(card => `translate(${card.layout.x}px, ${card.layout.y}px) rotate(0deg)`);
     for (let cycle = 0; cycle < 3; cycle++) {
