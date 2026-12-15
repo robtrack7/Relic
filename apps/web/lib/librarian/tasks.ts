@@ -1,5 +1,6 @@
 import {createHash,randomUUID} from "node:crypto";
 import {isDeepStrictEqual} from "node:util";
+import {authorStoryIn} from "@/lib/narrative/author";
 import {storyTool} from "./story";
 import type {Sql} from "postgres";
 import {db} from "@/lib/world/db";
@@ -181,14 +182,14 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
   }
 }
 
-type SavedStep={payload:Proposal;operation:string;changes:{after:EntitySnapshot[];effect:{cards:DeskCard[]};shared?:SharedReceipt[]}};
+type SavedStep={payload:Proposal;operation:string;changes:{after:EntitySnapshot[];effect:{cards:DeskCard[];storyId?:string;revision?:number};shared?:SharedReceipt[]}};
 export async function undoTask(world:WorldId,owner:string,id:string){
   return db().begin("isolation level serializable",async tx=>{
     const [task]=await tx<{composition_id:CompositionId}[]>`select composition_id from librarian_tasks t join world_access a using(world_id)
       where t.id=${id} and t.world_id=${world} and a.owner_digest=${owner} and t.status in ('finished','cancelled') for update of t`;
     if(!task)return {told:"Task unavailable or still running."};
     const steps=await tx<SavedStep[]>`select payload,operation,changes from librarian_steps where task_id=${id} and status='saved' order by seq for update`;
-    if(!steps.length||steps.some(s=>(s.payload.input.shared!==undefined&&!s.changes.shared)||!["build_character","capture"].includes(s.operation))) return {told:"This task includes work that cannot yet be undone together."};
+    if(!steps.length||steps.some(s=>(s.payload.input.shared!==undefined&&!s.changes.shared)||!["build_character","capture","compose_story"].includes(s.operation))) return {told:"This task includes work that cannot yet be undone together."};
     const repo=PostgresDeskRepository.within(tx);
     const view=await repo.openComposition(task.composition_id);
     if(view?.worldId!==world)throw Error("Missing board");
@@ -229,6 +230,32 @@ export async function undoTask(world:WorldId,owner:string,id:string){
       if(!intact || record?.version!==group.at(-1)!.version || (group[0]!.created&&uses.length!==group.length))
         return {told:"Shared mechanics changed after this task. Later edits and holders were preserved."};
     }
+    // Undo dependent story items newest first. If any later link blocks retirement,
+    // roll back the entire group before returning a comparison to the GM.
+    const storySteps=steps.filter(step=>step.operation==="compose_story").reverse();
+    if(storySteps.length){
+      class StoryConflict extends Error {}
+      try {
+        await tx.savepoint(async scoped=>{
+          for(const {changes:{effect}} of storySteps){
+            const {storyId,revision}=effect;
+            if(!storyId||revision===undefined)throw new StoryConflict("Missing story receipt. Changes preserved.");
+            const [current]=await scoped`select revision,title,state from story_items where world_id=${world} and id=${storyId} for update`;
+            if(current?.revision!==revision||current.state!=="planned")
+              throw new StoryConflict("Later edits preserved. Saved revision "+revision+", current revision "+(current?.revision??"unavailable")+".");
+            const [scheduled]=await scoped`select 1 from session_beats b join sessions s on s.id=b.session_id
+              where s.world_id=${world} and b.story_source=${storyId} and b.lifecycle='active' limit 1`;
+            if(scheduled)throw new StoryConflict(current.title+" is in a session. Linked work preserved.");
+            const restored=await authorStoryIn(scoped,world,{id:storyId,revision,undo:true,title:"",kind:"beat",summary:"",
+              storyOrder:0,threadIds:[],arcId:null,participants:[],follows:[]},"gm");
+            if(!restored)throw new StoryConflict(current.title+" has dependent story changes. Linked work preserved.");
+          }
+        });
+      } catch(error) {
+        if(error instanceof StoryConflict)return {told:error.message};
+        throw error;
+      }
+    }
     for(const [definition,group] of groups){
       await tx`delete from mechanic_uses where world_id=${world} and definition_id=${definition} and id in ${tx(group.map(g=>g.use))}`;
       if(group[0]!.created)
@@ -262,7 +289,7 @@ export async function undoTask(world:WorldId,owner:string,id:string){
 }
 
 export async function recentSteps(world:WorldId){
-  return db()`select s.id,t.id as task,t.goal,s.operation,s.status,s.receipt, (s.status='saved' and t.status in ('finished','cancelled') and not exists (select 1 from librarian_steps other where other.task_id=t.id and other.status='saved' and (other.operation not in ('capture','build_character') or (other.payload->'input'->'shared' is not null and other.changes->'shared' is null)))) as reversible,s.payload->'input' as proposal,
+  return db()`select s.id,t.id as task,t.goal,s.operation,s.status,s.receipt, (s.status='saved' and t.status in ('finished','cancelled') and not exists (select 1 from librarian_steps other where other.task_id=t.id and other.status='saved' and (other.operation not in ('capture','build_character','compose_story') or (other.payload->'input'->'shared' is not null and other.changes->'shared' is null)))) as reversible,s.payload->'input' as proposal,
       s.changes->'effect'->'cards'->0->>'objectId' as object_id,s.changes->'effect'->>'sessionId' as session_id,
       s.changes->'effect'->>'storyId' as story_id,s.changes->'effect'->>'boardId' as board_id,s.changes->'effect'->>'arcId' as arc_id
     from librarian_steps s join librarian_tasks t on t.id=s.task_id where t.world_id=${world}

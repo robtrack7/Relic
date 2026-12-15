@@ -165,6 +165,30 @@ it.skipIf(MEMORY_REPOSITORY)("uses the selected plan revision and ignores an inj
   const updated=await readStoryItems(db(),world);
   expect(updated[1]?.metadata.follows).toEqual([item!.id]);
   expect(updated[0]?.summary).toBe("Keep the coin");
+  await db()`update librarian_tasks set status='finished' where world_id=${world}`;
+  const saved=(await recentSteps(world)).filter(step=>step.status==="saved");
+  expect(saved.map(step=>step.reversible)).toEqual([true,true,true]);
+  expect((await undoTask(world,owner,saved[2]!.task)).told).toContain("Later edits preserved");
+  expect((await undoTask(world,owner,saved[0]!.task)).told).toContain("undone");
+  expect((await undoTask(world,owner,saved[1]!.task)).told).toContain("undone");
+  expect(await readStoryItems(db(),world)).toMatchObject([{summary:"Pay the guard",state:"planned"},{state:"retired"}]);
+});
+it.skipIf(MEMORY_REPOSITORY)("rolls back the entire undo when an earlier story has a new dependency",async()=>{
+  const {world,owner,hands}=await scenario();
+  const task={world,owner,id:randomUUID(),mode:"auto" as const};
+  await beginTask(task,hands.compositionId,"Create two plans");
+  const compose=taskTools(hands,task).find(t=>t.name==="compose_story")!;
+  const draft={action:"create",kind:"beat",title:"The gate",summary:"Find the key",order:1};
+  await compose.run(draft);
+  await compose.run({...draft,title:"The tower",order:2});
+  await db()`update librarian_tasks set status='finished' where id=${task.id}`;
+  const [gate]=await readStoryItems(db(),world);
+  const later={...task,id:randomUUID(),storyTarget:{id:gate!.id,revision:gate!.revision}};
+  await beginTask(later,hands.compositionId,"Add a consequence");
+  await taskTools(hands,later).find(t=>t.name==="compose_story")!.run({...draft,title:"The alarm",action:"extend",order:3});
+  expect((await undoTask(world,owner,task.id)).told).toContain("dependent story");
+  expect((await readStoryItems(db(),world)).map(i=>[i.state,i.revision])).toEqual([["planned",0],["planned",0],["planned",0]]);
+  expect((await recentSteps(world)).map(s=>s.status)).toEqual(["saved","saved","saved"]);
 });
 const saga={
   title:"The Forgetting",premise:"A kingdom slowly forgetting itself.",session:"The final census",reminders:["Bring blank name cards"],
