@@ -43,6 +43,11 @@ it.skipIf(MEMORY_REPOSITORY)("orders simultaneous plans and safely undoes change
   must(await repo.setBeat({sessionId:b.id,beatId:local.id,observedVersion:local.version,body:"Night watch only",refs:[],author:"gm"}),"customize");
   must(await repo.moveSession({sessionId:a.id,move:"start",observedVersion:a.version}),"play");
   await authorStory(sql,world,{...edit,revision:3,title:"The hidden guard"});
-  expect(await read(a)).toMatchObject({body:"At the gates",storyRevision:3});
+  expect(await read(a)).toMatchObject({body:"At the gates",storyRevision:3,sourceChange:{revision:4,title:"The hidden guard"}});
+  expect((await read(b)).sourceChange).toBeUndefined();
   expect(await read(b)).toMatchObject({body:"Night watch only",storyRevision:4,sourceTitle:"The hidden guard"});
+  expect(await authorStory(sql,world,{...beat,id:second.id,revision:second.revision,title:second.title,follows:[]})).not.toBeNull();
+  expect(await authorStory(sql,world,{...edit,revision:4,retire:true})).not.toBeNull();
+  expect(await read(a)).toMatchObject({body:"At the gates",storyRevision:3,sourceChange:null});
+  expect(await read(b)).toMatchObject({body:"Night watch only",storyRevision:4,sourceChange:null});
 });

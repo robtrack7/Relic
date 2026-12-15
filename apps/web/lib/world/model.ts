@@ -598,6 +598,8 @@ export type Beat = Readonly<{
   storySource?:string;
   storyRevision?:number;
   sourceTitle?:string;
+  /** Read-only comparison with the current plan. Never replaces the played snapshot. */
+  sourceChange?:{revision:number;title:string}|null;
   id: BeatId;
   sessionId: SessionId;
   /** The scene it belongs to; null for a beat not yet placed in one. */

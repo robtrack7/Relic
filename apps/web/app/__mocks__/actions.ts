@@ -2,6 +2,7 @@ import { fn } from "storybook/test";
 import * as Actions from "../actions";
 import * as EntityActions from "../entity-actions";
 
+export const stageSourcesAction=fn(Actions.stageSourcesAction);
 export const historyEvents = fn(async () => []);
 
 /**

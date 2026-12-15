@@ -1,4 +1,5 @@
 "use client";
+import {stageSourcesAction} from "@/app/actions";
 import {readPlayPreference,savePlayPreference} from "./play-preferences";
 
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type RefObject } from "react";
@@ -150,6 +151,32 @@ function Now({ prep, scene, layout, onLayout }: { prep: PrepStore; scene: Scene 
   const beats = prep.beats.filter(beat => beat.sceneId === (scene?.id??null));
   const at = beats.findIndex(beat => beat.id === prep.stage.beatId);
   const index = scene ? prep.scenes.indexOf(scene) : -1;
+  const current = beats[at];
+  const [comparisons,setComparisons]=useState<Awaited<ReturnType<typeof stageSourcesAction>>>(null);
+  const linked=prep.beats.some(b=>b.storySource);
+  useEffect(()=>{
+    setComparisons(null);
+    if(!linked||prep.session.state!=="in_play")return;
+    let sequence=0;
+    const refresh=()=>{
+      const request=++sequence;
+      void stageSourcesAction(prep.session.compositionId).then(rows=>{
+        if(request===sequence&&rows)setComparisons(rows);
+      }).catch(()=>{ /* Keep the last known comparison while offline. */ });
+    };
+    window.addEventListener("focus",refresh);
+    return ()=>{sequence++;window.removeEventListener("focus",refresh)};
+  },[linked,prep.session.compositionId,prep.session.state]);
+  const compared=comparisons?.find(row=>row.id===current?.id&&row.storyRevision===current.storyRevision);
+  const change=compared?compared.sourceChange:current?.sourceChange;
+  const following = scene ? prep.scenes[index+1] : undefined;
+  const next = current ? beats[at+1] : beats[0];
+  const firstLoose = prep.beats.find(beat=>!beat.sceneId);
+  const preview = next?.body ?? following?.title ?? (scene ? firstLoose?.body : undefined);
+  const jump = (beat:Beat) => {
+    setChoosing(false);
+    prep.setPosition(beat.sceneId,beat.id);
+  };
   const choose = (next: Scene) => {
     setChoosing(false);
     prep.setPosition(next.id, prep.beats.find(beat => beat.sceneId === next.id)?.id ?? null);
@@ -162,7 +189,7 @@ function Now({ prep, scene, layout, onLayout }: { prep: PrepStore; scene: Scene 
     </Head>
     {prep.scenes.length === 0 && !beats.length ? <p className={styles.empty}>No scenes prepared. Play on; capture what happens.</p> : <>
       <button type="button" className={styles.sceneTitle} aria-expanded={choosing} aria-label={scene ? `${scene.title}: change scene` : "Choose the current scene"} onClick={() => setChoosing(was => !was)}>
-        {scene ? scene.title : beats.length ? "Loose beats" : "Choose a scene"}
+        {scene ? scene.title : current ? "Loose beats" : "Unscripted play"}
       </button>
       {scene ? <div className={styles.sceneNav} aria-label="Scene navigation">
         <Button density="compact" variant="quiet" aria-label="Previous scene" disabled={index <= 0}
@@ -174,7 +201,11 @@ function Now({ prep, scene, layout, onLayout }: { prep: PrepStore; scene: Scene 
       {choosing ? <ul className={styles.sceneChoices} aria-label="Scenes">
         <li><button type="button" onClick={()=>{setChoosing(false);prep.setPosition(null,null);}}>Unscripted play</button></li>
         {prep.beats.filter(beat=>!beat.sceneId).map(beat=><li key={beat.id}><button type="button" onClick={()=>{setChoosing(false);prep.setPosition(null,beat.id);}}>Loose beat · {beat.body}</button></li>)}
-        {prep.scenes.map(item => <li key={item.id}><button type="button" aria-current={item.id === scene?.id || undefined} onClick={() => choose(item)}>{item.title}</button></li>)}
+        {prep.scenes.map(item => <li key={item.id}>
+          <button type="button" aria-current={item.id === scene?.id || undefined} onClick={() => choose(item)}>{item.title}</button>
+          {prep.beats.filter(b=>b.sceneId===item.id).map((beat,i)=>
+            <button type="button" key={beat.id} onClick={()=>jump(beat)} aria-current={current?.id===beat.id?"step":undefined}>Beat {i+1} · {beat.body}</button>)}
+        </li>)}
       </ul> : null}
       {beats.length ? <div className={styles.progress}>
         <span className={styles.segments}>
@@ -185,10 +216,27 @@ function Now({ prep, scene, layout, onLayout }: { prep: PrepStore; scene: Scene 
       </div> : null}
       {at >= 0 ? <div className={styles.beatDetail}>
         <p>{beats[at]!.body}</p>
+        {current&&change!==undefined&&<aside className={styles.sourceNotice}>
+          <strong>Playing saved version {current.storyRevision}</strong>
+          {change===null?"This source is no longer planned.":<a href={"/narrative?source="+encodeURIComponent(current.storySource!)}>
+            Story version {change.revision} · {change.title}
+          </a>}
+        </aside>}
         <div className={styles.beatNav}><Button density="compact" variant="secondary" disabled={at === 0} onClick={() => prep.setPosition(scene?.id??null, beats[at - 1]!.id)}>Previous beat</Button><Button density="compact" variant="secondary" disabled={at === beats.length - 1} onClick={() => prep.setPosition(scene?.id??null, beats[at + 1]!.id)}>Next beat</Button></div>
       </div> : null}
-      {layout === "current-next" && at >= 0 && beats[at + 1] ? <div className={styles.nextBeat}><span className={styles.meta}>Up next</span><p>{beats[at + 1]!.body}</p></div> : null}
-      {layout === "running-order" ? <ol className={styles.runningOrder} aria-label="Running order">{prep.scenes.flatMap(current => prep.beats.filter(beat => beat.sceneId === current.id).map(beat => ({ scene: current, beat }))).map(item => <li key={item.beat.id}><button type="button" aria-current={item.beat.id === prep.stage.beatId || undefined} onClick={() => prep.setPosition(item.scene.id, item.beat.id)}><span>{item.scene.title}</span>{item.beat.body}</button></li>)}</ol> : null}
+      {layout === "current-next" && preview ? <div className={styles.nextBeat}>
+        <span className={styles.meta}>{next?"Up next":following?"Next scene":"Loose beat"}</span><p>{preview}</p>
+      </div> : null}
+      {layout === "running-order" && <ol className={styles.runningOrder} aria-label="Running order">
+        {[...prep.scenes,null].map(group=>{
+          const entries=prep.beats.filter(beat=>beat.sceneId===(group?.id??null));
+          if(group&&!entries.length)return <li key={group.id}><button type="button" aria-current={group.id===scene?.id||undefined}
+            onClick={()=>choose(group)}><span>{group.title}</span>No prepared beats</button></li>;
+          return entries.map(beat=><li key={beat.id}><button type="button" aria-current={current?.id===beat.id||undefined}
+            onClick={()=>jump(beat)}><span>{group?.title??"Loose beat"}</span>{beat.body}</button></li>);
+        })}
+        <li><button type="button" aria-current={!scene&&!current||undefined} onClick={()=>{setChoosing(false);prep.setPosition(null,null);}}>Unscripted play</button></li>
+      </ol>}
     </>}
   </section>;
 }

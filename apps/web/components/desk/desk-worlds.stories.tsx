@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import {stageSourcesAction} from "@/app/__mocks__/actions";
 import { expect, within } from "storybook/test";
 
 import { contextObjects, readiness, readinessLine } from "@/lib/world/session";
@@ -95,6 +96,34 @@ export const IronshorePrepare: Story = {
     // The Prep lens over the Desk: tonight's nine in front, the Bell event softened.
     await expect(await scene.findByText("Prep lens · 9 in Session 12 context")).toBeVisible();
     await expect(canvasElement.querySelectorAll('[data-view="canvas"] [data-receded]').length).toBeGreaterThan(0);
+  }
+};
+
+export const StageSourceChanges:Story={
+  parameters:{world:"ironshore",moment:"stage"},
+  render:(_args,{loaded})=>{
+    const {prep,desk,workspace}=world(loaded);
+    if(!prep)throw Error("Stage fixture missing");
+    const beats=prep.beats.map(beat=>beat.id===prep.stage.beatId
+      ?{...beat,storySource:"guard",storyRevision:3,sourceChange:{revision:4,title:"The hidden guard"}}
+      :beat.sceneId===prep.scenes[0]?.id?{...beat,sceneId:null}:beat);
+    return <DeskSurface workspace={workspace} initial={desk} prep={{...prep,beats}}/>;
+  },
+  play:async({canvasElement,userEvent,loaded})=>{
+    const ui=within(await within(canvasElement).findByRole("complementary",{name:"Stage"}));
+    await expect(ui.getByText("Playing saved version 3")).toBeVisible();
+    await expect(ui.getByRole("link",{name:/Story version 4/})).toHaveAttribute("href","/narrative?source=guard");
+    await expect(ui.getByText("The bell cage is warm")).toBeVisible();
+    await userEvent.selectOptions(ui.getByRole("combobox",{name:"Stage layout"}),"running-order");
+    const order=within(ui.getByRole("list",{name:"Running order"}));
+    await expect(order.getByRole("button",{name:/Harbour reopens.*No prepared beats/})).toBeVisible();
+    await expect(order.getAllByRole("button",{name:/Loose beat/}).length).toBeGreaterThan(0);
+    await expect(order.getByRole("button",{name:"Unscripted play"})).toBeEnabled();
+    stageSourcesAction.mockResolvedValueOnce([{id:world(loaded).prep!.stage.beatId!,storyRevision:3,sourceChange:null}]);
+    window.dispatchEvent(new Event("focus"));
+    await expect(await ui.findByText(/This source is no longer planned/)).toBeVisible();
+    await expect(ui.getByText("The bell cage is warm",{selector:"p"})).toBeVisible();
+    await userEvent.selectOptions(ui.getByRole("combobox",{name:"Stage layout"}),"focused");
   }
 };
 

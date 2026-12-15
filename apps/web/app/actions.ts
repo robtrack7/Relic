@@ -734,6 +734,13 @@ function hitPoints(value: unknown): { current: number; max: number } | null {
   return { current: wholeNumber(hp.current, "hp.current"), max: wholeNumber(hp.max, "hp.max") };
 }
 
+/** Compare linked sources without resetting the GM's position or live controls. */
+export async function stageSourcesAction(composition:string){
+  const prep=await deskRepository().openPrep(asCompositionId(id(composition,"compositionId")));
+  if(prep?.session.state!=="in_play")return null;
+  return prep.beats.filter(b=>b.storySource).map(({id,storyRevision,sourceChange})=>({id,storyRevision,sourceChange}));
+}
+
 /** Where the table is: the current scene and beat (STG-004). */
 export async function setStagePositionAction(raw: { sessionId: string; sceneId: string | null; beatId: string | null }): Promise<ActionResult<StagePosition>> {
   return sessionWrite(async () => deskRepository().setStagePosition({

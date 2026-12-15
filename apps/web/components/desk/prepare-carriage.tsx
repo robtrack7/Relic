@@ -212,7 +212,7 @@ function BeatLine({ beat, first, last, prep }: { beat: Beat; first: boolean; las
   </li>;
   return <li className={styles.beat}>
     <button type="button" className={styles.beatButton} onClick={() => setEditing(true)} title={beat.refs.length ? `About ${beat.refs.map(ref => ref.label).join(", ")}` : undefined}>
-      · {beat.body}{beat.storySource?<span className={styles.proposed}> · Linked v{beat.storyRevision}{beat.sourceTitle!==beat.body?" · Session wording":""}</span>:null}{beat.author === "librarian" ? <span className={styles.proposed}> · proposed</span> : null}
+      · {beat.body}{beat.storySource?<span className={styles.proposed}> · Linked v{beat.storyRevision}{beat.sourceTitle!==beat.body?" · Session wording":""}{beat.sourceChange===null?" · Source no longer planned. Saved wording retained.":""}</span>:null}{beat.author === "librarian" ? <span className={styles.proposed}> · proposed</span> : null}
     </button>
   </li>;
 }

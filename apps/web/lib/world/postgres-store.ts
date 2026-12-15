@@ -537,6 +537,7 @@ function toSession(row: SessionRow): Session {
 
 type BeatRow = {
   story_source?:string|null; story_revision?:number;source_title?:string;
+  current_revision?:number|null;current_title?:string|null;
   id: string;
   session_id: string;
   scene_id: string | null;
@@ -549,6 +550,8 @@ type BeatRow = {
 function toBeat(row: BeatRow, refs: readonly ObjectRef[]): Beat {
   return {
     ...(row.story_source?{storySource:row.story_source,storyRevision:row.story_revision,sourceTitle:row.source_title}:{}),
+    ...(row.story_source && row.current_revision!==undefined && row.current_revision!==row.story_revision
+      ? {sourceChange:row.current_revision===null?null:{revision:row.current_revision,title:row.current_title!}} : {}),
     id: asBeatId(row.id),
     sessionId: asSessionId(row.session_id),
     sceneId: row.scene_id ? asSceneId(row.scene_id) : null,
@@ -1540,8 +1543,15 @@ export class PostgresDeskRepository implements DeskRepository {
   /** The whole running order: scene by scene, then the beats in no scene. */
   async #beatsOf(sql: Sql, sessionId: SessionId): Promise<Beat[]> {
     const rows = (await sql`
-      select b.id, b.session_id, b.scene_id, b.body, b.position, b.author, b.version,b.story_source,b.story_revision,b.source_title
+      select b.id, b.session_id, b.scene_id, b.body, b.position, b.author, b.version,b.story_source,b.story_revision,b.source_title,
+             src.revision as current_revision,src.title as current_title
         from session_beats b
+        join sessions session on session.id=b.session_id
+        left join lateral (
+          select revision,title from current_story_sources
+          where world_id=session.world_id and source=b.story_source and b.story_source is not null
+          order by revision desc limit 1
+        ) src on true
         left join session_scenes sc on sc.id = b.scene_id
        where b.session_id = ${sessionId} and b.lifecycle = 'active'
        order by sc.position asc nulls last, sc.seq asc, b.position asc, b.seq asc
