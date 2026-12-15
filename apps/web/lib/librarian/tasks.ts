@@ -10,6 +10,7 @@ import type {CompositionId,DeskCard,ObjectRef,WorldId} from "@/lib/world/model";
 import type {EntitySnapshot} from "@/lib/world/entity-document";
 import {catalogue} from "./context";
 import {handTools,type Hands} from "./hands";
+import {preparationReceipt,revertPreparation,type PreparationReceipt} from "./preparation-undo";
 import {sagaTool} from "./saga";
 import {artTools} from "./art";
 import {rollTool} from "./roll";
@@ -165,14 +166,17 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
       refs.forEach(ref=>local.cite(ref));
       const hands={repository,compositionId:step.composition_id,catalogue:local,here,prep:prepId?await repository.openPrep(prepId):null};
       const shared:SharedReceipt[]=[];
-      const tool=[...handTools(hands),storyTool(world,tx),rollTool(hands),builderTool(hands,world,tx as unknown as Sql,shared),preparationTool(hands,world),launchTool(hands,world),...artTools(hands,world,tx as unknown as Sql),sagaTool(hands,world,tx as unknown as Sql)].find(t=>t.name===step.operation&&t.writes);
+      const tool=[...handTools(hands),storyTool(world,tx),rollTool(hands),builderTool(hands,world,tx as unknown as Sql,shared),preparationTool(hands,world),launchTool(hands,world),...artTools(hands,world,tx as unknown as Sql),sagaTool(hands,world,tx as unknown as Sql,shared)].find(t=>t.name===step.operation&&t.writes);
       if(!tool)throw Error("Tool unavailable");
       signal?.throwIfAborted();
       const result=await tool.run(input);
       const cards=result.effect?.kind==="cards"?result.effect.cards:result.effect?.kind==="session"?result.effect.createdCards??[]:[];
       const ids=new Set([...before.map(e=>e.objectId),...cards.map(c=>c.objectId)]);
       const after=await Promise.all([...ids].map(objectId=>repository.loadEntity(world,objectId)));
-      const changes={after,effect:result.effect,shared};
+      const preparation=result.effect?.kind==="session"&&!result.effect.live
+        ?await preparationReceipt(tx,world,result.effect):undefined;
+      if(preparation===null)throw Error("Missing preparation");
+      const changes={after,effect:result.effect,shared,preparation};
       signal?.throwIfAborted();
       await tx`update librarian_steps set status=${result.effect?"saved":"skipped"},receipt=${result.told},
         changes=${tx.json(changes as never)} where id=${id}`;
@@ -196,14 +200,31 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
   }
 }
 
-type SavedStep={payload:Proposal;operation:string;changes:{after:EntitySnapshot[];effect:{cards:DeskCard[];storyId?:string;revision?:number};shared?:SharedReceipt[]}};
+type SavedStep={payload:Proposal;operation:string;changes:{after:EntitySnapshot[];effect:{cards?:DeskCard[];createdCards?:DeskCard[];sessionId?:string;boardId?:string;arcId?:string;storyId?:string;revision?:number};preparation?:PreparationReceipt;shared?:SharedReceipt[]}};
 export async function undoTask(world:WorldId,owner:string,id:string){
   return db().begin("isolation level serializable",async tx=>{
     const [task]=await tx<{composition_id:CompositionId}[]>`select composition_id from librarian_tasks t join world_access a using(world_id)
       where t.id=${id} and t.world_id=${world} and a.owner_digest=${owner} and t.status in ('finished','cancelled') for update of t`;
     if(!task)return {told:"Task unavailable or still running."};
     const steps=await tx<SavedStep[]>`select payload,operation,changes from librarian_steps where task_id=${id} and status='saved' order by seq for update`;
-    if(!steps.length||steps.some(s=>(s.payload.input.shared!==undefined&&!s.changes.shared)||!["build_character","capture","compose_story"].includes(s.operation))) return {told:"This task includes work that cannot yet be undone together."};
+    if(!steps.length||steps.some(s=>(s.payload.input.shared!==undefined&&!s.changes.shared)||(!["build_character","capture","compose_story"].includes(s.operation)&&!(["prepare_session","build_saga"].includes(s.operation)&&s.changes.preparation)))) return {told:"This task includes work that cannot yet be undone together."};
+    const preparations:PreparationReceipt[]=[];
+    for(const {payload,changes:{effect,preparation}} of steps){
+      if(!preparation||!effect.sessionId)continue;
+      const current=await preparationReceipt(tx,world,{...effect,sessionId:effect.sessionId});
+      if(!current)return {told:"The session has started or the campaign changed. Your work was preserved."};
+      const changed=Object.keys(preparation.hashes).find(key=>preparation.hashes[key]!==current.hashes[key]);
+      if(changed==="Scenes"&&Array.isArray(payload.input.scenes)){
+        const titles=await tx`select title from session_scenes where session_id=${current.session} and lifecycle='active' order by position,seq`;
+        const before=payload.input.scenes.map(s=>s.title).join(" · ");
+        const now=titles.map(s=>s.title).join(" · ");
+        if(before!==now)return {told:"Scenes changed. Original order — "+before+". Current order — "+(now||"No scenes")+". Later work preserved."};
+      }
+      if(changed||!isDeepStrictEqual(current,preparation))return {told:(changed??"Preparation")+" changed since this task. Later work preserved."};
+      if((await tx`select 1 from librarian_tasks where composition_id=any(${current.compositions}::uuid[]) limit 1`).length)
+        return {told:"Later Librarian work uses this board or session. Changes preserved."};
+      preparations.push(current);
+    }
     const repo=PostgresDeskRepository.within(tx);
     const view=await repo.openComposition(task.composition_id);
     if(view?.worldId!==world)throw Error("Missing board");
@@ -213,16 +234,17 @@ export async function undoTask(world:WorldId,owner:string,id:string){
         const previous=edits.get(last.objectId);
         const before=payload.before.find(e=>e.objectId===last.objectId);
         if(previous&&!isDeepStrictEqual(previous.last,before))throw Error("Interleaved edits");
-        edits.set(last.objectId,{first:previous?previous.first:before,last,created:previous?.created??(!before?changes.effect.cards.find(c=>c.objectId===last.objectId):undefined)});
+        edits.set(last.objectId,{first:previous?previous.first:before,last,created:previous?.created??(!before?(changes.effect.cards??changes.effect.createdCards??[]).find(c=>c.objectId===last.objectId):undefined)});
       }
     }
+    const generatedBoards=preparations.flatMap(p=>p.compositions);
     for(const {first,last,created} of edits.values()){
       const current=await repo.loadEntity(world,last.objectId);
       if(!isDeepStrictEqual(JSON.parse(JSON.stringify(current)),last)){
         return {told:"Later edits preserved. Saved document revision "+last.document.version+", current revision "+(current?.document.version??"unavailable")+". Saved sheet revision "+last.representation?.version+", current revision "+current?.representation?.version+"."};
       }
       if(!first){
-        const [placements]=await tx`select count(*)::int as n from composition_items where object_id=${last.objectId} and lifecycle='active'`;
+        const [placements]=await tx`select count(*)::int as n from composition_items where object_id=${last.objectId} and lifecycle='active' and not (composition_id=any(${generatedBoards}::uuid[]))`;
         if(!created||placements?.n!==1||!view.cards.some(c=>c.cardId===created.cardId&&c.cardVersion===created.cardVersion))
           return {told:"This card was moved or placed elsewhere. Your changes were preserved."};
       }
@@ -270,6 +292,7 @@ export async function undoTask(world:WorldId,owner:string,id:string){
         throw error;
       }
     }
+    for(const preparation of preparations)await revertPreparation(tx,world,preparation);
     for(const [definition,group] of groups){
       await tx`delete from mechanic_uses where world_id=${world} and definition_id=${definition} and id in ${tx(group.map(g=>g.use))}`;
       if(group[0]!.created)
@@ -298,12 +321,16 @@ export async function undoTask(world:WorldId,owner:string,id:string){
     }
     await tx`update librarian_steps set status=case when status='saved' then 'undone' else 'skipped' end where task_id=${id} and status in ('pending','saved')`;
     await tx`update librarian_tasks set status='undone' where id=${id}`;
-    return {told:"Task undone. Provider charges are unchanged.",reload:true};
+    return {told:"Task undone. Provider charges are unchanged.",reload:true,
+      removedCompositions:preparations.flatMap(p=>p.compositions)};
   });
 }
 
 export async function recentSteps(world:WorldId){
-  return db()`select s.id,t.id as task,t.goal,s.operation,s.status,s.receipt, (s.status='saved' and t.status in ('finished','cancelled') and not exists (select 1 from librarian_steps other where other.task_id=t.id and other.status='saved' and (other.operation not in ('capture','build_character','compose_story') or (other.payload->'input'->'shared' is not null and other.changes->'shared' is null)))) as reversible,s.payload->'input' as proposal,
+  return db()`select s.id,t.id as task,t.goal,s.operation,s.status,s.receipt, (s.status='saved' and t.status in ('finished','cancelled') and not exists (select 1 from librarian_steps other where other.task_id=t.id and other.status='saved' and ((other.operation not in ('capture','build_character','compose_story') and not (other.operation in ('build_saga','prepare_session') and other.changes ? 'preparation')) or (other.payload->'input'->'shared' is not null and other.changes->'shared' is null)))) as reversible,s.payload->'input' as proposal,
+      (select jsonb_agg(jsonb_build_object('session',coalesce(p.payload->'input'->>'session',p.payload->'input'->>'title'),
+        'board',case when p.operation='build_saga' then p.payload->'input'->>'title' end) order by p.seq)
+        from librarian_steps p where p.task_id=t.id and p.status='saved' and p.changes ? 'preparation') as plans,
       s.changes->'effect'->'cards'->0->>'objectId' as object_id,s.changes->'effect'->>'sessionId' as session_id,
       s.changes->'effect'->>'storyId' as story_id,s.changes->'effect'->>'boardId' as board_id,s.changes->'effect'->>'arcId' as arc_id
     from librarian_steps s join librarian_tasks t on t.id=s.task_id where t.world_id=${world}

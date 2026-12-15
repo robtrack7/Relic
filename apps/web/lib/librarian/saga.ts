@@ -3,7 +3,7 @@ import type {Sql} from "postgres";
 import {asCardId,asCompositionId,cardRef,type DeskCard,type WorldId,type ObjectRef} from "@/lib/world/model";
 import {createStoryItem} from "@/lib/narrative/story-store";
 import {readReviews} from "@/lib/narrative/review-store";
-import {builderTool,characterFields} from "./builder";
+import {builderTool,characterFields,type SharedReceipt} from "./builder";
 import {handTools,type Hands} from "./hands";
 import {preparationTool} from "./prepare";
 import type {LibrarianTool} from "./model";
@@ -39,7 +39,7 @@ function record(value:unknown){
 const key=(value:unknown)=>line(value,120).toLowerCase();
 
 // The entire linked draft is one reviewed operation. applyStep owns the serializable transaction.
-export function sagaTool(hands:Hands,world:WorldId,sql:Sql):LibrarianTool{
+export function sagaTool(hands:Hands,world:WorldId,sql:Sql,shared?:SharedReceipt[]):LibrarianTool{
   return {
     name:"build_saga",writes:true,schema,note:()=>"Preparing the campaign and opening session",
     description:"Build a playable campaign from a seed. Give each new person and location a narrative. Add character sheets with GM notes, resources and encounter mechanics. Supply reuse and omit sheet for existing cast. Refer to cast, places and threads by exact names in beats and scenes. Create competing questions, distinct possible consequences, the first session and future beats. Never start play.",
@@ -50,7 +50,7 @@ export function sagaTool(hands:Hands,world:WorldId,sql:Sql):LibrarianTool{
       const workspace=await repo.openWorld(world);
       if(workspace.compositions.some(c=>c.name.toLowerCase()===key(title))||
         workspace.sessions.some(s=>s.title.toLowerCase()===key(session))||
-        (await sql`select 1 from story_items where world_id=${world} and kind='arc' and lower(title)=lower(${title})`).length)
+        (await sql`select 1 from story_items where world_id=${world} and kind='arc' and state<>'retired' and lower(title)=lower(${title})`).length)
         return {told:"A board, arc or session already uses this name. Inspect the existing work before continuing."};
       const cast=rows(input.cast,2).map(record);
       const threads=rows(input.threads,2,5).map(record);
@@ -79,7 +79,7 @@ export function sagaTool(hands:Hands,world:WorldId,sql:Sql):LibrarianTool{
         const narrative=line(kind==="thread"?member.question:member.narrative);
         const sheet=member.sheet?record(member.sheet):{};
         if(sheet.subject!==undefined||sheet.name!==undefined||sheet.narrative!==undefined)throw Error("Invalid nested target");
-        const result=kind==="character"?await builderTool(hands,world,sql).run({...sheet,name,narrative})
+        const result=kind==="character"?await builderTool(hands,world,sql,shared).run({...sheet,name,narrative})
           :await capture.run({kind,name,text:narrative});
         const card=result.effect?.kind==="cards"?result.effect.cards[0]:undefined;
         if(!card||card.representation?.kind!==kind)throw Error("Could not create cast");

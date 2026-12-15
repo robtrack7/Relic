@@ -105,6 +105,9 @@ it.skipIf(MEMORY_REPOSITORY)("prepares a playable session once and rolls back ev
   const live=await repository.openPrep(sessions[0]!.compositionId);
   expect(live?.session.state).toBe("in_play");
   expect(live?.stage.recording).toBeNull();
+  await db()`update librarian_tasks set status='finished' where id=${task.id}`;
+  expect((await undoTask(world,owner,task.id)).told).toContain("session has started");
+  expect((await repository.openPrep(sessions[0]!.compositionId))?.session.state).toBe("in_play");
   const diceTask={...task,id:randomUUID()};
   await beginTask(diceTask,hands.compositionId,"Roll d20 + 4 adv");
   const dice=taskTools({...hands,prep:live},diceTask).find(t=>t.name==="roll_dice")!;
@@ -260,6 +263,48 @@ it.skipIf(MEMORY_REPOSITORY).each(["auto","collaborative","autonomous"] as const
   expect(cards.find(c=>c.representation?.label==="June")?.representation?.mechanics?.resources[0]?.label).toBe("Memory");
   if(mode!=="collaborative")expect((await build.run(saga)).effect).toBeUndefined();
   expect((await repository.openWorld(world)).sessions).toHaveLength(1);
+  await db()`update librarian_tasks set status='finished' where id=${task.id}`;
+  const receipt=(await recentSteps(world)).find(s=>s.status==="saved")!;
+  expect(receipt.reversible).toBe(true);
+  expect(receipt.plans).toEqual([{session:saga.session,board:saga.title}]);
+  if(mode==="auto"){
+    await db()`update session_scenes set title='A later GM edit' where id=${prep!.scenes[0]!.id}`;
+    expect((await undoTask(world,owner,task.id)).told).toContain("Scenes changed");
+    expect((await repository.openPrep(workspace.sessions[0]!.compositionId))?.scenes[0]?.title).toBe("A later GM edit");
+    expect((await repository.openDesk(world)).cards).toHaveLength(4);
+  }else if(mode==="autonomous"){
+    await db()`update composition_items set x=x+60 where composition_id=${receipt.board_id}`;
+    expect((await undoTask(world,owner,task.id)).told).toContain("Placements changed");
+    expect((await repository.openWorld(world)).sessions).toHaveLength(1);
+  }else{
+    expect((await undoTask(world,owner,task.id)).told).toContain("undone");
+    expect((await repository.openWorld(world)).sessions).toHaveLength(0);
+    expect((await repository.openWorld(world)).compositions.map(c=>c.kind)).toEqual(["desk"]);
+    expect((await repository.openDesk(world)).cards).toHaveLength(0);
+    expect(await readThreads(db(),world)).toHaveLength(0);
+    expect((await readStoryItems(db(),world)).map(i=>i.state)).toEqual(Array(4).fill("retired"));
+    expect((await recentSteps(world))[0]?.status).toBe("undone");
+  }
+});
+it.skipIf(MEMORY_REPOSITORY)("undo retires only generated cast and abilities while retaining a reused location",async()=>{
+  const {world,owner,hands,repository}=await scenario();
+  const task:Task={id:randomUUID(),owner,world,mode:"auto"};
+  const seed={...task,id:randomUUID()};
+  await beginTask(seed,hands.compositionId,"Place the Archive");
+  await taskTools(hands,seed).find(t=>t.name==="capture")!.run({kind:"place",name:"The Archive",text:"Ancient oak doors."});
+  const [location]=(await repository.openDesk(world)).cards;
+  const before=await repository.loadEntity(world,location!.objectId);
+  await beginTask(task,hands.compositionId,saga.premise);
+  const cast=[{...saga.cast[0],sheet:{shared:[{kind:"ability",name:"Recall",description:"Restore a name.",expression:"d20+3"}]}},
+    {kind:"place",name:"The Archive",reuse:1}];
+  const result=await taskTools(hands,task).find(t=>t.name==="build_saga")!.run({...saga,cast});
+  expect(result.told).toContain("Saved");
+  expect((await readDefinitions(db(),world)).definitions).toHaveLength(1);
+  await db()`update librarian_tasks set status='finished' where id=${task.id}`;
+  expect((await undoTask(world,owner,task.id)).told).toContain("undone");
+  expect((await readDefinitions(db(),world)).definitions).toHaveLength(0);
+  expect((await repository.openDesk(world)).cards.map(c=>c.objectId)).toEqual([location!.objectId]);
+  expect(await repository.loadEntity(world,location!.objectId)).toEqual(before);
 });
 const stardust={name:"Stardust",narrative:"A ranger",goals:"Return home",template:"dnd5e-2024-pc",
   fields:[{label:"level",value:5},{label:"dex",value:16},{label:"Moon phase",value:"Waxing"}],

@@ -20,14 +20,22 @@ In Chrome, a scripted local provider answered “A kingdom slowly forgetting its
 
 The manual rehearsal covered a bribed guard, a skipped passage, a burned palace and a later correction. The shared ability rehearsal linked Silver Echo to Nara, changed the holder’s roll to 2d8+2 and rolled it during play.
 
+## Undo a campaign
+
+In a second synthetic world, Auto saved four Desk cards, a campaign board and a ready session from the same prompt. Keep changes left all four cards in place. Undo entire task returned the Desk to zero cards. After reload Recent work showed the undone task. Autonomous then created the campaign again. In Prepare the GM renamed Knock to June closes the registry. Undo preserved the campaign and displayed the original and current scene order. The edit survived a reload.
+
+[Review the campaign and session](evidence/undo-review.png) · [Compare a later edit](evidence/undo-protected.png)
+
+Only requests with a preparation receipt can reverse generated preparation. Old campaigns without a receipt stay intact. Undo removes untouched ready sessions and generated boards, retires planned story items with their revision history, and archives newly created objects. The database tests also cover a moved card, an existing location, a generated ability and a live session. No provider charge is reversed.
+
 ## Integration evidence
 
 - The isolated database tests in `tests/librarian-tasks.test.ts` use the real task tools with synthetic inputs. They check persisted Builder sections, rejected invalid writes, duplicate tasks, Collaborative approval, world isolation, undo, later changes and session readiness. These tests do not exercise a paid model.
 - `tests/story-author.test.ts` checks cycle prevention, stale writes, revision restore and two sessions following a story source. A started session keeps its snapshot and a future session keeps its GM wording.
 - `tests/budget.test.ts` checks concurrent reservations, recovery and campaign limits. Unconfirmed costs stay reserved.
 - `tests/calculations.test.ts` covers six edition and role combinations. See [2014 ability checks](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/using-ability-scores), [2024 playing the game](https://www.dndbeyond.com/sources/dnd/br-2024/playing-the-game) and [Pathfinder Player Core](https://2e.aonprd.com/Rules.aspx?ID=2263). These starter sheets do not cover every class or situational modifier.
-- The application suite passed 590 tests with one skipped, canvas passed 172, and Chrome Storybook passed 172 with one skipped file. These runs include the live sheet and storage fallback changes. Task tests cover revision zero, multi-step rollback when a later dependency blocks removal, cancellation, disconnected streams and failed setup. TypeScript and the production build passed.
+- The application suite passed 591 tests with one skipped, canvas passed 172, and Chrome Storybook passed 172 with one skipped file. These runs include the live sheet and storage fallback changes. Task tests cover revision zero, multi-step rollback when a later dependency blocks removal, cancellation, disconnected streams and failed setup. TypeScript and the production build passed.
 
 ## Remaining evidence
 
-Verify creative quality in all three modes with an approved live provider, generated art delivery, long consented multi-speaker audio, retention and budget recovery under real service conditions. The scripted provider tests exercise integration only. Rehearse interruption, full campaign rollback, and linked historical changes independently before release.
+Verify creative quality in all three modes with an approved live provider, generated art delivery, long consented multi-speaker audio, retention and budget recovery under real service conditions. The scripted provider tests exercise integration only. Rehearse interruption and linked historical changes independently before release.
