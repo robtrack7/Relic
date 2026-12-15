@@ -30,6 +30,7 @@ import { PrepareCarriage, type PrepControls, type PrepLens } from "./prepare-car
 import { StageCarriage } from "./stage-carriage";
 import type { SurfaceControls } from "./surface-controls";
 import { useDesk, type DeskStore } from "./use-desk";
+import { LiveSheetRoll } from "@/components/entities/shared-mechanics";
 import { WorkspaceShell } from "@/components/workspace/workspace-shell";
 import { CanvasGlyph, ProfileControl, WorkspaceTopbar } from "@/components/canvas/canvas-controls";
 import { CarriageEmpty, CarriageIcon, CarriageSection } from "@/components/carriage/carriage";
@@ -387,6 +388,8 @@ export function DeskSurface({
 
   return (
     <div className={styles.liveShell} data-library-open={libraryOpen || undefined}>
+      <LiveSheetRoll.Provider value={prep?.session.state==="in_play" ? expression=>
+        prepControls.current?.rollSheet?.(expression)??Promise.resolve("Open Stage to roll.") : undefined}>
       <WorkspaceShell
         ariaLabel="Relic workspace"
         minCenterWidth={720}
@@ -494,6 +497,7 @@ export function DeskSurface({
           </footer>
         </div>
       </WorkspaceShell>
+      </LiveSheetRoll.Provider>
     </div>
   );
 }

@@ -1,10 +1,12 @@
 "use client";
-import {useEffect,useRef,useState} from "react";
+import {createContext,useContext,useEffect,useRef,useState} from "react";
 import {sharedMechanics} from "@/app/mechanic-actions";
 import type {Command,Definition,DefinitionFields,Holder,Use} from "@/lib/mechanics/definitions";
 import styles from "./shared-mechanics.module.css";
 
-type Props={world:string;holder?:Holder;onRoll?:(expression:string)=>void};
+type SheetRoll=(expression:string)=>Promise<string>;
+export const LiveSheetRoll=createContext<SheetRoll|undefined>(undefined);
+type Props={world:string;holder?:Holder;onRoll?:SheetRoll};
 export function MechanicsLibrary({world,className}:{world:string;className:string}){
   const dialog=useRef<HTMLDialogElement>(null);
   const [opened,setOpened]=useState(false);
@@ -24,7 +26,10 @@ export function SharedMechanics(props:Props){
   </details>;
 }
 
-function Collection({world,holder,onRoll}:Props){
+function Collection({world,holder,onRoll:provided}:Props){
+  const live=useContext(LiveSheetRoll);
+  const onRoll=provided??live;
+  const [rolled,setRolled]=useState<{id:string;text:string}|null>(null);
   const [data,setData]=useState<{definitions:Definition[];uses:Use[]}|null>(null);
   const [edit,setEdit]=useState<Definition|"new"|null>(null);
   const [query,setQuery]=useState("");
@@ -58,7 +63,12 @@ function Collection({world,holder,onRoll}:Props){
           <p>{d.description}</p>
           {use?<UseForm key={use.id+":"+use.version} use={use} busy={busy} run={run}/>:null}
           <div className={styles.row}>
-            {expression&&use&&onRoll?<button type="button" onClick={()=>onRoll(expression)}>Roll {expression}</button>:<span>{expression}</span>}
+            {expression&&use&&onRoll?<><button type="button" disabled={busy} onClick={async()=>{
+              setBusy(true);
+              try {setRolled({id:use.id,text:await onRoll(expression)})}
+              finally {setBusy(false)}
+            }}>Roll {expression}</button>
+            {rolled?.id===use.id&&<output style={{display:"block",overflowWrap:"anywhere"}}>{rolled.text}</output>}</>:<span>{expression}</span>}
             {holder&&!use?<button type="button" disabled={busy} onClick={()=>void run({action:"link",id:d.id})}>Link</button>:null}
             <button type="button" disabled={busy} onClick={()=>setEdit(d)}>Edit shared ({d.holders.length})</button>
           </div>

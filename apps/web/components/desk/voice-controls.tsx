@@ -1,4 +1,5 @@
 "use client";
+import {readPlayPreference,savePlayPreference} from "./play-preferences";
 import {useCallback,useEffect,useRef,useState} from "react";
 import {microphone,pcm} from "@/lib/stage/microphone";
 
@@ -37,7 +38,7 @@ export function VoiceControls({submit,disabled}:{submit:(text:string)=>void;disa
   const [shortcut,setShortcut]=useState("");
   const held=useRef(false);
   useEffect(()=>{
-    const saved=localStorage.getItem("relic.voice.shortcut");
+    const saved=readPlayPreference("relic.voice.shortcut");
     if(saved&&["F2","F4","F8","F9"].includes(saved))setShortcut(saved);
   },[]);
   const [label,setLabel]=useState("");
@@ -117,7 +118,7 @@ export function VoiceControls({submit,disabled}:{submit:(text:string)=>void;disa
   return <div style={{fontSize:12,display:"flex",alignItems:"center",flexWrap:"wrap",gap:6}}>
     <label><input type="checkbox" checked={allowed} onChange={e=>{cancel();setAllowed(e.target.checked)}}/> Send voice commands to OpenAI</label>
     {allowed?<label>Hold key <select value={shortcut} onChange={e=>{
-      cancel();setShortcut(e.target.value);localStorage.setItem("relic.voice.shortcut",e.target.value);
+      cancel();setShortcut(e.target.value);savePlayPreference("relic.voice.shortcut",e.target.value);
     }}>
       <option value="">Button only</option>{["F2","F4","F8","F9"].map(key=><option key={key}>{key}</option>)}
     </select></label>:null}

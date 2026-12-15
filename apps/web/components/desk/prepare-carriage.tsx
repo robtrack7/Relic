@@ -18,6 +18,7 @@ import styles from "./prepare.module.css";
  * the whole Desk every time the GM ticked a checklist item.
  */
 export type PrepControls = Readonly<{
+  rollSheet?: (expression:string)=>Promise<string>;
   /** Take in beats written elsewhere — the Librarian planning, mid-sentence. */
   absorb(beats: readonly Beat[], capture?: import("@/lib/world/model").Capture): void;
 }>;

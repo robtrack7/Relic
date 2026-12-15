@@ -1,4 +1,5 @@
 "use client";
+import {readPlayPreference,savePlayPreference} from "./play-preferences";
 
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
@@ -53,7 +54,15 @@ export function StageCarriage({
   carriage?: WorkspaceCarriageRenderProps;
 }) {
   const prep = usePrep(initial);
-  useImperativeHandle(controls, () => ({ absorb: prep.absorb }), [prep.absorb]);
+  const rollSheet = async (expression:string) => {
+    if(prep.session.state!=="in_play") return "Session ended.";
+    try {
+      const receipt=rollReceipt(roll(expression, Math.random, "Sheet"));
+      const saved=await prep.capture("roll",receipt);
+      return saved ? receipt : receipt+" · Capture unconfirmed";
+    } catch { return "Could not roll this expression."; }
+  };
+  useImperativeHandle(controls, () => ({ absorb: prep.absorb, rollSheet }));
   const now = useNow();
   const { session, stage } = prep;
   const scene = prep.scenes.find(item => item.id === stage.sceneId) ?? null;
@@ -108,12 +117,12 @@ export function StageCarriage({
         {!stage.recording && <LocalRecordings sessionId={session.id} />}
         <Captured captures={stage.captures} now={now} onReveal={onReveal} />
       </div>
-      {focused && slot ? createPortal(<StageFocus worldId={session.worldId} participant={focused}
+      {focused && slot ? createPortal(<StageFocus key={focused.id} worldId={session.worldId} participant={focused}
         returnTo={scene?.title ?? "Desk"} asOf={session.number > 1 ? `Now · after Session ${session.number - 1}` : "Now"}
         onClose={() => setFocusId(null)}
         onFullFocus={ref => { setFocusId(null); onOpen(ref, "mechanics"); }}
         onBuilder={ref => { setFocusId(null); onBuilder(ref); }}
-        onRoll={expression => { try { void prep.capture("roll", rollReceipt(roll(expression, Math.random, "Sheet"))); } catch { /* not a roll */ } }}
+        onRoll={ended ? undefined : rollSheet}
         onHp={value => prep.setHp(focused.id, value)} />, slot) : null}
     </CarriageShell>
   );
@@ -389,7 +398,7 @@ export function DiceTray({ onRoll, onError, rolled, error }: DiceTrayProps) {
   const [outcome,setOutcome]=useState<ReturnType<typeof roll>|null>(null);
   const [sequence,setSequence]=useState(0);
   useEffect(()=>{
-    const stored=localStorage.getItem("relic.dice.mode");
+    const stored=readPlayPreference("relic.dice.mode");
     if(stored==="instant")setMode(stored);
   },[]);
   useEffect(()=>{
@@ -410,7 +419,7 @@ export function DiceTray({ onRoll, onError, rolled, error }: DiceTrayProps) {
     } catch (e) { onError(e instanceof DiceError ? e.message : "That is not a roll."); }
   };
   return <div className={styles.diceTray} role="group" aria-label="Dice tray">
-    <div className={styles.diceTrayHead}><strong>Roll dice</strong><label><span className={styles.srOnly}>Dice result mode</span><select aria-label="Dice result mode" value={mode} onChange={e => {setMode(e.target.value as typeof mode);localStorage.setItem("relic.dice.mode",e.target.value);}}><option value="animated">Animated</option><option value="instant">Instant</option></select></label></div>
+    <div className={styles.diceTrayHead}><strong>Roll dice</strong><label><span className={styles.srOnly}>Dice result mode</span><select aria-label="Dice result mode" value={mode} onChange={e => {setMode(e.target.value as typeof mode);savePlayPreference("relic.dice.mode",e.target.value);}}><option value="animated">Animated</option><option value="instant">Instant</option></select></label></div>
     <div className={styles.dieButtons}>{[4, 6, 8, 10, 12, 20, 100].map(sides => <button key={sides} type="button" className={styles.dieButton} data-sides={sides} data-active={Boolean(dice[sides])} onClick={() => setDice(current => ({ ...current, [sides]: (current[sides] ?? 0) + 1 }))}><span><b className={styles.srOnly}>Add </b>{`d${sides}`}</span>{dice[sides] ? <small> {dice[sides]}<b className={styles.srOnly}> selected</b></small> : null}</button>)}</div>
     <div className={styles.diceExpression} aria-live="polite">{expression || "Choose a die"}</div>
     <div className={styles.modifier}><span>Modifier</span><button type="button" aria-label="Decrease modifier" onClick={() => setModifier(value => value - 1)}>−</button><strong>{modifier >= 0 ? "+" : ""}{modifier}</strong><button type="button" aria-label="Increase modifier" onClick={() => setModifier(value => value + 1)}>+</button></div>
