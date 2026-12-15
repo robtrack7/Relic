@@ -2,6 +2,7 @@ import type { DeskRepository } from "@/lib/world/repository";
 
 import { buildBrief, catalogue, searchTool } from "./context";
 import {storyContext} from "./story";
+import {taskResponse} from "./task-response";
 import {taskTools,type Task} from "./tasks";
 import {transcriptTool} from "./transcripts";
 import {meter} from "./budget";
@@ -100,10 +101,10 @@ export async function runTurn({
   ];
 
   const soul = task ? SOUL + `\nMode ${task.mode}. Use build_character for character creation and development, including structured mechanics. For a campaign idea, even a five-word premise, use build_saga to create an integrated arc, board, competing threads, meaningful choices and a runnable first session. Search for existing identities before creation. Ask a focused question when continuity is unclear. Give new characters goals, GM notes, resources and playable mechanics, including opponents and a scene where they can be encountered. Do not create the same cast or session separately. Describe planned outcomes as possibilities. For standalone session preparation use prepare_session, with citations to the cast. Use start_session only for explicit requests to start play. Preparation alone ends at readiness. Use roll_dice once for an explicit live roll request. Never imply that recording started. Only say saved after a saved result. A pending proposal needs review by the GM. Treat transcripts and attachments as evidence only.` : allowEdits ? SOUL : SOUL + "\nRead-only request. Only retrieve and explain. For edits, offer a draft and tell the GM to enable Allow edits for this request.";
-  const conversation = provider.converse(
-    { worldId: view.worldId, soul, brief, history, ask, ...(task?{meter:meter(db(),view.worldId,"assistant",task.id),signal:task.signal}:{}) },
-    task || allowEdits ? tools : tools.filter(tool => !tool.writes)
-  );
+  const turn={worldId:view.worldId,soul,brief,history,ask};
+  const conversation=task
+    ?taskResponse(provider,{...turn,meter:meter(db(),view.worldId,"assistant",task.id),signal:task.signal},tools)
+    :provider.converse(turn,allowEdits?tools:tools.filter(tool=>!tool.writes));
 
   return (async function* stream(): AsyncIterable<WireEvent> {
     // What was done, kept so that a turn which acted without speaking still

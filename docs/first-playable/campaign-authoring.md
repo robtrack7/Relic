@@ -34,7 +34,9 @@ Only requests with a preparation receipt can reverse generated preparation. Old 
 - `tests/story-author.test.ts` checks cycle prevention, stale writes, revision restore and two sessions following a story source. A started session keeps its snapshot and a future session keeps its GM wording.
 - `tests/budget.test.ts` checks concurrent reservations, recovery and campaign limits. Unconfirmed costs stay reserved.
 - `tests/calculations.test.ts` covers six edition and role combinations. See [2014 ability checks](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/using-ability-scores), [2024 playing the game](https://www.dndbeyond.com/sources/dnd/br-2024/playing-the-game) and [Pathfinder Player Core](https://2e.aonprd.com/Rules.aspx?ID=2263). These starter sheets do not cover every class or situational modifier.
-- The application suite passed 591 tests with one skipped, canvas passed 172, and Chrome Storybook passed 172 with one skipped file. These runs include the live sheet and storage fallback changes. Task tests cover revision zero, multi-step rollback when a later dependency blocks removal, cancellation, disconnected streams and failed setup. TypeScript and the production build passed.
+- The application suite passed 591 tests with one skipped, canvas passed 172, and Chrome Storybook passed 174 with one skipped file. These runs include the live sheet and storage fallback changes. Task tests cover revision zero, multi-step rollback when a later dependency blocks removal, cancellation, disconnected streams and failed setup. TypeScript and the production build passed.
+
+In the subsequent task suite, a scripted provider dropped the connection immediately after campaign creation. The exchange retained the saved receipt and the duplicate tool call created no extra session. For an ambiguous identity, a pending proposal and an invalid campaign, the provider's simulated launch claim was omitted from the answer. The tests read the conversation back from Postgres.
 
 ## Remaining evidence
 

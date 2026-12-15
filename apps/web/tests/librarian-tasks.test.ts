@@ -6,6 +6,9 @@ import {createWorld,ownerDigest} from "@/lib/world/world-access";
 import {PostgresDeskRepository} from "@/lib/world/postgres-store";
 import {changeDefinition,readDefinitions} from "@/lib/mechanics/definitions";
 import {worldCardView} from "@/lib/world/world-card";
+import {runTurn} from "@/lib/librarian/turn";
+import {ScriptedLibrarian} from "@/lib/librarian/scripted";
+import type {LibrarianProvider,WireEvent} from "@/lib/librarian/model";
 import {storyContext} from "@/lib/librarian/story";
 import {readStoryItems} from "@/lib/narrative/story-store";
 import {readThreads} from "@/lib/narrative/thread-store";
@@ -305,6 +308,39 @@ it.skipIf(MEMORY_REPOSITORY)("undo retires only generated cast and abilities whi
   expect((await readDefinitions(db(),world)).definitions).toHaveLength(0);
   expect((await repository.openDesk(world)).cards.map(c=>c.objectId)).toEqual([location!.objectId]);
   expect(await repository.loadEntity(world,location!.objectId)).toEqual(before);
+});
+it.skipIf(MEMORY_REPOSITORY).each(["ambiguous","proposed","interrupted","failed"] as const)("grounds saga answers in actual receipts when %s",async reason=>{
+  const {world,owner,hands,repository,start}=await scenario();
+  if(reason==="ambiguous")await (await start("auto")).run({name:"June",narrative:"A different clerk"});
+  const task:Task={id:randomUUID(),owner,world,mode:reason==="proposed"?"collaborative":"auto"};
+  await beginTask(task,hands.compositionId,saga.premise);
+  const interrupted:LibrarianProvider={ready:true,async *converse(_turn,tools){
+    const result=await tools.find(t=>t.name==="build_saga")!.run(saga,"first");
+    if(result.effect)yield {type:"acted",effect:result.effect,note:result.told};
+    throw Error("Simulated connection loss");
+  }};
+  const provider=reason==="interrupted"?interrupted:new ScriptedLibrarian([
+    {use:"build_saga",input:reason==="failed"?{...saga,scenes:[]}:saga},
+    {say:"I saved and started the campaign."}
+  ]);
+  const events:WireEvent[]=[];
+  const stream=await runTurn({repository,task,ask:saga.premise,provider,vantage:{
+    compositionId:hands.compositionId,selectedCardIds:[],here:null,focusCardId:null,sessionId:null
+  }});
+  for await(const event of stream!)events.push(event);
+  expect(events.filter(e=>e.type==="text")).toHaveLength(0);
+  const answer=events.find(e=>e.type==="done")?.body;
+  expect(answer).not.toContain("started the campaign");
+  expect(answer).toContain({ambiguous:"Which existing June",proposed:"Awaiting your approval",
+    interrupted:"Saved The Forgetting",failed:"Could not save"}[reason]);
+  expect((await repository.librarianHistory(world)).at(-1)?.body).toBe(answer);
+  expect((await repository.openWorld(world)).sessions.map(s=>s.state)).toEqual(reason==="interrupted"?["ready"]:[]);
+  if(reason==="interrupted"){
+    expect(answer).toContain("interrupted");
+    const retry=await taskTools(hands,task).find(t=>t.name==="build_saga")!.run(saga,"first");
+    expect(retry.effect).toBeUndefined();
+    expect((await repository.openWorld(world)).sessions).toHaveLength(1);
+  }
 });
 const stardust={name:"Stardust",narrative:"A ranger",goals:"Return home",template:"dnd5e-2024-pc",
   fields:[{label:"level",value:5},{label:"dex",value:16},{label:"Moon phase",value:"Waxing"}],

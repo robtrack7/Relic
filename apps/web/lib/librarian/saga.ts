@@ -68,7 +68,7 @@ export function sagaTool(hands:Hands,world:WorldId,sql:Sql,shared?:SharedReceipt
           if(!ref||ref.kind!==member.kind||!matches.some(m=>m.id===ref.objectId)||member.sheet)
             return {told:"Check the citation and kind for "+label+". No campaign saved."};
           refs.set(key(label),ref);
-        }else if(matches.length)return {told:"Ask the GM which existing "+label+" to reuse, or choose a distinct name. No campaign saved."};
+        }else if(matches.length)return {told:"Which existing "+label+" should I reuse, or should I create someone with a different name? No campaign saved."};
       }
       const capture=handTools(hands).find(t=>t.name==="capture")!;
       for(const member of [...cast,...threads]){
