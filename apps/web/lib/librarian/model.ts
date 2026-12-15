@@ -193,7 +193,13 @@ export type LibrarianEvent =
  * tool says no: the model is told why, in words it can act on, and can correct
  * itself within the same turn rather than the turn failing.
  */
+export type SagaConflict = {
+  name:string;
+  group:"cast"|"threads";
+  matches:{id:ObjectRef["objectId"];description:string;version:number;document:number}[];
+};
 export type ToolOutcome = Readonly<{
+  conflict?:SagaConflict;
   told: string;
   effect?: Effect;
 }>;

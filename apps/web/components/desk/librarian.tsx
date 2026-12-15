@@ -9,7 +9,8 @@ import type { CardId, CompositionId, ObjectRef, SessionId } from "@/lib/world/mo
 import { CarriageFooter, CarriageHeader, CarriageLauncher, CarriageSection, CarriageShell } from "@/components/carriage/carriage";
 import { Button } from "@/components/ui/control";
 import {UndoPreparation,type PreparedWork} from "@/components/librarian/undo-preparation";
-import {SagaPreview} from "@/components/librarian/saga-preview";
+import type {SagaConflict} from "@/lib/librarian/model";
+import {ResolveName,SagaPreview} from "@/components/librarian/saga-preview";
 import {VoiceControls,useReplies} from "./voice-controls";
 import { LibrarianComposer } from "@/components/librarian/librarian-composer";
 import type { WorkspaceCarriageRenderProps } from "@/components/workspace/workspace-shell";
@@ -116,7 +117,7 @@ export function Librarian({
         if(!activeTask.current)setLoaded(false);
       }).catch(()=>setReviewError("Could not confirm Stop. Check Recent work before retrying."));
   }
-  const [steps,setSteps]=useState<{id:string;task:string;goal:string;reversible:boolean;plans?:PreparedWork[]|null;session_id:string|null;board_id?:string;arc_id?:string;story_id?:string;operation:string;status:string;receipt:string|null;proposal:Record<string,unknown>;object_id:ObjectRef["objectId"]|null}[]>([]);
+  const [steps,setSteps]=useState<{id:string;conflict?:SagaConflict;task:string;goal:string;reversible:boolean;plans?:PreparedWork[]|null;session_id:string|null;board_id?:string;arc_id?:string;story_id?:string;operation:string;status:string;receipt:string|null;proposal:Record<string,unknown>;object_id:ObjectRef["objectId"]|null}[]>([]);
   const [reviewError,setReviewError]=useState("");
   async function review(id:string,action:string,draft?:Record<string,unknown>,showConflict?: (message:string)=>void){
     try{
@@ -365,7 +366,8 @@ export function Librarian({
             {steps.map(s=><details key={s.id}>
               <summary>{s.status} · {s.operation.replaceAll("_"," ")} · {s.goal.slice(0,45)}</summary>
               <p>{s.status==="undone"?"Original receipt · ":""}{s.receipt}</p>
-              {s.operation==="build_saga"?<SagaPreview proposal={s.proposal} apply={s.status==="pending"?draft=>review(s.id,"apply",draft):undefined}/>:Object.entries(s.proposal).filter(([k])=>!["launchId","launchVersion"].includes(k)).map(([name,value])=><p key={name}><strong>{name}</strong> {typeof value==="string"?value:JSON.stringify(value)}</p>)}
+              {s.conflict&&s.status==="pending"&&<ResolveName key={"resolve-"+s.conflict.name} conflict={s.conflict} resolve={choice=>review(s.id,"resolve-name",choice)}/>}
+              {s.operation==="build_saga"?<SagaPreview key={s.conflict?"preview-"+s.conflict.name:"review"} proposal={s.proposal} apply={s.status==="pending"&&!s.conflict?draft=>review(s.id,"apply",draft):undefined}/>:Object.entries(s.proposal).filter(([k])=>!["launchId","launchVersion"].includes(k)).map(([name,value])=><p key={name}><strong>{name}</strong> {typeof value==="string"?value:JSON.stringify(value)}</p>)}
               {s.story_id&&s.status==="saved"?<a href={"/narrative?view=weave&source="+s.story_id}>Open story element</a>:null}
               {s.board_id&&s.status==="saved"?<p><a href={"/c/"+s.board_id}>Open board</a> · <a href={"/narrative?source="+s.arc_id}>Open arc</a></p>:null}
               {s.session_id&&s.status==="saved"?<a href={"/session/"+s.session_id}>{s.operation==="start_session"?"Open Stage":"Open prepared session"}</a>:null}

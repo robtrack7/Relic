@@ -13,7 +13,7 @@ import {storyContext} from "@/lib/librarian/story";
 import {readStoryItems} from "@/lib/narrative/story-store";
 import {readThreads} from "@/lib/narrative/thread-store";
 import {catalogue} from "@/lib/librarian/context";
-import {beginTask,cancelTask,taskTools,applyStep,undoTask,recentSteps,type Task} from "@/lib/librarian/tasks";
+import {resolveSagaName,beginTask,cancelTask,taskTools,applyStep,undoTask,recentSteps,type Task} from "@/lib/librarian/tasks";
 import {MEMORY_REPOSITORY} from "./support";
 afterAll(closeDb);
 it.skipIf(MEMORY_REPOSITORY)("undo respects subsequent GM edits and reverses a complete creation",async()=>{
@@ -341,6 +341,53 @@ it.skipIf(MEMORY_REPOSITORY).each(["ambiguous","proposed","interrupted","failed"
     expect(retry.effect).toBeUndefined();
     expect((await repository.openWorld(world)).sessions).toHaveLength(1);
   }
+});
+it.skipIf(MEMORY_REPOSITORY).each(["rename","link","stale"])("resumes a blocked campaign without regenerating it · %s",async action=>{
+  const {world,owner,hands,repository,start}=await scenario();
+  await (await start("auto")).run({name:"June",narrative:"The original clerk."});
+  const june=hands.catalogue.resolve(1)!.objectId;
+  const original=(await repository.loadEntity(world,june))!;
+  const task:Task={id:randomUUID(),owner,world,mode:"auto"};
+  await beginTask(task,hands.compositionId,saga.premise);
+  await taskTools(hands,task).find(t=>t.name==="build_saga")!.run(saga);
+  const [step]=await recentSteps(world);
+  expect(step!.status).toBe("pending");
+  expect(step!.conflict.matches[0].id).toBe(june);
+  const choose=(choice:object)=>resolveSagaName(world,owner,step!.id,{name:"June",...choice});
+  expect((await choose({reuse:randomUUID()})).told).toMatch(/matching record/);
+  expect((await resolveSagaName(world,"foreign",step!.id,{name:"June",reuse:june})).told).toMatch(/changed/);
+  if(action==="stale"){
+    await repository.saveEntityDocument({worldId:world,objectId:june,observedVersion:original.document.version,document:original.document});
+    expect((await choose({reuse:june})).told).toMatch(/record changed/);
+    expect((await applyStep(world,owner,step!.id)).effect).toBeUndefined();
+    expect((await repository.openWorld(world)).sessions).toHaveLength(0);
+    return;
+  }
+  await choose(action==="link"?{reuse:june}:{rename:"Juno"});
+  const [review]=await recentSteps(world);
+  expect(review!.conflict).toBeNull();
+  expect(review!.status).toBe("pending");
+  expect((await repository.openWorld(world)).sessions).toHaveLength(0);
+  if(action==="rename")expect(review!.proposal.scenes[1].beats[0].subjects).toEqual(["Juno"]);
+  else expect(review!.proposal.cast[0].sheet).toBeUndefined();
+  expect((await choose({rename:"Oops"})).told).toMatch(/changed/);
+  expect((await applyStep(world,owner,step!.id)).effect?.kind).toBe("session");
+  expect((await applyStep(world,owner,step!.id)).effect).toBeUndefined();
+  expect((await repository.openWorld(world)).sessions).toHaveLength(1);
+  expect(await repository.loadEntity(world,june)).toEqual(original);
+  expect((await repository.openDesk(world)).cards).toHaveLength(action==="link"?4:5);
+});
+it.skipIf(MEMORY_REPOSITORY)("keeps pending choices reachable past the completed history window",async()=>{
+  const {world,owner,start}=await scenario();
+  await (await start("collaborative")).run({name:"June",narrative:"A clerk."});
+  const [draft]=await recentSteps(world);
+  await db()`insert into librarian_steps(id,task_id,operation,payload,status)
+    select gen_random_uuid(),${draft!.task},'capture','{"input":{}}'::jsonb,'skipped' from generate_series(1,35)`;
+  const history=await recentSteps(world);
+  expect(history).toHaveLength(31);
+  expect(history.at(-1)?.id).toBe(draft!.id);
+  expect((await applyStep(world,owner,draft!.id)).effect?.kind).toBe("cards");
+  expect(await recentSteps(world)).toHaveLength(30);
 });
 const stardust={name:"Stardust",narrative:"A ranger",goals:"Return home",template:"dnd5e-2024-pc",
   fields:[{label:"level",value:5},{label:"dex",value:16},{label:"Moon phase",value:"Waxing"}],

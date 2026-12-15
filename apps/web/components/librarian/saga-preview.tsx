@@ -1,5 +1,6 @@
 "use client";
 import {useState} from "react";
+import type {SagaConflict} from "@/lib/librarian/model";
 
 type Data=Record<string,unknown>;
 function Fields({values,change}:{values:Data;change?:(next:Data)=>void}){
@@ -22,6 +23,26 @@ function Fields({values,change}:{values:Data;change?:(next:Data)=>void}){
       return <label key={key} style={{display:"grid",gap:4,marginBottom:6}}>{title}<textarea rows={value.length>64?4:2} required style={{minWidth:0,width:"100%",resize:"vertical"}} value={value} onChange={e=>change({...values,[key]:e.target.value})}/></label>;
     return <p key={key}><strong>{title}</strong> {String(value)}</p>;
   })}</>;
+}
+
+export function ResolveName({conflict,resolve}:{conflict:SagaConflict;resolve:(draft:Data)=>Promise<void>}){
+  const [rename,setRename]=useState("");
+  const [saving,setSaving]=useState(false);
+  async function choose(value:Data){
+    setSaving(true);
+    try{await resolve({name:conflict.name,...value})}finally{setSaving(false)}
+  }
+  return <fieldset disabled={saving} style={{minWidth:0,display:"grid",gap:8}}>
+    <legend>Resolve {conflict.name}</legend>
+    {conflict.matches.length>0&&<p>Link an existing record to keep its narrative and mechanics. The proposed replacement will be discarded.</p>}
+    {conflict.matches.map(m=><button key={m.id} type="button" onClick={()=>void choose({reuse:m.id})}
+      style={{whiteSpace:"normal",overflowWrap:"anywhere",textAlign:"left"}}>
+      Link {conflict.name} · {m.id.slice(0,8)}<br/>{m.description}
+    </button>)}
+    <label>New draft name<input maxLength={120} value={rename} onChange={e=>setRename(e.target.value)} style={{width:"100%"}}/></label>
+    <button type="button" disabled={!rename.trim()||rename.trim().toLowerCase()===conflict.name.toLowerCase()}
+      onClick={()=>void choose({rename})}>Rename draft and links</button>
+  </fieldset>;
 }
 
 export function SagaPreview({proposal,apply}:{proposal:Data;apply?:(draft:Data)=>Promise<void>}){

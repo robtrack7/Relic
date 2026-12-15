@@ -7,7 +7,7 @@ import { db } from "@/lib/world/db";
 import { readReviews } from "@/lib/narrative/review-store";
 import {cookies} from "next/headers";
 import {ownerDigest} from "@/lib/world/world-access";
-import {applyStep,beginTask,cancelTask,recentSteps,undoTask} from "@/lib/librarian/tasks";
+import {resolveSagaName,applyStep,beginTask,cancelTask,recentSteps,undoTask} from "@/lib/librarian/tasks";
 import { currentWorld, deskRepository, OWNER_COOKIE } from "@/lib/world/store";
 
 /**
@@ -94,6 +94,7 @@ export async function PATCH(request:Request){
   if(!owner||!identifier(payload?.id))return bad("Invalid operation.");
   if(payload.action==="cancel")return Response.json({cancelled:await cancelTask(world,owner,payload.id)});
   if(payload.action==="undo")return Response.json(await undoTask(world,owner,payload.id));
+  if(payload.action==="resolve-name")return Response.json(await resolveSagaName(world,owner,payload.id,payload.draft));
   if(payload.action==="apply")return Response.json(await applyStep(world,owner,payload.id,undefined,undefined,payload.draft));
   if(payload.action==="skip"){
     await db()`update librarian_steps s set status='skipped' from librarian_tasks t join world_access a using(world_id)

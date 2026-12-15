@@ -17,10 +17,10 @@ import {rollTool} from "./roll";
 import {launchTool,explicitStart} from "./launch";
 import {preparationTool} from "./prepare";
 import {builderTool,type SharedReceipt} from "./builder";
-import type {LibrarianTool,ToolOutcome} from "./model";
+import type {LibrarianTool,ToolOutcome,SagaConflict} from "./model";
 
 export type Task={storyThread?:{id:string;revision:number};storyTarget?:{id:string;revision:number};id:string; world:WorldId; owner:string; mode:"auto"|"autonomous"|"collaborative"; signal?:AbortSignal};
-type Proposal={input:Record<string,unknown>;refs:readonly ObjectRef[];here:Hands["here"];prepId:CompositionId|null;before:EntitySnapshot[]};
+type Proposal={conflict?:SagaConflict;input:Record<string,unknown>;refs:readonly ObjectRef[];here:Hands["here"];prepId:CompositionId|null;before:EntitySnapshot[]};
 export async function beginTask(task:Task,composition:CompositionId,goal:string){
   const result=await db()`insert into librarian_tasks(id,world_id,composition_id,mode,goal)
     select ${task.id},c.world_id,c.id,${task.mode},${goal} from compositions c join world_access a using(world_id)
@@ -144,6 +144,7 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
         join world_access a using(world_id) where s.id=${id} and t.world_id=${world} and a.owner_digest=${owner}
         and s.status='pending' and t.status not in ('cancelled','undone') for update of s,t`;
       if(!step)return {told:"This change is no longer pending."};
+      if(step.payload.conflict)return {told:"Resolve the name in Recent work before applying the campaign."};
       if(step.operation==="roll_dice"){
         const [prior]=await tx`select receipt from librarian_steps where task_id=(select task_id from librarian_steps where id=${id}) and operation='roll_dice' and status='saved'`;
         if(prior){
@@ -170,6 +171,11 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
       if(!tool)throw Error("Tool unavailable");
       signal?.throwIfAborted();
       const result=await tool.run(input);
+      if(result.conflict){
+        step.payload.conflict=result.conflict;
+        await tx`update librarian_steps set payload=${tx.json(step.payload as never)},receipt=${result.told} where id=${id}`;
+        return result;
+      }
       const cards=result.effect?.kind==="cards"?result.effect.cards:result.effect?.kind==="session"?result.effect.createdCards??[]:[];
       const ids=new Set([...before.map(e=>e.objectId),...cards.map(c=>c.objectId)]);
       const after=await Promise.all([...ids].map(objectId=>repository.loadEntity(world,objectId)));
@@ -326,13 +332,78 @@ export async function undoTask(world:WorldId,owner:string,id:string){
   });
 }
 
+// Change only the stored draft. Applying it remains a separate GM decision.
+// Retain the citation ordering used by the original task and recheck any
+// reused entity again when the GM commits the draft.
+export async function resolveSagaName(world:WorldId,owner:string,id:string,choice:unknown){
+  if(!choice||typeof choice!=="object")return {told:"Choose a record or enter a new name."};
+  const {reuse,rename,name}=choice as Record<string,unknown>;
+  return db().begin(async tx=>{
+    const [step]=await tx<{payload:Proposal}[]>`select s.payload from librarian_steps s
+      join librarian_tasks t on t.id=s.task_id join world_access a using(world_id)
+      where s.id=${id} and t.world_id=${world} and a.owner_digest=${owner}
+      and s.operation='build_saga' and s.status='pending' and t.status not in ('cancelled','undone')
+      for update of s,t`;
+    const conflict=step?.payload.conflict;
+    if(!step||!conflict||conflict.name!==name)return {told:"This draft changed. Check Recent work."};
+    const payload=step.payload;
+    const input=payload.input;
+    const members=input[conflict.group];
+    const member=Array.isArray(members)&&members.find(m=>m.name.trim()===name);
+    if(!member)return {told:"This draft no longer contains that name."};
+    if(reuse!==undefined){
+      const candidate=conflict.matches.find(m=>m.id===reuse);
+      if(!candidate||conflict.group!=="cast")return {told:"Select a matching record in this world."};
+      const repository=scopedRepository(PostgresDeskRepository.within(tx),tx as unknown as Sql,async()=>world);
+      const entity=await repository.loadEntity(world,candidate.id);
+      const rep=entity?.representation;
+      if(!entity||!rep||entity.lifecycle!=="active"||rep.kind!==member.kind||rep.version!==candidate.version||
+         entity.document.version!==candidate.document||rep.label?.trim().toLowerCase()!==conflict.name.toLowerCase())
+        return {told:"That record changed. Review it before linking or choose another name."};
+      const refs=catalogue();
+      payload.refs.forEach(ref=>refs.cite(ref));
+      member.reuse=refs.cite({objectId:entity.objectId,label:rep.label,kind:rep.kind});
+      payload.refs=refs.sources();
+      payload.before.push(entity);
+      delete member.sheet;
+      delete member.narrative;
+    }else{
+      const next=typeof rename==="string"?rename.trim():"";
+      const matches=(value:unknown)=>typeof value==="string"&&value.trim().toLowerCase()===conflict.name.toLowerCase();
+      if(!next||next.length>120||matches(next)||[input.cast,input.threads].some(group=>Array.isArray(group)&&group.some(m=>m.name.trim().toLowerCase()===next.toLowerCase())))
+        return {told:"Choose a distinct name up to 120 characters."};
+      member.name=next;
+      // Only rewrite structural references. Prose stays available for review.
+      const updateBeat=(beat:Record<string,unknown>)=>{
+        if(matches(beat.thread))beat.thread=next;
+        if(Array.isArray(beat.subjects))beat.subjects=beat.subjects.map(s=>matches(s)?next:s);
+      };
+      if(Array.isArray(input.scenes))for(const scene of input.scenes){
+        if(matches(scene.place))scene.place=next;
+        if(Array.isArray(scene.beats))scene.beats.forEach(updateBeat);
+      }
+      if(Array.isArray(input.future))input.future.forEach(updateBeat);
+    }
+    delete payload.conflict;
+    const told=reuse!==undefined?"Linked the existing record in the draft. Its sheet and narrative stay unchanged. Review and apply the campaign.":"Renamed the draft and its links. Check names in the prose before applying.";
+    await tx`update librarian_steps set payload=${tx.json(payload as never)},receipt=${told} where id=${id}`;
+    return {told};
+  });
+}
+
 export async function recentSteps(world:WorldId){
-  return db()`select s.id,t.id as task,t.goal,s.operation,s.status,s.receipt, (s.status='saved' and t.status in ('finished','cancelled') and not exists (select 1 from librarian_steps other where other.task_id=t.id and other.status='saved' and ((other.operation not in ('capture','build_character','compose_story') and not (other.operation in ('build_saga','prepare_session') and other.changes ? 'preparation')) or (other.payload->'input'->'shared' is not null and other.changes->'shared' is null)))) as reversible,s.payload->'input' as proposal,
+  // The history window limits completed work only. Older open decisions
+  // must stay reachable while later independent steps run.
+  return db()`with recent as (
+      select x.id from librarian_steps x join librarian_tasks task on task.id=x.task_id
+      where task.world_id=${world} and x.status<>'pending' order by x.seq desc limit 30
+    ) select s.id,t.id as task,t.goal,s.operation,s.status,s.receipt, (s.status='saved' and t.status in ('finished','cancelled') and not exists (select 1 from librarian_steps other where other.task_id=t.id and other.status='saved' and ((other.operation not in ('capture','build_character','compose_story') and not (other.operation in ('build_saga','prepare_session') and other.changes ? 'preparation')) or (other.payload->'input'->'shared' is not null and other.changes->'shared' is null)))) as reversible,s.payload->'input' as proposal,s.payload->'conflict' as conflict,
       (select jsonb_agg(jsonb_build_object('session',coalesce(p.payload->'input'->>'session',p.payload->'input'->>'title'),
         'board',case when p.operation='build_saga' then p.payload->'input'->>'title' end) order by p.seq)
         from librarian_steps p where p.task_id=t.id and p.status='saved' and p.changes ? 'preparation') as plans,
       s.changes->'effect'->'cards'->0->>'objectId' as object_id,s.changes->'effect'->>'sessionId' as session_id,
       s.changes->'effect'->>'storyId' as story_id,s.changes->'effect'->>'boardId' as board_id,s.changes->'effect'->>'arcId' as arc_id
     from librarian_steps s join librarian_tasks t on t.id=s.task_id where t.world_id=${world}
-    order by s.seq desc limit 30`;
+      and (s.status='pending' or s.id in (select id from recent))
+    order by s.seq desc`;
 }

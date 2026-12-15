@@ -9,11 +9,24 @@ export const LIBRARIAN_HISTORY: readonly LibrarianMessage[] = [
   { id: asLibrarianMessageId("fixture-answer"), speaker: "librarian", body: "The tide ledger places all three crews at the western quay before they disappeared. Each entry records the same knock pattern. [1]\n\nThe ledger does not establish who was knocking, or why the crews followed it.", sources: LIBRARIAN_SOURCES, compositionId: LIBRARIAN_COMPOSITION, spend: null, saidAt: "2026-11-05T18:00:01Z" }
 ];
 
-export type LibrarianFixtureState = "ready" | "empty" | "overflow" | "unavailable" | "interrupted" | "submitting";
+export type LibrarianFixtureState = "ready" | "empty" | "overflow" | "unavailable" | "interrupted" | "submitting" | "conflict";
 
 /** A local transport seam: no model calls or world mutations in these stories. */
 export function librarianFixtureRequest(state: LibrarianFixtureState = "ready"): typeof fetch {
+  let name="June";
   return async (_input, init) => {
+    if(state==="conflict"){
+      if(init?.method==="PATCH"){
+        const patch=JSON.parse(String(init.body));
+        if(patch.action==="resolve-name"&&patch.draft.name===name)name=patch.draft.rename;
+        return Response.json({told:"Review the draft."});
+      }
+      return Response.json({ready:true,messages:[],steps:[{
+        id:"step",task:"task",operation:"build_saga",status:"pending",goal:"A kingdom slowly forgetting itself",
+        proposal:{title:"The Forgetting",cast:[{name,kind:"character"}]},
+        conflict:name==="June"?{name,group:"cast",matches:[{id:"abcde123",description:"The original clerk."}]}:null
+      }]});
+    }
     if (init?.method !== "POST") {
       const messages = state === "empty" ? [] : state === "overflow"
         ? Array.from({ length: 10 }, (_, index) => LIBRARIAN_HISTORY.map(message => ({ ...message, id: asLibrarianMessageId(`${message.id}-${index}`) }))).flat()

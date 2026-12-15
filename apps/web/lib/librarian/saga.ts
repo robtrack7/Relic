@@ -6,7 +6,7 @@ import {readReviews} from "@/lib/narrative/review-store";
 import {builderTool,characterFields,type SharedReceipt} from "./builder";
 import {handTools,type Hands} from "./hands";
 import {preparationTool} from "./prepare";
-import type {LibrarianTool} from "./model";
+import type {LibrarianTool,SagaConflict} from "./model";
 
 const text={type:"string",minLength:1,maxLength:500};
 const name={...text,maxLength:120};
@@ -68,7 +68,17 @@ export function sagaTool(hands:Hands,world:WorldId,sql:Sql,shared?:SharedReceipt
           if(!ref||ref.kind!==member.kind||!matches.some(m=>m.id===ref.objectId)||member.sheet)
             return {told:"Check the citation and kind for "+label+". No campaign saved."};
           refs.set(key(label),ref);
-        }else if(matches.length)return {told:"Which existing "+label+" should I reuse, or should I create someone with a different name? No campaign saved."};
+        }else if(matches.length){
+          const conflict:SagaConflict={name:label,group:cast.includes(member)?"cast":"threads",matches:[]};
+          if(conflict.group==="cast")for(const match of matches){
+            const entity=await repo.loadEntity(world,match.id);
+            const rep=entity?.representation;
+            if(entity&&rep&&rep.kind===member.kind&&key(rep.label)===key(label))
+              conflict.matches.push({id:entity.objectId,description:entity.body.slice(0,180),version:rep.version,document:entity.document.version});
+          }
+          const ask=conflict.matches.length?"Which existing "+label+" should I reuse? You can also rename the new draft.":label+" is already in use. Rename the new draft.";
+          return {conflict,told:ask+" Resolve this in Recent work. No campaign saved."};
+        }
       }
       const capture=handTools(hands).find(t=>t.name==="capture")!;
       for(const member of [...cast,...threads]){

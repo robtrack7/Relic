@@ -39,6 +39,23 @@ export const GroundedConversation: Story = { render: () => <ConversationStudy />
     await expect(scene.getByText("Source opened: Tide ledger · folio 9")).toBeVisible();
   }
 };
+export const ResumeCampaign: Story = {
+  render:()=> <ConversationStudy state="conflict" narrow/>,
+  play:async({canvasElement})=>{
+    const ui=within(canvasElement);
+    await userEvent.click(await ui.findByText(/Recent work/));
+    await userEvent.click(ui.getByText(/pending · build saga/));
+    await expect(ui.getByRole("button",{name:/Link June/})).toBeVisible();
+    await expect(ui.queryByRole("button",{name:"Apply campaign"})).toBeNull();
+    const rename=ui.getByRole("button",{name:"Rename draft and links"});
+    await expect(rename).toBeDisabled();
+    await userEvent.type(ui.getByLabelText("New draft name"),"Juno");
+    await userEvent.click(rename);
+    await expect(await ui.findByRole("button",{name:"Apply campaign"})).toBeVisible();
+    await userEvent.click(ui.getByText(/Cast · 1/));
+    await expect(ui.getByText("Juno",{selector:"summary"})).toBeVisible();
+  }
+};
 export const EmptyConversation: Story = { render: () => <ConversationStudy state="empty" /> };
 export const ScrollableHistory: Story = { render: () => <ConversationStudy state="overflow" /> };
 export const Unavailable: Story = { render: () => <ConversationStudy state="unavailable" /> };
