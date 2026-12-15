@@ -15,6 +15,20 @@ export async function historicalImpact(sql:Sql,world:WorldId,id:string,proposedO
   const threads=(await readThreads(sql,world)).filter(t=>t.plan.evidence.includes(id));
   const linked=threads.map(t=>"Thread evidence · "+t.name);
   const sources=threads.map(t=>"thread:"+t.id+":"+t.revision);
+  // A correction must expose decisions citing this account even when the
+  // event never had a subject, or the citation points to an older revision.
+  const decisions=await sql`select b.id,b.body,r.disposition,r.revision,e.anchor,d.title as destination
+    from session_beats b join sessions s on s.id=b.session_id
+    join lateral (select * from beat_reviews where beat_id=b.id order by revision desc limit 1) r on true
+    cross join lateral jsonb_array_elements_text(r.evidence) e(anchor)
+    left join session_beats next on next.id=r.successor
+    left join sessions d on d.id=next.session_id and d.world_id=s.world_id
+    where s.world_id=${world} and s.id=${review.sessionId}
+    and split_part(e.anchor,':',1)='review' and split_part(e.anchor,':',3)=${id}`;
+  for(const row of decisions){
+    sources.push("decision:"+row.id+":"+row.revision+":"+row.anchor);
+    linked.push("Beat decision · "+row.body+" · "+row.disposition+(row.destination?" → "+row.destination:"")+" · review "+row.anchor.split(":")[1]);
+  }
   if(subject){
     const others=reviews.flatMap(r=>r.entries.filter(e=>e.decision==="accepted"&&e.id!==id&&e.subjectId===subject&&e.order>=from)
       .map(e=>{

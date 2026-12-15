@@ -8,7 +8,8 @@ import { asCardId,emptyLayoutAt,asBeatId,asCaptureId, asCompositionId, asSession
 import { reviewedSaga, reviewEntries, validateReview } from "@/lib/narrative/session-review";
 import {resolveBeat,beatReviews} from "@/lib/narrative/reconcile";
 import {correctHistory,historicalImpact} from "@/lib/narrative/history";
-import { readReviews, saveReview, subjectEvents, reviewSubjects } from "@/lib/narrative/review-store";
+import {authorStory} from "@/lib/narrative/author";
+import { reviewHistory, readReviews, saveReview, subjectEvents, reviewSubjects } from "@/lib/narrative/review-store";
 import { MEMORY_REPOSITORY, must, testRepository } from "./support";
 
 afterAll(closeDb);
@@ -27,6 +28,46 @@ it("accepts a GM account with no captures and keeps unknown outcomes out of hist
   expect(validateReview([row],[])).toEqual([row]);
   expect(validateReview([row,row],[])).toBeNull();
   expect(validateReview([{...row,evidence:["foreign"]}],[])).toBeNull();
+});
+
+it.skipIf(MEMORY_REPOSITORY).each(["follow","snapshot","archived"] as const)("reschedules a changed source with reviewed wording · %s",async mode=>{
+  const sql=db(),repo=testRepository(),world=asWorldId(randomUUID());
+  await repo.openDesk(world);
+  const plan={title:"Explore the passage",kind:"beat" as const,storyOrder:1,summary:"",arcId:null,threadIds:[],participants:[],follows:[]};
+  const source=(await authorStory(sql,world,plan))!;
+  const create=async(title:string)=>must(await repo.createSession({worldId:world,sessionId:asSessionId(randomUUID()),compositionId:asCompositionId(randomUUID()),title}),"create").session;
+  const played=await create("The gates"),next=await create("Return");
+  const beat=must(await repo.setBeat({sessionId:played.id,beatId:asBeatId(randomUUID()),storySource:source.id,storyRevision:source.revision,body:plan.title,refs:[],author:"gm"}),"link");
+  const live=must(await repo.moveSession({sessionId:played.id,move:"start",observedVersion:played.version}),"start");
+  must(await repo.moveSession({sessionId:played.id,move:"end",observedVersion:live.version}),"end");
+  await sql`update sessions set ended_at=now()-interval '2 minutes',started_at=now()-interval '3 minutes' where id=${played.id}`;
+  const event={id:"gm-"+randomUUID(),decision:"accepted",title:"The party skipped the passage",order:1};
+  expect(await saveReview(sql,world,played.id,0,[event])).toEqual({revision:1});
+  const preview=(await historicalImpact(sql,world,event.id))!;
+  const changed=(await authorStory(sql,world,{...plan,id:source.id,revision:source.revision,title:"Use the floodgate",retire:mode==="archived"}))!;
+  const move={disposition:"rescheduled" as const,beat:beat.id,session:played.id,target:next.id,version:beat.version,revision:0,evidence:["review:1:"+event.id]};
+  expect(await resolveBeat(sql,world,move)).toBeNull();
+  expect(await resolveBeat(sql,world,{...move,sourceChoice:"follow",observedSource:0})).toBeNull();
+  const observedSource=mode==="archived"?null:changed.revision;
+  if(mode==="archived")expect(await resolveBeat(sql,world,{...move,observedSource,sourceChoice:"follow"})).toBeNull();
+  const decision=await resolveBeat(sql,world,{...move,observedSource,sourceChoice:mode==="follow"?"follow":"snapshot"});
+  expect(decision?.destination?.sessionId).toBe(next.id);
+  expect((await beatReviews(sql,world,played.id))[0]?.destination?.title).toBe("Return");
+  const resulting=(await repo.openPrep(next.compositionId))!.beats;
+  expect(resulting).toHaveLength(1);
+  expect(resulting[0]!.body).toBe(mode==="follow"?changed.title:plan.title);
+  expect(resulting[0]!.storySource).toBe(mode==="follow"?source.id:undefined);
+  expect((await repo.openPrep(played.compositionId))!.beats[0]!.body).toBe(plan.title);
+  const impact=(await historicalImpact(sql,world,event.id))!;
+  expect(impact.linked).toContain("Beat decision · Explore the passage · rescheduled → Return · review 1");
+  expect(await correctHistory(sql,world,event.id,1,"Wrong",1,false,preview.fingerprint)).toHaveProperty("error");
+  if(mode==="follow"){
+    for(let rev=1;rev<=11;rev++)expect(await saveReview(sql,world,played.id,rev,[{...event,title:"Revision "+(rev+1)}])).toEqual({revision:rev+1});
+    const history=await reviewHistory(sql,world,played.id,move.evidence);
+    expect(history).toHaveLength(11);
+    expect(history.at(-1)?.entries[0]?.title).toBe(event.title);
+    expect(await reviewHistory(sql,world,next.id,move.evidence)).toHaveLength(0);
+  }
 });
 
 it("keeps evidence separate, saves only explicit history and protects revisions", async () => {

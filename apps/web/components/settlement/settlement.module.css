@@ -121,5 +121,8 @@
 .sources label { display:flex; gap:6px; align-items:baseline; }
 .review > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
 .review label { margin-right: auto; min-width: 0; }
+.review .decision { display:grid; gap:10px; min-width:0; padding:8px 0 0; margin:0; border:0; overflow-wrap:anywhere; }
+.decision > div label { display:block; margin-block:6px; }
+.review summary, .review a { overflow-wrap:anywhere; }
 .review select { max-width: 100%; font: inherit; }
 .told, .evidence li { overflow-wrap: anywhere; }

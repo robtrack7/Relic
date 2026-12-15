@@ -21,11 +21,11 @@ export default async function SettlementPage({ searchParams }: { searchParams: P
   const prep = await repository.openPrep(summary.compositionId);
   if (!prep || prep.session.worldId !== world) notFound();
   if (prep.session.state !== "played" || undoRemaining(prep.session, Date.now())) redirect("/session/" + summary.sessionId);
-  const [reviews, desk, history, subjects] = await Promise.all([readReviews(db(), world), repository.openDesk(world), reviewHistory(db(), world, summary.sessionId), reviewSubjects(db(), world)]);
+  const decisions=await beatReviews(db(),world,summary.sessionId);
+  const [reviews, desk, history, subjects] = await Promise.all([readReviews(db(), world), repository.openDesk(world), reviewHistory(db(), world, summary.sessionId,decisions.flatMap(d=>d.evidence)), reviewSubjects(db(), world)]);
   const previous = reviews.find(r => r.sessionId === summary.sessionId);
   const saga = reviewedSaga(workspace, projectWorldSaga(workspace, desk.cards), reviews);
   const captures = prep.stage.captures;
-  const decisions=await beatReviews(db(),world,summary.sessionId);
   const passages=await passageEvidence(db(),world,summary.sessionId,[...decisions.flatMap(d=>d.evidence),...history.flatMap(r=>r.entries.flatMap(e=>e.evidence??[]))]);
   return <SessionReview subjects={[...subjects].sort((a,b) => a.name.localeCompare(b.name))} history={history} suggest={suggestRecap} initialRecap={previous?.recap} save={settleEvents} key={summary.sessionId} workspace={workspace} session={summary} captures={captures}
     reviewBeat={reviewBeat} beats={prep.beats} decisions={[...decisions]} passages={[...passages]} initial={reviewEntries(captures, previous?.entries ?? [], saga?.now.order ?? 0)} revision={previous?.revision ?? 0} />;

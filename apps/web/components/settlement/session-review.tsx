@@ -77,7 +77,7 @@ export function SessionReview({ beats=[],decisions=[],reviewBeat,passages=[], su
         const entries = draft.map(e => ({ ...e, title: e.title.trim() }));
         setDraft(entries);
         setSaved({ entries, recap, revision: result.revision });
-        setVersions(list => [{ entries, recap, revision: result.revision, sessionId: session.sessionId, number: session.number }, ...list].slice(0,10));
+        setVersions(list => [{ entries, recap, revision: result.revision, sessionId: session.sessionId, number: session.number }, ...list]);
         setError("");
       }
     } catch {

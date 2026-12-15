@@ -10,12 +10,19 @@ export async function readReviews(sql: Sql, world: WorldId) {
     order by s.id, r.revision desc`;
 }
 
-export async function reviewHistory(sql: Sql, world: WorldId, sessionId: string) {
+export async function reviewHistory(sql: Sql, world: WorldId, sessionId: string, evidence:readonly string[] = []) {
+  const cited=Array.from(new Set(evidence.flatMap(id=>{
+    const match=/^review:(\d{1,9}):/.exec(id);
+    return match?[Number(match[1])]:[];
+  })));
   return sql<Review[]>`
     select s.id as "sessionId", s.number, r.revision, r.entries, r.recap
     from sessions s join session_reviews r on r.session_id=s.id
     where s.id=${sessionId} and s.world_id=${world} and s.state='played'
-    order by r.revision desc limit 10`;
+    and (r.revision=any(${sql.array(cited)}::int[]) or r.revision in (
+      select revision from session_reviews where session_id=s.id order by revision desc limit 10
+    ))
+    order by r.revision desc`;
 }
 
 export async function reviewSubjects(sql: Sql, world: WorldId) {

@@ -4,16 +4,23 @@ import type {WorldId} from "@/lib/world/model";
 import {passageEvidence} from "./review-store";
 
 export const outcomes=["completed","changed","deferred","retired","rescheduled","unknown"] as const;
-export type BeatReview={beat:string;revision:number;disposition:typeof outcomes[number];evidence:string[];successor:string|null};
-export type Resolution=Omit<BeatReview,"successor">&{version:number;target?:string;session:string};
+export type BeatReview={beat:string;revision:number;disposition:typeof outcomes[number];evidence:string[];successor:string|null;destination?:{sessionId:string;title:string;active:boolean}|null};
+export type Resolution=Omit<BeatReview,"successor"|"destination">&{
+  version:number;target?:string;session:string;
+  sourceChoice?:"follow"|"snapshot";
+  observedSource?:number|null;
+};
 
 export async function beatReviews(sql:Sql,world:WorldId,session:string){
-  return sql<BeatReview[]>`select distinct on (b.id) b.id beat,r.revision,r.disposition,r.evidence,r.successor
+  return sql<BeatReview[]>`select distinct on (b.id) b.id beat,r.revision,r.disposition,r.evidence,r.successor,
+      case when dest.id is not null then jsonb_build_object('sessionId',dest.id,'title',dest.title,'active',next.lifecycle='active') end as destination
     from beat_reviews r join session_beats b on b.id=r.beat_id join sessions s on s.id=b.session_id
+    left join session_beats next on next.id=r.successor
+    left join sessions dest on dest.id=next.session_id and dest.world_id=s.world_id
     where s.world_id=${world} and s.id=${session} order by b.id,r.revision desc`;
 }
 
-export async function resolveBeat(sql:Sql,world:WorldId,input:Resolution){
+export async function resolveBeat(sql:Sql,world:WorldId,input:Resolution):Promise<BeatReview|null>{
   if(!outcomes.includes(input.disposition)||!Array.isArray(input.evidence)||input.evidence.length>100||
      input.evidence.some(v=>typeof v!=="string")||new Set(input.evidence).size!==input.evidence.length)return null;
   const {beat,session,revision,disposition,evidence,target}=input;
@@ -36,22 +43,36 @@ export async function resolveBeat(sql:Sql,world:WorldId,input:Resolution){
       if(evidence.some(id=>!available.has(id)))return null;
     }
     let successor=null;
+    let destination:BeatReview["destination"];
     if(disposition==="rescheduled"){
-      if(!target||!(await tx`select id from sessions where world_id=${world} and id=${target} and state in ('planned','ready') for update`).length)return null;
-      if(source.story_source){
-        const [plan]=await tx`select revision from current_story_sources where world_id=${world} and source=${source.story_source}`;
-        if(plan?.revision!==source.story_revision)return null;
+      if(!target)return null;
+      const [dest]=await tx`select id,title from sessions where world_id=${world} and id=${target} and state in ('planned','ready') for update`;
+      if(!dest)return null;
+      destination={sessionId:dest.id,title:dest.title,active:true};
+      let {body,story_source:link,story_revision:version,source_title:title}=source;
+      if(link){
+        const [plan]=await tx`select revision,title from current_story_sources where world_id=${world} and source=${link}`;
+        if(plan?.revision!==version||input.sourceChoice!==undefined){
+          // The draft shown to the GM may already be out of date again.
+          if(input.observedSource!==(plan?.revision??null))return null;
+          if(input.sourceChoice==="follow"&&plan){
+            version=plan.revision;
+            title=body=plan.title;
+          }else if(input.sourceChoice==="snapshot"){
+            link=version=title=null;
+          }else return null;
+        }
         if((await tx`select id from session_beats where session_id=${target} and lifecycle='active' and story_source=${source.story_source}`).length)return null;
       }
       successor=randomUUID();
       await tx`insert into session_beats(id,session_id,body,position,author,lifecycle,version,created_at,story_source,story_revision,source_title)
-        select ${successor},${target},${source.body},coalesce(max(position),0)+1,'gm','active',1,now(),${source.story_source},${source.story_revision},${source.source_title}
+        select ${successor},${target},${body},coalesce(max(position),0)+1,'gm','active',1,now(),${link},${version},${title}
         from session_beats where session_id=${target} and scene_id is null and lifecycle='active'`;
       await tx`insert into session_beat_refs(beat_id,object_id,seq) select ${successor},r.object_id,r.seq from session_beat_refs r
         join world_objects o on o.id=r.object_id where r.beat_id=${beat} and o.world_id=${world} and o.lifecycle='active'`;
     }
     await tx`insert into beat_reviews(beat_id,revision,disposition,evidence,successor)
       values(${beat},${revision+1},${disposition},${tx.json(evidence)},${successor})`;
-    return {beat,revision:revision+1,disposition,evidence,successor};
+    return {beat,revision:revision+1,disposition,evidence,successor,...(destination?{destination}:{})};
   });
 }
