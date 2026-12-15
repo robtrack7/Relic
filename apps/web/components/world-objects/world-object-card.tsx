@@ -57,9 +57,13 @@ export function WorldObjectCard({ card: current, disclosure = "card", selected =
     if (!host) return;
     const firstPass = lastStateKey.current === null;
     const changed = lastStateKey.current !== stateKey;
+    // A camera threshold can change hundreds of faces at once. Reserve
+    // per-card measurement and animation for explicit disclosure changes.
+    const cameraChange = disclosure === "marker" && lastStateKey.current === `${card.objectId}:card`
+      || disclosure === "card" && lastStateKey.current === `${card.objectId}:marker`;
     lastStateKey.current = stateKey;
     const snapshot = faceRef.current?.cloneNode(true) as HTMLElement | undefined;
-    if (firstPass || !changed) {
+    if (firstPass || !changed || cameraChange) {
       previousHeight.current = host.offsetHeight || previousHeight.current;
       previousFace.current = snapshot ?? null;
       previousShared.current = readShared();

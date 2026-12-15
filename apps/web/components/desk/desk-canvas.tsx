@@ -133,7 +133,7 @@ export function DeskCanvas({
   const [resizePreview, setResizePreview] = useState<{ cardId: CardId; width: number; height: number } | null>(null);
   const [expandedCards, setExpandedCards] = useState<ReadonlySet<CardId>>(new Set());
   const [measuredSizes, setMeasuredSizes] = useState<ReadonlyMap<CardId, Size>>(new Map());
-  const collections = store.spatial?.collections ?? [];
+  const collections = useMemo(() => store.spatial?.collections ?? [], [store.spatial?.collections]);
   const collectionsRef = useRef(collections);
   collectionsRef.current = collections;
   const [liftedCards, setLiftedCards] = useState<ReadonlySet<CardId>>(new Set());
@@ -705,17 +705,19 @@ export function DeskCanvas({
    * because hysteresis needs to know where it came from — that is what stops a
    * card rewriting itself on every frame of a pinch.
    */
-  const [overview,setOverview]=useState<Overview>(()=>overviewFor(viewport.scale));
+  // Resolve both thresholds before committing a frame. A jump from a cluster
+  // to 100% would otherwise mount every member as a marker first.
+  const [lastOverview, setOverview] = useState<Overview>(() => overviewFor(viewport.scale));
+  const [lastTier, setTier] = useState<Tier>(() => tierFor(viewport.scale));
+  const overview = overviewFor(viewport.scale, lastOverview);
+  const tier = tierFor(viewport.scale, lastTier);
+  if (overview !== lastOverview) setOverview(overview);
+  if (tier !== lastTier) setTier(tier);
   const clusters=useMemo(()=>overview==="cluster"?clusterCards(
     cards.filter(card=>!selection.has(card.cardId)&&!expandedCards.has(card.cardId)&&editing!==card.cardId&&focusId!==card.cardId),
     viewport.scale,card=>collectionFor(collections,card.cardId)?.id??"") : [],
     [cards,overview,viewport.scale,collections,selection,expandedCards,editing,focusId]);
   const grouped=new Set(clusters.flatMap(g=>g.members.map(c=>c.cardId)));
-  const [tier, setTier] = useState<Tier>(() => tierFor(viewport.scale));
-  useEffect(() => {
-    setOverview(previous=>overviewFor(viewport.scale,previous));
-    setTier((previous) => tierFor(viewport.scale, previous));
-  }, [viewport.scale]);
 
   const zoom = useCallback(
     (factor: number) => navigate(zoomAboutCentre(viewportRef.current, size, factor)),
@@ -987,7 +989,7 @@ export function DeskCanvas({
                 onActivate={() => onFocusChange((edgeCard?.cardId ?? tie.from) as CardId, "relationships")} />;
             })}</TieLayers>
           </svg> : null}
-          {clusters.map(({x,y,members})=><div className={styles.overviewGroup} key={members[0]!.cardId}
+          {clusters.map(({x,y,members})=><div className={styles.overviewGroup} data-count={Math.min(3,String(members.length).length)} key={members[0]!.cardId}
             style={{left:x,top:y,zIndex:activePlacementZ+10,transform:"translate(-50%, -50%) scale("+(1/viewport.scale)+")"}}
             onPointerDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()}>
             <button type="button" aria-label={"Fit "+members.length+" cards"} onClick={()=>navigate(fitToBounds(boundsOf(members.map(c=>c.layout)),size,48))}>
@@ -1005,6 +1007,7 @@ export function DeskCanvas({
             <DeskCard
               key={card.cardId}
               card={{ ...card, z: expandedCards.has(card.cardId) || editing === card.cardId || (interacting === "drag" && selection.has(card.cardId)) || pulledLayout.has(card.cardId) ? activePlacementZ : card.z, layout: { ...(pulledLayout.get(card.cardId) ?? card.layout), height: resizePreview?.cardId === card.cardId ? resizePreview.height : store.byId.get(card.cardId)?.layout.height ?? card.layout.height } }}
+              source={store.byId.get(card.cardId)}
               tier={tier}
               selected={selection.has(card.cardId)}
               editing={editing === card.cardId}

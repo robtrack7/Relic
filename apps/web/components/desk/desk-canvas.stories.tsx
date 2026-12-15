@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, userEvent, within, waitFor } from "storybook/test";
 
+import {asCardId,asWorldObjectId,asRepresentationId,type DeskView} from "@/lib/world/model";
 import { DeskSurface } from "./desk-surface";
 import { OBJECT_DESK, OBJECT_WORKSPACE } from "@/components/world-objects/object-fixtures";
 import { mockWorldOperations } from "@/components/world-objects/object-workspace.stories";
@@ -129,6 +130,48 @@ export const RegroupedCollection: Story = {
       expect([...surface.querySelectorAll<HTMLElement>("[data-card-id]")].map(card => card.style.transform)).toEqual(authored);
       expect(world.style.transform).toBe(camera);
     }
+  }
+};
+
+const dense:DeskView={...OBJECT_DESK,cards:Array.from({length:144},(_,index)=>{
+  const base=OBJECT_DESK.cards[index%4]!;
+  const objectId=asWorldObjectId("dense-object-"+index);
+  return {...base,cardId:asCardId("dense-card-"+index),objectId,z:index,links:[],claims:[],
+    layout:{...base.layout,x:(index%16-8)*420,y:(Math.floor(index/16)-4)*420},
+    representation:{...base.representation!,objectId,id:asRepresentationId("dense-rep-"+index),label:base.representation!.label+" "+index}};
+})};
+
+export const DenseOverview:Story={
+  args:{initial:dense},
+  play:async({canvasElement})=>{
+    const ui=within(canvasElement);
+    const desk=ui.getByRole("application",{name:"Desk canvas"});
+    const readout=()=>canvasElement.querySelector('[aria-label*="current zoom"]')?.textContent;
+    const placements=()=>Array.from(desk.querySelectorAll<HTMLElement>("[data-card-id]"),node=>[node.dataset.cardId,node.style.transform]);
+    await waitFor(()=>expect(readout()).toMatch(/^\d{1,2}%$/));
+    desk.focus();
+    await userEvent.keyboard("1");
+    await waitFor(()=>expect(readout()).toBe("100%"));
+    const before=placements();
+    expect(before).toHaveLength(144);
+    await userEvent.keyboard("{->15/}");
+    await waitFor(()=>expect(readout()).toBe("8%"));
+    const cluster=await ui.findAllByRole("button",{name:/^Fit [0-9]+ cards$/});
+    const boxes=cluster.map(button=>button.getBoundingClientRect());
+    for(const [index,box] of boxes.entries()){
+      expect(boxes.slice(index+1).some(other=>other.left<box.right && other.right>box.left && other.top<box.bottom && other.bottom>box.top)).toBe(false);
+    }
+    cluster[0]!.focus();
+    await userEvent.tab();
+    const selected=desk.ownerDocument.activeElement!;
+    expect(selected.closest('[aria-label="Cluster members"]')).not.toBeNull();
+    const label=selected.textContent!;
+    await userEvent.keyboard("{Enter}");
+    await waitFor(()=>expect(desk.querySelector('[data-selected="true"]')?.textContent).toContain(label));
+    desk.focus();
+    await userEvent.keyboard("1");
+    await waitFor(()=>expect(readout()).toBe("100%"));
+    expect(placements()).toEqual(before);
   }
 };
 

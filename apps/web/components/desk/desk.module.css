@@ -1510,9 +1510,13 @@
  */
 .overviewGroup { position:absolute; width:max-content; transform-origin:center; }
 .overviewGroup button { cursor:pointer; background:var(--card); color:var(--ink); border:none; font:500 13px/1.4 var(--font-ui); }
-.overviewGroup > button { display:flex; align-items:center; justify-content:center; min-width:36px; height:36px; padding:4px 9px; border:1px solid var(--rule); border-radius:20px; box-shadow:var(--lift-raised); }
-.overviewGroup img { width:24px; height:24px; border-radius:50%; object-fit:cover; margin-left:-6px; }
-.overviewGroup strong { margin-inline-start:4px; }
+.overviewGroup > button { display:flex; align-items:center; justify-content:center; box-sizing:border-box; width:44px; height:30px; padding:2px; border:1px solid var(--rule); border-radius:20px; box-shadow:var(--lift-raised); }
+.overviewGroup img { width:20px; height:20px; flex:none; border-radius:50%; object-fit:cover; }
+.overviewGroup img + img { margin-left:-12px; }
+.overviewGroup strong { font-size:12px; font-variant-numeric:tabular-nums; }
+.overviewGroup img ~ strong { margin-inline-start:2px; }
+.overviewGroup[data-count="2"] img + img,
+.overviewGroup[data-count="3"] img { display:none; }
 .overviewGroup > div { position:absolute; display:none; width:196px; padding:6px; max-height:180px; overflow:auto; background:var(--card); border:1px solid var(--rule); border-radius:12px; box-shadow:var(--lift-raised); }
 .overviewGroup:is(:hover,:focus-within) { z-index:2147483646 !important; }
 .overviewGroup:is(:hover,:focus-within) > div { display:grid; }

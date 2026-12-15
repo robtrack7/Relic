@@ -28,6 +28,10 @@ In a second synthetic world, Auto saved four Desk cards, a campaign board and a 
 
 Only requests with a preparation receipt can reverse generated preparation. Old campaigns without a receipt stay intact. Undo removes untouched ready sessions and generated boards, retires planned story items with their revision history, and archives newly created objects. The database tests also cover a moved card, an existing location, a generated ability and a live session. No provider charge is reversed.
 
+## Dense Desk
+
+In Chrome Storybook, Dense Overview steps through 144 cards from 100% to 8%, tabs into a cluster, selects a member with Enter and returns to 100%. All 144 placement transforms matched. With one selected card, 16 of 35 group buttons originally intersected another button at 8%. After sizing the buttons to fit the grouping radius, none intersected. The keyboard jump back to 100% took 335 and 349 ms after the change, previously 687 and 717 ms. Each sample measures key dispatch through three animation frames on the development server. This is a local comparison, not a production latency guarantee.
+
 ## Integration evidence
 
 - The isolated database tests in `tests/librarian-tasks.test.ts` use the real task tools with synthetic inputs. They check persisted Builder sections, rejected invalid writes, duplicate tasks, Collaborative approval, world isolation, undo, later changes and session readiness. These tests do not exercise a paid model.
