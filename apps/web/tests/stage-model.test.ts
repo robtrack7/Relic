@@ -80,6 +80,24 @@ const participant = (subject: EncounterSubjectInput, initiative: number | null, 
 });
 
 describe("Stage position", () => {
+  it("allows live adjustments but protects the final running order from stale Prepare tabs",async()=>{
+    const prep=await live();
+    const sessionId=prep.session.id,sceneId=asSceneId(randomUUID()),beatId=asBeatId(randomUUID());
+    const scene={sessionId,sceneId,title:"The harbour",purpose:null,placeId:null};
+    const beat={sessionId,sceneId,beatId,body:"Bribe the guard",author:"gm" as const,refs:[]};
+    must(await repo.setScene(scene),"live scene");
+    must(await repo.setBeat(beat),"live beat");
+    must(await repo.moveSession({sessionId,move:"end",observedVersion:prep.session.version}),"end");
+    const snapshot=await reopen(prep);
+    expect((await repo.setBeat({...beat,body:"A later draft"})).state).toBe("refused");
+    expect((await repo.setScene({...scene,title:"A later title"})).state).toBe("refused");
+    expect((await repo.reorderBeats({sessionId,sceneId,beatIds:[beatId]})).state).toBe("refused");
+    expect((await repo.reorderScenes({sessionId,sceneIds:[sceneId]})).state).toBe("refused");
+    expect((await repo.removeBeat({beatId})).state).toBe("refused");
+    expect((await repo.removeScene({sceneId})).state).toBe("refused");
+    expect((await reopen(prep)).beats).toEqual(snapshot.beats);
+    expect((await reopen(prep)).scenes).toEqual(snapshot.scenes);
+  });
   it("starts empty and reads back what was set", async () => {
     const prep = await session();
     expect(prep.stage).toEqual({ sceneId: null, beatId: null, encounter: null, instances: [], captures: [], consentAt: null, recording: null });

@@ -2231,6 +2231,7 @@ export class PostgresDeskRepository implements DeskRepository {
     return await this.#tx(async (tx) => {
       const session = await this.#lockSession(tx, input.sessionId);
       if (!session) return missing<Beat>();
+      if (session.state === "played") return refused<Beat>("The session has ended. Review outcomes in Settlement.");
 
       const refs = [...new Set(input.refs as readonly string[])];
       // The same seam `referenceObjects` holds: a beat may not reach into
@@ -2309,6 +2310,12 @@ export class PostgresDeskRepository implements DeskRepository {
 
   async removeBeat(input: RemoveBeatInput): Promise<WriteResult<BeatId>> {
     return await this.#tx(async (tx) => {
+      const [session] = await tx`
+        select s.state from sessions s join session_beats item on item.session_id=s.id
+        where item.id=${input.beatId} and item.lifecycle='active' for no key update of s
+      `;
+      if (!session) return missing<BeatId>();
+      if (session.state === "played") return refused<BeatId>("The session has ended. Review outcomes in Settlement.");
       const updated = (await tx`
         update session_beats
            set lifecycle = 'archived', version = version + 1
@@ -2324,7 +2331,9 @@ export class PostgresDeskRepository implements DeskRepository {
 
   async reorderBeats(input: ReorderBeatsInput): Promise<WriteResult<readonly Beat[]>> {
     return await this.#tx(async (tx) => {
-      if (!(await this.#lockSession(tx, input.sessionId))) return missing<readonly Beat[]>();
+      const session = await this.#lockSession(tx, input.sessionId);
+      if (!session) return missing<readonly Beat[]>();
+      if (session.state === "played") return refused<readonly Beat[]>("The session has ended. Review outcomes in Settlement.");
       const sceneId = input.sceneId ?? null;
 
       const current = (await tx`
@@ -2357,6 +2366,7 @@ export class PostgresDeskRepository implements DeskRepository {
     return await this.#tx(async (tx) => {
       const session = await this.#lockSession(tx, input.sessionId);
       if (!session) return missing<Scene>();
+      if (session.state === "played") return refused<Scene>("The session has ended. Review outcomes in Settlement.");
       if (input.placeId && !(await this.#objectsInWorld(tx, session.world_id, [input.placeId]))) return missing<Scene>();
 
       const tail = (await tx`
@@ -2388,6 +2398,12 @@ export class PostgresDeskRepository implements DeskRepository {
   /** Retires a scene and its beats together: they were that scene's plan. */
   async removeScene(input: RemoveSceneInput): Promise<WriteResult<SceneId>> {
     return await this.#tx(async (tx) => {
+      const [session] = await tx`
+        select s.state from sessions s join session_scenes item on item.session_id=s.id
+        where item.id=${input.sceneId} and item.lifecycle='active' for no key update of s
+      `;
+      if (!session) return missing<SceneId>();
+      if (session.state === "played") return refused<SceneId>("The session has ended. Review outcomes in Settlement.");
       const updated = (await tx`
         update session_scenes
            set lifecycle = 'archived', version = version + 1
@@ -2406,7 +2422,9 @@ export class PostgresDeskRepository implements DeskRepository {
 
   async reorderScenes(input: ReorderScenesInput): Promise<WriteResult<readonly Scene[]>> {
     return await this.#tx(async (tx) => {
-      if (!(await this.#lockSession(tx, input.sessionId))) return missing<readonly Scene[]>();
+      const session = await this.#lockSession(tx, input.sessionId);
+      if (!session) return missing<readonly Scene[]>();
+      if (session.state === "played") return refused<readonly Scene[]>("The session has ended. Review outcomes in Settlement.");
       const current = (await tx`
         select id from session_scenes
          where session_id = ${input.sessionId} and lifecycle = 'active'

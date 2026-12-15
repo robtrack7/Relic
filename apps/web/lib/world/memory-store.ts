@@ -1954,6 +1954,7 @@ export class MemoryDeskRepository implements DeskRepository {
     return this.#tx(() => {
       const session = this.#t.sessions.get(input.sessionId);
       if (!session) return missing<Beat>();
+      if (session.state === "played") return refused<Beat>("The session has ended. Review outcomes in Settlement.");
 
       const refs = [...new Set(input.refs as readonly string[])];
       if (!this.#objectsInWorld(session.worldId, refs)) return missing<Beat>();
@@ -2004,6 +2005,7 @@ export class MemoryDeskRepository implements DeskRepository {
     return this.#tx(() => {
       const row = this.#t.beats.get(input.beatId);
       if (!row || row.lifecycle !== "active") return missing<BeatId>();
+      if (this.#t.sessions.get(row.sessionId)?.state === "played") return refused<BeatId>("The session has ended. Review outcomes in Settlement.");
       this.#t.beats.set(row.id, { ...row, lifecycle: "archived", version: row.version + 1 });
       return ok(asBeatId(row.id));
     });
@@ -2013,6 +2015,7 @@ export class MemoryDeskRepository implements DeskRepository {
     uuid(input.sessionId);
     return this.#tx(() => {
       if (!this.#t.sessions.has(input.sessionId)) return missing<readonly Beat[]>();
+      if (this.#t.sessions.get(input.sessionId)?.state === "played") return refused<readonly Beat[]>("The session has ended. Review outcomes in Settlement.");
       const sceneId = input.sceneId ?? null;
       const here = [...this.#t.beats.values()]
         .filter(row => row.sessionId === input.sessionId && row.lifecycle === "active" && row.sceneId === sceneId)
@@ -2032,6 +2035,7 @@ export class MemoryDeskRepository implements DeskRepository {
     return this.#tx(() => {
       const session = this.#t.sessions.get(input.sessionId);
       if (!session) return missing<Scene>();
+      if (session.state === "played") return refused<Scene>("The session has ended. Review outcomes in Settlement.");
       if (input.placeId && !this.#objectsInWorld(session.worldId, [input.placeId])) return missing<Scene>();
       uuid(input.sceneId);
       const existing = this.#t.scenes.get(input.sceneId);
@@ -2065,6 +2069,7 @@ export class MemoryDeskRepository implements DeskRepository {
     return this.#tx(() => {
       const row = this.#t.scenes.get(input.sceneId);
       if (!row || row.lifecycle !== "active") return missing<SceneId>();
+      if (this.#t.sessions.get(row.sessionId)?.state === "played") return refused<SceneId>("The session has ended. Review outcomes in Settlement.");
       this.#t.scenes.set(row.id, { ...row, lifecycle: "archived", version: row.version + 1 });
       for (const beat of this.#t.beats.values()) {
         if (beat.sceneId === row.id && beat.lifecycle === "active") {
@@ -2079,6 +2084,7 @@ export class MemoryDeskRepository implements DeskRepository {
     uuid(input.sessionId);
     return this.#tx(() => {
       if (!this.#t.sessions.has(input.sessionId)) return missing<readonly Scene[]>();
+      if (this.#t.sessions.get(input.sessionId)?.state === "played") return refused<readonly Scene[]>("The session has ended. Review outcomes in Settlement.");
       input.sceneIds.forEach(uuid);
       if (!sameSet(this.#activeScenes(input.sessionId).map(row => row.id), input.sceneIds)) {
         return refused<readonly Scene[]>("that is not this session's scenes");
