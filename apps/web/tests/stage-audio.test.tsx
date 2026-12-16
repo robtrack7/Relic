@@ -5,6 +5,7 @@ import { useStageAudio } from "@/components/desk/use-stage-audio";
 import { LocalRecordings } from "@/components/desk/local-recordings";
 import { TranscriptPanel } from "@/components/desk/stage-carriage";
 
+vi.mock("@/lib/stage/segments",()=>({manifest:async()=>undefined}));
 const saveChunk = vi.fn(async (_key: string, _index: number, _blob: Blob) => undefined);
 const loadChunks = vi.fn(async (_key: string) => [new Blob(["audio"], { type: "audio/webm" })]);
 const clearChunks = vi.fn(async (_key: string) => undefined);
@@ -56,6 +57,29 @@ beforeEach(() => {
 });
 
 describe("useStageAudio", () => {
+  it("starts the local recorder even when browser audio startup stalls",async()=>{
+    const close=vi.fn(async()=>{});
+    const suspended=vi.fn(()=>new Promise<void>(()=>{}));
+    vi.stubGlobal("AudioContext",class {
+      resume=suspended;
+      audioWorklet={addModule:async()=>{}};
+      close=close;
+    });
+    vi.useFakeTimers();
+    try{
+      const {result}=renderHook(()=>useStageAudio());
+      await act(async()=>{
+        const starting=result.current.start("session-1","recording-1",true);
+        await vi.advanceTimersByTimeAsync(5100);
+        expect(await starting).toBe(true);
+      });
+      expect(suspended).toHaveBeenCalledOnce();
+      expect(close).toHaveBeenCalledOnce();
+      expect(result.current.cloudMessage).toMatch(/Recording locally/);
+      expect(result.current.state.status).toBe("recording");
+      await act(async()=>result.current.stop());
+    }finally{vi.useRealTimers();vi.unstubAllGlobals()}
+  });
   it("records locally, uses on-device speech, and exposes a review transcript after stop", async () => {
     const onError = vi.fn();
     const { result } = renderHook(() => useStageAudio({ onError }));

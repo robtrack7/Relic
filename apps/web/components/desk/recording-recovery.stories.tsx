@@ -1,13 +1,62 @@
 import type {Meta,StoryObj} from "@storybook/nextjs-vite";
-import {expect,within} from "storybook/test";
+import {expect,within,waitFor} from "storybook/test";
 import {clearLocalAudioChunks,interruptedSegments,loadLocalAudioChunks,saveLocalAudioChunk} from "@/lib/stage/audio-recorder";
 import {expireAudio,manifest,saveClip,upload} from "@/lib/stage/segments";
-import {wav} from "@/lib/stage/microphone";
+import {microphone,pcm,wav} from "@/lib/stage/microphone";
 import {LocalRecordings} from "./local-recordings";
 import "../../app/globals.css";
 
 const meta={title:"Stage/Recording recovery",component:LocalRecordings,args:{sessionId:"synthetic-"+crypto.randomUUID()}} satisfies Meta<typeof LocalRecordings>;
 export default meta;
+export const CommandIsolation:StoryObj<typeof meta>={
+  play:async()=>{
+    // Keep the oscillator away from the speakers and the physical microphone.
+    const source=new AudioContext();
+    const output=source.createMediaStreamDestination();
+    const tone=source.createOscillator();
+    tone.connect(output);
+    tone.start();
+    const devices=navigator.mediaDevices;
+    const original=Object.getOwnPropertyDescriptor(devices,"getUserMedia");
+    const events:boolean[]=[];
+    const observe=(event:Event)=>events.push((event as CustomEvent<boolean>).detail);
+    const cleanup:Array<()=>void|Promise<void>>=[];
+    const clips:Blob[]=[],commands:Blob[]=[],offsets:number[]=[];
+    const hasSound=async(blob:Blob)=>new Int16Array(await blob.slice(44).arrayBuffer()).some(n=>Math.abs(n)>100);
+    try{
+      Object.defineProperty(devices,"getUserMedia",{configurable:true,value:async()=>output.stream});
+      window.addEventListener("relic:command",observe);
+      await source.resume();
+      const session=await microphone("session",()=>{throw Error("Lost session")});
+      cleanup.push(session.release);
+      cleanup.push(await pcm(session.stream,0.25,(clip,offset)=>{clips.push(clip);offsets.push(offset)}));
+      const until=async(n:number)=>waitFor(()=>expect(clips.length).toBeGreaterThanOrEqual(n),{timeout:3000});
+      await until(2);
+      await expect(await hasSound(clips.at(-1)!)).toBe(true);
+      const command=await microphone("command",()=>{throw Error("Lost command")});
+      cleanup.push(command.release);
+      cleanup.push(await pcm(command.stream,0.25,clip=>commands.push(clip)));
+      await until(clips.length+3);
+      await expect(await hasSound(clips.at(-1)!)).toBe(false);
+      await expect(await hasSound(commands.at(-1)!)).toBe(true);
+      await cleanup.pop()!();
+      command.release();
+      await until(clips.length+2);
+      await expect(await hasSound(clips.at(-1)!)).toBe(true);
+      await expect(events).toEqual([true,false]);
+      await expect(offsets).toEqual(clips.map((_,i)=>i*250));
+      await expect(clips.every(clip=>clip.size===8044)).toBe(true);
+    }finally{
+      if(original)Object.defineProperty(devices,"getUserMedia",original);
+      else Reflect.deleteProperty(devices,"getUserMedia");
+      window.removeEventListener("relic:command",observe);
+      for(const release of cleanup.reverse())await release();
+      tone.stop();
+      await source.close();
+    }
+    await expect(output.stream.getTracks().every(track=>track.readyState==="ended")).toBe(true);
+  }
+};
 export const BudgetStop:StoryObj<typeof meta>={
   async beforeEach({args}){
     const key=args.sessionId+"/pending";

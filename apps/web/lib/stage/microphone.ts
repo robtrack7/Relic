@@ -47,8 +47,17 @@ export function wav(samples:Int16Array){
 export async function pcm(stream:MediaStream, seconds:number, emit:(blob:Blob,offset:number)=>void){
   const context=new AudioContext({sampleRate:16000});
   try{
-    await context.resume();
-    await context.audioWorklet.addModule("/relic-pcm.js");
+    // A suspended context can wait indefinitely for a new user gesture.
+    // Release it so Stage can still start its independent local recorder.
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    try{
+      await Promise.race([
+        Promise.all([context.resume(),context.audioWorklet.addModule("/relic-pcm.js")]),
+        new Promise<never>((_,reject)=>{
+          timer=setTimeout(()=>reject(new Error("Audio capture could not start.")),5000);
+        })
+      ]);
+    }finally{clearTimeout(timer)}
     const node=new AudioWorkletNode(context,"relic-pcm");
     const input=context.createMediaStreamSource(stream);
     let count=0,offset=0;

@@ -44,7 +44,8 @@ export default defineConfig({
           enabled: true,
           headless: true,
           provider: playwright({
-            launchOptions: process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : undefined
+            // Synthetic Web Audio stories have no user gesture in headless Chrome.
+            launchOptions: { channel: process.env.PLAYWRIGHT_CHANNEL || undefined, args: ["--autoplay-policy=no-user-gesture-required"] }
           }),
           // Relic is desktop-first: stories are exercised at the size they are designed for,
           // not the 414px default, which silently switched the Desk to its phone Stack layout.

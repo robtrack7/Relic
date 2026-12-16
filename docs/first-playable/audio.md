@@ -1,6 +1,20 @@
 # Stage audio and transcription
 
-## Implemented
+## Campaign authoring update
+
+Stage offers local recording and a separate choice to send clips through Relic to OpenAI with everyone’s consent. The local path uses on-device recognition when available. Cloud transcription sends one-minute WAV clips and a final partial clip. Relic stores searchable passages, speaker labels and revisions. A transcript remains evidence until the GM accepts an account.
+
+Capturing a transcript keeps the recording. Discard removes the browser copy. Local recordings provides playback, download, preservation and deletion. Expiry applies to sealed, fully transcribed recordings after the configured retention period. An incomplete recording remains protected from automatic expiry. Clearing browser storage can still destroy it.
+
+After a network or budget stop, keep recording locally. Open Local recordings on the same device and choose Resume with OpenAI. A repeated submission checks for a saved transcript first. If the previous attempt has no saved result, Relic allows time for the original request to finish. After 105 seconds the GM can approve a potentially chargeable retry. The old reservation or charge remains in the ledger and the replacement must fit the current budget.
+
+Push-to-talk has its own consent and mutes the session stream while the command is captured. Stage starts with spoken replies disabled. The Chrome Command Isolation story feeds a synthetic oscillator through real cloned tracks and the audio worklet. It checks silence during the command, sound on either side, quarter-second clip offsets and track release. Headless Chrome allows audio startup without a gesture for these tests. A separate stalled-context test verifies local fallback after five seconds.
+
+The Interrupted Charge story checks unattended recovery, declined retries and approved retries against IndexedDB. The voice route test uses a synthetic provider failure and disposable Postgres to check duplicate submissions, the spending limit and preservation of an unresolved reservation. Real speaker separation, provider latency and a long consented recording remain unverified.
+
+## Original First Playable behavior
+
+The following records the earlier local-only release. The campaign update above supersedes its capture and retention behavior.
 
 Stage recording now has two explicit layers. The existing Session recording manifest still records consent and segment start/stop on the server. After the GM confirms consent, the browser asks for microphone permission and records with `MediaRecorder`. Audio chunks are written to IndexedDB under a Session/recording key and never uploaded by this slice.
 
