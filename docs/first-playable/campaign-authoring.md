@@ -38,7 +38,7 @@ In Chrome Storybook, Dense Overview steps through 144 cards from 100% to 8%, tab
 - `tests/story-author.test.ts` checks cycle prevention, stale writes, revision restore and two sessions following a story source. A started session keeps its snapshot and a future session keeps its GM wording.
 - `tests/budget.test.ts` checks concurrent reservations, recovery and campaign limits. Unconfirmed costs stay reserved.
 - `tests/calculations.test.ts` covers six edition and role combinations. See [2014 ability checks](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/using-ability-scores), [2024 playing the game](https://www.dndbeyond.com/sources/dnd/br-2024/playing-the-game) and [Pathfinder Player Core](https://2e.aonprd.com/Rules.aspx?ID=2263). These starter sheets do not cover every class or situational modifier.
-- The application suite passed 600 tests with one skipped, canvas passed 173, and Chrome Storybook passed 177 with one skipped file. Chrome logged a React act warning. Task tests cover revision zero, multi-step rollback when a later dependency blocks removal, cancellation, disconnected streams and failed setup. TypeScript and the production build passed.
+- The application suite passed 605 tests with one skipped, canvas passed 173, and Chrome Storybook passed 179 with one skipped file. Chrome logged a React act warning. Task tests cover revision zero, multi-step rollback when a later dependency blocks removal, cancellation, disconnected streams and failed setup. TypeScript and the production build passed.
 
 A scripted provider dropped the connection immediately after campaign creation. The exchange retained the saved receipt and the duplicate tool call created no extra session. For a campaign saved as ready, an ambiguous identity, a pending proposal and an invalid campaign, the provider's simulated launch claim was omitted from the answer. The tests read the conversation back from Postgres.
 
@@ -48,6 +48,16 @@ The Stage Source Changes story displays a newer title alongside the wording used
 
 From apps/web, run `node scripts/verify-campaign-upgrade.mjs` against local Supabase. The script creates a separate temporary database, runs 19 baseline migrations, seeds two synthetic worlds, then applies eight upgrades. It compared the seeded rows across 11 tables, checked the carried branch ID and shared accounting identity, and verified active row security for the anonymous role on 15 new tables. Only the workspace table contained new rows during the anonymous read check. The script drops its own database afterward.
 
+## Continuity across two Chrome tabs
+
+Auto used the scripted five-word campaign in a fresh world. Prepare showed June and the Archive on their planned beats. The GM renamed the opening scene to The locked registry, launched Stage and captured three fragments. During the end-of-session undo window a second tab renamed Speak the name to Explore the floodgate and linked the Archive.
+
+The GM accepted all three events and cited the skipped passage when rescheduling Offer a memory. After reopening Settlement, Open Session 2 led to the loose beat Explore the floodgate at version 1. The original session retained its wording. Chronicle identified the rescheduling decision before the GM changed the account to “The party took the ferry instead.” Reloading Prepare showed the correction. Settlement still showed the checked revision 1 account and its original fragment beside the revision 2 account.
+
+Withdrawing June’s bribe listed her scheduled appearance in Session 2. Reopening Prepare showed the ferry and fire, with the linked beat still in place. The impact screenshot shows a second preview left unsaved. This rehearsal also exposed overlapping arc headings at shared positions. The rebuilt 1280px view separated them by 16px.
+
+[Reschedule a changed beat](evidence/settlement-carry.png) · [Updated Prepare](evidence/prepare-corrected.png) · [Pinned evidence](evidence/settlement-earlier.png) · [Impact preview](evidence/chronicle-impact.png)
+
 ## Remaining evidence
 
-Verify creative quality in all three modes with an approved live provider, generated art delivery, long consented multi-speaker audio, retention and budget recovery under real service conditions. The scripted provider tests exercise integration only. Rehearse interruption and linked historical changes independently before release.
+Verify creative quality in all three modes with an approved live provider, generated art delivery, long consented multi-speaker audio, retention and budget recovery under real service conditions. The scripted provider tests exercise integration only. Repeat the complete journeys independently before release.

@@ -45,6 +45,29 @@ export const Chronicle: Story = {
   }
 };
 
+export const OverlappingArcs: Story = {
+  args: {
+    initialView: "chronicle",
+    saga: {
+      ...IRONSHORE,
+      beats: IRONSHORE.beats.map((beat, index) => ({
+        ...beat, arcId: IRONSHORE.arcs[1 + index % 2]!.id
+      }))
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const strip = within(canvasElement).getByRole("group", { name: "Story arcs" });
+    await waitFor(() => {
+      const labels = Array.from(strip.children, element => element.getBoundingClientRect());
+      expect(labels.length).toBeGreaterThan(1);
+      expect(labels[0]!.width).toBeGreaterThan(0);
+      for (let i = 1; i < labels.length; i++) {
+        expect(labels[i]!.left).toBeGreaterThan(labels[i - 1]!.right);
+      }
+    });
+  }
+};
+
 /** G · As played: Sessions in rows, beats told late marked. */
 export const ChronicleAsPlayed: Story = {
   args: { initialView: "chronicle" },

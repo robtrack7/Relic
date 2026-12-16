@@ -22,6 +22,12 @@ export function ChronicleView({ saga, onOpenInWeave,onPick }: { saga: Saga; onPi
   const [selected, setSelected] = useState<string | null>(null);
   const box = { left: 104, right: Math.max(640, size.width - 80), top: 226, bottom: Math.max(420, size.height - 200) };
   const layout = useMemo(() => layoutChronicle(saga, box, { clock, asOf }), [saga, clock, asOf, box.left, box.right, box.top, box.bottom]);
+  // History and plans can cover the same slots. Only align headings to the
+  // plot when every interval has room for its own label.
+  const arcs = [...layout.arcs].sort((a, b) => a.x - b.x);
+  const compact = arcs.some((arc, i) => arc.x < 330 || arc.width < 130 ||
+    arc.x + arc.width > size.width - 16 ||
+    (i > 0 && arcs[i - 1]!.x + arcs[i - 1]!.width > arc.x));
   const beat = selected ? saga.beats.find(candidate => candidate.id === selected) ?? null : null;
   const slots = layout.slots.filter(slot => slot.order <= saga.now.order);
 
@@ -59,8 +65,10 @@ export function ChronicleView({ saga, onOpenInWeave,onPick }: { saga: Saga; onPi
 
   return <div ref={stage} className={styles.stage} onKeyDown={onKeyDown} data-view="chronicle">
     <NarrativeTitle title="The Chronicle" context={`${saga.worldName} · ${clock === "story" ? "in story order" : "as played"}`} />
-    {layout.arcs.map(arc => <HeaderSpan key={arc.id} x={arc.x} width={layout.arcs.length === 1 ? Math.max(195, arc.width) : arc.width} ahead={arc.ahead}
+    <div role="group" aria-label="Story arcs" className={compact ? styles.arcStrip : undefined} tabIndex={compact ? 0 : undefined}>
+      {arcs.map(arc => <HeaderSpan key={arc.id} x={arc.x} width={arc.width} ahead={arc.ahead}
       heading={arc.numeral ? <><b>{arc.numeral}</b>{arc.name}</> : arc.name} meta={arc.span} />)}
+    </div>
     <div className={styles.controls}>
       <Segmented label="Chronicle clock" value={clock} options={CLOCKS} onChange={value => { setClock(value); setSelected(null); }} />
       <span className={styles.controlsNote}>{clock === "story" ? "One slot per story anchor · ordinal, not calendar time" : "Sessions in rows on the same axis · a beat told late sits left of where the table had reached"}</span>
