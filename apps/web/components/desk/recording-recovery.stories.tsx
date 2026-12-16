@@ -41,6 +41,38 @@ export const BudgetStop:StoryObj<typeof meta>={
     await expect(await ui.findByText(/Transcribed through 2s/)).toBeVisible();
   }
 };
+export const InterruptedCharge:StoryObj<typeof meta>={
+  async beforeEach({args}){
+    const key=args.sessionId+"/interrupted";
+    await manifest(key,()=>{},true);
+    await saveClip(key,wav(new Int16Array(16000)),0);
+    await manifest(key,row=>{row.sealed=true});
+    return ()=>clearLocalAudioChunks(key);
+  },
+  play:async({canvasElement,args})=>{
+    const key=args.sessionId+"/interrupted";
+    const ui=within(canvasElement);
+    (await ui.findByText("Local recordings (1)")).click();
+    await expect(await ui.findByText(/1 pending/)).toBeVisible();
+    const signal=new AbortController().signal;
+    const original=(await manifest(key))!.clips[0]!.id;
+    const attempts:string[]=[];
+    const send:typeof fetch=async url=>{
+      const id=new URL(String(url),location.href).searchParams.get("id")!;
+      attempts.push(id);
+      return id===original?Response.json({confirmRetry:true,message:"Check usage"},{status:409}):Response.json({days:30});
+    };
+    await expect(upload(key,signal,()=>{},send)).rejects.toThrow("Check usage");
+    await expect(upload(key,signal,()=>{},send,()=>false)).rejects.toThrow("Check usage");
+    await expect(attempts).toEqual([original,original]);
+    await expect((await manifest(key))?.expires).toBeUndefined();
+    await upload(key,signal,()=>{},send,offset=>offset===0);
+    await expect(attempts).toHaveLength(4);
+    await expect(attempts[2]).toBe(original);
+    await expect(attempts[3]).not.toBe(original);
+    await expect(await ui.findByText(/Transcribed through 1s · 0 pending/)).toBeVisible();
+  }
+};
 export const Retention:StoryObj<typeof meta>={
   play:async({args})=>{
     const keys=["complete","preserved","partial"].map(s=>args.sessionId+"/"+s);

@@ -31,7 +31,9 @@ export function Recovery({id}:{id:string}){
     setBusy(true);
     try{
       await manifest(id,m=>{m.cloud=true});
-      await upload(id,controller.signal,setMessage);
+      await upload(id,controller.signal,setMessage,fetch,offset=>window.confirm(
+        `The clip at ${Math.floor(offset/1000)}s has no saved transcript. The previous attempt may have been charged. Retry with a possible second charge against your AI budget?`
+      ));
       setRow(await manifest(id));
     }catch(e){setMessage(controller.signal.aborted?"Paused.":e instanceof Error?e.message:"Upload failed.")}
     finally{setBusy(false)}

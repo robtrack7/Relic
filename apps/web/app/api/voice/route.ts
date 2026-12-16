@@ -85,6 +85,19 @@ export async function POST(req:Request){
   if(!command){
     const [prior]=await sql`select digest from transcript_segments where recording_id=${recording} and position_ms=${position}`;
     if(prior)return prior.digest===digest?Response.json({days}):error("Different segment already saved.",409);
+    // A lost response may have left a paid attempt without a saved passage.
+    // Allow the provider timeout plus a margin for the original save.
+    const [attempt]=await sql`select cost, created_at < now() - interval '105 seconds' as elapsed
+      from ai_usage where id=${id} and world_id=${world} and task_id=${recording} and capability='transcript'`;
+    if(attempt){
+      if(attempt.cost==="0" || attempt.cost===0)
+        return Response.json({message:"Previous attempt was declined. Resume to retry.",retry:true},{status:409});
+      if(!attempt.elapsed)return error("A transcription may still be running. Resume in two minutes.",409);
+      return Response.json({
+        message:"The previous attempt may have been charged. No transcript was saved.",
+        confirmRetry:true
+      },{status:409});
+    }
   }
   const key=process.env.OPENAI_API_KEY;
   const rate=Number(process.env.RELIC_TRANSCRIPTION_MICRODOLLARS_PER_MINUTE);

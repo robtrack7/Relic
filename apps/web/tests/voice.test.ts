@@ -62,6 +62,22 @@ it.skipIf(MEMORY_REPOSITORY)("gates provider calls, deduplicates clips, scopes e
   expect(passages.find(p=>p.id===citation)?.label).toContain("Bells");
   expect(await passageEvidence(sql,b,sessionId,[citation])).toHaveLength(0);
   expect(await passageEvidence(sql,a,sessionId)).toHaveLength(2);
+  const interrupted=randomUUID(),replacement=randomUUID();
+  const next=(attempt:string)=>POST(new Request(origin+"/api/voice?recording="+recording+"&offset=1000&id="+attempt,
+    {method:"POST",headers:{origin,"content-length":String(body.size),"x-relic-consent":"openai-session"},body}));
+  provider.mockRejectedValueOnce(new Error("Disconnected after sending"));
+  expect((await next(interrupted)).status).toBe(502);
+  expect((await (await next(interrupted)).json()).confirmRetry).toBeUndefined();
+  await sql`update ai_usage set created_at=now()-interval '2 minutes' where id=${interrupted}`;
+  expect((await (await next(interrupted)).json()).confirmRetry).toBe(true);
+  await sql`update ai_world_settings set limits='{"total":200}' where world_id=${a}`;
+  expect((await next(replacement)).status).toBe(409);
+  expect(provider).toHaveBeenCalledTimes(2);
+  await sql`update ai_world_settings set limits='{}' where world_id=${a}`;
+  expect((await next(replacement)).ok).toBe(true);
+  expect((await next(interrupted)).ok).toBe(true);
+  expect(provider).toHaveBeenCalledTimes(3);
+  expect((await sql`select cost from ai_usage where id=${interrupted}`)[0]?.cost).toBeNull();
   world=b;
   expect((await read(1)).status).toBe(404);
   expect(JSON.parse((await transcriptTool(world).run({query:"Shells"})).told)).toEqual([]);

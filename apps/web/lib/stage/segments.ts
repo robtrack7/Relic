@@ -52,11 +52,14 @@ export async function saveClip(key:string,blob:Blob,offset:number){
     tx.objectStore("clips").add({key,offset,blob});
   });
 }
-export async function upload(key:string,signal:AbortSignal,progress:(text:string)=>void,send:typeof fetch=fetch){
+export async function upload(key:string,signal:AbortSignal,progress:(text:string)=>void,send:typeof fetch=fetch,
+  confirmRetry?:(offset:number)=>boolean){
   if(signal.aborted)return;
   const row=await manifest(key);
   if(!row?.cloud)return;
-  for(const clip of row.clips){
+  const queue=row.clips.slice();
+  while(queue.length){
+    const clip=queue.shift()!;
     if(clip.done)continue;
     const blob=await transaction<Blob>((tx,finish)=>{
       const get=tx.objectStore("clips").get([key,clip.offset]);
@@ -71,7 +74,20 @@ export async function upload(key:string,signal:AbortSignal,progress:(text:string
     const res=await send("/api/voice?"+url,{method:"POST",headers:{"x-relic-consent":"openai-session"},body:blob,signal});
     const result=await res.json();
     if(!res.ok){
-      if(result.retry)await manifest(key,m=>{const c=m.clips.find(c=>c.id===clip.id);if(c)c.id=crypto.randomUUID()});
+      const approved=result.confirmRetry===true&&!signal.aborted&&confirmRetry?.(clip.offset);
+      if(result.retry||approved){
+        const replacement=crypto.randomUUID();
+        const updated=await manifest(key,m=>{
+          const c=m.clips.find(c=>c.id===clip.id);
+          if(c&&!c.done&&m.cloud&&!signal.aborted)c.id=replacement;
+        });
+        if(approved){
+          const retry=updated?.clips.find(c=>c.id===replacement);
+          if(!retry)return;
+          queue.unshift(retry);
+          continue;
+        }
+      }
       throw new Error(result.message);
     }
     await manifest(key,(m,tx)=>{
