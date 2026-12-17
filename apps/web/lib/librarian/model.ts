@@ -200,6 +200,7 @@ export type SagaConflict = {
 };
 export type ToolOutcome = Readonly<{
   conflict?:SagaConflict;
+  reviewTitles?:boolean;
   told: string;
   effect?: Effect;
 }>;

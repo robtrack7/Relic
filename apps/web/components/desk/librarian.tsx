@@ -117,7 +117,7 @@ export function Librarian({
         if(!activeTask.current)setLoaded(false);
       }).catch(()=>setReviewError("Could not confirm Stop. Check Recent work before retrying."));
   }
-  const [steps,setSteps]=useState<{id:string;conflict?:SagaConflict;task:string;goal:string;reversible:boolean;plans?:PreparedWork[]|null;session_id:string|null;board_id?:string;arc_id?:string;story_id?:string;operation:string;status:string;receipt:string|null;proposal:Record<string,unknown>;object_id:ObjectRef["objectId"]|null}[]>([]);
+  const [steps,setSteps]=useState<{id:string;conflict?:SagaConflict;source_labels?:string[];task:string;goal:string;reversible:boolean;plans?:PreparedWork[]|null;session_id:string|null;board_id?:string;arc_id?:string;story_id?:string;operation:string;status:string;receipt:string|null;proposal:Record<string,unknown>;object_id:ObjectRef["objectId"]|null}[]>([]);
   const [reviewError,setReviewError]=useState("");
   async function review(id:string,action:string,draft?:Record<string,unknown>,showConflict?: (message:string)=>void){
     try{
@@ -367,7 +367,7 @@ export function Librarian({
               <summary>{s.status} · {s.operation.replaceAll("_"," ")} · {s.goal.slice(0,45)}</summary>
               <p>{s.status==="undone"?"Original receipt · ":""}{s.receipt}</p>
               {s.conflict&&s.status==="pending"&&<ResolveName key={"resolve-"+s.conflict.name} conflict={s.conflict} resolve={choice=>review(s.id,"resolve-name",choice)}/>}
-              {s.operation==="build_saga"?<SagaPreview key={s.conflict?"preview-"+s.conflict.name:"review"} proposal={s.proposal} apply={s.status==="pending"&&!s.conflict?draft=>review(s.id,"apply",draft):undefined}/>:Object.entries(s.proposal).filter(([k])=>!["launchId","launchVersion"].includes(k)).map(([name,value])=><p key={name}><strong>{name}</strong> {typeof value==="string"?value:JSON.stringify(value)}</p>)}
+              {s.operation==="build_saga"||s.operation==="prepare_session"?<SagaPreview sessionLabels={s.operation==="prepare_session"?s.source_labels??[]:undefined} key={s.conflict?"preview-"+s.conflict.name:"review"} proposal={s.proposal} apply={s.status==="pending"&&!s.conflict?draft=>review(s.id,"apply",draft):undefined}/>:Object.entries(s.proposal).filter(([k])=>!["launchId","launchVersion"].includes(k)).map(([name,value])=><p key={name}><strong>{name}</strong> {typeof value==="string"?value:JSON.stringify(value)}</p>)}
               {s.story_id&&s.status==="saved"?<a href={"/narrative?view=weave&source="+s.story_id}>Open story element</a>:null}
               {s.board_id&&s.status==="saved"?<p><a href={"/c/"+s.board_id}>Open board</a> · <a href={"/narrative?source="+s.arc_id}>Open arc</a></p>:null}
               {s.session_id&&s.status==="saved"?<a href={"/session/"+s.session_id}>{s.operation==="start_session"?"Open Stage":"Open prepared session"}</a>:null}
@@ -375,7 +375,7 @@ export function Librarian({
               {s.reversible&&(s.plans?.length
                 ?<UndoPreparation plans={s.plans} undo={show=>review(s.task,"undo",undefined,show)}/>
                 :<button type="button" onClick={()=>void review(s.task,"undo")}>Undo task</button>)}
-              {s.status==="pending"?<>{s.operation!=="build_saga"&&<button type="button" onClick={()=>void review(s.id,"apply")}>{s.operation==="start_session"?"Start Stage":"Apply"}</button>} <button type="button" onClick={()=>void review(s.id,"skip")}>Skip</button></>:null}
+              {s.status==="pending"?<>{s.operation!=="build_saga"&&s.operation!=="prepare_session"&&<button type="button" onClick={()=>void review(s.id,"apply")}>{s.operation==="start_session"?"Start Stage":"Apply"}</button>} <button type="button" onClick={()=>void review(s.id,"skip")}>Skip</button></>:null}
             </details>)}
             </div>
           </details>:null}

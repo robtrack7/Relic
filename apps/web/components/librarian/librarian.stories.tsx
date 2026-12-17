@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 
 import "../../app/globals.css";
 import { Librarian } from "@/components/desk/librarian";
+import { SagaPreview } from "./saga-preview";
 import { WorkspaceShell } from "@/components/workspace/workspace-shell";
 import { LIBRARIAN_COMPOSITION, librarianFixtureRequest, type LibrarianFixtureState } from "./librarian.fixtures";
 
@@ -37,6 +38,50 @@ export const GroundedConversation: Story = { render: () => <ConversationStudy />
     const citation = await scene.findByRole("button", { name: "Open citation 1: Tide ledger · folio 9" });
     await userEvent.click(citation);
     await expect(scene.getByText("Source opened: Tide ledger · folio 9")).toBeVisible();
+  }
+};
+const titleReview=fn(async (_draft:Record<string,unknown>)=>{});
+const titleDraft={title:"The Forgetting",session:"The final census",scenes:[{title:"The gate"}]};
+const prepReview=fn(async (_draft:Record<string,unknown>)=>{});
+const prepDraft={title:"The crossing",intent:"Find the ledger",scenes:[
+  {title:"A gate",place:2,beats:[{body:"Knock",subjects:[1]}]}
+]};
+export const ReviseSession: Story = {
+  render:()=> <div style={{width:300}}>
+    <SagaPreview proposal={prepDraft} sessionLabels={["June","The Archive"]} apply={prepReview}/>
+  </div>,
+  play:async({canvasElement})=>{
+    const ui=within(canvasElement);
+    await userEvent.click(ui.getByText("Scenes · 1"));
+    await userEvent.click(ui.getByText("A gate",{selector:"summary"}));
+    await expect(ui.getByText("The Archive")).toBeVisible();
+    await userEvent.click(ui.getByText("Beats · 1"));
+    await userEvent.click(ui.getByText("Beat 1"));
+    await userEvent.click(ui.getByText("Subjects · 1"));
+    await expect(ui.getByText("June")).toBeVisible();
+    await userEvent.type(ui.getByRole("textbox",{name:"Body"})," twice");
+    await userEvent.click(ui.getByRole("button",{name:"Apply session"}));
+    await expect(prepReview).toHaveBeenCalledWith({...prepDraft,scenes:[
+      {title:"A gate",place:2,beats:[{body:"Knock twice",subjects:[1]}]}
+    ]});
+  }
+};
+export const ReviseTitles: Story = {
+  render:()=> <div style={{width:300}}>
+    <p>A session already uses “The final census”. Change the session title.</p>
+    <SagaPreview proposal={titleDraft} apply={titleReview}/>
+  </div>,
+  play:async({canvasElement})=>{
+    const ui=within(canvasElement);
+    await userEvent.click(ui.getByText("Scenes · 1"));
+    await userEvent.click(ui.getByText("The gate",{selector:"summary"}));
+    const session=ui.getByRole("textbox",{name:"Session title"});
+    await expect(session).toHaveAttribute("maxlength","120");
+    await userEvent.clear(session);
+    await userEvent.type(session,"The sealed registry");
+    await expect(ui.getByRole("textbox",{name:"Campaign title"})).toHaveValue(titleDraft.title);
+    await userEvent.click(ui.getByRole("button",{name:"Apply campaign"}));
+    await expect(titleReview).toHaveBeenCalledWith({...titleDraft,session:"The sealed registry"});
   }
 };
 export const ResumeCampaign: Story = {

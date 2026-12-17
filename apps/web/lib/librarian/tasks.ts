@@ -17,6 +17,7 @@ import {rollTool} from "./roll";
 import {launchTool,explicitStart} from "./launch";
 import {preparationTool} from "./prepare";
 import {builderTool,type SharedReceipt} from "./builder";
+import {wordingLimit} from "./saga-wording";
 import type {LibrarianTool,ToolOutcome,SagaConflict} from "./model";
 
 export type Task={storyThread?:{id:string;revision:number};storyTarget?:{id:string;revision:number};id:string; world:WorldId; owner:string; mode:"auto"|"autonomous"|"collaborative"; signal?:AbortSignal};
@@ -124,13 +125,13 @@ export function taskTools(hands:Hands,task:Task){
   }));
 }
 
-function safeRevision(original:unknown,next:unknown,key=""):boolean{
-  if(typeof original==="string"&&["title","premise","session","narrative","notes","roleplay","goals","purpose","question","body","description","reminders","alternatives","equipment"].includes(key))
-    return typeof next==="string"&&!!next.trim()&&next.length<=8000;
-  if(Array.isArray(original))return Array.isArray(next)&&original.length===next.length&&original.every((item,i)=>safeRevision(item,next[i],key));
+function safeRevision(original:unknown,next:unknown,sessionOnly:boolean,key="",root=false):boolean{
+  if(typeof original==="string"&&wordingLimit(key,sessionOnly,root))
+    return typeof next==="string"&&!!next.trim()&&next.length<=wordingLimit(key,sessionOnly,root);
+  if(Array.isArray(original))return Array.isArray(next)&&original.length===next.length&&original.every((item,i)=>safeRevision(item,next[i],sessionOnly,key));
   if(original&&typeof original==="object"){
     return !!next&&typeof next==="object"&&!Array.isArray(next)&&Object.keys(original).length===Object.keys(next).length&&
-      Object.entries(original).every(([k,v])=>Object.hasOwn(next,k)&&safeRevision(v,(next as Record<string,unknown>)[k],k));
+      Object.entries(original).every(([k,v])=>Object.hasOwn(next,k)&&safeRevision(v,(next as Record<string,unknown>)[k],sessionOnly,k,key===""));
   }
   return original===next;
 }
@@ -154,7 +155,8 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
       }
       const repository=scopedRepository(PostgresDeskRepository.within(tx),tx as unknown as Sql,async()=>world);
       if(draft!==undefined){
-        if(step.operation!=="build_saga"||!safeRevision(step.payload.input,draft))return {told:"Check your edits. Only campaign wording can change during review."};
+        if(!["build_saga","prepare_session"].includes(step.operation)||!safeRevision(step.payload.input,draft,step.operation==="prepare_session"))
+          return {told:"Check your edits. Only wording can change during review. Keep the original links."};
         step.payload.input=draft;
         await tx`update librarian_steps set payload=${tx.json(step.payload as never)} where id=${id}`;
       }
@@ -171,6 +173,12 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
       if(!tool)throw Error("Tool unavailable");
       signal?.throwIfAborted();
       const result=await tool.run(input);
+      if(result.reviewTitles){
+        // The proposal editor already supports both titles. Keep all draft
+        // edits and recheck uniqueness inside the next apply transaction.
+        await tx`update librarian_steps set receipt=${result.told} where id=${id}`;
+        return result;
+      }
       if(result.conflict){
         step.payload.conflict=result.conflict;
         await tx`update librarian_steps set payload=${tx.json(step.payload as never)},receipt=${result.told} where id=${id}`;
@@ -398,6 +406,7 @@ export async function recentSteps(world:WorldId){
       select x.id from librarian_steps x join librarian_tasks task on task.id=x.task_id
       where task.world_id=${world} and x.status<>'pending' order by x.seq desc limit 30
     ) select s.id,t.id as task,t.goal,s.operation,s.status,s.receipt, (s.status='saved' and t.status in ('finished','cancelled') and not exists (select 1 from librarian_steps other where other.task_id=t.id and other.status='saved' and ((other.operation not in ('capture','build_character','compose_story') and not (other.operation in ('build_saga','prepare_session') and other.changes ? 'preparation')) or (other.payload->'input'->'shared' is not null and other.changes->'shared' is null)))) as reversible,s.payload->'input' as proposal,s.payload->'conflict' as conflict,
+      case when s.operation='prepare_session' then jsonb_path_query_array(s.payload,'$.refs[*].label') end as source_labels,
       (select jsonb_agg(jsonb_build_object('session',coalesce(p.payload->'input'->>'session',p.payload->'input'->>'title'),
         'board',case when p.operation='build_saga' then p.payload->'input'->>'title' end) order by p.seq)
         from librarian_steps p where p.task_id=t.id and p.status='saved' and p.changes ? 'preparation') as plans,

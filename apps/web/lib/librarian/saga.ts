@@ -19,7 +19,7 @@ const schema=shape({
     narrative:text,reuse:{type:"integer",description:"Exact world citation to reuse. Never change this record."},
     sheet:shape(Object.fromEntries(Object.entries(characterFields).filter(([k])=>!["name","subject","narrative"].includes(k))),[])
   },["name","kind"]),2),
-  threads:list(shape({name,question:text,alternatives:list(text,2,5)}),2,5),
+  threads:list(shape({name,question:text,alternatives:list({...text,maxLength:180},2,5)}),2,5),
   session:name,reminders:list(text),scenes:list(shape({title:name,purpose:text,place:name,beats:list(beat,1,8)}),2,8),
   future:list(beat,1,12)
 });
@@ -48,10 +48,13 @@ export function sagaTool(hands:Hands,world:WorldId,sql:Sql,shared?:SharedReceipt
       const title=line(input.title,120),premise=line(input.premise),session=line(input.session,120);
       await sql`select id from worlds where id=${world} for update`;
       const workspace=await repo.openWorld(world);
-      if(workspace.compositions.some(c=>c.name.toLowerCase()===key(title))||
-        workspace.sessions.some(s=>s.title.toLowerCase()===key(session))||
-        (await sql`select 1 from story_items where world_id=${world} and kind='arc' and state<>'retired' and lower(title)=lower(${title})`).length)
-        return {told:"A board, arc or session already uses this name. Inspect the existing work before continuing."};
+      const collisions:string[]=[];
+      if(workspace.compositions.some(c=>c.name.trim().toLowerCase()===key(title))||
+        (await sql`select 1 from story_items where world_id=${world} and kind='arc' and state<>'retired' and lower(trim(title))=lower(${title})`).length)
+        collisions.push("A board or arc already uses “"+title+"”. Change the campaign title.");
+      if(workspace.sessions.some(s=>s.title.trim().toLowerCase()===key(session)))
+        collisions.push("A session already uses “"+session+"”. Change the session title.");
+      if(collisions.length)return {reviewTitles:true,told:collisions.join(" ")+" Review the draft in Recent work. No campaign saved."};
       const cast=rows(input.cast,2).map(record);
       const threads=rows(input.threads,2,5).map(record);
       const names=new Set<string>();

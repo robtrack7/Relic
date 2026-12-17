@@ -4,6 +4,7 @@ import {afterAll,it,expect} from "vitest";
 import {db,closeDb} from "@/lib/world/db";
 import {createWorld,ownerDigest} from "@/lib/world/world-access";
 import {PostgresDeskRepository} from "@/lib/world/postgres-store";
+import {asCompositionId,asSessionId} from "@/lib/world/model";
 import {changeDefinition,readDefinitions} from "@/lib/mechanics/definitions";
 import {worldCardView} from "@/lib/world/world-card";
 import {runTurn} from "@/lib/librarian/turn";
@@ -74,6 +75,34 @@ const scenario=async()=>{
   return {owner,world,repository,start,hands};
 
 };
+it.skipIf(MEMORY_REPOSITORY)("reviews a second session with a duplicate title without allowing new targets",async()=>{
+  const {owner,world,repository,start,hands}=await scenario();
+  await (await start("auto")).run(stardust);
+  const task:Task={id:randomUUID(),owner,world,mode:"auto"};
+  await beginTask(task,hands.compositionId,"Prepare the next session");
+  const prepare=taskTools(hands,task).find(t=>t.name==="prepare_session")!;
+  const original={title:"The crossing",intent:"Reach the gate",reminders:["Bring the map"],
+    scenes:[{title:"A gate",purpose:"Find the guard",beats:[{body:"A knock",subjects:[1]}]}]};
+  expect((await prepare.run(original)).effect?.kind).toBe("session");
+  expect((await prepare.run(original)).reviewTitles).toBe(true);
+  const [step]=await recentSteps(world);
+  expect(step!.source_labels[0]).toBe("Stardust");
+  const revised={...original,title:"The gate",intent:"Convince the clerk",reminders:["Bring ink"],
+    scenes:[{...original.scenes[0]!,beats:[{body:"A sealed letter",subjects:[1]}]}]};
+  const apply=()=>applyStep(world,owner,step!.id,undefined,undefined,revised);
+  revised.scenes[0]!.beats[0]!.subjects=[2];
+  expect((await apply()).told).toMatch(/original links/);
+  revised.scenes[0]!.beats[0]!.subjects=[1];
+  expect((await apply()).effect?.kind).toBe("session");
+  expect((await apply()).effect).toBeUndefined();
+  const {sessions}=await repository.openWorld(world);
+  expect(sessions).toHaveLength(2);
+  for(const s of sessions){
+    const prep=await repository.openPrep(s.compositionId);
+    expect(prep!.beats[0]!.body).toBe(s.title===original.title?"A knock":"A sealed letter");
+    expect(prep!.beats[0]!.refs[0]!.label).toBe("Stardust");
+  }
+});
 it.skipIf(MEMORY_REPOSITORY)("prepares a playable session once and rolls back every scene when one citation is invalid",async()=>{
   const {owner,world,repository,start,hands}=await scenario();
   await (await start("auto")).run(stardust);
@@ -341,6 +370,38 @@ it.skipIf(MEMORY_REPOSITORY).each(["ambiguous","proposed","interrupted","failed"
     expect(retry.effect).toBeUndefined();
     expect((await repository.openWorld(world)).sessions).toHaveLength(1);
   }
+});
+it.skipIf(MEMORY_REPOSITORY)("keeps title conflicts editable across repeated reviews without duplicating the cast",async()=>{
+  const {world,owner,repository,hands}=await scenario();
+  const board=asCompositionId(randomUUID()),sessionId=asSessionId(randomUUID());
+  await repository.createBoard({worldId:world,compositionId:board,name:saga.title.toUpperCase()});
+  await repository.createSession({worldId:world,sessionId,compositionId:asCompositionId(randomUUID()),title:saga.session});
+  const task:Task={id:randomUUID(),owner,world,mode:"auto"};
+  await beginTask(task,hands.compositionId,saga.premise);
+  const tool=taskTools(hands,task).find(t=>t.name==="build_saga")!;
+  const result=await tool.run(saga,"campaign");
+  expect(result.told).toMatch(/campaign title.*session title/);
+  const [step]=await recentSteps(world);
+  expect(step!.status).toBe("pending");
+  const apply=(draft:typeof saga)=>applyStep(world,owner,step!.id,undefined,undefined,draft);
+  const edited={...saga,title:"The lost archive",premise:"One last name remains."};
+  expect((await apply({...edited,title:"x".repeat(121)})).effect).toBeUndefined();
+  expect((await apply({...edited,premise:"x".repeat(501)})).told).toMatch(/Check your edits/);
+  expect((await apply({...edited,threads:edited.threads.map(t=>({...t,alternatives:["x".repeat(181),"B"]}))})).told).toMatch(/Check your edits/);
+  expect((await apply(edited)).told).toMatch(/^A session already/);
+  const [review]=await recentSteps(world);
+  expect(review!.proposal).toEqual(edited);
+  expect(review!.status).toBe("pending");
+  expect(await readStoryItems(db(),world)).toHaveLength(0);
+  expect((await repository.openDesk(world)).cards).toHaveLength(0);
+  const resolved={...review!.proposal,session:"The sealed registry"};
+  expect((await apply(resolved)).effect?.kind).toBe("session");
+  expect((await apply(resolved)).effect).toBeUndefined();
+  const workspace=await repository.openWorld(world);
+  expect(workspace.sessions.map(s=>s.title).sort()).toEqual([saga.session,resolved.session]);
+  expect(workspace.compositions.filter(c=>c.kind==="board")).toHaveLength(2);
+  expect((await repository.openDesk(world)).cards).toHaveLength(4);
+  expect((await recentSteps(world))).toHaveLength(1);
 });
 it.skipIf(MEMORY_REPOSITORY).each(["rename","link","stale"])("resumes a blocked campaign without regenerating it · %s",async action=>{
   const {world,owner,hands,repository,start}=await scenario();
