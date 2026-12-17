@@ -8,9 +8,7 @@ import { sayMoney, saySize, type Reckoning } from "@/lib/librarian/spend";
 import type { CardId, CompositionId, ObjectRef, SessionId } from "@/lib/world/model";
 import { CarriageFooter, CarriageHeader, CarriageLauncher, CarriageSection, CarriageShell } from "@/components/carriage/carriage";
 import { Button } from "@/components/ui/control";
-import {UndoPreparation,type PreparedWork} from "@/components/librarian/undo-preparation";
-import type {SagaConflict} from "@/lib/librarian/model";
-import {ResolveName,SagaPreview} from "@/components/librarian/saga-preview";
+import {RecentWork,type Step} from "@/components/librarian/recent-work";
 import {VoiceControls,useReplies} from "./voice-controls";
 import { LibrarianComposer } from "@/components/librarian/librarian-composer";
 import type { WorkspaceCarriageRenderProps } from "@/components/workspace/workspace-shell";
@@ -115,13 +113,16 @@ export function Librarian({
       .then(response=>{
         if(!response.ok)throw Error();
         if(!activeTask.current)setLoaded(false);
-      }).catch(()=>setReviewError("Could not confirm Stop. Check Recent work before retrying."));
+      }).catch(()=>setReviewError("Could not confirm Stop. Check Review before retrying."));
   }
-  const [steps,setSteps]=useState<{id:string;conflict?:SagaConflict;source_labels?:string[];task:string;goal:string;reversible:boolean;plans?:PreparedWork[]|null;session_id:string|null;board_id?:string;arc_id?:string;story_id?:string;operation:string;status:string;receipt:string|null;proposal:Record<string,unknown>;object_id:ObjectRef["objectId"]|null}[]>([]);
+  const [steps,setSteps]=useState<Step[]>([]);
+  const [acceptInk,setAcceptInk]=useState(true);
+  const [view,setView]=useState<"conversation"|"review">("conversation");
+  const pendingCount=steps.filter(s=>s.status==="pending").length;
   const [reviewError,setReviewError]=useState("");
-  async function review(id:string,action:string,draft?:Record<string,unknown>,showConflict?: (message:string)=>void){
+  async function review(id:string,action:string,draft?:Record<string,unknown>,showConflict?: (message:string)=>void,ink?:boolean){
     try{
-      const response=await request("/api/librarian",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({id,action,draft})});
+      const response=await request("/api/librarian",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({id,action,draft,ink})});
       if(!response.ok) throw Error();
       const result=await response.json();
       if(result.reload){
@@ -132,7 +133,7 @@ export function Librarian({
       if(result.effect?.kind==="session"&&steps.some(s=>s.id===id&&s.operation==="start_session")){
         window.location.assign("/session/"+result.effect.sessionId);return;
       }
-      if(showConflict){showConflict(result.told||"Could not confirm undo. Check Recent work.");return;}
+      if(showConflict){showConflict(result.told||"Could not confirm undo. Check Review.");return;}
       if(result.effect) acted.current(result.effect);
       setReviewError(result.told??"");
       setLoaded(false);
@@ -179,10 +180,12 @@ export function Librarian({
             ready: boolean;
             messages: readonly LibrarianMessage[];
             steps?:typeof steps;
+            acceptInk?:boolean;
             spent?: Reckoning;
           };
           if (!live) return;
           setSteps(body.steps??[]);
+          setAcceptInk(body.acceptInk!==false);
           setMessages(body.messages);
           setReady(body.ready);
           // Optional, and defaulted rather than trusted. A meter is the least
@@ -326,7 +329,7 @@ export function Librarian({
           reader.releaseLock();
         }
       } catch {
-        if (!completed && !failed) fail(abort.current?.signal.aborted?"Request stopped. Check Recent work for saved changes.":"The conversation was interrupted. Your question is kept below.");
+        if (!completed && !failed) fail(abort.current?.signal.aborted?"Request stopped. Check Review for saved changes.":"The conversation was interrupted. Your question is kept below.");
       } finally {
         if (!completed && !failed) fail("The conversation ended before the answer was complete. Your question is kept below.");
         requestPending.current = false;
@@ -349,37 +352,17 @@ export function Librarian({
     <CarriageShell {...carriage} side="right" id="carriage-librarian" variant="librarian" ariaLabel="Librarian"
       header={<CarriageHeader side="right" title="Librarian" variant="librarian" status={turn && !turn.failure ? "Working" : !loaded ? "Opening" : ready ? "Ready" : "Offline"} statusTone={!loaded || !ready || (turn && !turn.failure) ? "quiet" : "ready"} onCollapse={carriage?.onCollapse ?? (() => onOpenChange(false))} />}
       context={<CarriageSection density="compact">
-          {/* What it can see, said plainly. Implicit context that cannot be
-              read is indistinguishable from the Librarian guessing. */}
-          <details className={styles.librarianContext}>
-            <summary>Reading <strong>{where}</strong>{focusLabel ? ` · ${focusLabel}` : null}{selectedCardIds.length ? ` · ${selectedCardIds.length} selected` : null}</summary>
-            <dl>{session ? <div><dt>Session</dt><dd>{session}</dd></div> : null}<div><dt>Workspace</dt><dd>{compositionName}</dd></div><div><dt>Focus</dt><dd>{focusLabel ?? "No object in Focus"}</dd></div><div><dt>Selection</dt><dd>{selectedCardIds.length ? `${selectedCardIds.length} objects` : "No selected objects"}</dd></div></dl>
-            <p>Each request keeps the context it was sent with.</p>
-          </details>
-          <div style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:10}}><a href="/settings">AI settings</a> {voiceSettings}</div>
-          {steps[0]?.status==="undone"&&<p role="status">Undone · {steps[0].goal}. Earlier replies describe the original task.</p>}
-          {steps[0]?.board_id&&steps[0].status==='saved'?<p><a href={"/c/"+steps[0].board_id}>Campaign board</a> · <a href={"/narrative?source="+steps[0].arc_id}>Story arc</a></p>:null}
-          {steps[0]?.session_id&&steps[0].status==="saved"?<p><a href={"/session/"+steps[0].session_id}>{steps[0].operation==="start_session"?"Open Stage":"Open prepared session"} · {String(steps[0].proposal.session??steps[0].proposal.title)}</a></p>:null}
-          {steps.length>0?<details className={styles.librarianContext}>
-            <summary>Recent work · {steps.filter(s=>s.status==="pending").length} pending</summary>
-            <div style={{overflowWrap:"anywhere"}}>
-            {steps.map(s=><details key={s.id}>
-              <summary>{s.status} · {s.operation.replaceAll("_"," ")} · {s.goal.slice(0,45)}</summary>
-              <p>{s.status==="undone"?"Original receipt · ":""}{s.receipt}</p>
-              {s.conflict&&s.status==="pending"&&<ResolveName key={"resolve-"+s.conflict.name} conflict={s.conflict} resolve={choice=>review(s.id,"resolve-name",choice)}/>}
-              {s.operation==="build_saga"||s.operation==="prepare_session"?<SagaPreview sessionLabels={s.operation==="prepare_session"?s.source_labels??[]:undefined} key={s.conflict?"preview-"+s.conflict.name:"review"} proposal={s.proposal} apply={s.status==="pending"&&!s.conflict?draft=>review(s.id,"apply",draft):undefined}/>:Object.entries(s.proposal).filter(([k])=>!["launchId","launchVersion"].includes(k)).map(([name,value])=><p key={name}><strong>{name}</strong> {typeof value==="string"?value:JSON.stringify(value)}</p>)}
-              {s.story_id&&s.status==="saved"?<a href={"/narrative?view=weave&source="+s.story_id}>Open story element</a>:null}
-              {s.board_id&&s.status==="saved"?<p><a href={"/c/"+s.board_id}>Open board</a> · <a href={"/narrative?source="+s.arc_id}>Open arc</a></p>:null}
-              {s.session_id&&s.status==="saved"?<a href={"/session/"+s.session_id}>{s.operation==="start_session"?"Open Stage":"Open prepared session"}</a>:null}
-              {s.object_id&&s.status==="saved"?<button type="button" onClick={()=>onFollowSource({objectId:s.object_id!,label:String(s.proposal.name??"Saved record"),kind:null})}>Open record</button>:null}
-              {s.reversible&&(s.plans?.length
-                ?<UndoPreparation plans={s.plans} undo={show=>review(s.task,"undo",undefined,show)}/>
-                :<button type="button" onClick={()=>void review(s.task,"undo")}>Undo task</button>)}
-              {s.status==="pending"?<>{s.operation!=="build_saga"&&s.operation!=="prepare_session"&&<button type="button" onClick={()=>void review(s.id,"apply")}>{s.operation==="start_session"?"Start Stage":"Apply"}</button>} <button type="button" onClick={()=>void review(s.id,"skip")}>Skip</button></>:null}
-            </details>)}
+          {/* Conversation and Review are two views of one Librarian. What it can
+              read is shown on the composer, so it is not repeated here. */}
+          <div className={styles.librarianViews}>
+            <div role="tablist" aria-label="Librarian views" className={styles.librarianTabs}>
+              <button type="button" role="tab" id="librarian-tab-conversation" aria-controls="librarian-conversation" aria-selected={view==="conversation"} onClick={()=>setView("conversation")}>Conversation</button>
+              <button type="button" role="tab" id="librarian-tab-review" aria-controls="librarian-review" aria-selected={view==="review"} onClick={()=>setView("review")}>
+                Review{pendingCount?<span className={styles.librarianCount} aria-label={pendingCount+" awaiting review"}>{pendingCount}</span>:null}
+              </button>
             </div>
-          </details>:null}
-          {reviewError?<p role="status">{reviewError}</p>:null}
+            {voiceSettings?<div className={styles.librarianVoice}>{voiceSettings}</div>:null}
+          </div>
       </CarriageSection>}
       scrollRef={scroller}
       footer={<CarriageFooter>
@@ -399,7 +382,10 @@ export function Librarian({
         <Meter spent={spent} />
       </CarriageFooter>}
     >
-      <div className={styles.librarianStream} role="log" aria-label="Librarian conversation" aria-live="polite" aria-relevant="additions" aria-busy={Boolean(turn && !turn.failure)}>
+      {view==="review"?<div id="librarian-review" role="tabpanel" aria-labelledby="librarian-tab-review" className={styles.librarianReview}>
+        <RecentWork steps={steps} review={review} inkByDefault={acceptInk} onFollowSource={onFollowSource} error={reviewError}/>
+      </div>:null}
+      <div hidden={view!=="conversation"} id="librarian-conversation" aria-labelledby="librarian-tab-conversation" className={styles.librarianStream} role="log" aria-label="Librarian conversation" aria-live="polite" aria-relevant="additions" aria-busy={Boolean(turn && !turn.failure)}>
         {!loaded ? <p className={styles.carriageNote}>Opening the conversation…</p> : null}
 
         {loaded && ready && messages.length === 0 && !turn ? (
@@ -443,6 +429,11 @@ export function Librarian({
             </article>
           </>
         ) : null}
+        {pendingCount>0&&!(turn&&!turn.failure)?<div className={styles.librarianPending} role="status">
+          <span>{pendingCount===1?"1 proposal is":pendingCount+" proposals are"} waiting for your decision.</span>
+          <Button variant="secondary" density="compact" onClick={()=>setView("review")}>Review</Button>
+        </div>:null}
+        {reviewError&&view==="conversation"?<p className={styles.carriageNote} role="status">{reviewError}</p>:null}
         {/* The one place that explains the outage, where the answer would have appeared. */}
         {loaded && !ready ? <div className={styles.librarianRecovery}>
           <span>The Librarian is unavailable in this workspace. Your draft and manual tools remain available.</span>

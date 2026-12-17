@@ -37,6 +37,8 @@ Thread plans attach to world entities. Links to accepted events determine automa
 
 The Librarian receives GM context, including recent settled events. Provider instructions are separate from untrusted evidence. The server withholds write tools by default. Placement changes participate in undo and redo. The recap request is tool-free and validates source references. It can include secrets in original notes. Audio remains local. Use [Relic writing guidance](../../.claude/skills/relic-writing/SKILL.md) for future interface and model copy. The editorial pass covered session headings, empty states, consent, review, errors and generated summaries.
 
+Librarian proposals wait in the Librarian's Review tab for Accept or Reject. The GM's Accept is the deliberate act Ink requires: by default it marks the objects a proposal creates as Ink. Cited sources keep their state. A per-world AI setting turns this off. Accept then saves in Pencil, and Accept as Ink is offered beside it. The Librarian still never inks on its own. Focus and Builder carry a Pencil/Ink switch. Spoken replies are off by default and are set per device in Settings.
+
 ## Proposed catalogue amendments
 
 These proposals leave authoritative files unchanged.

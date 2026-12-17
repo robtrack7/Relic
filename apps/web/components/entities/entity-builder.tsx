@@ -8,6 +8,7 @@ import { FAMILY_LABELS, objectFamily } from "@/lib/world/object-presentation";
 import { ObjectGlyph } from "@/components/world-objects/object-parts";
 import { EntityDetails, EntityHistory, EntityMechanics, EntityMedia, EntityRelationships, EntityState } from "./entity-blocks";
 import { Chevron, CloseGlyph, EntityRecovery, EntitySaveStatus, NameEditor } from "./entity-chrome";
+import { InkToggle } from "./ink-toggle";
 import { RichContentEditor } from "./rich-content";
 import type { EntitySession } from "./entity-session";
 import styles from "./entity-workspace.module.css";
@@ -97,7 +98,7 @@ export function EntityBuilder({ entity, session, onClose, onFollow }: { entity: 
   const enterBody = (id: string) => focusIn(id, "[data-block-body] :is(.ProseMirror, input, textarea, select, button, [tabindex='0'])");
 
   return <section ref={root} className={styles.builder} tabIndex={-1} data-entity-builder data-object-id={entity.objectId} aria-label={`${FAMILY_LABELS[family]} Entity Builder`} onKeyDown={event => { if (event.key !== "Escape" || event.defaultPrevented) return; event.stopPropagation(); event.preventDefault(); if ((event.target as Element).closest("input, textarea, select")) { (event.target as HTMLElement).blur(); void session.flush(); } else onClose(); }}>
-    <header className={styles.builderHeader}><div className={styles.headerIdentity}><ObjectGlyph family={family}/><span>{FAMILY_LABELS[family]}</span><span className={styles.maturity}>{entity.maturity === "ink" ? "Ink" : "Pencil"}</span></div><div className={styles.headerControls}><button type="button" className={styles.textAction} onClick={() => onFollow(entity.objectId)}>Preview</button><EntitySaveStatus session={session}/><button type="button" className={styles.iconButton} aria-label="Close Entity Builder" onClick={() => { void session.flush(); onClose(); }}><CloseGlyph/></button></div></header>
+    <header className={styles.builderHeader}><div className={styles.headerIdentity}><ObjectGlyph family={family}/><span>{FAMILY_LABELS[family]}</span><InkToggle maturity={entity.maturity} session={session}/></div><div className={styles.headerControls}><button type="button" className={styles.textAction} onClick={() => onFollow(entity.objectId)}>Preview</button><EntitySaveStatus session={session}/><button type="button" className={styles.iconButton} aria-label="Close Entity Builder" onClick={() => { void session.flush(); onClose(); }}><CloseGlyph/></button></div></header>
     <div className={styles.builderBody}>
       <article className={styles.builderPage}>
         <header className={styles.builderIdentity} onKeyDownCapture={event => { if (event.key !== "Enter" || !(event.target as Element).matches("textarea[aria-label='Entity name']")) return; /* The name commits on Enter; carry the writer on to the next field. */ requestAnimationFrame(() => root.current?.querySelector<HTMLElement>("[data-builder-properties] input, [data-block-heading]")?.focus()); }}>

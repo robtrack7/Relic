@@ -11,6 +11,7 @@ export type CanvasPlacement = Rect & { id: string };
 import { Button, IconButton } from "../ui/control";
 import { FloatingSurface } from "../ui/floating-surface";
 import styles from "./canvas-controls.module.css";
+import { readPlayPreference, savePlayPreference } from "../desk/play-preferences";
 
 export type CanvasTool = "select" | "hand" | "create" | "compose" | "connect";
 export type PersistentCanvasTool = "select" | "hand" | "connect";
@@ -95,6 +96,8 @@ export function ProfileControl({
   const [motionPreference, setMotionPreference] = useState<"system" | "reduced" | "full">("system");
   const [readableText, setReadableText] = useState(false);
   const [lightPreference, setLightPreference] = useState<"system" | "daylight" | "lamplit">("system");
+  const [speakReplies, setSpeakReplies] = useState(false);
+  const [speakStage, setSpeakStage] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const menuId = useId();
   const settingsId = useId();
@@ -107,6 +110,8 @@ export function ProfileControl({
       if (motion === "system" || motion === "reduced" || motion === "full") setMotionPreference(motion);
       if (light === "daylight" || light === "lamplit") setLightPreference(light);
       setReadableText(readable === "true");
+      setSpeakReplies(readPlayPreference("relic.voice.replies") === "true");
+      setSpeakStage(readPlayPreference("relic.voice.stageReplies") === "true");
     } catch { /* localStorage can be unavailable in privacy mode */ }
   }, []);
   useEffect(() => {
@@ -172,6 +177,9 @@ export function ProfileControl({
         <label>Light<select autoFocus value={lightPreference} onChange={event => updateLight(event.target.value as "system" | "daylight" | "lamplit")}><option value="system">Use system setting</option><option value="daylight">Daylight</option><option value="lamplit">Lamplit · for dim rooms</option></select></label>
         <label>Motion preference<select value={motionPreference} onChange={event => updateMotion(event.target.value as "system" | "reduced" | "full")}><option value="system">Use system setting</option><option value="reduced">Reduced motion</option><option value="full">Full motion</option></select></label>
         <label className={styles.settingsCheck}><input type="checkbox" checked={readableText} onChange={event => updateReadable(event.target.checked)} /><span><strong>Readable text</strong><small>Increase working copy size and spacing</small></span></label>
+        <label className={styles.settingsCheck}><input type="checkbox" checked={speakReplies} onChange={event => { setSpeakReplies(event.target.checked); savePlayPreference("relic.voice.replies", String(event.target.checked)); }} /><span><strong>Speak Librarian replies</strong><small>Read answers aloud with this device&rsquo;s voice</small></span></label>
+        <label className={styles.settingsCheck}><input type="checkbox" checked={speakStage} onChange={event => { setSpeakStage(event.target.checked); savePlayPreference("relic.voice.stageReplies", String(event.target.checked)); }} /><span><strong>Speak during Stage</strong><small>Also read answers aloud in live play</small></span></label>
+        <a className={styles.settingsLink} href="/settings">AI usage, limits and Ink</a>
         <button type="button" className={styles.settingsDone} onClick={() => closeSecondary(true)}>Done</button>
       </form>
     </FloatingSurface>

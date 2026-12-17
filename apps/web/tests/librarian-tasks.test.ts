@@ -33,6 +33,22 @@ it.skipIf(MEMORY_REPOSITORY)("undo respects subsequent GM edits and reverses a c
     expect((await repository.openDesk(world)).cards).toHaveLength(changed?1:0);
   }
 });
+it.skipIf(MEMORY_REPOSITORY)("Accept inks only the objects a proposal creates, and only when the GM chooses Ink",async()=>{
+  for(const ink of [false,true]){
+    const {world,owner,repository,start}=await scenario();
+    const build=await start("collaborative");
+    await build.run(stardust);
+    const [step]=await recentSteps(world);
+    expect(step!.status).toBe("pending");
+    const outcome=await applyStep(world,owner,step!.id,undefined,undefined,undefined,0,ink);
+    expect(outcome.effect?.kind).toBe("cards");
+    if(outcome.effect?.kind==="cards")expect(outcome.effect.cards[0]!.maturity).toBe(ink?"ink":"pencil");
+    const [card]=(await repository.openDesk(world)).cards;
+    expect(card!.maturity).toBe(ink?"ink":"pencil");
+    await db()`update librarian_tasks set status='finished' where id=${step!.task}`;
+    expect((await undoTask(world,owner,step!.task)).told).toMatch(/undone/);
+  }
+});
 it.skipIf(MEMORY_REPOSITORY)("concurrent provider retries create one step per task, including proposals",async()=>{
   const {start,world,repository}=await scenario();
   for(const mode of ["auto","collaborative"] as const){

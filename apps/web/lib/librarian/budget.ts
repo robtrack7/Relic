@@ -5,12 +5,12 @@ import {ratesFor, type Rates, type Spend} from "./spend";
 export const categories = ["total","assistant","recap","art","speech","transcript"] as const;
 export type Capability = Exclude<(typeof categories)[number],"total">;
 export type Limits = Partial<Record<(typeof categories)[number],number>>;
-type Settings = {id:string; version:number; global:Limits; campaign:Limits; art:"off"|"selective"|"all"; days:number};
+type Settings = {id:string; version:number; global:Limits; campaign:Limits; art:"off"|"selective"|"all"; days:number; acceptInk:boolean};
 export class BudgetError extends Error { override name = "BudgetError"; }
 
 export async function settings(sql:Sql, world:string, lock=false) {
   const [row]=await sql<Settings[]>`select w.id,w.version,w.limits as global,coalesce(s.limits,'{}') campaign,
-    coalesce(s.art,'selective') art, coalesce(s.retention_days,30) days
+    coalesce(s.art,'selective') art, coalesce(s.retention_days,30) days, coalesce(s.accept_ink,true) "acceptInk"
     from world_access a join ai_workspaces w using(owner_digest)
     left join ai_world_settings s on a.world_id=s.world_id
     where a.world_id=${world} ${lock? sql`for update of w`:sql``}`;

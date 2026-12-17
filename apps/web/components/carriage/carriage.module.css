@@ -62,7 +62,7 @@
   overflow-y: auto;
   scrollbar-width: thin;
 }
-.shell[data-carriage-variant="librarian"] :is(.context,.footer) :is(button,select):not(:where(dialog *)) {
+.shell[data-carriage-variant="librarian"] :is(.context,.footer) :is(button,select):not(:where(dialog *, [role="tab"])) {
   background: var(--chrome-surface);
   color: var(--ink);
   border: 1px solid var(--rule);

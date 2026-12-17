@@ -132,7 +132,6 @@ describe("Librarian carriage UI boundary", () => {
     const sessionId = asSessionId("session-12");
     render(<Librarian {...baseProps(request)} focusCardId={null} focusLabel={null} selectedCardIds={[]} sessionId={sessionId} sessionLabel="Session 12" />);
     await waitUntilReady(request);
-    expect(screen.getByText("Session 12", { selector: "summary strong" })).toBeTruthy();
     expect(screen.getByTitle("Session 12")).toBeTruthy();
     await userEvent.type(screen.getByRole("textbox", { name: "Ask the Librarian" }), "Plan the harbour");
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));

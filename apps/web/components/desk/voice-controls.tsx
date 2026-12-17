@@ -1,14 +1,21 @@
 "use client";
-import {readPlayPreference,savePlayPreference} from "./play-preferences";
+import {PREFERENCE_EVENT,readPlayPreference,savePlayPreference} from "./play-preferences";
 import {useCallback,useEffect,useRef,useState} from "react";
 import {microphone,pcm} from "@/lib/stage/microphone";
 
 export function useReplies(stage:boolean){
-  const [live,setLive]=useState(false);
-  const [normal,setNormal]=useState(true);
-  const enabled=stage?live:normal;
+  // Spoken replies are opt-in, set per device in Settings. Off by default.
+  const key=stage?"relic.voice.stageReplies":"relic.voice.replies";
+  const [enabled,setEnabled]=useState(false);
   const permitted=useRef(false);
   const [notice,setNotice]=useState("");
+  useEffect(()=>{
+    const read=()=>setEnabled(readPlayPreference(key)==="true");
+    read();
+    window.addEventListener(PREFERENCE_EVENT,read);
+    window.addEventListener("storage",read);
+    return ()=>{window.removeEventListener(PREFERENCE_EVENT,read);window.removeEventListener("storage",read)};
+  },[key]);
   const speak=useCallback((text:string)=>{
     if(!permitted.current)return;
     const synth=window.speechSynthesis;
@@ -26,9 +33,9 @@ export function useReplies(stage:boolean){
     window.speechSynthesis?.getVoices();
     return ()=>{permitted.current=false;window.speechSynthesis?.cancel()};
   },[stage,enabled]);
-  const controls=<div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}><label><input type="checkbox" checked={enabled} onChange={e=>(stage?setLive:setNormal)(e.target.checked)}/> {stage?"Speak during Stage":"Speak replies"}</label>
-    {enabled&&<button type="button" onClick={()=>window.speechSynthesis?.cancel()}>Silence</button>}
-    {enabled&&notice?<small>{notice}</small>:null}</div>;
+  const controls=enabled?<>
+    <button type="button" onClick={()=>window.speechSynthesis?.cancel()}>Silence</button>
+    {notice?<small>{notice}</small>:null}</>:null;
   return {speak,controls};
 }
 

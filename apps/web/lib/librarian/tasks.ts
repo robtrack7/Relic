@@ -8,6 +8,7 @@ import {PostgresDeskRepository} from "@/lib/world/postgres-store";
 import {scopedRepository} from "@/lib/world/scoped-repository";
 import type {CompositionId,DeskCard,ObjectRef,WorldId} from "@/lib/world/model";
 import type {EntitySnapshot} from "@/lib/world/entity-document";
+import type {Settled} from "@/lib/world/repository";
 import {catalogue} from "./context";
 import {handTools,type Hands} from "./hands";
 import {preparationReceipt,revertPreparation,type PreparationReceipt} from "./preparation-undo";
@@ -136,7 +137,7 @@ function safeRevision(original:unknown,next:unknown,sessionOnly:boolean,key="",r
   return original===next;
 }
 
-export async function applyStep(world:WorldId,owner:string,id:string,sources?:Hands["catalogue"],signal?:AbortSignal,draft?:Record<string,unknown>,attempt=0):Promise<ToolOutcome>{
+export async function applyStep(world:WorldId,owner:string,id:string,sources?:Hands["catalogue"],signal?:AbortSignal,draft?:Record<string,unknown>,attempt=0,ink=false):Promise<ToolOutcome>{
   try{
     return await db().begin("isolation level serializable",async tx=>{
       await tx`set local lock_timeout='5s'`;
@@ -184,17 +185,33 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
         await tx`update librarian_steps set payload=${tx.json(step.payload as never)},receipt=${result.told} where id=${id}`;
         return result;
       }
-      const cards=result.effect?.kind==="cards"?result.effect.cards:result.effect?.kind==="session"?result.effect.createdCards??[]:[];
+      let cards=result.effect?.kind==="cards"?result.effect.cards:result.effect?.kind==="session"?result.effect.createdCards??[]:[];
+      let effect=result.effect;
+      if(ink&&effect){
+        // The GM's Accept is the deliberate act that settles new work. Only
+        // objects this step created are inked; cited sources keep their state.
+        const settled=new Map<string,Settled>();
+        for(const objectId of new Set(cards.map(c=>c.objectId)))
+          if(!before.some(e=>e.objectId===objectId)){
+            const outcome=await repository.settleTruth({objectId,maturity:"ink",claims:[],author:"gm"});
+            if(outcome.state!=="ok")throw Error("Could not ink");
+            settled.set(objectId,outcome.data);
+          }
+        cards=cards.map(c=>{const s=settled.get(c.objectId);return s?{...c,maturity:s.maturity,settled:s.settled}:c;});
+        effect=effect.kind==="cards"?{...effect,cards}:effect.kind==="session"&&effect.createdCards?{...effect,createdCards:cards}:effect;
+      }
       const ids=new Set([...before.map(e=>e.objectId),...cards.map(c=>c.objectId)]);
       const after=await Promise.all([...ids].map(objectId=>repository.loadEntity(world,objectId)));
       const preparation=result.effect?.kind==="session"&&!result.effect.live
         ?await preparationReceipt(tx,world,result.effect):undefined;
       if(preparation===null)throw Error("Missing preparation");
-      const changes={after,effect:result.effect,shared,preparation};
+      const changes={after,effect,shared,preparation};
       signal?.throwIfAborted();
-      await tx`update librarian_steps set status=${result.effect?"saved":"skipped"},receipt=${result.told},
+      await tx`update librarian_steps set status=${effect?"saved":"skipped"},receipt=${effect!==result.effect?result.told.replace(/\bPencil\b/g,"Ink"):result.told},
         changes=${tx.json(changes as never)} where id=${id}`;
-      return {...result,refs:local.sources()};
+      // Tools describe their own Pencil writes; say what the GM's Accept made of them.
+      const told=effect!==result.effect?result.told.replace(/\bPencil\b/g,"Ink"):result.told;
+      return {...result,told,...(effect?{effect}:{}),refs:local.sources()};
     }).then(result=>{
       if("refs" in result) result.refs.forEach(ref=>sources?.cite(ref));
       return result;
@@ -205,7 +222,7 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
     if(attempt<3&&!signal?.aborted&&error instanceof Error&&"code" in error&&
        (error.code==="40001"||error.code==="40P01")){
       await new Promise(resolve=>setTimeout(resolve,20*2**attempt));
-      return applyStep(world,owner,id,sources,signal,draft,attempt+1);
+      return applyStep(world,owner,id,sources,signal,draft,attempt+1,ink);
     }
     const told="Could not save this change. Review the latest record before retrying.";
     await db()`update librarian_steps s set status='failed',receipt=${told} from librarian_tasks t join world_access a using(world_id)

@@ -1,6 +1,7 @@
 "use client";
 import {useState} from "react";
 import {wordingLimit} from "@/lib/librarian/saga-wording";
+import {ProposalActions} from "./proposal-actions";
 import type {SagaConflict} from "@/lib/librarian/model";
 
 type Data=Record<string,unknown>;
@@ -50,14 +51,17 @@ export function ResolveName({conflict,resolve}:{conflict:SagaConflict;resolve:(d
   </fieldset>;
 }
 
-export function SagaPreview({proposal,apply,sessionLabels}:SessionProps&{proposal:Data;apply?:(draft:Data)=>Promise<void>}){
+export function SagaPreview({proposal,apply,reject,inkByDefault=true,sessionLabels}:SessionProps&{
+  proposal:Data;
+  /** Present while the proposal is pending. Accepts the edited draft. */
+  apply?:(draft:Data,ink:boolean)=>Promise<void>;
+  reject?:()=>Promise<void>;
+  inkByDefault?:boolean;
+}){
   const [draft,setDraft]=useState(proposal);
-  const [saving,setSaving]=useState(false);
   return <div>
-    <Fields root sessionLabels={sessionLabels} values={draft} change={apply&&!saving?setDraft:undefined}/>
-    {apply?<button type="button" disabled={saving} onClick={async()=>{
-      setSaving(true);
-      try{await apply(draft)}finally{setSaving(false)}
-    }}>{saving?"Saving…":sessionLabels?"Apply session":"Apply campaign"}</button>:null}
+    <Fields root sessionLabels={sessionLabels} values={draft} change={apply?setDraft:undefined}/>
+    {apply&&reject?<ProposalActions operation={sessionLabels?"prepare_session":"build_saga"} inkByDefault={inkByDefault}
+      accept={ink=>apply(draft,ink)} reject={reject}/>:null}
   </div>;
 }

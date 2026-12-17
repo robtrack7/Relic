@@ -20,15 +20,15 @@ function limits(form:FormData,scope:string){
 async function update(form:FormData){
   "use server";
   const world=await currentWorld();
-  const days=Number(form.get("days")), art=String(form.get("art"));
+  const days=Number(form.get("days")), art=String(form.get("art")), acceptInk=form.get("acceptInk")==="on";
   if(world!==form.get("world")||!Number.isInteger(days)||days<1||days>3650||!["selective","all","off"].includes(art)) redirect("/settings?status=invalid");
   const global=limits(form,"global"), campaign=limits(form,"campaign");
   const changed=await db().begin(async tx=>{
     const row=await settings(tx as unknown as Sql,world,true);
     if(!row||row.version!==Number(form.get("version"))) return false;
     await tx`update ai_workspaces set limits=${tx.json(global)},version=version+1 where id=${row.id}`;
-    await tx`insert into ai_world_settings(world_id,limits,art,retention_days) values(${world},${tx.json(campaign)},${art},${days})
-      on conflict(world_id) do update set limits=excluded.limits,art=excluded.art,retention_days=excluded.retention_days`;
+    await tx`insert into ai_world_settings(world_id,limits,art,retention_days,accept_ink) values(${world},${tx.json(campaign)},${art},${days},${acceptInk})
+      on conflict(world_id) do update set limits=excluded.limits,art=excluded.art,retention_days=excluded.retention_days,accept_ink=excluded.accept_ink`;
     return true;
   });
   redirect("/settings?status="+(changed?"saved":"stale"));
@@ -55,6 +55,8 @@ export default async function Page({searchParams}:{searchParams:Promise<{status?
   </div>;
  })}</section>)}
  <h2>Campaign preferences</h2>
+ <label><input type="checkbox" name="acceptInk" defaultChecked={row.acceptInk}/> Accepting Librarian work marks it as Ink</label>
+ <p>Turn this off to accept Librarian work in Pencil. Review then also offers Accept as Ink.</p>
  <label>Automatic artwork <select name="art" defaultValue={row.art}>
  <option value="selective">Prioritize important objects</option><option value="all">Every eligible new object</option><option value="off">Off</option></select></label>
  <p>When enabled on the server, automatic artwork sends the name and type of a new record to OpenAI. Selective covers characters and places. All also includes artifacts and factions. Unused generated candidates expire after 30 days. Choose Off to stop new requests.</p>

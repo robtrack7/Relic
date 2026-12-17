@@ -4,6 +4,7 @@ import { librarian } from "@/lib/librarian/store";
 import { runTurn } from "@/lib/librarian/turn";
 import { asCompositionId, asSessionId } from "@/lib/world/model";
 import { db } from "@/lib/world/db";
+import {settings} from "@/lib/librarian/budget";
 import { readReviews } from "@/lib/narrative/review-store";
 import {cookies} from "next/headers";
 import {ownerDigest} from "@/lib/world/world-access";
@@ -77,6 +78,7 @@ export async function GET(request: Request) {
     ready: librarian().ready,
     messages,
     steps:await recentSteps(view.worldId),
+    acceptInk:(await settings(db(),view.worldId))?.acceptInk!==false,
     spent: reckon(tally)
   });
 }
@@ -95,7 +97,11 @@ export async function PATCH(request:Request){
   if(payload.action==="cancel")return Response.json({cancelled:await cancelTask(world,owner,payload.id)});
   if(payload.action==="undo")return Response.json(await undoTask(world,owner,payload.id));
   if(payload.action==="resolve-name")return Response.json(await resolveSagaName(world,owner,payload.id,payload.draft));
-  if(payload.action==="apply")return Response.json(await applyStep(world,owner,payload.id,undefined,undefined,payload.draft));
+  if(payload.action==="apply"){
+    // Accept inks new work when the world says so, or when the GM chose "Accept as Ink".
+    const ink=payload.ink===true||(await settings(db(),world))?.acceptInk!==false;
+    return Response.json(await applyStep(world,owner,payload.id,undefined,undefined,payload.draft,0,ink));
+  }
   if(payload.action==="skip"){
     await db()`update librarian_steps s set status='skipped' from librarian_tasks t join world_access a using(world_id)
       where a.owner_digest=${owner} and s.id=${payload.id} and t.id=s.task_id and t.world_id=${world} and s.status='pending'`;
