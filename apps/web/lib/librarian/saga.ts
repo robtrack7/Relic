@@ -54,7 +54,7 @@ export function sagaTool(hands:Hands,world:WorldId,sql:Sql,shared?:SharedReceipt
         collisions.push("A board or arc already uses “"+title+"”. Change the campaign title.");
       if(workspace.sessions.some(s=>s.title.trim().toLowerCase()===key(session)))
         collisions.push("A session already uses “"+session+"”. Change the session title.");
-      if(collisions.length)return {reviewTitles:true,told:collisions.join(" ")+" Review the draft in Recent work. No campaign saved."};
+      if(collisions.length)return {reviewTitles:true,told:collisions.join(" ")+" Review the draft in Review. No campaign saved."};
       const cast=rows(input.cast,2).map(record);
       const threads=rows(input.threads,2,5).map(record);
       const names=new Set<string>();
@@ -80,7 +80,7 @@ export function sagaTool(hands:Hands,world:WorldId,sql:Sql,shared?:SharedReceipt
               conflict.matches.push({id:entity.objectId,description:entity.body.slice(0,180),version:rep.version,document:entity.document.version});
           }
           const ask=conflict.matches.length?"Which existing "+label+" should I reuse? You can also rename the new draft.":label+" is already in use. Rename the new draft.";
-          return {conflict,told:ask+" Resolve this in Recent work. No campaign saved."};
+          return {conflict,told:ask+" Resolve this in Review. No campaign saved."};
         }
       }
       const capture=handTools(hands).find(t=>t.name==="capture")!;

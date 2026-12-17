@@ -1,6 +1,6 @@
 .composer {
   display: grid;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
   min-width: 0;
   color: var(--ink);
@@ -40,11 +40,15 @@
 }
 
 .inputFrame {
+  position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: 8px;
   min-width: 0;
-  padding: 8px 8px 8px 14px;
+  padding: 6px 6px 6px 12px;
+  align-items: flex-end;
+  gap: 4px;
   border: 1px solid var(--chrome-rule);
   border-radius: var(--radius-inset, 12px);
   background: var(--chrome-surface);
@@ -65,7 +69,7 @@
 .input {
   min-width: 0;
   flex: 1;
-  min-height: 50px;
+  min-height: 32px;
   max-height: 166px;
   resize: none;
   padding: 4px 0;
@@ -101,8 +105,8 @@
 }
 
 .arrow {
-  width: 17px;
-  height: 17px;
+  width: 16px;
+  height: 16px;
 }
 
 .meta {
@@ -116,40 +120,49 @@
   line-height: 1.35;
 }
 
-.meta > span:first-child {
+.meta > .scope,
+.meta > .state {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.shortcut {
+/* "Ready to send" says nothing the green scope mark does not; keep it for assistive tech. */
+.quietStatus {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The spend meter rides at the end of the scope line. */
+.meta > p {
   flex: none;
-  text-align: right;
-}
-
-.shortcut kbd {
-  padding: 1px 4px;
-  border: 1px solid var(--chrome-rule);
-  border-radius: var(--radius-control);
-  background: var(--carriage-context);
-  color: var(--ink-quiet);
-  font: 11px var(--font-ui, var(--sans));
-}
-
-@container (max-width: 430px) {
-  .meta {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  .shortcut {
-    text-align: left;
-  }
+  width: auto;
+  margin: 0;
+  padding: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .inputFrame {
     transition: none;
   }
+}
+
+/* Compact chat-input controls: both 32px, sitting on the last line of text. */
+.send {
+  width: 32px !important;
+  height: 32px;
+  min-height: 32px !important;
+  padding: 0 !important;
+  border-radius: var(--radius-control) !important;
+}
+
+.send svg {
+  width: 16px;
+  height: 16px;
 }

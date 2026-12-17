@@ -1,5 +1,5 @@
 // These preferences are optional. Private windows may deny storage access.
-export type Preference = "relic.voice.shortcut" | "relic.dice.mode" | "relic.voice.replies" | "relic.voice.stageReplies";
+export type Preference = "relic.voice.shortcut" | "relic.voice.commands" | "relic.dice.mode" | "relic.voice.replies" | "relic.voice.stageReplies";
 export const PREFERENCE_EVENT = "relic:preference";
 export function readPlayPreference(key:Preference) {
   try { return window.localStorage.getItem(key); }

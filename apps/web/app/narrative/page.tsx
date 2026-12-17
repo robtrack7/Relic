@@ -1,5 +1,5 @@
 import {readStoryItems,applyStoryItems} from "@/lib/narrative/story-store";
-import { inspectEvent,reviseEvent,newThread, savePlan, saveStory } from "./actions";
+import { inspectEvent,reviseEvent,newThread,newCharacter, savePlan, saveStory } from "./actions";
 import { readThreads } from "@/lib/narrative/thread-store";
 import { applyPlans } from "@/lib/narrative/thread-plan";
 import { NarrativeSurface } from "@/components/narrative/narrative-surface";
@@ -35,5 +35,5 @@ export default async function NarrativePage({ searchParams }: { searchParams: Pr
   const saga = applyPlans(applyStoryItems({...base,objects:objects.map(o=>({...o,family:o.kind}))},items), threads);
   const events = base.beats.filter(e => e.state === "established" && e.threadIds.includes("session-log"));
   const initialView = VIEWS.includes(view as TemporalView) ? view as TemporalView : "chronicle";
-  return <NarrativeSurface planning={{ inspectEvent,reviseEvent,source, items, saveStory, threads, events, create: newThread, save: savePlan }} saga={saga} workspace={workspace} initialView={initialView} />;
+  return <NarrativeSurface planning={{ inspectEvent,reviseEvent,source, items, saveStory, threads, events, create: newThread, createCharacter: newCharacter, save: savePlan }} saga={saga} workspace={workspace} initialView={initialView} />;
 }

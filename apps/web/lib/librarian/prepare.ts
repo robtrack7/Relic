@@ -38,7 +38,7 @@ export function preparationTool(hands:Hands,worldId:WorldId,sources:readonly {id
       const repo=hands.repository;
       const title=line(input.title,120),intent=line(input.intent);
       const workspace=await repo.openWorld(worldId);
-      if(workspace.sessions.some(s=>s.title.trim().toLowerCase()===title.toLowerCase()))return {reviewTitles:true,told:"A session already uses “"+title+"”. Change the session title in Recent work to prepare a separate session. No session saved."};
+      if(workspace.sessions.some(s=>s.title.trim().toLowerCase()===title.toLowerCase()))return {reviewTitles:true,told:"A session already uses “"+title+"”. Change the session title in Review to prepare a separate session. No session saved."};
       const sessionId=asSessionId(randomUUID());
       const {session}=checked(await repo.createSession({worldId,sessionId,compositionId:asCompositionId(randomUUID()),title}));
       const edited=checked(await repo.editSession({sessionId,title,intent,observedVersion:session.version}));

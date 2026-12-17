@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent, within, waitFor } from "storybook/test";
+import { expect, fireEvent, userEvent, within, waitFor } from "storybook/test";
 
 import { IRONSHORE } from "@/lib/narrative/fixtures/ironshore";
 import { OBJECT_WORKSPACE } from "@/components/world-objects/object-fixtures";
@@ -20,15 +20,30 @@ export const BlankAuthoring:Story={
   args:{saga:{...IRONSHORE,source:"world",beats:[],threads:[],pressures:[],possibilities:[]},
     planning:{items:[],events:[],threads:[],create:async()=>true,save:async()=>true,saveStory:async()=>null}},
   play:async({canvasElement})=>{
-    const scene=within(canvasElement);
-    await userEvent.click(scene.getByRole("button",{name:"Create"}));
-    await userEvent.type(await scene.findByRole("textbox",{name:"Title"}),"The Missing King");
-    await userEvent.click(scene.getByRole("button",{name:"Save plan"}));
-    await waitFor(()=>expect(scene.getByRole("alert")).toBeVisible());
-    await expect(scene.getByRole("textbox",{name:"Title"})).toHaveValue("The Missing King");
+    const scene=within(canvasElement),page=within(canvasElement.ownerDocument.body);
+    // Creation starts on the page itself, not in the side panel.
+    await userEvent.click(scene.getByRole("button",{name:"New story beat"}));
+    await userEvent.type(await page.findByRole("textbox",{name:"Title"}),"The Missing King");
+    await userEvent.click(page.getByRole("button",{name:"Create"}));
+    await waitFor(()=>expect(page.getByRole("alert")).toBeVisible());
+    await expect(page.getByRole("textbox",{name:"Title"})).toHaveValue("The Missing King");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(()=>expect(page.queryByRole("dialog",{name:"New story beat"})).toBeNull());
     await userEvent.click(scene.getByRole("button",{name:"Threads"}));
-    await expect(await scene.findByRole("region",{name:"Story threads"})).toBeVisible();
-    await expect(scene.queryByRole("dialog")).toBeNull();
+    // The Story panel slides in; wait for it to settle.
+    await waitFor(async()=>expect(await scene.findByRole("region",{name:"Story threads"})).toBeVisible());
+  }
+};
+
+/** Right-click offers creation where the GM is looking. */
+export const ContextMenuCreates:Story={
+  args:BlankAuthoring.args,
+  play:async({canvasElement})=>{
+    const scene=within(canvasElement),page=within(canvasElement.ownerDocument.body);
+    fireEvent.contextMenu(scene.getByRole("heading",{name:"Nothing has happened yet"}),{clientX:300,clientY:300});
+    await userEvent.click(await page.findByRole("menuitem",{name:"New thread"}));
+    await expect(await page.findByRole("textbox",{name:"Name"})).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
   }
 };
 

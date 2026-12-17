@@ -156,19 +156,20 @@ export function layoutRipples(saga: Saga, field: { left: number; top: number; wi
     return { order: baseOrder + depth, d: `M${points.map(point => `${point.x} ${point.y}`).join("L")}`, label: { x: top.x - 30, y: top.y - 24 } };
   });
 
-  // The wake: stones from Now to the focus, along the left.
+  // The wake: stones from Now to the focus along a level path beneath the
+  // focus's label, rising into the focus from below so it never crosses words.
   const route = focusNode ? wakeOf(saga, focus) : [];
   const wake: RipplesStone[] = [];
+  const wakeY = oy + 132;
   if (focusNode) {
     const stops = ["now", ...route.slice(0, -1)];
     const left = field.left + 10;
+    const step = stops.length > 1 ? (ox - 60 - left) / (stops.length - 1) : 0;
     stops.forEach((id, index) => {
-      const t = stops.length === 1 ? 0 : index / stops.length;
-      const x = left + (ox - left - 40) * t;
-      const y = oy + 120 * (1 - t) * (1 - t);
-      wake.push({ id, title: id === "now" ? (saga.now.label==="Now"?"Now":`Now · ${saga.now.label}`) : saga.possibilities.find(possibility => possibility.id === id)?.title ?? id, x, y, now: id === "now" });
+      wake.push({ id, title: id === "now" ? (saga.now.label === "Now" ? "Now" : `Now · ${saga.now.label}`) : saga.possibilities.find(possibility => possibility.id === id)?.title ?? id,
+        x: tenth(left + step * index), y: wakeY, now: id === "now" });
     });
   }
-  const wakePath = wake.length ? `M${wake.map(stone => `${stone.x} ${stone.y}`).join("L")}L${ox} ${oy}` : null;
+  const wakePath = wake.length ? `M${wake[0]!.x} ${wakeY}L${ox} ${wakeY}L${ox} ${oy + 9}` : null;
   return { origin, nodes, edges, exclusions, contours, wake, wakePath };
 }

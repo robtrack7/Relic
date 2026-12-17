@@ -2,6 +2,7 @@
 import {PREFERENCE_EVENT,readPlayPreference,savePlayPreference} from "./play-preferences";
 import {useCallback,useEffect,useRef,useState} from "react";
 import {microphone,pcm} from "@/lib/stage/microphone";
+import styles from "./desk.module.css";
 
 export function useReplies(stage:boolean){
   // Spoken replies are opt-in, set per device in Settings. Off by default.
@@ -39,14 +40,25 @@ export function useReplies(stage:boolean){
   return {speak,controls};
 }
 
+export const VOICE_KEYS=["F2","F4","F8","F9"];
+
 type Run={abort:AbortController;release?:()=>void;finish?:()=>Promise<void>;timer?:number;ending?:boolean};
 export function VoiceControls({submit,disabled}:{submit:(text:string)=>void;disabled:boolean}){
+  // Consent and the hold key are device preferences, set in Settings or here on first use.
   const [allowed,setAllowed]=useState(false);
   const [shortcut,setShortcut]=useState("");
+  const [asking,setAsking]=useState(false);
   const held=useRef(false);
   useEffect(()=>{
-    const saved=readPlayPreference("relic.voice.shortcut");
-    if(saved&&["F2","F4","F8","F9"].includes(saved))setShortcut(saved);
+    const read=()=>{
+      setAllowed(readPlayPreference("relic.voice.commands")==="true");
+      const saved=readPlayPreference("relic.voice.shortcut");
+      setShortcut(saved&&VOICE_KEYS.includes(saved)?saved:"");
+    };
+    read();
+    window.addEventListener(PREFERENCE_EVENT,read);
+    window.addEventListener("storage",read);
+    return ()=>{window.removeEventListener(PREFERENCE_EVENT,read);window.removeEventListener("storage",read)};
   },[]);
   const [label,setLabel]=useState("");
   const [listening,setListening]=useState(false);
@@ -65,7 +77,7 @@ export function VoiceControls({submit,disabled}:{submit:(text:string)=>void;disa
     window.addEventListener("blur",cancel);
     return ()=>{window.removeEventListener("blur",cancel);cancel()};
   },[cancel]);
-  useEffect(()=>{if(disabled)cancel()},[disabled,cancel]);
+  useEffect(()=>{if(disabled||!allowed)cancel()},[disabled,allowed,cancel]);
   async function begin(){
     if(current.current||disabled||!allowed)return;
     window.speechSynthesis?.cancel();
@@ -122,18 +134,22 @@ export function VoiceControls({submit,disabled}:{submit:(text:string)=>void;disa
     window.addEventListener("keyup",up);
     return ()=>{window.removeEventListener("keydown",down);window.removeEventListener("keyup",up)};
   });
-  return <div style={{fontSize:12,display:"flex",alignItems:"center",flexWrap:"wrap",gap:6}}>
-    <label><input type="checkbox" checked={allowed} onChange={e=>{cancel();setAllowed(e.target.checked)}}/> Send voice commands to OpenAI</label>
-    {allowed?<label>Hold key <select value={shortcut} onChange={e=>{
-      cancel();setShortcut(e.target.value);savePlayPreference("relic.voice.shortcut",e.target.value);
-    }}>
-      <option value="">Button only</option>{["F2","F4","F8","F9"].map(key=><option key={key}>{key}</option>)}
-    </select></label>:null}
-    {allowed?<button type="button" disabled={disabled} aria-pressed={listening} style={{touchAction:"none",userSelect:"none",padding:"6px 10px"}}
-      onPointerDown={e=>{if(e.button===0){e.currentTarget.setPointerCapture(e.pointerId);void begin()}}}
-      onPointerUp={()=>void end()} onPointerCancel={cancel} onBlur={()=>{if(!current.current?.ending)cancel()}}
-      onKeyDown={e=>{if(e.key==="Escape")cancel();if([" ","Enter"].includes(e.key)){e.preventDefault();if(!e.repeat)void begin()}}}
-      onKeyUp={e=>{if([" ","Enter"].includes(e.key))void end()}}>Hold to talk</button>:null}
-    <div role="status">{label}</div>
-  </div>;
+  const allow=()=>{savePlayPreference("relic.voice.commands","true");setAllowed(true);setAsking(false)};
+  return <>
+    <button type="button" className={styles.voiceMic} disabled={disabled} aria-pressed={allowed?listening:undefined}
+      aria-label={allowed?"Hold to talk":"Voice commands"} title={allowed?(shortcut?"Hold to talk, or hold "+shortcut:"Hold to talk"):"Voice commands"}
+      onClick={()=>{if(!allowed)setAsking(a=>!a)}}
+      onPointerDown={e=>{if(allowed&&e.button===0){e.currentTarget.setPointerCapture(e.pointerId);void begin()}}}
+      onPointerUp={()=>{if(allowed)void end()}} onPointerCancel={cancel} onBlur={()=>{if(!current.current?.ending)cancel()}}
+      onKeyDown={e=>{if(!allowed)return;if(e.key==="Escape")cancel();if([" ","Enter"].includes(e.key)){e.preventDefault();if(!e.repeat)void begin()}}}
+      onKeyUp={e=>{if(allowed&&[" ","Enter"].includes(e.key))void end()}}>
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
+    </button>
+    {asking&&!allowed?<div className={styles.voiceBubble} role="dialog" aria-label="Allow voice commands">
+      <p>Held speech is sent to OpenAI to be transcribed. Nothing is recorded until you hold the microphone.</p>
+      <span><button type="button" className={styles.voiceAllow} onClick={allow}>Allow on this device</button>
+      <button type="button" className={styles.voiceDismiss} onClick={()=>setAsking(false)}>Not now</button></span>
+    </div>:null}
+    <div role="status" className={styles.voiceBubble} hidden={!label}>{label}</div>
+  </>;
 }

@@ -361,25 +361,31 @@ export function Librarian({
                 Review{pendingCount?<span className={styles.librarianCount} aria-label={pendingCount+" awaiting review"}>{pendingCount}</span>:null}
               </button>
             </div>
-            {voiceSettings?<div className={styles.librarianVoice}>{voiceSettings}</div>:null}
           </div>
       </CarriageSection>}
       scrollRef={scroller}
       footer={<CarriageFooter>
-        <label className={styles.editPermission}>
-          <select aria-label="Working mode" value={mode} disabled={Boolean(turn&&!turn.failure)} onChange={e=>setMode(e.target.value)}>
-            <option value="auto">Auto</option><option value="autonomous">Autonomous</option><option value="collaborative">Collaborative</option>
-          </select>
-          {mode==="auto"?"Protect continuity":mode==="autonomous"?"Act on my request":"Review each edit"}
-        </label>
-        {turn&&!turn.failure?<button type="button" onClick={stop}>Stop</button>:null}
-        {open?<VoiceControls key={mode+compositionId+sessionId+String(staging)+(story?.id??"")+focusCardId+selectedCardIds.join()} disabled={!ready||!loaded||Boolean(turn&&!turn.failure)||Boolean(draft)} submit={text=>void ask(text)}/>:null}
-        <LibrarianComposer value={draft} onChange={setDraft} onSubmit={() => { void ask(draft); }} inputRef={field}
+        <div className={styles.librarianControls}>
+          {/* How far the Librarian may go on its own. The option names say it in plain words. */}
+          <label className={styles.librarianMode}>
+            <span className={styles.librarianModeLabel}>Mode</span>
+            <select aria-label="Working mode" value={mode} disabled={Boolean(turn&&!turn.failure)} onChange={e=>setMode(e.target.value)}>
+              <option value="auto">Auto · protect continuity</option>
+              <option value="autonomous">Autonomous · act on my request</option>
+              <option value="collaborative">Collaborative · review each edit</option>
+            </select>
+            <svg aria-hidden="true" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="m3 4.5 3 3 3-3"/></svg>
+          </label>
+          <span className={styles.librarianActions}>
+            {voiceSettings?<span className={styles.librarianVoice}>{voiceSettings}</span>:null}
+            {turn&&!turn.failure?<Button variant="secondary" density="compact" onClick={stop}>Stop</Button>:null}
+          </span>
+        </div>
+        <LibrarianComposer meta={<Meter spent={spent} />} accessory={open?<VoiceControls key={mode+compositionId+sessionId+String(staging)+(story?.id??"")+focusCardId+selectedCardIds.join()} disabled={!ready||!loaded||Boolean(turn&&!turn.failure)||Boolean(draft)} submit={text=>void ask(text)}/>:null} value={draft} onChange={setDraft} onSubmit={() => { void ask(draft); }} inputRef={field}
           status={!loaded ? "opening" : !ready ? "unavailable" : turn && !turn.failure ? "submitting" : "idle"}
           scope={session
             ? `${session}${focusLabel ? ` · ${focusLabel}` : selectedCardIds.length ? ` · ${selectedCardIds.length} selected` : ""}`
             : focusLabel ? `Focus · ${focusLabel}` : `${compositionName}${selectedCardIds.length ? ` · ${selectedCardIds.length} selected` : ""}`} />
-        <Meter spent={spent} />
       </CarriageFooter>}
     >
       {view==="review"?<div id="librarian-review" role="tabpanel" aria-labelledby="librarian-tab-review" className={styles.librarianReview}>

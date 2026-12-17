@@ -188,8 +188,10 @@ export function layoutWeave(saga: Saga, box: { left: number; right: number; top:
   const crosses = (rect: Rect) => threads.some(thread => thread.samples.some(point => point.x >= rect.x - 3 && point.x <= rect.x + rect.width + 3 && point.y >= rect.y - 3 && point.y <= rect.y + rect.height + 3))
     || [...laneY.values()].some(laneYValue => laneYValue >= rect.y - 3 && laneYValue <= rect.y + rect.height + 3 && rect.x < plotRight && rect.x + rect.width > plotLeft);
   const overlapsTaken = (rect: Rect) => taken.some(other => rect.x < other.x + other.width + 4 && other.x < rect.x + rect.width + 4 && rect.y < other.y + other.height + 4 && other.y < rect.y + rect.height + 4);
-  const wanted = nodes.filter(node => node.kind !== "beat" || beats.find(beat => beat.id === node.id)!.weight >= 2)
-    .sort((a, b) => (b.kind === "fork" ? 9 : b.threadIds.length) - (a.kind === "fork" ? 9 : a.threadIds.length));
+  // Minor beats are named too while the Weave is sparse; a busy Weave names only what turns the story.
+  const minor = (node: WeaveNode) => node.kind === "beat" && beats.find(beat => beat.id === node.id)!.weight < 2;
+  const wanted = nodes.filter(node => nodes.length <= 16 || !minor(node))
+    .sort((a, b) => Number(minor(a)) - Number(minor(b)) || (b.kind === "fork" ? 9 : b.threadIds.length) - (a.kind === "fork" ? 9 : a.threadIds.length));
   for (const node of wanted) {
     const major = node.kind === "event" && node.threadIds.length >= 4;
     const text = node.title;

@@ -3084,9 +3084,9 @@
 .editPermission { display: flex; align-items: center; gap: 8px; color: var(--ink-quiet); font: 500 13px/1.4 var(--font-ui); cursor: pointer; min-height: 32px; }
 
 /* Librarian views: Conversation and Review. */
-.librarianViews { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.librarianTabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--radius-pill); background: var(--carriage-context); border: 1px solid var(--chrome-rule); }
-.librarianTabs [role="tab"] { min-height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--ink-quiet); font: 500 13px/1 var(--font-ui); cursor: pointer; transition: background-color 120ms var(--ease-standard), color 120ms var(--ease-standard); }
+.librarianViews { display: flex; justify-content: center; }
+.librarianTabs { display: grid; grid-template-columns: 1fr 1fr; width: min(100%, 288px); gap: 2px; padding: 3px; border-radius: var(--radius-pill); background: var(--carriage-context); border: 1px solid var(--chrome-rule); }
+.librarianTabs [role="tab"] { min-height: 34px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 14px; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--ink-quiet); font: 500 13px/1 var(--font-ui); cursor: pointer; transition: background-color 120ms var(--ease-standard), color 120ms var(--ease-standard); }
 .librarianTabs [role="tab"]:hover { color: var(--ink); }
 .librarianTabs [role="tab"][aria-selected="true"] { background: var(--card-raised); color: var(--ink); font-weight: 600; }
 .librarianTabs [role="tab"]:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -3096,3 +3096,29 @@
 .librarianPending { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--chrome-rule); border-radius: var(--radius-inset); background: var(--card-raised); font: 13px/1.45 var(--font-ui); color: var(--ink); }
 .librarianReview { padding: 18px 18px 8px; }
 .librarianStream[hidden] { display: none; }
+
+/* Librarian footer: mode, voice, then the composer. Flat controls inside the carriage. */
+.librarianControls { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.librarianMode { position: relative; display: inline-flex; align-items: center; min-width: 0; max-width: 100%; height: 32px; border: 1px solid var(--chrome-rule); border-radius: var(--radius-pill); background: var(--carriage-context); color: var(--ink); font: 500 12px/1 var(--font-ui); }
+.librarianMode:hover { border-color: var(--rule-strong); }
+.librarianMode:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.librarianModeLabel { padding: 0 8px 0 12px; color: var(--ink-quiet); border-right: 1px solid var(--chrome-rule); line-height: 30px; }
+.librarianMode select { appearance: none; -webkit-appearance: none; min-width: 0; height: 30px; margin: 0; padding: 0 28px 0 10px; border: 0; border-radius: 0 var(--radius-pill) var(--radius-pill) 0; background: transparent; color: var(--ink); font: 500 12px/1 var(--font-ui); text-overflow: ellipsis; cursor: pointer; outline: none; }
+.librarianMode select:disabled { color: var(--ink-quiet); cursor: default; }
+.librarianMode svg { position: absolute; right: 10px; color: var(--ink-quiet); pointer-events: none; }
+
+/* Voice: a microphone beside Send. Consent and the hold key live in Settings. */
+.voiceMic { flex: none; width: 32px; height: 32px; display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--ink-quiet); cursor: pointer; touch-action: none; user-select: none; transition: background-color 120ms var(--ease-standard), color 120ms var(--ease-standard); }
+.voiceMic:hover:not(:disabled) { background: var(--carriage-context); color: var(--ink); }
+.voiceMic:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.voiceMic[aria-pressed="true"] { background: var(--workflow-ink); color: var(--on-workflow); }
+.voiceMic:disabled { color: var(--ink-faint); cursor: default; }
+.voiceBubble { order: -1; flex: 1 0 100%; display: grid; gap: 8px; margin: 2px 0 4px; padding: 8px 10px; border-radius: var(--radius-control); background: var(--carriage-context); color: var(--ink); font: 12px/1.45 var(--font-ui); }
+.voiceBubble[hidden] { display: none; }
+.voiceBubble p { margin: 0; color: var(--ink-quiet); }
+.voiceBubble span { display: flex; gap: 6px; flex-wrap: wrap; }
+.voiceAllow, .voiceDismiss { min-height: 30px; padding: 0 12px; border-radius: var(--radius-pill); font: 500 12px var(--font-ui); cursor: pointer; }
+.voiceAllow { border: 1px solid var(--workflow-ink); background: var(--workflow-ink); color: var(--on-workflow); }
+.voiceDismiss { border: 1px solid var(--chrome-rule); background: transparent; color: var(--ink); }
+.voiceAllow:focus-visible, .voiceDismiss:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.librarianActions { display: inline-flex; align-items: center; gap: 8px; }

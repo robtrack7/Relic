@@ -33,6 +33,28 @@ it.skipIf(MEMORY_REPOSITORY)("undo respects subsequent GM edits and reverses a c
     expect((await repository.openDesk(world)).cards).toHaveLength(changed?1:0);
   }
 });
+it.skipIf(MEMORY_REPOSITORY)("accepts a proposal after a record it only refers to was rewritten by an earlier Accept",async()=>{
+  const {owner,world,start,hands}=await scenario();
+  await (await start("auto")).run(stardust);
+  const task:Task={id:randomUUID(),owner,world,mode:"auto"};
+  await beginTask(task,hands.compositionId,"Build out the place");
+  const tools=taskTools(hands,task),tool=(name:string)=>tools.find(t=>t.name===name)!;
+  await tool("capture").run({text:"A causeway at low tide",name:"Bellwater Approach",kind:"place"});
+  const place=hands.catalogue.sources().findIndex(r=>r.label==="Bellwater Approach")+1;
+  const monster=hands.catalogue.sources().findIndex(r=>r.label==="Stardust")+1;
+  await tool("rewrite").run({subject:place,text:"The temple's exposed front path."});
+  await tool("assert").run({subject:monster,about:place,attribute:"encounter location",value:"Bellwater Approach"});
+  const pending=(await recentSteps(world)).filter(s=>s.status==="pending");
+  const rewrite=pending.find(s=>s.operation==="rewrite")!,assertion=pending.find(s=>s.operation==="assert")!;
+  expect((await applyStep(world,owner,rewrite.id)).told).toContain("Rewritten");
+  expect((await applyStep(world,owner,assertion.id)).told).toContain("Recorded");
+  // The record a proposal writes must still be exactly as proposed.
+  await tool("rewrite").run({subject:place,text:"A second reading."});
+  await tool("rewrite").run({subject:place,text:"A third reading."});
+  const [second,third]=(await recentSteps(world)).filter(s=>s.status==="pending").reverse();
+  await applyStep(world,owner,second!.id);
+  expect((await applyStep(world,owner,third!.id)).told).toContain("changed after this was proposed");
+});
 it.skipIf(MEMORY_REPOSITORY)("Accept inks only the objects a proposal creates, and only when the GM chooses Ink",async()=>{
   for(const ink of [false,true]){
     const {world,owner,repository,start}=await scenario();
@@ -376,7 +398,7 @@ it.skipIf(MEMORY_REPOSITORY).each(["ambiguous","proposed","interrupted","failed"
   expect(events.filter(e=>e.type==="text")).toHaveLength(0);
   const answer=events.find(e=>e.type==="done")?.body;
   expect(answer).not.toContain("started the campaign");
-  expect(answer).toContain({ambiguous:"Which existing June",proposed:"Awaiting your approval",
+  expect(answer).toContain({ambiguous:"Which existing June",proposed:"1 proposal is waiting in Review",
     saved:"Ready for the GM to start.",interrupted:"Saved The Forgetting",failed:"Could not save"}[reason]);
   expect((await repository.librarianHistory(world)).at(-1)?.body).toBe(answer);
   expect((await repository.openWorld(world)).sessions.map(s=>s.state)).toEqual(reason==="interrupted"||reason==="saved"?["ready"]:[]);

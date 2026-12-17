@@ -414,7 +414,8 @@ export function DeskSurface({
             else if (destination === "desk") {
               setWorldNavigation(null);
               setLibraryOpen(false);
-              if (initial.kind !== "desk") router.push(deskHref);
+              // A Session page shares the Desk canvas; leaving Prepare or Stage is still a navigation.
+              if (initial.kind !== "desk" || prep) router.push(deskHref);
             }
             else if (destination === "narrative") {
               setWorldNavigation(null);

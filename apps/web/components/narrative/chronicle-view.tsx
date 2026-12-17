@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 
 import { layoutChronicle, type ChronicleClock } from "@/lib/narrative/chronicle-layout";
 import type { Saga, StoryBeat } from "@/lib/narrative/model";
 import { HeaderSpan, NarrativeTitle, ReadingKey, Segmented, StemLabel } from "./narrative-chrome";
 import { BeatEntry, useStageSize } from "./narrative-shared";
+import type { NarrativeTarget } from "./quick-add";
 import styles from "./narrative.module.css";
 
 const CLOCKS = [{ id: "story", label: "Story order" }, { id: "played", label: "As played" }] as const;
@@ -15,7 +16,11 @@ const CLOCKS = [{ id: "story", label: "Story order" }, { id: "played", label: "A
  * "when did it happen, and what was true then?" on two clocks, and lets the
  * GM stand at any past position. Threads and Beats are made in the Weave.
  */
-export function ChronicleView({ saga, onOpenInWeave,onPick }: { saga: Saga; onPick?:(id:string)=>void; onOpenInWeave?: (beatId: string) => void }) {
+export function ChronicleView({ saga, onOpenInWeave, onPick, onEdit, editable, onMenu }: {
+  saga: Saga; onPick?: (id: string) => void; onOpenInWeave?: (beatId: string) => void;
+  onEdit?: (id: string) => void; editable?: (id: string) => boolean;
+  onMenu?: (point: { x: number; y: number }, target: NarrativeTarget) => void;
+}) {
   const [stage, size] = useStageSize();
   const [clock, setClock] = useState<ChronicleClock>("story");
   const [asOf, setAsOf] = useState<number | null>(null);
@@ -62,8 +67,20 @@ export function ChronicleView({ saga, onOpenInWeave,onPick }: { saga: Saga; onPi
   const byBeat = new Map<string, typeof layout.marks[number][]>();
   for (const mark of layout.marks) byBeat.set(mark.beatId, [...(byBeat.get(mark.beatId) ?? []), mark]);
   const veil = asOf !== null ? layout.now.x : null;
+  const onContextMenu = (event: MouseEvent) => {
+    if (!onMenu) return;
+    event.preventDefault();
+    const hit = (event.target as Element).closest<HTMLElement | SVGElement>("[data-beat-id],[data-thread-id]");
+    if (hit?.dataset.beatId) { setSelected(hit.dataset.beatId); onMenu({ x: event.clientX, y: event.clientY }, { kind: "beat", id: hit.dataset.beatId }); return; }
+    const host = stage.current?.getBoundingClientRect();
+    const x = event.clientX - (host?.left ?? 0) + (stage.current?.scrollLeft ?? 0);
+    const nearest = layout.slots.reduce<typeof layout.slots[number] | null>((best, slot) => !best || Math.abs(slot.x - x) < Math.abs(best.x - x) ? slot : best, null);
+    const order = nearest ? nearest.order + (x > nearest.x + 20 ? 1 : 0) : undefined;
+    const threadId = clock === "story" ? hit?.dataset.threadId : undefined;
+    onMenu({ x: event.clientX, y: event.clientY }, threadId ? { kind: "thread", id: threadId, order } : { kind: "space", order });
+  };
 
-  return <div ref={stage} className={styles.stage} onKeyDown={onKeyDown} data-view="chronicle">
+  return <div ref={stage} className={styles.stage} onKeyDown={onKeyDown} onContextMenu={onContextMenu} data-view="chronicle">
     <NarrativeTitle title="The Chronicle" context={`${saga.worldName} · ${clock === "story" ? "in story order" : "as played"}`} />
     <div role="group" aria-label="Story arcs" className={compact ? styles.arcStrip : undefined} tabIndex={compact ? 0 : undefined}>
       {arcs.map(arc => <HeaderSpan key={arc.id} x={arc.x} width={arc.width} ahead={arc.ahead}
@@ -84,7 +101,7 @@ export function ChronicleView({ saga, onOpenInWeave,onPick }: { saga: Saga; onPi
         </mask>
       </defs>
       <g mask="url(#chronicle-gaps)">
-        {layout.rows.map(row => <g key={row.id} className={beat && !members.has(row.id) ? styles.receded : undefined}>
+        {layout.rows.map(row => <g key={row.id} data-thread-id={row.id} className={beat && !members.has(row.id) ? styles.receded : undefined}>
           <text className={styles.rowName} data-quiet={row.quiet || undefined} data-selected={members.has(row.id) || undefined} x={layout.plotLeft - 40} y={row.y} textAnchor="end" dominantBaseline="central"><title>{row.name}</title>{row.name.length > 22 ? row.name.slice(0,21) + "…" : row.name}</text>
           <line className={styles.rowTick} x1={layout.plotLeft - 32} x2={layout.plotLeft - 18} y1={row.y} y2={row.y} />
           {layout.breakX !== null ? <line className={styles.guide} x1={layout.plotLeft} x2={layout.breakX - 18} y1={row.y} y2={row.y} /> : null}
@@ -105,7 +122,8 @@ export function ChronicleView({ saga, onOpenInWeave,onPick }: { saga: Saga; onPi
         const story = saga.beats.find(candidate => candidate.id === beatId)!;
         const isSelected = selected === beatId;
         return <g key={beatId} className={`${styles.mark} ${beat && !isSelected ? styles.receded : ""}`} data-tone={marks[0]!.tone} data-told-late={marks[0]!.toldLate || undefined} data-selected={isSelected || undefined}
-          role="button" tabIndex={0} aria-pressed={isSelected} aria-label={beatAccessibleName(story, saga)}
+          role="button" tabIndex={0} aria-pressed={isSelected} aria-label={beatAccessibleName(story, saga)} data-beat-id={beatId}
+          onDoubleClick={onEdit && editable?.(beatId) ? () => onEdit(beatId) : undefined}
           onClick={() => {setSelected(isSelected ? null : beatId);onPick?.(beatId);}}
           onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onPick?.(beatId); setSelected(isSelected ? null : beatId); } }}>
           {tie ? <line className={styles.tie} data-tone={tie.tone} data-selected={isSelected || undefined} x1={tie.x + 0.5} x2={tie.x + 0.5} y1={tie.y1} y2={tie.y2} /> : null}
@@ -139,12 +157,12 @@ export function ChronicleView({ saga, onOpenInWeave,onPick }: { saga: Saga; onPi
       aria-label="Story events" style={{top: layout.bottom + 145}}>
       {saga.beats.filter(item => item.state !== "set-aside" && (asOf === null || item.order <= asOf))
         .sort((a,b) => (clock === "played" ? (b.session ?? 0) - (a.session ?? 0) : 0) || b.order - a.order)
-        .map(item => <button type="button" key={item.id} onClick={() => {setSelected(item.id);onPick?.(item.id);}}>
+        .map(item => <button type="button" key={item.id} data-beat-id={item.id} onClick={() => {setSelected(item.id);onPick?.(item.id);}}>
           <small>{item.state} · {item.session ? "Session " + item.session + " · " : ""}Position {item.order}</small>
           <span>{item.title}</span>
         </button>)}
     </section>}
-    {beat ? <BeatEntry saga={saga} beat={beat} onClose={() => setSelected(null)} onOpenInWeave={onOpenInWeave} /> : null}
+    {beat ? <BeatEntry saga={saga} beat={beat} onClose={() => setSelected(null)} onOpenInWeave={onOpenInWeave} onEdit={onEdit && editable?.(beat.id) ? onEdit : undefined} /> : null}
   </div>;
 }
 

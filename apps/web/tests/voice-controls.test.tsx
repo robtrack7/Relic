@@ -34,12 +34,18 @@ it("only sends a consented hold on release, and cancels after blur",async()=>{
   const submit=vi.fn();
   const send=vi.fn(async()=>Response.json({text:"Develop this scene"}));
   vi.stubGlobal("fetch",send);
-  vi.stubGlobal("localStorage",{getItem:()=>"F8",setItem:vi.fn()});
+  const store=new Map([["relic.voice.shortcut","F8"]]);
+  vi.stubGlobal("localStorage",{getItem:(k:string)=>store.get(k)??null,setItem:(k:string,v:string)=>store.set(k,v)});
   render(<VoiceControls submit={submit} disabled={false}/>);
   fireEvent.keyDown(window,{key:"F8"});
+  fireEvent.pointerDown(screen.getByRole("button",{name:"Voice commands"}),{button:0});
   expect(mic.start).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("checkbox"));
-  fireEvent.change(screen.getByRole("combobox"),{target:{value:"F9"}});
+  // The first press asks; consent is kept for this device.
+  fireEvent.click(screen.getByRole("button",{name:"Voice commands"}));
+  fireEvent.click(screen.getByRole("button",{name:"Allow on this device"}));
+  expect(store.get("relic.voice.commands")).toBe("true");
+  expect(screen.getByRole("button",{name:"Hold to talk"})).toBeTruthy();
+  act(()=>savePlayPreference("relic.voice.shortcut","F9"));
   fireEvent.keyDown(window,{key:"F8"});
   fireEvent.keyDown(window,{key:"F9",altKey:true});
   expect(mic.start).not.toHaveBeenCalled();

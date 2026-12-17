@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { StoryBeat } from "@/lib/narrative/model";
 import type { ThreadPlan, ThreadRecord } from "@/lib/narrative/thread-plan";
-import { Button } from "@/components/ui/control";
-import styles from "./narrative.module.css";
+import { DetailBar, GrowingText, Property, Stepper, saveText, type SaveState } from "./story-kit";
+import styles from "./story-carriage.module.css";
 
 export type Planning = {
   inspectEvent?:typeof import("@/app/narrative/actions").inspectEvent;
@@ -15,86 +15,172 @@ export type Planning = {
   threads: ThreadRecord[];
   events: StoryBeat[];
   create: (name: string) => Promise<boolean>;
+  createCharacter?: (name: string) => Promise<string | null>;
   save: (id: string, revision: number, plan: ThreadPlan) => Promise<boolean>;
 };
 
-export function ThreadEditor({ planning,onPick }: { planning: Planning;onPick?:(id:string)=>void }) {
+const PRESSURES = [
+  { id: "auto", label: "Auto" }, { id: "active", label: "Active" }, { id: "escalating", label: "Escalating" },
+  { id: "dormant", label: "Dormant" }, { id: "resolved", label: "Resolved" }
+] as const;
 
-  const [selected, select] = useState(planning.source?.includes("/")?planning.source.split("/")[0]!:"");
+/** Threads: the open questions of the campaign, and what could follow from them. */
+export function ThreadEditor({ planning, onPick }: { planning: Planning; onPick?: (id: string) => void }) {
+  const [selected, select] = useState(planning.source?.includes("/") ? planning.source.split("/")[0]! : "");
+  useEffect(() => { if (planning.source?.includes("/")) select(planning.source.split("/")[0]!); }, [planning.source]);
+  const thread = planning.threads.find(t => t.id === selected);
+  const choose = (id: string) => { select(id); onPick?.(id); };
+  return <section className={styles.pane} aria-label="Story threads">
+    {thread ? <ThreadDetail key={thread.id} thread={thread} events={planning.events} save={planning.save} onBack={() => choose("")} />
+      : <ThreadList planning={planning} onOpen={choose} />}
+  </section>;
+}
+
+function ThreadList({ planning, onOpen }: { planning: Planning; onOpen: (id: string) => void }) {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const thread = planning.threads.find(t => t.id === selected);
-  async function submit(action: () => Promise<boolean>) {
-    setBusy(true);
-    setError("");
-    try {
-      if (!await action()) setError("This thread changed or contains an invalid entry. Check your edits and reload before retrying.");
-      else { setName("");  }
-    } catch { setError("Couldn’t save the thread. Your edits are still here."); }
-    finally { setBusy(false); }
+  async function create() {
+    const value = name.trim();
+    if (!value || busy) return;
+    setBusy(true); setError("");
+    const ok = await planning.create(value).catch(() => false);
+    setBusy(false);
+    if (ok) setName(""); else setError("Couldn’t create the thread. Your words are still here.");
   }
   return <>
-    <section className={styles.threadDialog} aria-label="Story threads">
-      <label>Thread
-        <select value={selected} disabled={busy} onChange={e => { select(e.target.value); onPick?.(e.target.value); setError(""); }}>
-          <option value="">New thread</option>
-          {planning.threads.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-        </select>
-      </label>
-      {thread ? <PlanForm key={thread.id + ":" + thread.revision} thread={thread} events={planning.events} busy={busy}
-        onSave={plan => submit(() => planning.save(thread.id, thread.revision, plan))} />
-        : <form onSubmit={e => { e.preventDefault(); void submit(() => planning.create(name)); }}>
-          <label>What’s at stake?<input required value={name} maxLength={120} onChange={e => setName(e.target.value)} placeholder="The harbour strike" /></label>
-          <p>Creates a thread in the Library. Open it here to link events and plan consequences.</p>
-          <Button type="submit" variant="primary" disabled={busy || !name.trim()}>Create thread</Button>
-        </form>}
-      {error && <p role="alert">{error}</p>}
-    </section>
+    <div className={styles.quickLine} data-standing>
+      <input aria-label="New thread" placeholder="New thread: what’s at stake?" value={name} maxLength={120} disabled={busy}
+        onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); void create(); } }} />
+      {error ? <p role="alert" className={styles.inlineError}>{error}</p> : <small className={styles.quickHint}>{busy ? "Saving…" : "Enter to create"}</small>}
+    </div>
+    {planning.threads.length ? <ul className={styles.rows}>
+      {planning.threads.map(t => {
+        const pressure = t.plan.override === "auto" ? "Auto" : PRESSURES.find(p => p.id === t.plan.override)?.label;
+        const count = t.plan.branches.length;
+        return <li key={t.id}><button type="button" className={styles.row} onClick={() => onOpen(t.id)}>
+          <span className={styles.rowText}>
+            <span className={styles.threadName}>{t.name}</span>
+            {t.plan.question ? <span className={styles.question}>{t.plan.question}</span> : null}
+            <small>{[pressure, count ? `${count} ${count === 1 ? "consequence" : "consequences"}` : "No consequences yet"].join(" · ")}</small>
+          </span>
+        </button></li>;
+      })}
+    </ul> : <p className={styles.lede}>A thread carries an open question through the campaign: a feud, a debt, a secret. Name one above.</p>}
   </>;
 }
 
-function PlanForm({ thread, events, onSave, busy }: {
-  thread: ThreadRecord; events: StoryBeat[]; onSave: (plan: ThreadPlan) => void; busy: boolean;
+type Branch = ThreadPlan["branches"][number];
+
+function ThreadDetail({ thread, events, save, onBack }: {
+  thread: ThreadRecord; events: StoryBeat[]; save: Planning["save"]; onBack: () => void;
 }) {
-  const [plan, setPlan] = useState<ThreadPlan>(() => ({
-    ...thread.plan, evidence: thread.plan.evidence.filter(id => events.some(e => e.id === id))
-  }));
-  const update = (changes: Partial<ThreadPlan>) => setPlan(old => ({...old, ...changes}));
-  const branch = (id: string, changes: Partial<ThreadPlan["branches"][number]>) =>
-    update({ branches: plan.branches.map(b => b.id === id ? {...b, ...changes} : b) });
-  return <form onSubmit={e => { e.preventDefault(); onSave(plan); }}>
-    <fieldset disabled={busy}>
-      <legend>Open question</legend>
-      <label>What remains unresolved?<textarea rows={3} maxLength={500} value={plan.question??""} onChange={e=>update({question:e.target.value})}/></label>
-    </fieldset>
-    <fieldset disabled={busy}>
-      <legend>Settled events</legend>
-      {!events.length && <p>Accept an event in Settlement to link it here.</p>}
-      {events.map(e => <label key={e.id}><input type="checkbox" checked={plan.evidence.includes(e.id)}
-        onChange={event => update({ evidence: event.target.checked ? [...plan.evidence, e.id] : plan.evidence.filter(id => id !== e.id) })} />
-        Session {e.session} · {e.title}</label>)}
-      <label>Pressure<select value={plan.override} onChange={e => update({override:e.target.value as ThreadPlan["override"]})}>
-        {["auto","active","escalating","dormant","resolved"].map(value => <option key={value}>{value}</option>)}
-      </select></label>
-      {plan.override === "auto" && <label>Escalate after this many linked events
-        <input type="number" required min={1} max={100} value={plan.threshold || ""} onChange={e => update({ threshold: e.target.valueAsNumber })} />
-      </label>}
-      <p>{plan.evidence.length} linked · revision {thread.revision}. Pressure changes planning only.</p>
-    </fieldset>
-    <h3>Possible consequences</h3>
-    {plan.branches.map((b, i) => <fieldset key={b.id} disabled={busy}>
-      <legend>Ripple {i + 1}</legend>
-      <label>Follows<select value={b.from} onChange={e => branch(b.id,{from:e.target.value})}>
-        <option value="now">Now</option>{plan.branches.slice(0,i).map(parent => <option value={parent.id} key={parent.id}>{parent.title}</option>)}
-      </select></label>
-      <label>What could happen?<input required value={b.title} maxLength={180} onChange={e => branch(b.id,{title:e.target.value})} /></label>
-      <label><input type="checkbox" checked={b.carried} onChange={e => branch(b.id,{carried:e.target.checked})} />Plan in Weave</label>
-      <Button variant="quiet" disabled={plan.branches.some(child => child.from === b.id)}
-        onClick={() => update({branches:plan.branches.filter(row => row.id !== b.id)})}>Remove ripple</Button>
-    </fieldset>)}
-    <Button variant="secondary" disabled={busy || plan.branches.length >= 30} onClick={() =>
-      update({branches:[...plan.branches,{id:crypto.randomUUID(),title:"",from:"now",carried:false}]})}>Add ripple</Button>
-    <Button variant="primary" disabled={busy} type="submit">Save thread</Button>
-  </form>;
+  const [plan, setPlan] = useState<ThreadPlan>(() => ({ ...thread.plan, evidence: thread.plan.evidence.filter(id => events.some(e => e.id === id)) }));
+  const [state, setState] = useState<SaveState>("idle");
+  const [error, setError] = useState("");
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const latest = useRef(plan);
+  const revision = useRef(thread.revision);
+  const timer = useRef<number | undefined>(undefined);
+  const saving = useRef(false);
+  const queued = useRef(false);
+  const dirty = useRef(false);
+
+  // Untitled consequences are drafts on this screen; they are saved once named.
+  const storable = (p: ThreadPlan): ThreadPlan => {
+    const named = new Set(p.branches.filter(b => b.title.trim()).map(b => b.id));
+    return { ...p, branches: p.branches.filter(b => named.has(b.id) && (b.from === "now" || named.has(b.from))).map(b => ({ ...b, title: b.title.trim() })) };
+  };
+  async function flush() {
+    window.clearTimeout(timer.current);
+    if (!dirty.current) return;
+    if (saving.current) { queued.current = true; return; }
+    saving.current = true; dirty.current = false; setState("saving");
+    try {
+      if (await save(thread.id, revision.current, storable(latest.current))) { revision.current += 1; setState("saved"); setError(""); }
+      else { setState("error"); setError("Not saved: this thread changed elsewhere. Reload"); }
+    } catch { dirty.current = true; setState("error"); setError("Not saved: check your connection"); }
+    finally { saving.current = false; if (queued.current) { queued.current = false; void flush(); } }
+  }
+  const change = (patch: Partial<ThreadPlan>, now = false) => {
+    const next = { ...latest.current, ...patch };
+    latest.current = next; dirty.current = true; setPlan(next);
+    window.clearTimeout(timer.current);
+    if (now) void flush(); else timer.current = window.setTimeout(() => void flush(), 700);
+  };
+  useEffect(() => () => { if (dirty.current) void flush(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const branch = (id: string, patch: Partial<Branch>, now = false) =>
+    change({ branches: latest.current.branches.map(b => b.id === id ? { ...b, ...patch } : b) }, now);
+  const add = (from: string) => {
+    const id = crypto.randomUUID();
+    change({ branches: [...latest.current.branches, { id, title: "", from, carried: false }] });
+    setFocusId(id);
+  };
+  const remove = (id: string) => change({ branches: latest.current.branches.filter(b => b.id !== id) }, true);
+  const children = (from: string) => plan.branches.filter(b => b.from === from);
+
+  const tree = (from: string, depth: number): ReactNode => children(from).map(b => <li key={b.id} style={{ ["--depth" as string]: depth }}>
+    <div className={styles.branch}>
+      <span className={styles.branchMark} aria-hidden="true" />
+      <GrowingText autoFocus={focusId === b.id} aria-label="Consequence" className={styles.branchTitle} value={b.title} maxLength={180}
+        placeholder="What could happen?" onChange={e => branch(b.id, { title: e.target.value.replace(/\n/g, " ") })}
+        onBlur={() => { if (!b.title.trim() && !children(b.id).length) remove(b.id); else void flush(); }}
+        onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); if (b.title.trim()) add(b.from); } }} />
+      <span className={styles.branchTools}>
+        <button type="button" aria-pressed={b.carried} title={b.carried ? "Planned in the Weave" : "Plan in the Weave"} className={styles.carry}
+          onClick={() => branch(b.id, { carried: !b.carried }, true)} disabled={!b.title.trim()}>{b.carried ? "In the Weave" : "Plan in Weave"}</button>
+        <button type="button" aria-label={`Add what follows ${b.title || "this"}`} title="Add what follows" className={styles.iconButton} disabled={!b.title.trim()} onClick={() => add(b.id)}>
+          <svg aria-hidden="true" viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M6 2v8M2 6h8" /></svg>
+        </button>
+        <button type="button" aria-label={`Remove ${b.title || "this consequence"}`} title={children(b.id).length ? "Remove what follows first" : "Remove"} className={styles.iconButton}
+          disabled={children(b.id).length > 0} onClick={() => remove(b.id)}>
+          <svg aria-hidden="true" viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="m3 3 6 6M9 3 3 9" /></svg>
+        </button>
+      </span>
+    </div>
+    {children(b.id).length ? <ul className={styles.tree}>{tree(b.id, depth + 1)}</ul> : null}
+  </li>);
+
+  return <>
+    <DetailBar back="Threads" onBack={() => { void flush(); onBack(); }} status={saveText(state, error)} />
+    <article className={styles.editor} aria-label={`Plan ${thread.name}`}>
+      <p className={styles.kindLine}>Thread</p>
+      <h2 className={styles.titleStatic}>{thread.name}</h2>
+      <GrowingText className={styles.prose} aria-label="Open question" maxLength={500} value={plan.question ?? ""}
+        placeholder="What remains unresolved? The question this thread keeps asking."
+        onChange={e => change({ question: e.target.value })} onBlur={() => void flush()} />
+
+      <div className={styles.properties}>
+        <Property label="Pressure" hint={plan.override === "auto" ? `Escalates after ${plan.threshold} linked ${plan.threshold === 1 ? "event" : "events"} · ${plan.evidence.length} so far` : "Set by hand. Planning only."}>
+          <div className={styles.segments} role="radiogroup" aria-label="Pressure">
+            {PRESSURES.map(p => <button key={p.id} type="button" role="radio" aria-checked={plan.override === p.id} onClick={() => change({ override: p.id }, true)}>{p.label}</button>)}
+          </div>
+        </Property>
+        {plan.override === "auto" ? <Property label="Escalates at">
+          <Stepper label="Escalation threshold" value={plan.threshold} min={1} onChange={n => change({ threshold: Math.min(100, n) })} />
+        </Property> : null}
+        <Property label="From play">
+          {events.length ? <ul className={styles.toggles}>{events.map(e => {
+            const on = plan.evidence.includes(e.id);
+            return <li key={e.id}><button type="button" aria-pressed={on} className={styles.toggleRow}
+              onClick={() => change({ evidence: on ? plan.evidence.filter(id => id !== e.id) : [...plan.evidence, e.id] }, true)}>
+              <span className={styles.check} aria-hidden="true">{on ? <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="m2.5 6.2 2.3 2.3 4.7-5" /></svg> : null}</span>
+              <span>{e.title}<small>Session {e.session}</small></span>
+            </button></li>;
+          })}</ul> : <small className={styles.hint}>Events settled after play can be linked here.</small>}
+        </Property>
+      </div>
+
+      <section className={styles.consequences} aria-label="Possible consequences">
+        <h3>What could follow</h3>
+        <p className={styles.nowRoot}><span aria-hidden="true" className={styles.nowDot} />Now</p>
+        <ul className={styles.tree}>{tree("now", 0)}</ul>
+        <button type="button" className={styles.addLine} onClick={() => add("now")} disabled={plan.branches.length >= 30}>
+          <svg aria-hidden="true" viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M6 2v8M2 6h8" /></svg>
+          Add a consequence
+        </button>
+      </section>
+    </article>
+  </>;
 }

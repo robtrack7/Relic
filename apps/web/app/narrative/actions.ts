@@ -46,3 +46,13 @@ export async function savePlan(id: string, revision: number, plan: ThreadPlan) {
   if (saved) revalidatePath("/narrative");
   return saved;
 }
+
+/** An NPC made from the story views lands in the Library as a Pencil character. */
+export async function newCharacter(name: string) {
+  if (typeof name !== "string" || !name.trim() || name.length > 120) return null;
+  const objectId = asWorldObjectId(randomUUID());
+  const result = await deskRepository().createEntity({ worldId: await currentWorld(), objectId, kind: "character", label: name.trim() });
+  if (result.state !== "ok") return null;
+  revalidatePath("/narrative");
+  return objectId as string;
+}

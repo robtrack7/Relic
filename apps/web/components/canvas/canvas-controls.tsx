@@ -98,6 +98,8 @@ export function ProfileControl({
   const [lightPreference, setLightPreference] = useState<"system" | "daylight" | "lamplit">("system");
   const [speakReplies, setSpeakReplies] = useState(false);
   const [speakStage, setSpeakStage] = useState(false);
+  const [voiceCommands, setVoiceCommands] = useState(false);
+  const [voiceKey, setVoiceKey] = useState("");
   const trigger = useRef<HTMLButtonElement>(null);
   const menuId = useId();
   const settingsId = useId();
@@ -112,6 +114,8 @@ export function ProfileControl({
       setReadableText(readable === "true");
       setSpeakReplies(readPlayPreference("relic.voice.replies") === "true");
       setSpeakStage(readPlayPreference("relic.voice.stageReplies") === "true");
+      setVoiceCommands(readPlayPreference("relic.voice.commands") === "true");
+      setVoiceKey(readPlayPreference("relic.voice.shortcut") ?? "");
     } catch { /* localStorage can be unavailable in privacy mode */ }
   }, []);
   useEffect(() => {
@@ -179,6 +183,8 @@ export function ProfileControl({
         <label className={styles.settingsCheck}><input type="checkbox" checked={readableText} onChange={event => updateReadable(event.target.checked)} /><span><strong>Readable text</strong><small>Increase working copy size and spacing</small></span></label>
         <label className={styles.settingsCheck}><input type="checkbox" checked={speakReplies} onChange={event => { setSpeakReplies(event.target.checked); savePlayPreference("relic.voice.replies", String(event.target.checked)); }} /><span><strong>Speak Librarian replies</strong><small>Read answers aloud with this device&rsquo;s voice</small></span></label>
         <label className={styles.settingsCheck}><input type="checkbox" checked={speakStage} onChange={event => { setSpeakStage(event.target.checked); savePlayPreference("relic.voice.stageReplies", String(event.target.checked)); }} /><span><strong>Speak during Stage</strong><small>Also read answers aloud in live play</small></span></label>
+        <label className={styles.settingsCheck}><input type="checkbox" checked={voiceCommands} onChange={event => { setVoiceCommands(event.target.checked); savePlayPreference("relic.voice.commands", String(event.target.checked)); }} /><span><strong>Voice commands</strong><small>Send held speech to OpenAI to transcribe</small></span></label>
+        {voiceCommands ? <label>Hold key for voice<select value={voiceKey} onChange={event => { setVoiceKey(event.target.value); savePlayPreference("relic.voice.shortcut", event.target.value); }}><option value="">Microphone button only</option>{["F2", "F4", "F8", "F9"].map(key => <option key={key}>{key}</option>)}</select></label> : null}
         <a className={styles.settingsLink} href="/settings">AI usage, limits and Ink</a>
         <button type="button" className={styles.settingsDone} onClick={() => closeSecondary(true)}>Done</button>
       </form>

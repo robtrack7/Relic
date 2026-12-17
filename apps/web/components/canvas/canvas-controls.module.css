@@ -93,7 +93,7 @@
 .menuIdentity .glyph { width: 17px; height: 17px; }
 .menuItem kbd { border: 0; background: transparent; color: var(--ink-faint); font-size: 11px; }
 .modeNotice { position: absolute; top: 78px; left: 50%; max-width: calc(100% - 40px); padding: 10px 16px; transform: translateX(-50%); border-radius: var(--radius-inset); background: var(--ink); color: var(--card-raised); box-shadow: var(--lift); font: 500 12px/1.5 var(--font-ui); text-align: center; }
-.viewArea { position: absolute; z-index: 3; bottom: var(--workspace-edge); right: calc(var(--workspace-right-inset, 0px) + var(--detail-panel-inset, 0px) + var(--workspace-edge)); max-width: calc(100% - var(--workspace-right-inset, 0px) - var(--detail-panel-inset, 0px) - 2 * var(--workspace-edge)); pointer-events: none; }
+.viewArea { position: absolute; z-index: 3; bottom: var(--workspace-edge); transition: right 240ms var(--ease-standard); right: calc(var(--workspace-right-inset, 0px) + var(--detail-panel-inset, 0px) + var(--workspace-edge)); max-width: calc(100% - var(--workspace-right-inset, 0px) - var(--detail-panel-inset, 0px) - 2 * var(--workspace-edge)); pointer-events: none; }
 .viewControlWrap { position: relative; pointer-events: none; }
 .viewControls { display: flex; align-items: center; gap: 0; padding: 3px; flex-wrap: wrap; justify-content: flex-end; border: 1px solid var(--chrome-rule); border-radius: var(--radius-surface); background: var(--chrome-surface); box-shadow: var(--lift); }
 .viewControls button { min-width: 44px; width: 44px; min-height: 44px; border: 0; border-radius: var(--radius-pill); background: transparent; box-shadow: none; }
@@ -142,16 +142,10 @@
 @keyframes trayOut { from { clip-path: inset(0 0 calc(100% - var(--tray-overlap, 14px)) 0); } to { clip-path: inset(0 0 -12px 0); } }
 @media (prefers-reduced-motion: reduce) { .selectionToolbar[data-placement="tray"] { animation: none; } }
 /* Navigation follows a carriage edge; the primary tool dock stays viewport anchored. */
-@container (max-width: 1800px) {
-  :global([data-right-mode="overlay"]) .viewArea { bottom: calc(var(--workspace-edge) + 76px); }
-  :global([data-right-mode="overlay"]) .minimapArea { bottom: calc(var(--workspace-edge) + 138px); }
-}
 :global([data-detail-open]) .minimapArea { right: calc(var(--workspace-right-inset, 0px) + min(440px, calc(100cqi - 40px)) + var(--workspace-edge) + 12px); }
-/* D33: with a right carriage or panel open (Librarian or Focus) the view controls lift to bottom 96, 20 left of it. */
-:global([data-right-mode]:not([data-right-mode="closed"])) .viewArea,
-:global([data-focus-mode]:not([data-focus-mode="closed"])) .viewArea { bottom: 96px; }
-:global([data-right-mode]:not([data-right-mode="closed"])) .minimapArea,
-:global([data-focus-mode]:not([data-focus-mode="closed"])) .minimapArea { bottom: calc(96px + 62px); }
+/* With a right carriage or Focus open the view controls slide left beside it and
+   stay on the bottom band. If they would meet the tool dock they collapse to the
+   compact view button (measured in CanvasControls) rather than jumping upward. */
 @container (max-width: 420px) {
   :global([data-detail-open]) .viewArea, :global([data-detail-open]) .minimapArea { display: none; }
 }
@@ -204,3 +198,5 @@
 .profileWorlds > button:hover, .profileWorlds > button:focus-visible { background: var(--chrome-hover); }
 .profileWorlds > button small { color: var(--ink-quiet); font-size: 11px; }
 .profileWorlds > button[aria-checked="true"] { background: var(--carriage-context); color: var(--workflow-ink); }
+@media (prefers-reduced-motion: reduce) { .viewArea { transition: none; } }
+:global([data-relic-motion="reduced"]) .viewArea { transition: none; }

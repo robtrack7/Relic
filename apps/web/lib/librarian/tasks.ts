@@ -119,7 +119,7 @@ export function taskTools(hands:Hands,task:Task){
         select ${stepId},t.id,${tool.name},${db().json(payload as never)} from librarian_tasks t
         where t.id=${task.id} and t.status='running' for update of t
         on conflict(id) do nothing returning id`;
-      if(!step)return {told:"Operation already received or request stopped. Check Recent work before continuing."};
+      if(!step)return {told:"Operation already received or request stopped. Check Review before continuing."};
       if(requireReview||needsReview(task.mode,tool.name,payload)) return {told:"Proposed for GM review. No change has been saved. Do not retry."};
       return applyStep(task.world,task.owner,step!.id,hands.catalogue,task.signal);
     }
@@ -146,7 +146,7 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
         join world_access a using(world_id) where s.id=${id} and t.world_id=${world} and a.owner_digest=${owner}
         and s.status='pending' and t.status not in ('cancelled','undone') for update of s,t`;
       if(!step)return {told:"This change is no longer pending."};
-      if(step.payload.conflict)return {told:"Resolve the name in Recent work before applying the campaign."};
+      if(step.payload.conflict)return {told:"Resolve the name in Review before applying the campaign."};
       if(step.operation==="roll_dice"){
         const [prior]=await tx`select receipt from librarian_steps where task_id=(select task_id from librarian_steps where id=${id}) and operation='roll_dice' and status='saved'`;
         if(prior){
@@ -162,12 +162,23 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
         await tx`update librarian_steps set payload=${tx.json(step.payload as never)} where id=${id}`;
       }
       const {input,refs,here,prepId,before}=step.payload;
-      for(const previous of before){
-        const now=await repository.loadEntity(world,previous.objectId);
-        if(!isDeepStrictEqual(JSON.parse(JSON.stringify(now)),previous))throw Error("Source changed");
-      }
       const local=catalogue();
       refs.forEach(ref=>local.cite(ref));
+      // Only the record this step writes must be exactly as proposed. Records it
+      // merely refers to (a place a monster belongs to, a reused cast member) may
+      // have been improved since, often by a sibling proposal the GM accepted.
+      const written=typeof input.subject==="number"?local.resolve(input.subject)?.objectId:undefined;
+      for(const previous of before){
+        const now=await repository.loadEntity(world,previous.objectId);
+        const changed=!now||now.lifecycle!=="active"||
+          (previous.objectId===written&&!isDeepStrictEqual(JSON.parse(JSON.stringify(now)),previous));
+        if(changed){
+          const label=refs.find(ref=>ref.objectId===previous.objectId)?.label??"A record";
+          const told=label+" changed after this was proposed. Nothing was saved. Ask the Librarian again to work from the latest version.";
+          await tx`update librarian_steps set status='failed',receipt=${told} where id=${id}`;
+          return {told};
+        }
+      }
       const hands={repository,compositionId:step.composition_id,catalogue:local,here,prep:prepId?await repository.openPrep(prepId):null};
       const shared:SharedReceipt[]=[];
       const tool=[...handTools(hands),storyTool(world,tx),rollTool(hands),builderTool(hands,world,tx as unknown as Sql,shared),preparationTool(hands,world),launchTool(hands,world),...artTools(hands,world,tx as unknown as Sql),sagaTool(hands,world,tx as unknown as Sql,shared)].find(t=>t.name===step.operation&&t.writes);
@@ -224,6 +235,7 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
       await new Promise(resolve=>setTimeout(resolve,20*2**attempt));
       return applyStep(world,owner,id,sources,signal,draft,attempt+1,ink);
     }
+    console.error("Librarian step failed",id,error instanceof Error?error.message:error);
     const told="Could not save this change. Review the latest record before retrying.";
     await db()`update librarian_steps s set status='failed',receipt=${told} from librarian_tasks t join world_access a using(world_id)
       where t.id=s.task_id and t.world_id=${world} and a.owner_digest=${owner} and s.id=${id} and s.status='pending'`;
@@ -370,7 +382,7 @@ export async function resolveSagaName(world:WorldId,owner:string,id:string,choic
       and s.operation='build_saga' and s.status='pending' and t.status not in ('cancelled','undone')
       for update of s,t`;
     const conflict=step?.payload.conflict;
-    if(!step||!conflict||conflict.name!==name)return {told:"This draft changed. Check Recent work."};
+    if(!step||!conflict||conflict.name!==name)return {told:"This draft changed. Check Review."};
     const payload=step.payload;
     const input=payload.input;
     const members=input[conflict.group];

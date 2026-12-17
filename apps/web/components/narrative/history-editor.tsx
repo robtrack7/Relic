@@ -4,7 +4,7 @@ import {useRouter} from "next/navigation";
 import {Button} from "@/components/ui/control";
 import type {inspectEvent as Inspect,reviseEvent as Revise} from "@/app/narrative/actions";
 import type {StoryBeat} from "@/lib/narrative/model";
-import styles from "./narrative.module.css";
+import styles from "./story-carriage.module.css";
 
 export function HistoryEditor({event,close,inspectEvent,reviseEvent}:{event:StoryBeat;close:()=>void;inspectEvent:typeof Inspect;reviseEvent:typeof Revise}){
   const router=useRouter();
@@ -29,19 +29,22 @@ export function HistoryEditor({event,close,inspectEvent,reviseEvent}:{event:Stor
     }catch{setError("Could not reach the world. Your edits are still here.")}
     finally{setBusy(false)}
   }
-  return <form className={styles.threadDialog} onSubmit={e=>{e.preventDefault();void submit()}}>
-    <strong>Recorded in session {event.session}</strong>
-    <label>Account<textarea required maxLength={12000} rows={5} disabled={busy||withdraw} value={title} onChange={e=>{setTitle(e.target.value);setImpact(null)}}/></label>
-    <label>Story position<input type="number" required disabled={busy||withdraw} value={Number.isFinite(order)?order:""} onChange={e=>{setOrder(e.target.valueAsNumber);setImpact(null)}}/></label>
-    <label><input type="checkbox" checked={withdraw} disabled={busy} onChange={e=>{setWithdraw(e.target.checked);setImpact(null);setTitle(event.title);setOrder(event.order)}}/> Withdraw from Chronicle</label>
-    {impact&&<>
-      <strong>Review impact</strong>
-      <p>Original account · {event.title}</p>
-      <p>Evidence and earlier revisions stay in Settlement. Check these links for contradictions. Linked records keep their wording.</p>
-      {impact.linked.length?impact.linked.map((s,i)=><p key={i}>{s}</p>):<p>No direct links found.</p>}
+  return <form className={styles.editor} aria-label="Correct the record" onSubmit={e=>{e.preventDefault();void submit()}}>
+    <p className={styles.kindLine}>Recorded in session {event.session}</p>
+    <textarea className={styles.prose} aria-label="Account" required maxLength={12000} rows={4} disabled={busy||withdraw} value={title} onChange={e=>{setTitle(e.target.value);setImpact(null)}}/>
+    <div className={styles.properties}>
+      <div className={styles.property}><span className={styles.propertyLabel}>Position</span>
+        <div className={styles.propertyValue}><input className={styles.select} type="number" aria-label="Story position" required disabled={busy||withdraw} value={Number.isFinite(order)?order:""} onChange={e=>{setOrder(e.target.valueAsNumber);setImpact(null)}}/></div></div>
+      <label className={styles.toggleRow} data-plain><input type="checkbox" checked={withdraw} disabled={busy} onChange={e=>{setWithdraw(e.target.checked);setImpact(null);setTitle(event.title);setOrder(event.order)}}/> <span>Withdraw from the Chronicle</span></label>
+    </div>
+    {impact&&<section className={styles.impact} aria-label="Impact">
+      <h3>Before you save</h3>
+      <p>Original account: {event.title}</p>
+      <p>Evidence and earlier revisions stay in Settlement. Linked records keep their wording, so check them for contradictions.</p>
+      {impact.linked.length?<ul>{impact.linked.map((s,i)=><li key={i}>{s}</li>)}</ul>:<p>No direct links found.</p>}
       <a href={"/settlement?session="+impact.session+"#"+event.id}>Review original evidence</a>
-    </>}
-    {error&&<p role="alert">{error}</p>}
-    <Button variant="primary" type="submit" disabled={busy}>{!impact?"Review impact":withdraw?"Confirm withdrawal":"Save correction"}</Button>
+    </section>}
+    {error&&<p role="alert" className={styles.inlineError}>{error}</p>}
+    <div className={styles.formActions}><Button variant="primary" type="submit" disabled={busy}>{!impact?"Check what this affects":withdraw?"Confirm withdrawal":"Save correction"}</Button></div>
   </form>;
 }
