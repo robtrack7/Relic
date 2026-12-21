@@ -58,7 +58,7 @@
 
 /* Features: run-in bold-italic name, rules prose in the reading serif. */
 .features { display: grid; gap: 7px; }
-.feature { min-width: 0; }
+.feature { position: relative; min-width: 0; }
 .featureBody { font: 400 13px/1.45 var(--font-reading); overflow-wrap: anywhere; }
 .featureBody[data-folded] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .feature[data-depth="card"] .featureBody[data-folded] { -webkit-line-clamp: 2; }
@@ -71,6 +71,10 @@
 .fold, .textAction, .addStatistics, .reference { padding: 2px 0; border: 0; background: transparent; color: var(--workflow-ink); font: 500 12px/1.4 var(--font-ui); cursor: pointer; }
 .fold:hover, .textAction:hover, .addStatistics:hover, .reference:hover { text-decoration: underline; text-underline-offset: 3px; }
 .reference { padding: 0; font: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.featureBody[data-writable] { margin: 0 -4px; padding: 0 4px; border-radius: 4px; cursor: text; }
+.featureBody[data-writable]:hover { background: var(--carriage-context); }
+.keyboardAction:not(:focus-visible) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+select.editable { appearance: none; -webkit-appearance: none; field-sizing: content; cursor: pointer; }
 .featureEditor { display: grid; gap: 4px; margin-top: 6px; justify-items: start; }
 .featureEditor > :first-child { justify-self: stretch; }
 .quiet { margin: 0; color: var(--ink-quiet); font: 400 12px/1.45 var(--font-ui); }

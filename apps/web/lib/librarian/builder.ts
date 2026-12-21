@@ -1,7 +1,9 @@
 import {changeDefinition, type DefinitionFields} from "@/lib/mechanics/definitions";
 import type {Sql} from "postgres";
 import {randomUUID} from "node:crypto";
-import {adaptMechanicsProfile, MECHANICS_TEMPLATES} from "@/lib/mechanics/templates";
+import {adaptMechanicsProfile, MECHANICS_TEMPLATES, savedMechanicsTemplate, type MechanicsTemplate} from "@/lib/mechanics/templates";
+import {readTemplates} from "@/lib/mechanics/template-store";
+import {statLabel,trainingChoices} from "@/lib/world/mechanics-presentation";
 import {calculateMechanicsProfile} from "@/lib/mechanics/calculations";
 import {BLOCK_CHOICES, legacyMechanics, richText, type EntitySnapshot} from "@/lib/world/entity-document";
 import {roll} from "@/lib/mechanics/dice";
@@ -18,7 +20,7 @@ export const characterFields = {
   subject:{type:"integer",minimum:1,description:"Existing citation. Omit only for creation."},
   name:{...string,description:"For someone new. Leave out when subject is given."},
   narrative:string, goals:string, roleplay:string, notes:string,
-  template:{type:"string",enum:MECHANICS_TEMPLATES.map(t=>t.id)},
+  template:{...string,maxLength:120,description:"One of "+MECHANICS_TEMPLATES.map(t=>t.id).join(", ")+", or the name of a template the GM built. For training, give untrained, trained, expert, master or legendary."},
   fields:rows({label:string,value:{type:["string","number"]}}),
   resources:rows({label:string,current:{type:"integer"},max:{type:"integer"}}),
   features:rows({name:string,description:string}),
@@ -42,19 +44,25 @@ function record(row:unknown){
   return row as Record<string,unknown>;
 }
 const key=(label:string)=>label.toLowerCase().trim();
-export function patchSheet(entity:EntitySnapshot,input:Record<string,unknown>){
+export function patchSheet(entity:EntitySnapshot,input:Record<string,unknown>,own:readonly MechanicsTemplate[]=[]){
   let profile=entity.representation?.mechanics??legacyMechanics(entity);
   if(input.template!==undefined){
-    const template=MECHANICS_TEMPLATES.find(t=>t.id===input.template);
-    if(!template) throw Error("Unknown template");
+    const wanted=key(clean(input.template));
+    const template=MECHANICS_TEMPLATES.find(t=>t.id===wanted)??own.find(t=>key(t.name)===wanted);
+    if(!template) throw Error("Unknown template. Choose "+[...MECHANICS_TEMPLATES.map(t=>t.id),...own.map(t=>t.name)].join(", "));
     profile=adaptMechanicsProfile(profile,template);
   }
   const fields=[...profile.fields], resources=[...profile.resources], features=[...profile.features], equipment=[...profile.equipment];
   for(const row of list(input.fields)){
     const data=record(row), label=clean(data.label);
     const value=typeof data.value==="number" && Number.isFinite(data.value)?data.value:clean(data.value);
-    const index=fields.findIndex(f=>[key(f.id),key(f.label)].includes(key(label)));
-    if(index<0) fields.push({id:randomUUID(),label,value,group:"Custom"});
+    const index=fields.findIndex(f=>[f.id,f.label,statLabel(f.label)].some(name=>key(name)===key(label)));
+    const training=index<0?null:trainingChoices(fields[index]!);
+    if(training){
+      const level=training.find(([rank,word])=>rank===value||key(word)===key(String(value)));
+      if(!level) throw Error(`${label} is one of ${training.map(([,word])=>word.toLowerCase()).join(", ")}`);
+      fields[index]={...fields[index]!,value:level[0]};
+    }else if(index<0) fields.push({id:randomUUID(),label,value,group:"Custom"});
     else fields[index]={...fields[index]!,value};
   }
   for(const row of list(input.resources)){
@@ -141,7 +149,8 @@ export function builderTool(hands:Hands,worldId:WorldId,sql:Sql,receipts?:Shared
         entity=result.data;
       }
       if(sheet){
-        const result=await repository.saveEntityMechanics({worldId,objectId,observedVersion:entity.representation!.version,profile:patchSheet(entity,own.length?{...input,features:[...list(input.features),...own.map(entry=>{const row=record(entry),dice=String(row.expression??"").trim();return {name:row.name,description:clean(row.description)+(dice?` (${dice})`:"")};})]}:input)});
+        const templates=input.template===undefined||MECHANICS_TEMPLATES.some(t=>t.id===input.template)?[]:(await readTemplates(sql,worldId)).map(savedMechanicsTemplate);
+        const result=await repository.saveEntityMechanics({worldId,objectId,observedVersion:entity.representation!.version,profile:patchSheet(entity,own.length?{...input,features:[...list(input.features),...own.map(entry=>{const row=record(entry),dice=String(row.expression??"").trim();return {name:row.name,description:clean(row.description)+(dice?` (${dice})`:"")};})]}:input,templates)});
         if(result.state!=="ok") throw Error("Mechanics conflict");
       }
       for(const entry of shared){

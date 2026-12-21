@@ -1,5 +1,6 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import type { Claim, DeskCard, Link } from "@/lib/world/model";
 import { objectMedia, type Disclosure } from "@/lib/world/object-presentation";
 import type { StoryDevelopment } from "@/lib/world/object-projection";
@@ -21,6 +22,9 @@ type FaceProps = {
   onFollow?: (link: Link) => void;
 };
 
+/** Letters in the longest word, so a name can be set small enough that no word breaks. */
+const longestWord = (text: string) => Math.min(14, Math.max(1, ...text.slice(0, 80).split(/[\s—–-]+/).map(word => word.length)));
+
 const MARKED = new Set(["character", "faction", "artifact"]);
 
 /**
@@ -35,7 +39,7 @@ export function FarRecognitionCard({ card, claims = [], links = [] }: { card: De
   return <div className={styles.far} data-recognition="far" data-family={view.family} data-media={media || undefined}>
     {media ? <div className={styles.farImage}><ObjectMedia card={card} className={styles.fill} focal={view.family === "character" ? PORTRAIT_FOCAL : undefined}/></div>
       : MARKED.has(view.family) ? <ObjectMonogram title={view.title} className={styles.farMark}/> : null}
-    <div className={styles.farName}>
+    <div className={styles.farName} style={{ "--far-letters": longestWord(words && view.text ? view.text : view.title) } as CSSProperties}>
       {view.family === "thread" && view.pressure ? <span className={styles.farTicks}><Pressure level={view.pressure}/></span> : <ObjectGlyph family={view.family} className={styles.farGlyph}/>}
       <h2 data-card-title>{words && view.text ? view.text : view.title}</h2>
     </div>

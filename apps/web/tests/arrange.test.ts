@@ -152,3 +152,11 @@ describe("finding the middle of things", () => {
     expect(middleOf([])).toEqual({ x: 0, y: 0 });
   });
 });
+
+describe("room for a card to open", () => {
+  it("places new work clear of where its neighbours will open", () => {
+    const resting = at(0, 0);
+    const [spot] = clusterAt(1, { x: resting.width + 180, y: 80 }, [resting]);
+    expect(rectsIntersect(spot!, { ...resting, width: 460, height: 330 })).toBe(false);
+  });
+});

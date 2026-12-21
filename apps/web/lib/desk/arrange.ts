@@ -34,6 +34,10 @@ const rectAt = (x: number, y: number): Rect => ({
   ...DEFAULT_SIZE
 });
 
+/** An opened card is at least this big, from the same corner. New work is laid out clear of that. */
+const OPENED = { width: 460, height: 330 };
+const opened = (rect: Rect): Rect => ({ ...rect, width: Math.max(rect.width, OPENED.width), height: Math.max(rect.height, OPENED.height) });
+
 /** A rect grown by the gutter, so "clear" means clear with room to breathe. */
 const padded = (rect: Rect): Rect => ({
   x: rect.x - GUTTER / 2,
@@ -79,9 +83,10 @@ export function clusterAt(
       )
     );
 
+  const taken = occupied.map(opened);
   for (const [dx, dy] of spiral(stepX, stepY)) {
     const candidate = block(dx, dy);
-    if (candidate.every((rect) => clear(rect, occupied))) return candidate;
+    if (candidate.every((rect) => clear(rect, taken))) return candidate;
   }
 
   // Nowhere clear within reach. Land on the centre anyway rather than drifting
@@ -107,9 +112,10 @@ export function columnsAt(groups: readonly number[], centre: Point, occupied: re
   const originY = centre.y - ((rows - 1) * stepY) / 2 - DEFAULT_CARD_HEIGHT / 2;
   const block = (dx: number, dy: number): readonly Rect[] =>
     sizes.flatMap((n, column) => Array.from({ length: n }, (_, row) => rectAt(originX + column * stepX + dx, originY + row * stepY + dy)));
+  const taken = occupied.map(opened);
   for (const [dx, dy] of spiral(stepX, stepY)) {
     const candidate = block(dx, dy);
-    if (candidate.every(rect => clear(rect, occupied))) return candidate;
+    if (candidate.every(rect => clear(rect, taken))) return candidate;
   }
   return block(0, 0);
 }

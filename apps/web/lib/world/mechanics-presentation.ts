@@ -106,6 +106,22 @@ export type StatAttribute = Readonly<{ field: StatField; display: string; modifi
 export type StatGroup = Readonly<{ label: string; fields: readonly StatField[] }>;
 export type StatBlockLayout = Readonly<{ vitals: readonly StatVital[]; attributes: readonly StatAttribute[]; groups: readonly StatGroup[] }>;
 
+/** Training is kept as a number so a sheet can be calculated. People read it as a word. */
+const RANKS = [[0, "Untrained"], [2, "Trained"], [4, "Expert"], [6, "Master"], [8, "Legendary"]] as const;
+const TRAINED = [[0, "Not trained"], [1, "Trained"]] as const;
+export function trainingChoices(field: StatField): readonly (readonly [number, string])[] | null {
+  const own = field.group === "Training" && typeof field.value === "number";
+  const list = own && /Rank$/.test(field.id) ? RANKS : own && /Trained$/.test(field.id) ? TRAINED : null;
+  return list?.some(([value]) => value === field.value) ? list : null;
+}
+/** Older sheets carry the scale in the label: "fortitude rank (0/2/4/6/8)". */
+export function statLabel(label: string): string {
+  const plain = label.replace(/\s*\(0(?:\/\d+)+\)$/, "");
+  return plain.charAt(0).toUpperCase() + plain.slice(1);
+}
+/** Nothing recorded yet: no value, or training nobody has given. */
+export const unfilled = (field: StatField) => String(field.value).trim() === "" || (field.value === 0 && trainingChoices(field) !== null);
+
 const ATTRIBUTE_GROUPS = new Set(["attributes", "abilities", "abilityscores"]);
 const filled = (field: StatField) => String(field.value).trim() !== "";
 const keys = (field: StatField) => [normalise(field.label), normalise(field.id)];

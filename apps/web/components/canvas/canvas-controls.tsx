@@ -822,8 +822,6 @@ export function shouldShowMinimap(
   return overflowX || overflowY;
 }
 
-/** Inset of an attached tray from each side of its card, in world units: deep enough into the 14px corner radius that the curve departs by under a pixel. */
-
 /**
  * The card's radius in world units. A tray tucks this far under its card
  * (Figma `Selection Toolbar` 21:401), so the card's rounded corners sit over it.
@@ -833,8 +831,8 @@ export const TRAY_OVERLAP = 14;
 /**
  * The one card-action toolbar (D39).
  *
- * `attach` hangs it beneath one card as a tray: the tray is exactly the card's
- * width, the card overlaps its top 14px, and the visible band is 40px
+ * `attach` hangs it beneath one card as a tray: the tray sits just inside
+ * the card's sides, the card overlaps its top 14px, and the visible band is 40px
  * (Compact, Desk cards) or 54px (Regular, expanded cards). The tray has to be
  * painted *behind* the card, so the host renders it before the world layer.
  * Without `attach` it floats above the selection.
@@ -868,10 +866,12 @@ export function CanvasSelectionToolbar({ bounds, viewportSize, children, insets,
   };
 
   if (attach) {
-    const overlap = TRAY_OVERLAP * scale;
+    // Stepped in from the card's sides, so it reads as something drawn out from under it.
+    // A very small card still gets a tray wide enough for Focus and the menu.
+    const overlap = TRAY_OVERLAP * scale, inset = bounds.width >= 180 ? 10 : Math.min(0, (bounds.width - 124) / 2);
     return <div role="toolbar" aria-label="Selection actions" className={styles.selectionToolbar}
       ref={toolbar} data-placement="tray" data-size={size}
-      style={{ left: bounds.x, top: bounds.y + bounds.height - overlap, width: bounds.width, "--tray-overlap": `${overlap}px` } as CSSProperties}
+      style={{ left: bounds.x + inset, top: bounds.y + bounds.height - overlap, width: bounds.width - inset * 2, "--tray-overlap": `${overlap}px` } as CSSProperties}
       {...stop}>{children}</div>;
   }
 

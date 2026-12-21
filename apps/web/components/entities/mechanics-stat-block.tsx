@@ -2,13 +2,13 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { richPlainText, richText, type MechanicsModule, type MechanicsProfile, type RichDocument } from "@/lib/world/entity-document";
-import { signed, statBlockLayout, type StatAttribute, type StatVital } from "@/lib/world/mechanics-presentation";
+import { signed, statBlockLayout, statLabel, trainingChoices, unfilled, type StatAttribute, type StatVital } from "@/lib/world/mechanics-presentation";
 import { ObjectPicker } from "@/components/world-objects/object-picker";
 import type { DeskStore } from "@/components/desk/use-desk";
 import type { ObjectRef, WorldObjectId } from "@/lib/world/model";
 import { RichContent, RichContentEditor } from "./rich-content";
 import {calculateMechanicsProfile,setMechanicsField,sheetCalculations} from "@/lib/mechanics/calculations";
-import { adaptMechanicsProfile, MECHANICS_TEMPLATES, searchMechanicsTemplates, templateMapping, type MechanicsTemplate } from "@/lib/mechanics/templates";
+import { adaptMechanicsProfile, MECHANICS_TEMPLATES, searchMechanicsTemplates, templateMapping, unanswered, type MechanicsTemplate } from "@/lib/mechanics/templates";
 import { splitByModule, summaryVitals } from "@/lib/mechanics/modules";
 import { insertMechanicsCompendiumEntry, searchMechanicsCompendium, type MechanicsCompendiumKind } from "@/lib/mechanics/compendium";
 import styles from "./mechanics.module.css";
@@ -23,6 +23,8 @@ export type MechanicsStatBlockProps = Readonly<{
   depth: StatBlockDepth;
   /** Builder depth is editable by default; set false for a read-only builder preview. */
   editable?: boolean;
+  /** Keep lines nobody has filled in out of the way, behind one button. */
+  foldEmpty?: boolean;
   onChange?: (next: MechanicsProfile) => void;
   onReference?: (objectId: string) => void;
   /** Lets the equipment add flow link an existing world object. */
@@ -55,8 +57,11 @@ const move = <T,>(list: readonly T[], index: number, delta: number): T[] => {
 };
 
 /** A typeset value that becomes an input when activated. Enter or blur keeps, Escape restores. */
-function EditableValue({ value, label, numeric, editable, onCommit, className, format }: { value: string | number | null; label: string; numeric?: boolean; editable: boolean; onCommit: (raw: string) => void; className?: string; format?: (text: string) => ReactNode }) {
+function EditableValue({ value, label, numeric, editable, onCommit, className, format, choices }: { choices?: readonly (readonly [number, string])[] | null; value: string | number | null; label: string; numeric?: boolean; editable: boolean; onCommit: (raw: string) => void; className?: string; format?: (text: string) => ReactNode }) {
   const [draft, setDraft] = useState<string | null>(null);
+  if (choices) return editable
+    ? <select className={`${styles.editable} ${className ?? ""}`} aria-label={label} value={String(value)} onChange={event => onCommit(event.target.value)}>{choices.map(([option, word]) => <option key={option} value={option}>{word}</option>)}</select>
+    : <span className={className}>{choices.find(([option]) => option === value)?.[1]}</span>;
   const text = display(value);
   const shown = format ? format(text) : text;
   if (!editable) return <span className={className}>{shown}</span>;
@@ -88,14 +93,16 @@ function FeatureEntry({ name, description, depth, editable, onName, onDescriptio
     ? <EditableValue className={styles.featureName} value={name} label="Feature name" editable onCommit={raw => raw.trim() && onName(raw.trim())}/>
     : <span className={styles.featureName}>{name}</span>;
   return <div className={styles.feature} data-depth={depth}>
-    <div ref={body} className={styles.featureBody} data-folded={(folds && !open) || depth === "card" || undefined}>
+    <div ref={body} className={styles.featureBody} data-folded={(folds && !open) || depth === "card" || undefined} data-writable={(editable && !!onDescription && !editing) || undefined}
+      onClick={editable && onDescription && !editing ? event => { if ((event.target as Element).closest("button, a, input") || window.getSelection()?.toString()) return; setEditing(true); } : undefined}>
       {title}<span className={styles.featureStop}>. </span>
-      {hasText ? <RichContent className={styles.featureProse} value={description} onReference={onReference}/> : editable ? <span className={styles.quiet}>{emptyText}</span> : null}
+      {editing ? null : hasText ? <RichContent className={styles.featureProse} value={description} onReference={onReference}/> : editable ? <span className={styles.quiet}>{emptyText}</span> : null}
     </div>
     {folds && (overflows || open) ? <button type="button" className={styles.fold} aria-expanded={open} onClick={() => setOpen(current => !current)}>{open ? "Show less" : "Show more"}</button> : null}
     {editable && onDescription ? editing
       ? <div className={styles.featureEditor}><RichContentEditor value={description} ariaLabel={`${name} description`} onChange={onDescription} onExit={() => setEditing(false)}/><button type="button" className={styles.textAction} onClick={() => setEditing(false)}>Done</button></div>
-      : <button type="button" className={styles.textAction} onClick={() => setEditing(true)} aria-label={`Edit text: ${name}`}>Edit text</button> : null}
+      // Clicking the text is the usual way in. This one is for the keyboard, and shows itself when reached.
+      : <button type="button" className={`${styles.textAction} ${styles.keyboardAction}`} onClick={() => setEditing(true)} aria-label={`Edit text: ${name}`}>Edit text</button> : null}
   </div>;
 }
 
@@ -124,12 +131,15 @@ export function MechanicsVitals({ profile, limit = CARD_VITALS }: { profile: Mec
   return <dl className={styles.vitals} aria-label="Vitals">{vitals.map(vital => <Vital key={vital.kind === "field" ? vital.field.id : vital.resource.id} vital={vital} editable={false} onField={ignore} onResource={ignore}/>)}</dl>;
 }
 
-export function MechanicsStatBlock({ profile, depth, editable = depth === "builder", onChange, onReference, objectPicker, worldTemplates, savedTemplates, onSearchWorldTemplates }: MechanicsStatBlockProps) {
+export function MechanicsStatBlock({ profile, depth, editable = depth === "builder", foldEmpty = false, onChange, onReference, objectPicker, worldTemplates, savedTemplates, onSearchWorldTemplates }: MechanicsStatBlockProps) {
   const canEdit = editable && !!onChange && depth === "builder";
   const update = (next: MechanicsProfile) => onChange?.(next.edition?calculateMechanicsProfile(next):next);
   // A template's grid comes first; whatever it does not hold keeps the standard layout below.
+  const [showEmpty, setShowEmpty] = useState(false);
+  const everything = canEdit && (!foldEmpty || showEmpty);
+  const blanks = profile.fields.filter(unfilled).length + profile.features.filter(unanswered).length;
   const { modules, rest } = splitByModule(depth === "card" ? { ...profile, modules: undefined } : profile);
-  const layout = statBlockLayout(rest, { includeEmpty: canEdit });
+  const layout = statBlockLayout(everything ? rest : { ...rest, fields: rest.fields.filter(field => !unfilled(field)) }, { includeEmpty: everything });
   const { attributes, groups } = layout;
   const vitals = depth === "card" ? summaryVitals(profile).slice(0, CARD_VITALS) : layout.vitals;
   const [templateOpen, setTemplateOpen] = useState(false);
@@ -139,7 +149,8 @@ export function MechanicsStatBlock({ profile, depth, editable = depth === "build
     : update({ ...profile, fields: profile.fields.map(current => current.id === field.id ? { ...current, value: coerceField(current.value, raw) } : current) });
   const setResource = (resource: Resource, patch: Partial<Resource>) => update({ ...profile, resources: profile.resources.map(current => current.id === resource.id ? { ...current, ...patch } : current) });
   const setFeature = (feature: Feature, patch: Partial<Feature>) => update({ ...profile, features: profile.features.map(current => current.id === feature.id ? { ...current, ...patch } : current) });
-  const features = depth === "card" ? profile.features.slice(0, CARD_FEATURES) : rest.features;
+  const written = everything ? profile.features : profile.features.filter(feature => !unanswered(feature));
+  const features = depth === "card" ? written.slice(0, CARD_FEATURES) : rest.features.filter(feature => written.includes(feature));
   const notesText = richPlainText(profile.notes).trim();
   const populated = profile.fields.filter(field => String(field.value).trim() !== "").length + profile.resources.length + profile.features.length;
   const empty = !modules.length && !vitals.length && !attributes.length && !groups.length && !profile.features.length && !profile.equipment.length;
@@ -157,8 +168,8 @@ export function MechanicsStatBlock({ profile, depth, editable = depth === "build
   const fieldLines = (list: readonly Field[], key: string, label: string) => <div key={key} className={styles.lines} role="group" aria-label={label || "Statistics"}>
     {list.length > 1 && label ? <span className={styles.groupLead}>{label}</span> : null}
     {list.map(field => <span key={field.id} className={styles.line} data-long={String(field.value).length > 40 || undefined}>
-      <span className={styles.lineLabel}>{field.label}</span>{" "}
-      <EditableValue className={styles.lineValue} value={field.value} label={field.label} numeric={typeof field.value === "number"} editable={canEdit} onCommit={raw => setField(field, raw)}/>
+      <span className={styles.lineLabel}>{statLabel(field.label)}</span>{" "}
+      <EditableValue className={styles.lineValue} value={field.value} label={statLabel(field.label)} choices={trainingChoices(field)} numeric={typeof field.value === "number"} editable={canEdit} onCommit={raw => setField(field, raw)}/>
     </span>)}
   </div>;
   const featureList = (list: readonly Feature[], key: string, label: string, more: ReactNode = null) => <div key={key} className={styles.features} role="group" aria-label={label}>
@@ -168,16 +179,16 @@ export function MechanicsStatBlock({ profile, depth, editable = depth === "build
   </div>;
   /** One cell of a template's grid. An unfilled section stays out of the way until it is edited. */
   const moduleCell = (module: MechanicsModule, part: MechanicsProfile): ReactNode => {
-    const fields = canEdit ? part.fields : part.fields.filter(field => String(field.value).trim() !== "");
+    const fields = everything ? part.fields : part.fields.filter(field => !unfilled(field));
     if (module.kind === "abilities") {
       const own = statBlockLayout({ ...part, fields: fields.map(field => ({ ...field, group: "Abilities" })) }, { includeEmpty: true }).attributes;
       const inOrder = module.items.flatMap(id => own.filter(item => item.field.id === id));
       return inOrder.length ? attributeRow(inOrder, module.id, module.label) : null;
     }
-    if (module.kind === "track") return part.resources.some(item => canEdit || item.current !== null || item.max !== null)
+    if (module.kind === "track") return part.resources.some(item => everything || item.current !== null || item.max !== null)
       ? vitalStrip(part.resources.map(resource => ({ kind: "resource", resource })), module.id, module.label) : null;
     if (module.kind === "actions" || module.kind === "spells") {
-      const filled = canEdit ? part.features : part.features.filter(feature => richPlainText(feature.description).trim() !== "");
+      const filled = everything ? part.features : part.features.filter(feature => richPlainText(feature.description).trim() !== "");
       return filled.length ? featureList(filled, module.id, module.label) : null;
     }
     if (!fields.length) return null;
@@ -197,7 +208,7 @@ export function MechanicsStatBlock({ profile, depth, editable = depth === "build
     </p>);
   }
   if (features.length) sections.push(featureList(features, "features", "Features",
-    depth === "card" && profile.features.length > CARD_FEATURES ? <p className={styles.quiet}>{profile.features.length - CARD_FEATURES} more in Focus</p> : null));
+    depth === "card" && written.length > CARD_FEATURES ? <p className={styles.quiet}>{written.length - CARD_FEATURES} more in Focus</p> : null));
   if (depth !== "card" && (notesText || canEdit)) sections.push(<div key="notes" className={styles.features}>
     <FeatureEntry name="Notes" emptyText="No notes yet." nameEditable={false} description={profile.notes} depth={depth} editable={canEdit} onReference={onReference} onDescription={notes => update({ ...profile, notes })}/>
   </div>);
@@ -205,6 +216,7 @@ export function MechanicsStatBlock({ profile, depth, editable = depth === "build
   return <div className={styles.statBlock} data-depth={depth} data-editable={canEdit || undefined}>
     {depth !== "card" ? <p className={styles.system}><span>{profile.system || "Mechanics"}</span>{profile.variant !== "general" ? <span>{ROLES.find(([value]) => value === profile.variant)?.[1]}</span> : null}</p> : null}
     {sections}
+    {canEdit && foldEmpty && blanks ? <button type="button" className={styles.addStatistics} aria-expanded={showEmpty} onClick={() => setShowEmpty(current => !current)}>{showEmpty ? "Hide empty lines" : `Fill in ${blanks} empty ${blanks === 1 ? "line" : "lines"}`}</button> : null}
     {canEdit&&profile.edition?<details><summary>Calculations &amp; overrides</summary>
       {profile.fields.map(field=>{
         const calculation=sheetCalculations(profile).get(field.id);

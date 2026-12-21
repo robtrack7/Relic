@@ -56,10 +56,13 @@
 .surface :is(button, a):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -3px; }
 .surface h3 { margin: 0 0 10px; color: var(--object-quiet); font: var(--type-label); letter-spacing: .08em; text-transform: uppercase; }
 
+/* Far out, a card is little more than its name. Selecting it brings the tray instead. */
+.surface[data-disclosure="marker"] .cardActionsOverlay { display: none; }
+@media (pointer: fine) { .cardActionsOverlay .cardActions button { width: 32px; height: 32px; } }
 .cardActions { display: flex; gap: 2px; margin-left: auto; }
 /* Below 100% zoom the overlay counter-scales so every action keeps a 44px
    screen-space target; above 100% it simply grows with the card. */
-.cardActionsOverlay { position: absolute; z-index: 5; top: 6px; right: 6px; opacity: 0; transform: scale(max(1, calc(1 / var(--canvas-scale, 1)))); transform-origin: top right; transition: opacity 140ms ease-out; }
+.cardActionsOverlay { display: var(--card-actions, block); position: absolute; z-index: 5; top: 6px; right: 6px; opacity: 0; transform: scale(max(1, calc(1 / var(--canvas-scale, 1)))); transform-origin: top right; transition: opacity 140ms ease-out; }
 .cardHost:hover .cardActionsOverlay, .cardHost:focus-within .cardActionsOverlay { opacity: 1; }
 /* The attached tray already offers these; two sets would cover the title row. */
 :global(:is([data-trayed], [data-focused])) .cardActionsOverlay { display: none; }

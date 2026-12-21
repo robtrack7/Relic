@@ -30,7 +30,7 @@
 /* The lead keeps the side the Card gave it, so zooming out moves nothing. */
 .far:is([data-family="character"], [data-family="faction"]) { flex-direction: row; }
 .far[data-family="source"][data-media] { flex-direction: row-reverse; }
-.far:is([data-family="character"], [data-family="faction"], [data-family="source"]) :is(.farImage, .farMark) { width: 38%; flex: none; }
+.far:is([data-family="character"], [data-family="faction"], [data-family="source"]) :is(.farImage, .farMark) { width: 32%; flex: none; }
 .far:is([data-family="fragment"], [data-family="note"]) { background: var(--canvas-note); }
 
 .farName {
@@ -38,7 +38,8 @@
   min-width: 0;
   align-items: flex-start;
   gap: calc(var(--far-name) * .3);
-  padding: calc(var(--far-name) * .45) calc(var(--far-name) * .55);
+  padding: calc(var(--far-name) * .45) calc(var(--far-name) * .35);
+  container-type: inline-size;
 }
 /* Beside a lead, or alone, the name has the height to itself. */
 .far:is([data-family="character"], [data-family="faction"], [data-family="source"]) .farName,
@@ -54,7 +55,9 @@
   margin: 0;
   overflow: hidden;
   font: var(--type-card-title);
-  font-size: var(--far-name);
+  /* As large as the camera asks, unless the longest word would have to break. */
+  --fit: max(calc(8.5px / var(--canvas-scale, 1)), calc(100cqi / (var(--far-letters, 8) * .5)));
+  font-size: min(var(--far-name), var(--fit));
   line-height: 1.05;
   letter-spacing: -.01em;
   overflow-wrap: break-word;
@@ -62,7 +65,7 @@
   -webkit-line-clamp: 3;
 }
 .far:is([data-family="place"], [data-family="artifact"], [data-family="thread"]) .farName h2 { -webkit-line-clamp: 2; }
-.far:not([data-media]):not(:has(.farMark)) .farName h2 { font-size: calc(var(--far-name) * 1.15); }
+.far:not([data-media]):not(:has(.farMark)) .farName h2 { font-size: min(calc(var(--far-name) * 1.15), var(--fit)); }
 .far:is([data-family="fragment"], [data-family="note"]) .farName h2 { font-weight: 500; -webkit-line-clamp: 4; }
 /* A Fragment is its words; the glyph returns only when the words are too far to read. */
 :not([data-overview]) > * .far[data-family="fragment"] .farGlyph { display: none; }

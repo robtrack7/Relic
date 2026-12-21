@@ -1,5 +1,5 @@
 import type { MechanicTemplateRecord } from "./modules";
-import { richText, type EntitySnapshot, type MechanicsEdition, type MechanicsProfile } from "@/lib/world/entity-document";
+import { richPlainText, richText, type EntitySnapshot, type MechanicsEdition, type MechanicsProfile } from "@/lib/world/entity-document";
 
 /** A first-party mechanics starting point. The content is Relic-authored and intentionally rules-neutral. */
 export type MechanicsTemplate = Readonly<{
@@ -24,15 +24,20 @@ const dndFields = (adversary = false): MechanicsProfile["fields"] => [
   field("str", "Strength", "Abilities"), field("strMod", "STR modifier", "Derived"), field("dex", "Dexterity", "Abilities"), field("dexMod", "DEX modifier", "Derived"),
   field("con", "Constitution", "Abilities"), field("conMod", "CON modifier", "Derived"), field("int", "Intelligence", "Abilities"), field("intMod", "INT modifier", "Derived"),
   field("wis", "Wisdom", "Abilities"), field("wisMod", "WIS modifier", "Derived"), field("cha", "Charisma", "Abilities"), field("chaMod", "CHA modifier", "Derived"),
-  ...["str","dex","con","int","wis","cha"].flatMap(id=>[field(id+"Trained",id.toUpperCase()+" trained (0/1)","Training",0),field(id+"Save",id.toUpperCase()+" save","Saves")]),
-  field("skills", "Skills", "Reference"), field("attacks", "Attacks", "Actions"), field("spells", "Spells", "Powers")
+  ...["str","dex","con","int","wis","cha"].flatMap(id=>[field(id+"Trained",id.toUpperCase()+" save training","Training",0),field(id+"Save",id.toUpperCase()+" save","Saves")]),
+  ...(adversary ? [field("kind", "Size and type", "Identity")] : [field("class", "Class and subclass", "Identity"), field("species", "Species and background", "Identity"), field("hitDice", "Hit dice", "Defenses")]),
+  field("skills", "Skills", "Reference"), field("senses", "Senses and passive perception", "Reference"), field("languages", "Languages", "Reference"), field("resistances", "Resistances and immunities", "Reference"),
+  field("attacks", "Attacks", "Actions"), ...(adversary ? [field("reactions", "Reactions", "Actions"), field("legendary", "Legendary actions", "Actions")] : []), field("spells", "Spells", "Powers")
 ];
 const pf2Fields = (adversary = false): MechanicsProfile["fields"] => [
   field("level", adversary ? "Creature level" : "Level", "Identity"), field("proficiencyRank", "Proficiency rank", "Derived"), field("proficiency", "Proficiency", "Derived"),
   field("hp", "Hit points", "Defenses"), field("ac", "Armor class", "Defenses"), field("perception", "Perception", "Defenses"), field("speed", "Speed", "Movement"), field("initiative", "Initiative", "Derived"),
   ...["str","dex","con","int","wis","cha"].map(id=>field(id,id.toUpperCase()+" modifier","Abilities")),
-  ...["fortitude","reflex","will","perception"].map(id=>field(id+"Rank",id+" rank (0/2/4/6/8)","Training",0)),
-  field("fortitude", "Fortitude", "Saves"), field("reflex", "Reflex", "Saves"), field("will", "Will", "Saves"), field("actions", "Actions", "Actions"), field("spells", "Spells", "Powers")
+  ...["fortitude","reflex","will","perception"].map(id=>field(id+"Rank",id[0]!.toUpperCase()+id.slice(1)+" training","Training",0)),
+  field("fortitude", "Fortitude", "Saves"), field("reflex", "Reflex", "Saves"), field("will", "Will", "Saves"),
+  ...(adversary ? [field("traits", "Size, rarity and traits", "Identity")] : [field("class", "Class", "Identity"), field("ancestry", "Ancestry, heritage and background", "Identity"), field("classDc", "Class DC", "Defenses")]),
+  field("skills", "Skills", "Reference"), field("senses", "Senses", "Reference"), field("languages", "Languages", "Reference"), field("resistances", adversary ? "Immunities, resistances and weaknesses" : "Resistances", "Reference"),
+  field("actions", adversary ? "Strikes and actions" : "Actions", "Actions"), ...(adversary ? [field("reactions", "Reactions", "Actions")] : []), field("spells", "Spells", "Powers")
 ];
 const rulesFeatures = (edition: MechanicsEdition) => [{ id: `${edition}:actions`, name: edition === "pf2e-remaster" ? "Three-action economy" : "Action economy", description: richText(edition === "pf2e-remaster" ? "Record actions, reactions, and free actions with their table-facing traits." : "Record actions, bonus actions, and reactions with their timing and usage.") }];
 
@@ -95,6 +100,10 @@ export const MECHANICS_TEMPLATES: readonly MechanicsTemplate[] = [
     ], [{ id: "relic-complication", name: "Complication", description: richText("What gets worse if nobody responds? ") }])
   }
 ];
+
+const PROMPTS = new Set(MECHANICS_TEMPLATES.flatMap(template => template.profile.features.map(feature => richPlainText(feature.description).trim())));
+/** A starting sheet's own question, which nobody has answered yet. It helps while writing and is never content. */
+export const unanswered = (feature: MechanicsProfile["features"][number]) => PROMPTS.has(richPlainText(feature.description).trim());
 
 const normalise = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 

@@ -96,7 +96,7 @@ export function EntityFocus({ entity, session, page = "overview", onPageChange, 
           {prose.length ? prose.map(block => <EditableText key={block.id} block={block} session={session} readOnly={locked} onReference={onFollow} showTitle={block.role !== "narrative" || !written} heading={block.role === "narrative" ? "About" : undefined} onEditingChange={editing => editingChanged(block.id, editing)}/>) : <p className={styles.quiet}>A thought waiting to take shape.</p>}
           <FocusDigest entity={entity} pages={pages} onFollow={onFollow} onPage={turnTo}/>
         </> : null}
-        {selected === "mechanics" ? <EntityMechanics entity={entity} session={session} onReference={onFollow}/> : null}
+        {selected === "mechanics" ? <EntityMechanics entity={entity} session={session} foldEmpty onReference={onFollow}/> : null}
         {selected === "relationships" ? <><h2 className={styles.focusSection}>{pages.find(item => item.id === selected)?.label}</h2><EntityRelationships entity={entity} session={session} onFollow={onLink} readOnly={locked}/></> : null}
         {selected === "history" ? <><h2 className={styles.focusSection}>{family === "thread" ? "Developments" : "History"}</h2><EntityHistory entity={entity} session={session} allowAdd={family === "thread" && !locked} onFollow={onLink}/></> : null}
         {selected === "notes" ? <><p className={styles.privateNote}>Private GM material</p>{visibleWriting.filter(block => block.role === "notes").map(block => <EditableText key={block.id} block={block} session={session} readOnly={locked} onReference={onFollow} onEditingChange={editing => editingChanged(block.id, editing)}/>)}</> : null}

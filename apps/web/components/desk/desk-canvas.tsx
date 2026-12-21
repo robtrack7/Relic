@@ -14,6 +14,7 @@ import {
   zoomAboutCentre,
   zoomBy,
   wheelNavigationIntent,
+  type Insets,
   type Point,
   type Rect,
   type Size,
@@ -134,6 +135,8 @@ export function DeskCanvas({
   const { viewport, setViewport, navigate, stop: stopCamera } = useSpatialCamera();
   const [size, setSize] = useState<Size>({ width: 0, height: 0 });
   const [toolbarInsets, setToolbarInsets] = useState({ top: 132, left: 84, right: 12, bottom: 90 });
+  const insetsRef = useRef(toolbarInsets);
+  insetsRef.current = toolbarInsets;
   const [marquee, setMarquee] = useState<Rect | null>(null);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [interacting, setInteracting] = useState<Gesture["kind"]>("none");
@@ -158,7 +161,7 @@ export function DeskCanvas({
   const liftEpoch = useRef(0);
   useEffect(() => {
     const root = surface.current?.closest<HTMLElement>('[data-left-mode]');
-    if (!root) return;
+    if (!root || !size.width) return;
     const measure = () => {
       const style = getComputedStyle(root);
       const left = Number.parseFloat(style.getPropertyValue('--workspace-left-inset')) || 0;
@@ -197,13 +200,25 @@ export function DeskCanvas({
   const cardsRef = useRef(cards);
   cardsRef.current = cards;
   const initialFootprints = useRef(store.cards.map(card => card.cardId));
-  const fittedFootprints = useRef(false);
+  // Cards reach their full height as fonts and pictures arrive. Until the GM
+  // touches the canvas, or two seconds pass, the opening view follows them.
+  const opening = useRef(true);
+  const drawn = size.width > 0 && measuredSizes.size > 0;
   useEffect(() => {
-    if (fittedFootprints.current || !initialFootprints.current.length || !size.width) return;
-    if (!initialFootprints.current.every(id => measuredSizes.has(id))) return;
-    fittedFootprints.current = true;
-    setViewport(fitSpatialScene(cards, collections, size));
-  }, [cards, measuredSizes, size]);
+    if (!drawn) return;
+    const timer = setTimeout(() => { opening.current = false; }, 2000);
+    return () => clearTimeout(timer);
+  }, [drawn]);
+  useEffect(() => {
+    const opened = () => { opening.current = false; };
+    const touches = ["pointerdown", "wheel", "keydown"] as const;
+    touches.forEach(kind => window.addEventListener(kind, opened, { capture: true, passive: true }));
+    return () => touches.forEach(kind => window.removeEventListener(kind, opened, { capture: true }));
+  }, []);
+  useEffect(() => {
+    if (!opening.current || !initialFootprints.current.length || !measuredSizes.size || !size.width) return;
+    setViewport(fitSpatialScene(cards, collections, size, insetsRef.current));
+  }, [cards, collections, measuredSizes, size, toolbarInsets]);
   const chooseConnectionCard = (cardId: CardId) => {
     if (!connectionSource) { setConnectionSource(cardId); onSelectionChange(only(cardId)); }
     else if (connectionSource !== cardId) setConnectionTarget(cardId);
@@ -229,7 +244,7 @@ export function DeskCanvas({
       if (!centred.current && next.width > 0) {
         centred.current = true;
         setViewport(
-          fitSpatialScene(cardsRef.current, collectionsRef.current, next)
+          fitSpatialScene(cardsRef.current, collectionsRef.current, next, insetsRef.current)
         );
       }
     });
@@ -292,7 +307,7 @@ export function DeskCanvas({
       event.preventDefault();
       if (gesture.current.kind !== "none") return;
       const rect = node.getBoundingClientRect();
-      fittedFootprints.current = true;
+      opening.current = false;
       setContextMenu(null);
       const anchor = { x: event.clientX - rect.left, y: event.clientY - rect.top };
       const multiplier = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? sizeRef.current.height : 1;
@@ -361,7 +376,7 @@ export function DeskCanvas({
     (event: React.PointerEvent<HTMLDivElement>) => {
       if (event.button !== 0 && event.button !== 1) return;
       if (gesture.current.kind !== "none") return;
-      fittedFootprints.current = true;
+      opening.current = false;
       setContextMenu(null);
       event.preventDefault();
       surface.current?.focus({ preventScroll: true });
@@ -651,7 +666,7 @@ export function DeskCanvas({
       }
       if (!event.metaKey && !event.ctrlKey && !event.altKey && (event.key === "0" || event.key === "1" || event.key === "+" || event.key === "=" || event.key === "-")) {
         event.preventDefault();
-        if (event.key === "0") setViewport(fitToBounds(boundsOf(cardsRef.current.map((card) => card.layout)), sizeRef.current));
+        if (event.key === "0") setViewport(fitSpatialScene(cardsRef.current, collectionsRef.current, sizeRef.current, insetsRef.current));
         else setViewport((current) => zoomAboutCentre(current, sizeRef.current, event.key === "1" ? 1 / current.scale : event.key === "-" ? 1 / 1.2 : 1.2));
         return;
       }
@@ -797,7 +812,7 @@ export function DeskCanvas({
     [navigate, size]
   );
   const fit = useCallback(
-    () => navigate(fitSpatialScene(cards, collections, size)),
+    () => navigate(fitSpatialScene(cards, collections, size, insetsRef.current)),
     [cards, collections, navigate, size]
   );
   const selectedCards = cards.filter(card => selection.has(card.cardId));
@@ -805,7 +820,7 @@ export function DeskCanvas({
   const selectedCard = selectedCards.length === 1 ? selectedCards[0] : null;
   const source = cards.find(card => card.cardId === connectionSource);
   const target = cards.find(card => card.cardId === connectionTarget);
-  const fitSelected = () => navigate(fitToBounds(selectionBounds, size));
+  const fitSelected = () => navigate(fitClear(selectionBounds, size, insetsRef.current));
   const selectedCollection = collections.find(collection => collection.cardIds.length === selection.size && collection.cardIds.every(id => selection.has(id)));
   const toolbarCollection = selectedCollection ?? (selectedCard && collectionFor(collections, selectedCard.cardId)?.collapsed ? collectionFor(collections, selectedCard.cardId) : undefined);
   const toolbarBounds = toolbarCollection ? collectionBounds(toolbarCollection, cards) ?? selectionBounds : selectionBounds;
@@ -824,7 +839,7 @@ export function DeskCanvas({
   </> : <>
     <Button variant="quiet" onClick={() => onFocusChange(selectedCard.cardId)}>Open Focus</Button>
     {expandedCards.has(selectedCard.cardId)
-      ? <IconButton label="Collapse card" onClick={() => toggleExpanded(selectedCard.cardId)}><CanvasGlyph name="collapse" /></IconButton>
+      ? <IconButton data-tray-priority="1" label="Collapse card" onClick={() => toggleExpanded(selectedCard.cardId)}><CanvasGlyph name="collapse" /></IconButton>
       : <Button variant="quiet" onClick={() => toggleExpanded(selectedCard.cardId)}>Expand card</Button>}
     <IconButton data-tray-priority="2" label="Open in Builder" onClick={() => onEditingChange(selectedCard.cardId)}><CanvasGlyph name="edit" /></IconButton>
     <IconButton data-tray-priority="3" label="Connect selected object" onClick={() => changeTool("connect")}><CanvasGlyph name="connect" /></IconButton>
@@ -1048,12 +1063,14 @@ export function DeskCanvas({
           style={{
             transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.scale})`,
             // Lets screen-space affordances (card actions, handles) keep their hit size at any zoom.
+            // Small on screen, a card's own buttons would cover its name. Selecting it brings the tray.
+            "--card-actions": viewport.scale < .7 ? "none" : "block",
             "--canvas-scale": viewport.scale
           } as React.CSSProperties}
         >
           {/* The tray lies just beneath its own card (D39) and above every neighbour, at screen size. */}
           {trayCard ? <div style={{ position: "absolute", left: trayCard.layout.x, top: trayCard.layout.y, zIndex: activePlacementZ + (expandedCards.has(trayCard.cardId) ? 100 : 0) + 1, transform: `scale(${1 / viewport.scale})`, transformOrigin: "0 0" }}>
-            <CanvasSelectionToolbar attach size={expandedCards.has(trayCard.cardId) ? "regular" : "compact"} scale={viewport.scale}
+            <CanvasSelectionToolbar attach size={expandedCards.has(trayCard.cardId) && trayCard.layout.width * viewport.scale >= 320 ? "regular" : "compact"} scale={viewport.scale}
               bounds={{ x: 0, y: 0, width: trayCard.layout.width * viewport.scale, height: trayCard.layout.height * viewport.scale }} viewportSize={size}>
               {selectionActions}
             </CanvasSelectionToolbar>
@@ -1261,11 +1278,13 @@ function nearestCard<T extends { cardId: CardId; layout: Rect }>(cards: readonly
   return best;
 }
 
-function fitSpatialScene(cards: readonly import("@/lib/world/model").DeskCard[], collections: readonly import("@/lib/world/model").SpatialCollection[], size: Size): Viewport {
-  if (!collections.length) return fitToBounds(boundsOf(cards.map(card => card.layout)), size);
+/** Fit into the part of the canvas the rail, the bars and any open panel leave clear. */
+function fitClear(bounds: ReturnType<typeof boundsOf>, size: Size, insets: Insets): Viewport {
+  if (!bounds) return fitToBounds(null, size);
+  const fit = fitToBounds(bounds, { width: Math.max(1, size.width - insets.left - insets.right), height: Math.max(1, size.height - insets.top - insets.bottom) }, 24);
+  return { ...fit, x: fit.x + insets.left, y: fit.y + insets.top };
+}
+function fitSpatialScene(cards: readonly import("@/lib/world/model").DeskCard[], collections: readonly import("@/lib/world/model").SpatialCollection[], size: Size, insets: Insets): Viewport {
   const regions = collections.flatMap(collection => { const rect = collectionBounds(collection, cards); return rect ? [rect] : []; });
-  // The navigation rail stands over the left edge; the scene opens clear of it.
-  const rail = size.width > 480 ? 44 : 0;
-  const fit = fitToBounds(boundsOf([...cards.map(card => card.layout), ...regions]), { width: size.width - rail, height: Math.max(1, size.height - 220) }, 56);
-  return { ...fit, x: fit.x + rail, y: fit.y + 132 };
+  return fitClear(boundsOf([...cards.map(card => card.layout), ...regions]), size, insets);
 }

@@ -1,4 +1,5 @@
-import { richMarkdown, type MechanicsProfile } from "./entity-document";
+import { richMarkdown, richPlainText, type MechanicsProfile } from "./entity-document";
+import { unanswered } from "@/lib/mechanics/templates";
 
 /**
  * The Encounter Reference (STG-013 level 2, Figma 63:260): what a GM needs to
@@ -15,7 +16,7 @@ export type EncounterReference = Readonly<{
   challenge: string | null;
   vitals: readonly Readonly<{ label: string; value: string }>[];
   hp: Readonly<{ current: number; max: number }> | null;
-  /** Actions, bonus actions and reactions, in that order. */
+  /** Actions, bonus actions and reactions, in that order, or whatever else the sheet says they can do. */
   turn: readonly ReferenceLine[];
   /** Resistances, immunities, senses: one quiet line. */
   defences: string | null;
@@ -37,6 +38,7 @@ export function encounterReference(profile: MechanicsProfile, live: Readonly<{ c
 
   const vitals = [
     { label: "AC", value: text(field("ac", "armor class", "armour class")) },
+    { label: "Guard", value: text(field("guard")) },
     { label: "Speed", value: text(field("speed"))?.replace(/\s*ft\.?/g, "").replace(/,\s*/g, " / ") ?? null },
     { label: "Init", value: initiative(field("initiative", "init")) }
   ].filter((vital): vital is { label: string; value: string } => vital.value !== null);
@@ -53,6 +55,11 @@ export function encounterReference(profile: MechanicsProfile, live: Readonly<{ c
       const bold = /^\*\*(.+?)\*\*\s*(.*)$/.exec(line);
       return bold ? { name: bold[1]!, rest: bold[2]! } : { name: "", rest: line };
     });
+
+  // Sheets also keep these as lines: "Attacks", "Strikes and actions", "Reactions".
+  turn.push(...profile.fields.filter(item => ["Actions", "Powers"].includes(item.group) && String(item.value).trim() !== "").map(item => ({ name: item.label, rest: String(item.value).trim() })));
+  if (!turn.length) turn.push(...profile.features.filter(feature => !unanswered(feature) && richPlainText(feature.description).trim())
+    .map(feature => ({ name: feature.name, rest: richPlainText(feature.description).trim() })));
 
   return {
     challenge: challenge && kind ? `${kind} ${challenge}` : null,

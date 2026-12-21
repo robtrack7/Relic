@@ -118,6 +118,18 @@ Baseline before any change: typecheck clean, 702 app tests and 207 Storybook tes
 - Found in the running app and fixed: Review showed "Subject 1" and cut off the text being accepted, a refused undo gave no visible message, and the Mode text ran into its arrow.
 - Checks: typecheck clean, 714 app tests, 207 Storybook tests.
 
+### 2026-12-21 · Increment 2, the UI problems
+
+- The card toolbar uses the plain surface, sits just inside the card, and stays compact until an expanded card is wide enough. Very small cards still get Focus and the menu.
+- Hover buttons stay away while cards are small on screen, so they no longer cover names. Selecting a card offers the same actions.
+- Far-out names are sized so their longest word fits.
+- New cards are placed clear of the space a neighbour opens into.
+- Fit, the `0` key and the opening view use the space between the bars and open panels. The opening view follows cards as they reach full height.
+- Sheets: click rules text to edit it, blank lines and unanswered prompts stay folded in Focus, and training reads as words.
+- Templates once-through: D&D and Pathfinder sheets gained class, ancestry or species, senses, languages, resistances, reactions and similar lines. The encounter view now shows actions, attacks and powers kept as lines. The Librarian can use templates the GM built, by name.
+- Larger gaps, not started: spell slots, and separate rows for each strike or skill.
+- Checks: typecheck clean, app and Storybook tests passing. Compared in light and dark, at 1024 and wide.
+
 ## Spending log
 
 The limit is $10 for new test runs. They are measured from Relic's own ledger for the Greenmarch world.

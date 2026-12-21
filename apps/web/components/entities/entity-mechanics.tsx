@@ -12,7 +12,7 @@ import { MechanicsStatBlock } from "./mechanics-stat-block";
 import mechanicsStyles from "./mechanics.module.css";
 
 /** The entity's mechanics as one stat block: read at Focus depth, edited in place at Builder depth. */
-export function EntityMechanics({ entity, session, editable = true, onReference }: { entity: EntitySnapshot; session: EntitySession; editable?: boolean; onReference?: (id: string) => void }) {
+export function EntityMechanics({ entity, session, editable = true, foldEmpty = false, onReference }: { entity: EntitySnapshot; session: EntitySession; editable?: boolean; foldEmpty?: boolean; onReference?: (id: string) => void }) {
   const profile = entity.representation?.mechanics ?? legacyMechanicsProfile(entity);
   const [saved, setSaved] = useState<readonly MechanicsTemplate[]>([]);
   useEffect(() => {
@@ -38,7 +38,7 @@ export function EntityMechanics({ entity, session, editable = true, onReference 
     }
   }, [entity.objectId, entity.worldId, session]);
   return <section className={mechanicsStyles.mechanics} aria-label="Mechanical profile" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) void session.flush(); }}>
-    <MechanicsStatBlock profile={profile} depth={editable ? "builder" : "focus"} editable={editable} onChange={next => session.setMechanicsDraft(next)} onReference={onReference} objectPicker={{ store: session, subject: entity.objectId }} savedTemplates={saved} onSearchWorldTemplates={searchWorldTemplates}/>
+    <MechanicsStatBlock profile={profile} depth={editable ? "builder" : "focus"} editable={editable} foldEmpty={foldEmpty} onChange={next => session.setMechanicsDraft(next)} onReference={onReference} objectPicker={{ store: session, subject: entity.objectId }} savedTemplates={saved} onSearchWorldTemplates={searchWorldTemplates}/>
     <SharedMechanics key={entity.objectId} world={entity.worldId} holder={{objectId:entity.objectId}}/>
   </section>;
 }
