@@ -1,10 +1,11 @@
 "use client";
 
-import { memo, useMemo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useContext, useMemo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { cardTitle, type DeskCard as DeskCardModel } from "@/lib/world/model";
 import type { Tier } from "@/lib/desk/zoom";
-import { FAMILY_LABELS, objectFamily, resolveDisclosure } from "@/lib/world/object-presentation";
+import { FAMILY_LABELS, objectFamily, resolveDisclosure, wornFace } from "@/lib/world/object-presentation";
+import { BoardFaceContext } from "@/components/world-objects/world-card";
 import { WorldObjectCard } from "@/components/world-objects/world-object-card";
 import { WritingEditor } from "../ui/text-editor";
 import styles from "./world-placement.module.css";
@@ -53,6 +54,8 @@ export function DeskCard({ card, source, tier = "mid", selected, editing, expand
   const titleCommitted = useRef(false);
   const titleInput = useRef<HTMLInputElement>(null);
   const disclosure = resolveDisclosure(tier, expanded);
+  // A compact card is as tall as its one line; its saved height returns with any other face.
+  const hugs = wornFace(card, useContext(BoardFaceContext)) === "compact" && disclosure === "card";
   // Camera updates change placement handlers on every frame. Forward gestures
   // to the latest committed handlers without re-rendering unchanged faces.
   const handlers = useRef({ onOpen, onFollow, onExpand });
@@ -108,7 +111,7 @@ export function DeskCard({ card, source, tier = "mid", selected, editing, expand
     data-paper-tint={card.presentation?.tint || undefined}
     data-disclosure={disclosure} data-trayed={trayed || undefined} data-focused={focused || undefined} data-neighbour={neighbour || undefined} data-receded={receded || undefined}
     data-stacked={stacked || undefined}
-    style={{ left: 0, top: 0, transform: `translate(${card.layout.x}px, ${card.layout.y}px) rotate(${rotation}deg)`, width: card.layout.width, height: editing ? stableFootprint.current?.height ?? card.layout.height : undefined, minHeight: editing ? (stableFootprint.current?.height ?? card.layout.height) : disclosure === "expanded" ? undefined : card.layout.height, zIndex: expanded ? card.z + 100 : card.z }}
+    style={{ left: 0, top: 0, transform: `translate(${card.layout.x}px, ${card.layout.y}px) rotate(${rotation}deg)`, width: card.layout.width, height: editing ? stableFootprint.current?.height ?? card.layout.height : undefined, minHeight: editing ? (stableFootprint.current?.height ?? card.layout.height) : disclosure === "expanded" || hugs ? undefined : card.layout.height, zIndex: expanded ? card.z + 100 : card.z }}
     tabIndex={editing ? -1 : 0} aria-description={selected ? "Selected" : undefined}
     aria-label={card.representation ? `${card.representation.kind}: ${cardTitle(card) || "unnamed"}` : cardTitle(card) ? cardTitle(card).slice(0, 120) : "Empty card"}
     onPointerDown={event => {

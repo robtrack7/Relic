@@ -17,12 +17,14 @@ export function focusPages(entity: EntitySnapshot): readonly FocusPage[] {
   const mechanical = profile ? profile.fields.length + profile.features.length + profile.resources.length + profile.equipment.length + richPlainText(profile.notes).length > 0 : Object.keys(fields).some(key => ["hp", "ac", "str", "dex", "actions", "traits", "rarity", "attunement"].includes(key));
   if ((family === "character" || family === "artifact") && mechanical) base.push({ id: "mechanics", label: family === "artifact" ? "Properties" : "Mechanics" });
   if (family === "source" && (fields.excerpt || fields.page)) base.push({ id: "content", label: "Content" });
-  if (family === "thread" && entity.claims.some(claim => claim.claimKind.startsWith("development"))) base.push({ id: "history", label: "Developments" });
+  // What ended still has a page to be read on, and taken back from.
+  const former = entity.former ?? [], ties = [...entity.links, ...former];
+  if (family === "thread" && (former.length || entity.claims.some(claim => claim.claimKind.startsWith("development")))) base.push({ id: "history", label: "Developments" });
   if (family === "event" && (fields.participants || entity.links.length)) base.push({ id: "content", label: "Participants & consequences" });
-  const relationships = entity.links.filter(link => link.other.kind !== "source");
+  const relationships = ties.filter(link => link.other.kind !== "source");
   if (relationships.length) base.push({ id: "relationships", label: family === "place" || family === "faction" ? "People & connections" : family === "source" ? "Linked material" : family === "fragment" || family === "note" ? "Connections" : "Relationships" });
-  if (family !== "thread" && entity.claims.some(claim => claim.story.order !== null || claim.claimKind.startsWith("development"))) base.push({ id: "history", label: "History" });
+  if (family !== "thread" && (former.length || entity.claims.some(claim => claim.story.order !== null || claim.claimKind.startsWith("development")))) base.push({ id: "history", label: "History" });
   if (textBlocks(entity, ["notes"]).length) base.push({ id: "notes", label: "Notes" });
-  if (family === "source" || entity.links.some(link => link.other.kind === "source") || entity.document.blocks.some(block => block.kind === "sources")) base.push({ id: "sources", label: family === "source" ? "Provenance" : "Sources" });
+  if (family === "source" || ties.some(link => link.other.kind === "source") || entity.document.blocks.some(block => block.kind === "sources")) base.push({ id: "sources", label: family === "source" ? "Provenance" : "Sources" });
   return base;
 }

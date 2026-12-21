@@ -8,7 +8,7 @@ import {createWorld,ownerDigest} from "@/lib/world/world-access";
 import {PostgresDeskRepository} from "@/lib/world/postgres-store";
 import {getArt,storeImage,listArt} from "@/lib/art/store";
 import {artFields} from "@/lib/art/media";
-import {processArt,cleanArt} from "@/lib/art/jobs";
+import {processArt,cleanArt,ownWords} from "@/lib/art/jobs";
 import {catalogue} from "@/lib/librarian/context";
 import {beginTask,taskTools,recentSteps} from "@/lib/librarian/tasks";
 import {must,MEMORY_REPOSITORY} from "./support";
@@ -66,7 +66,9 @@ it.skipIf(MEMORY_REPOSITORY)("prioritizes, protects manual replacement, expires 
   await processArt(sql,world,provider);
   expect((await jobs()).find(j=>j.object_id===june.objectId)?.status).toBe("candidate");
   expect((await repository.loadEntity(world,june.objectId))?.representation?.fields.image).toBe(artFields(manual).image);
-  await processArt(sql,world,async()=>image);
+  await processArt(sql,world,async()=>({bytes:image,cost:13000}));
+  // What it really came to is what counts against the cap, when the service says.
+  expect((await sql`select cost from ai_usage where world_id=${world} order by created_at`).map(r=>Number(r.cost))).toEqual([25000,13000]);
   expect((await jobs())[0]?.status).toBe("attached");
   await create("Bridge","place");
   await processArt(sql,world,provider);
@@ -89,4 +91,11 @@ it.skipIf(MEMORY_REPOSITORY)("resumes queued work, reuses matching art and isola
   expect(fail).toHaveBeenCalledOnce();
   expect(await processArt(sql,world,fail)).toBe(false);
   expect((await sql`select status from art_jobs where world_id=${world} order by created_at`).map(j=>j.status)).toEqual(["attached","failed"]);
+});
+it("paints from the record's own description, in whole sentences, and never the GM's notes",()=>{
+  const text=(role:string,words:string)=>({id:role,kind:"text",role,title:role,content:{type:"doc",content:[{type:"paragraph",content:[{type:"text",text:words}]}]}});
+  const entity={document:{version:1,blocks:[text("narrative","A lean scavenger of the reed beds. "+"It waits. ".repeat(60)),text("notes","The players must not know it is Mara.")]}} as unknown as Parameters<typeof ownWords>[0];
+  expect(ownWords(entity)).toMatch(/^A lean scavenger of the reed beds\..*\.$/);
+  expect(ownWords(entity).length).toBeLessThanOrEqual(400);
+  expect(ownWords(entity)).not.toContain("Mara");
 });

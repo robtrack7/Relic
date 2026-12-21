@@ -606,6 +606,8 @@ describe("a turn, end to end", () => {
  * thing that must never happen is a confident figure over an unknown rate.
  */
 describe("what the Librarian costs", () => {
+  // The operator's own rates belong to their settings, never to what is expected here.
+  beforeEach(() => { delete process.env.LIBRARIAN_RATES; });
   const opus = (over: Partial<Spend> = {}): Spend => ({
     provider: "anthropic",
     model: "claude-opus-5",

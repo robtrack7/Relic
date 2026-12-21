@@ -1,14 +1,15 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { richPlainText, richText, type MechanicsProfile, type RichDocument } from "@/lib/world/entity-document";
-import { signed, statBlockLayout, type StatVital } from "@/lib/world/mechanics-presentation";
+import { richPlainText, richText, type MechanicsModule, type MechanicsProfile, type RichDocument } from "@/lib/world/entity-document";
+import { signed, statBlockLayout, type StatAttribute, type StatVital } from "@/lib/world/mechanics-presentation";
 import { ObjectPicker } from "@/components/world-objects/object-picker";
 import type { DeskStore } from "@/components/desk/use-desk";
 import type { ObjectRef, WorldObjectId } from "@/lib/world/model";
 import { RichContent, RichContentEditor } from "./rich-content";
 import {calculateMechanicsProfile,setMechanicsField,sheetCalculations} from "@/lib/mechanics/calculations";
-import { adaptMechanicsProfile, searchMechanicsTemplates, templateMapping, type MechanicsTemplate } from "@/lib/mechanics/templates";
+import { adaptMechanicsProfile, MECHANICS_TEMPLATES, searchMechanicsTemplates, templateMapping, type MechanicsTemplate } from "@/lib/mechanics/templates";
+import { splitByModule, summaryVitals } from "@/lib/mechanics/modules";
 import { insertMechanicsCompendiumEntry, searchMechanicsCompendium, type MechanicsCompendiumKind } from "@/lib/mechanics/compendium";
 import styles from "./mechanics.module.css";
 
@@ -28,6 +29,8 @@ export type MechanicsStatBlockProps = Readonly<{
   objectPicker?: Readonly<{ store: Pick<DeskStore, "findObjects" | "search">; subject: WorldObjectId }>;
   /** GM-authored entity mechanics projected into transient reusable templates. */
   worldTemplates?: readonly MechanicsTemplate[];
+  /** Stat block layouts the GM built in Settings. */
+  savedTemplates?: readonly MechanicsTemplate[];
   /** Searches the current world for entities that already have mechanics. */
   onSearchWorldTemplates?: (query: string) => Promise<readonly MechanicsTemplate[]>;
 }>;
@@ -115,18 +118,20 @@ function Vital({ vital, editable, onField, onResource }: { vital: StatVital; edi
 
 /** The ruleset's vitals alone, read-only: the at-the-table line in Focus. Renders nothing when there are none. */
 export function MechanicsVitals({ profile, limit = CARD_VITALS }: { profile: MechanicsProfile; limit?: number }) {
-  const vitals = statBlockLayout(profile).vitals.slice(0, limit);
+  const vitals = summaryVitals(profile).slice(0, limit);
   if (!vitals.length) return null;
   const ignore = () => undefined;
   return <dl className={styles.vitals} aria-label="Vitals">{vitals.map(vital => <Vital key={vital.kind === "field" ? vital.field.id : vital.resource.id} vital={vital} editable={false} onField={ignore} onResource={ignore}/>)}</dl>;
 }
 
-export function MechanicsStatBlock({ profile, depth, editable = depth === "builder", onChange, onReference, objectPicker, worldTemplates, onSearchWorldTemplates }: MechanicsStatBlockProps) {
+export function MechanicsStatBlock({ profile, depth, editable = depth === "builder", onChange, onReference, objectPicker, worldTemplates, savedTemplates, onSearchWorldTemplates }: MechanicsStatBlockProps) {
   const canEdit = editable && !!onChange && depth === "builder";
   const update = (next: MechanicsProfile) => onChange?.(next.edition?calculateMechanicsProfile(next):next);
-  const layout = statBlockLayout(profile, { includeEmpty: canEdit });
+  // A template's grid comes first; whatever it does not hold keeps the standard layout below.
+  const { modules, rest } = splitByModule(depth === "card" ? { ...profile, modules: undefined } : profile);
+  const layout = statBlockLayout(rest, { includeEmpty: canEdit });
   const { attributes, groups } = layout;
-  const vitals = depth === "card" ? layout.vitals.slice(0, CARD_VITALS) : layout.vitals;
+  const vitals = depth === "card" ? summaryVitals(profile).slice(0, CARD_VITALS) : layout.vitals;
   const [templateOpen, setTemplateOpen] = useState(false);
   const [addRequest, setAddRequest] = useState(0);
   const setField = (field: Field, raw: string) => profile.edition
@@ -134,38 +139,65 @@ export function MechanicsStatBlock({ profile, depth, editable = depth === "build
     : update({ ...profile, fields: profile.fields.map(current => current.id === field.id ? { ...current, value: coerceField(current.value, raw) } : current) });
   const setResource = (resource: Resource, patch: Partial<Resource>) => update({ ...profile, resources: profile.resources.map(current => current.id === resource.id ? { ...current, ...patch } : current) });
   const setFeature = (feature: Feature, patch: Partial<Feature>) => update({ ...profile, features: profile.features.map(current => current.id === feature.id ? { ...current, ...patch } : current) });
-  const features = depth === "card" ? profile.features.slice(0, CARD_FEATURES) : profile.features;
+  const features = depth === "card" ? profile.features.slice(0, CARD_FEATURES) : rest.features;
   const notesText = richPlainText(profile.notes).trim();
   const populated = profile.fields.filter(field => String(field.value).trim() !== "").length + profile.resources.length + profile.features.length;
-  const empty = !vitals.length && !attributes.length && !groups.length && !profile.features.length && !profile.equipment.length;
-  const columns = Math.min(6, attributes.length);
+  const empty = !modules.length && !vitals.length && !attributes.length && !groups.length && !profile.features.length && !profile.equipment.length;
 
+  const vitalStrip = (list: readonly StatVital[], key: string, label: string) => <dl key={key} className={styles.vitals} aria-label={label}>{list.map(vital => <Vital key={vital.kind === "field" ? vital.field.id : vital.resource.id} vital={vital} editable={canEdit} onField={setField} onResource={setResource}/>)}</dl>;
+  const attributeRow = (list: readonly StatAttribute[], key: string, label: string) => {
+    const columns = Math.min(6, list.length);
+    return <dl key={key} className={styles.attributes} aria-label={label} data-columns={columns} style={{ "--columns": columns } as CSSProperties}>
+      {list.map(({ field, display: name, modifier }) => <div key={field.id}>
+        <dt title={name === field.label ? undefined : field.label}>{name}</dt>
+        <dd><EditableValue value={field.value} label={field.label} numeric={typeof field.value === "number"} editable={canEdit} onCommit={raw => setField(field, raw)}/>{modifier !== null ? <span className={styles.modifier}> ({signed(modifier)})</span> : null}</dd>
+      </div>)}
+    </dl>;
+  };
+  const fieldLines = (list: readonly Field[], key: string, label: string) => <div key={key} className={styles.lines} role="group" aria-label={label || "Statistics"}>
+    {list.length > 1 && label ? <span className={styles.groupLead}>{label}</span> : null}
+    {list.map(field => <span key={field.id} className={styles.line} data-long={String(field.value).length > 40 || undefined}>
+      <span className={styles.lineLabel}>{field.label}</span>{" "}
+      <EditableValue className={styles.lineValue} value={field.value} label={field.label} numeric={typeof field.value === "number"} editable={canEdit} onCommit={raw => setField(field, raw)}/>
+    </span>)}
+  </div>;
+  const featureList = (list: readonly Feature[], key: string, label: string, more: ReactNode = null) => <div key={key} className={styles.features} role="group" aria-label={label}>
+    {list.map(feature => <FeatureEntry key={feature.id} name={feature.name} description={feature.description} depth={depth} editable={canEdit} onReference={onReference}
+      onName={name => setFeature(feature, { name })} onDescription={description => setFeature(feature, { description })}/>)}
+    {more}
+  </div>;
+  /** One cell of a template's grid. An unfilled section stays out of the way until it is edited. */
+  const moduleCell = (module: MechanicsModule, part: MechanicsProfile): ReactNode => {
+    const fields = canEdit ? part.fields : part.fields.filter(field => String(field.value).trim() !== "");
+    if (module.kind === "abilities") {
+      const own = statBlockLayout({ ...part, fields: fields.map(field => ({ ...field, group: "Abilities" })) }, { includeEmpty: true }).attributes;
+      const inOrder = module.items.flatMap(id => own.filter(item => item.field.id === id));
+      return inOrder.length ? attributeRow(inOrder, module.id, module.label) : null;
+    }
+    if (module.kind === "track") return part.resources.some(item => canEdit || item.current !== null || item.max !== null)
+      ? vitalStrip(part.resources.map(resource => ({ kind: "resource", resource })), module.id, module.label) : null;
+    if (module.kind === "actions" || module.kind === "spells") {
+      const filled = canEdit ? part.features : part.features.filter(feature => richPlainText(feature.description).trim() !== "");
+      return filled.length ? featureList(filled, module.id, module.label) : null;
+    }
+    if (!fields.length) return null;
+    return (module.kind === "number" || module.kind === "dice") && fields.length === 1
+      ? vitalStrip([{ kind: "field", field: fields[0]! }], module.id, module.label) : fieldLines(fields, module.id, module.label);
+  };
+  const cells = modules.map(({ module, part }) => ({ module, content: moduleCell(module, part) })).filter(cell => cell.content !== null);
   const sections: ReactNode[] = [];
-  if (vitals.length) sections.push(<dl key="vitals" className={styles.vitals} aria-label="Vitals">{vitals.map(vital => <Vital key={vital.kind === "field" ? vital.field.id : vital.resource.id} vital={vital} editable={canEdit} onField={setField} onResource={setResource}/>)}</dl>);
-  if (attributes.length) sections.push(<dl key="attributes" className={styles.attributes} aria-label="Attributes" data-columns={columns} style={{ "--columns": columns } as CSSProperties}>
-    {attributes.map(({ field, display: label, modifier }) => <div key={field.id}>
-      <dt title={label === field.label ? undefined : field.label}>{label}</dt>
-      <dd><EditableValue value={field.value} label={field.label} numeric={typeof field.value === "number"} editable={canEdit} onCommit={raw => setField(field, raw)}/>{modifier !== null ? <span className={styles.modifier}> ({signed(modifier)})</span> : null}</dd>
-    </div>)}
-  </dl>);
+  if (cells.length) sections.push(<div key="modules" className={styles.moduleGrid}>{cells.map(({ module, content }) => <div key={module.id} className={styles.moduleCell} data-width={module.width}>{content}</div>)}</div>);
+  if (vitals.length) sections.push(vitalStrip(vitals, "vitals", "Vitals"));
+  if (attributes.length) sections.push(attributeRow(attributes, "attributes", "Attributes"));
   if (depth !== "card") {
-    for (const group of groups) sections.push(<div key={`group:${group.label}`} className={styles.lines} role="group" aria-label={group.label || "Statistics"}>
-      {group.fields.length > 1 && group.label ? <span className={styles.groupLead}>{group.label}</span> : null}
-      {group.fields.map(field => <span key={field.id} className={styles.line} data-long={String(field.value).length > 40 || undefined}>
-        <span className={styles.lineLabel}>{field.label}</span>{" "}
-        <EditableValue className={styles.lineValue} value={field.value} label={field.label} numeric={typeof field.value === "number"} editable={canEdit} onCommit={raw => setField(field, raw)}/>
-      </span>)}
-    </div>);
+    for (const group of groups) sections.push(fieldLines(group.fields, `group:${group.label}`, group.label));
     if (profile.equipment.length) sections.push(<p key="equipment" className={styles.equipment}>
       <span className={styles.lineLabel}>Equipment</span>{" "}
       {profile.equipment.map((item, index) => <span key={item.id}>{item.objectId && onReference ? <button type="button" className={styles.reference} onClick={() => onReference(item.objectId!)}>{item.label}</button> : item.label}{index < profile.equipment.length - 1 ? ", " : ""}</span>)}
     </p>);
   }
-  if (features.length) sections.push(<div key="features" className={styles.features} role="group" aria-label="Features">
-    {features.map(feature => <FeatureEntry key={feature.id} name={feature.name} description={feature.description} depth={depth} editable={canEdit} onReference={onReference}
-      onName={name => setFeature(feature, { name })} onDescription={description => setFeature(feature, { description })}/>)}
-    {depth === "card" && profile.features.length > CARD_FEATURES ? <p className={styles.quiet}>{profile.features.length - CARD_FEATURES} more in Focus</p> : null}
-  </div>);
+  if (features.length) sections.push(featureList(features, "features", "Features",
+    depth === "card" && profile.features.length > CARD_FEATURES ? <p className={styles.quiet}>{profile.features.length - CARD_FEATURES} more in Focus</p> : null));
   if (depth !== "card" && (notesText || canEdit)) sections.push(<div key="notes" className={styles.features}>
     <FeatureEntry name="Notes" emptyText="No notes yet." nameEditable={false} description={profile.notes} depth={depth} editable={canEdit} onReference={onReference} onDescription={notes => update({ ...profile, notes })}/>
   </div>);
@@ -182,7 +214,7 @@ export function MechanicsStatBlock({ profile, depth, editable = depth === "build
     </details>:null}
     {canEdit && populated < 6 ? <button type="button" className={styles.addStatistics} onClick={() => { setTemplateOpen(true); setAddRequest(count => count + 1); }}>Add statistics</button>
       : empty && !canEdit ? <p className={styles.quiet}>No statistics recorded yet.</p> : null}
-    {canEdit ? <TemplatePanel profile={profile} update={update} open={templateOpen} onOpenChange={setTemplateOpen} objectPicker={objectPicker} addRequest={addRequest} worldTemplates={worldTemplates} onSearchWorldTemplates={onSearchWorldTemplates}/> : null}
+    {canEdit ? <TemplatePanel profile={profile} update={update} open={templateOpen} onOpenChange={setTemplateOpen} objectPicker={objectPicker} addRequest={addRequest} worldTemplates={worldTemplates} savedTemplates={savedTemplates} onSearchWorldTemplates={onSearchWorldTemplates}/> : null}
   </div>;
 }
 
@@ -196,7 +228,7 @@ function RowControls({ label, index, count, onMove, onRemove }: { label: string;
 
 const EMPTY_WORLD_TEMPLATES: readonly MechanicsTemplate[] = [];
 
-function TemplatePanel({ profile, update, open, onOpenChange, objectPicker, addRequest, worldTemplates = EMPTY_WORLD_TEMPLATES, onSearchWorldTemplates }: { profile: MechanicsProfile; update: (next: MechanicsProfile) => void; open: boolean; onOpenChange: (open: boolean) => void; objectPicker?: MechanicsStatBlockProps["objectPicker"]; addRequest: number; worldTemplates?: readonly MechanicsTemplate[]; onSearchWorldTemplates?: MechanicsStatBlockProps["onSearchWorldTemplates"] }) {
+function TemplatePanel({ profile, update, open, onOpenChange, objectPicker, addRequest, worldTemplates = EMPTY_WORLD_TEMPLATES, savedTemplates = EMPTY_WORLD_TEMPLATES, onSearchWorldTemplates }: { profile: MechanicsProfile; update: (next: MechanicsProfile) => void; open: boolean; onOpenChange: (open: boolean) => void; objectPicker?: MechanicsStatBlockProps["objectPicker"]; addRequest: number; worldTemplates?: readonly MechanicsTemplate[]; savedTemplates?: readonly MechanicsTemplate[]; onSearchWorldTemplates?: MechanicsStatBlockProps["onSearchWorldTemplates"] }) {
   const addInput = useRef<HTMLInputElement>(null);
   useEffect(() => { if (addRequest) addInput.current?.focus(); }, [addRequest]);
   const [fieldLabel, setFieldLabel] = useState("");
@@ -223,7 +255,7 @@ function TemplatePanel({ profile, update, open, onOpenChange, objectPicker, addR
     update({ ...profile, equipment: [...profile.equipment, { id: newId(), label: equipmentRef?.label || equipmentLabel.trim(), ...(equipmentRef ? { objectId: equipmentRef.objectId } : {}) }] });
     setEquipmentLabel(""); setEquipmentRef(null);
   };
-  const matches = searchMechanicsTemplates(templateQuery);
+  const matches = searchMechanicsTemplates(templateQuery, [...savedTemplates, ...MECHANICS_TEMPLATES]);
   const compendiumMatches = searchMechanicsCompendium(compendiumQuery, compendiumKind === "all" ? undefined : compendiumKind);
   useEffect(() => {
     const query = worldQuery.trim();
@@ -253,6 +285,7 @@ function TemplatePanel({ profile, update, open, onOpenChange, objectPicker, addR
       <fieldset className={styles.templatePicker}><legend>Start from a reusable template</legend>
         <input aria-label="Search mechanics templates" value={templateQuery} onChange={event => setTemplateQuery(event.target.value)} placeholder="Search character, adversary, or threat" />
         {matches.length ? <ul className={styles.templateMatches}>{matches.map(candidate => <li key={candidate.id}><span><strong>{candidate.name}</strong><small>{candidate.description}</small></span><button type="button" aria-label={"Use template " + candidate.name} onClick={() => chooseTemplate(candidate)}>Use template</button></li>)}</ul> : <p className={styles.quiet}>No templates match that search.</p>}
+        <a className={styles.textAction} href="/settings/templates">Build your own template</a>
         {pendingTemplate ? <div className={styles.templateWarning} role="alert"><p><strong>{pendingTemplate.name}</strong> will add a new structure. Existing unmatched mechanics stay on the sheet under “Previous”.</p><div className={styles.templateActions}><button type="button" onClick={applyPendingTemplate}>Apply and keep existing data</button><button type="button" onClick={() => setPendingTemplate(null)}>Cancel</button></div></div> : null}
       </fieldset>
       <fieldset className={styles.templatePicker}><legend>Reuse a GM-authored entity</legend>

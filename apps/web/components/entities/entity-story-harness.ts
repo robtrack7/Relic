@@ -81,6 +81,18 @@ export function configureEntityStoryActions(fixtures: readonly EntitySnapshot[],
     }
     return { state: "ok", data: claimId };
   });
+  setMock(actions.endRelationshipAction, async input => {
+    const ended = input.ended as { label: string | null } | null;
+    for (const [id, entity] of store) {
+      const link = [...entity.links, ...(entity.former ?? [])].find(item => item.claimId === input.claimId);
+      if (!link) continue;
+      const { ended: _was, ...current } = link, rest = (items: readonly typeof link[] = []) => items.filter(item => item.claimId !== input.claimId);
+      store.set(id, cloneEntityFixture(entity, ended
+        ? { links: rest(entity.links), former: [{ ...current, ended: { at: new Date().toISOString(), label: ended.label } }, ...rest(entity.former)] }
+        : { links: [...rest(entity.links), current], former: rest(entity.former) }));
+    }
+    return { state: "ok", data: asClaimId(String(input.claimId)) };
+  });
   setMock(actions.searchWorldAction, async input => {
     const query = String(input.query ?? "").toLowerCase();
     const data = [...store.values()].filter(entity => `${entity.representation?.label ?? ""} ${entity.body}`.toLowerCase().includes(query)).map(entity => ({ objectId: entity.objectId, label: entity.representation?.label ?? entity.body.split("\n")[0] ?? "Untitled", kind: entity.representation?.kind ?? null })) as readonly ObjectRef[];

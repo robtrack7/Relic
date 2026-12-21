@@ -37,3 +37,7 @@ Customizes the mechanics block only. It does not initially redesign Character id
 ## Handoff
 
 Build **MEC-004 — Mechanics Template Builder** as the constrained modular layout editor for custom/derived stat blocks.
+
+## Implementation note (2026-12-20)
+
+Lives at `/settings/templates`. Templates belong to one world and are saved with a version check. `MechanicsProfile.modules` holds the grid: each module points at the profile's own fields, resources or features, so a sheet keeps every value the layout has no place for and shows it below the grid. Applying a template copies it; later edits to the template do not reach sheets. Previews are Card, Focus and Encounter. The card back is deferred, as in the design. Action tokens (MEC-009) are not built. Initiative is the field named Initiative.

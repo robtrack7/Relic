@@ -1,3 +1,4 @@
+import { endedPhrase } from "@/lib/desk/tie-projection";
 import { cardRef, cardTitle } from "@/lib/world/model";
 import type {
   Claim,
@@ -10,6 +11,9 @@ import type {
   WorldEntry
 } from "@/lib/world/model";
 import type { DeskRepository } from "@/lib/world/repository";
+
+import { textBlocks } from "@/lib/world/entity-composition";
+import { richPlainText, type EntitySnapshot } from "@/lib/world/entity-document";
 
 import type { LibrarianTool, Vantage } from "./model";
 
@@ -34,6 +38,8 @@ const CARDS_SHOWN = 60;
 const SELECTION_DETAILED = 6;
 const PROSE_SHOWN = 700;
 const SEARCH_RESULTS = 8;
+/** How many results are read rather than only named. The best matches are what the question is about. */
+const SEARCH_READ = 3;
 
 /**
  * The numbering behind every `[n]` in an answer.
@@ -125,6 +131,30 @@ function claimLine(claim: Claim, cite: (ref: ObjectRef) => number, links: readon
 function linkLine(link: Link, cite: (ref: ObjectRef) => number): string {
   const arrow = link.direction === "out" ? "→" : "←";
   return `    ${arrow} ${link.claimKind}: [${cite(link.other)}] ${link.other.label} (${link.truthState})`;
+}
+
+/** What a card already says about itself, after its name: enough to answer from, short enough for a whole Desk. */
+function gist(card: DeskCard): string {
+  const claims = card.claims.slice(0, 4).map((c) =>
+    `${c.claimKind}: ${clip(c.value, 60)}${c.truthState === "ink" ? "" : ` (${c.truthState})`}`);
+  const said = clip(card.body, 110);
+  const all = [...claims, ...(said && said !== cardTitle(card) ? [said] : [])];
+  return all.length > 0 ? ` · ${all.join("; ")}` : "";
+}
+
+/** A record as it is written: prose by section, claims, connections. For the record a question is about. */
+export function record(entity: EntitySnapshot, cite: (ref: ObjectRef) => number): string {
+  const lines: string[] = [];
+  const body = clip(entity.body, PROSE_SHOWN);
+  if (body) lines.push(`    Written: ${body}`);
+  for (const block of textBlocks(entity, ["goals", "roleplay", "notes"])) {
+    const text = clip(richPlainText(block.content), 300);
+    if (text) lines.push(`    ${block.title}${block.role === "notes" ? " (GM only)" : ""}: ${text}`);
+  }
+  for (const claim of entity.claims.slice(0, 8)) lines.push(claimLine(claim, cite, entity.links));
+  for (const link of entity.links.slice(0, 8)) lines.push(linkLine(link, cite));
+  for (const link of (entity.former ?? []).slice(0, 4)) lines.push(`${linkLine(link, cite)} — no longer true, ${endedPhrase(link)}`);
+  return lines.join("\n");
 }
 
 /** One object in full: prose, mechanical sheet, claims, neighbourhood. */
@@ -219,7 +249,7 @@ export function buildBrief({
     out.push("Nothing is on it yet.");
   } else {
     const shown = [...view.cards].sort((a, b) => a.z - b.z).slice(0, CARDS_SHOWN);
-    for (const card of shown) out.push(nameLine(card, cite(cardRef(card))));
+    for (const card of shown) out.push(nameLine(card, cite(cardRef(card))) + gist(card));
     if (view.cards.length > shown.length) {
       out.push(
         `…and ${view.cards.length - shown.length} more on this composition. Search to reach them.`
@@ -388,7 +418,17 @@ export function searchTool(
       if (found.length === 0) {
         return { told: `Nothing in this world matches “${query}”.` };
       }
-      return { told: found.map((entry) => resultLine(entry, cite)).join("\n") };
+      // Numbered in rank order before anything is read, so a connection never takes a result's place.
+      const named = found.map((entry) => resultLine(entry, cite));
+      const read = await Promise.all(
+        (query.trim() ? found.slice(0, SEARCH_READ) : []).map((entry) => repository.loadEntity(worldId, entry.ref.objectId))
+      );
+      return {
+        told: named.map((line, i) => {
+          const about = read[i] ? record(read[i], cite) : "";
+          return about ? `${line}\n${about}` : line;
+        }).join("\n")
+      };
     }
   };
 }

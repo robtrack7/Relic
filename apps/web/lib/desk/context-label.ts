@@ -34,14 +34,14 @@ export function surfaceOf({ composition, sessions, libraryOpen }: {
   return { kind: "board", name: composition.name };
 }
 
-/** D29: `Desk`, `Session 12 · Prepare`, `Library`, `Ironshore · Narrative`. */
+/** D29: `Desk`, `Session 12 · Prepare`, `Library`, `Ironshore · Story`. */
 export function contextLabel(surface: WorkspaceSurface): string {
   switch (surface.kind) {
     case "desk": return "Desk";
     case "board": return surface.name;
     case "session": return `${surface.title} · ${PHASE_LABEL[surface.phase]}`;
     case "library": return "Library";
-    case "narrative": return `${surface.worldName ?? "World"} · Narrative`;
+    case "narrative": return `${surface.worldName ?? "World"} · Story`;
   }
 }
 

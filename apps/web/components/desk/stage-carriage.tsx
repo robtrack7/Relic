@@ -399,7 +399,7 @@ function LiveActions({ prep, now, onEnded }: { prep: PrepStore; now: number; onE
   return <footer className={styles.live}>
     {recording&&audio.cloudMessage?<p role="status">{audio.cloudMessage} {!audio.paused?<button type="button" onClick={audio.pauseCloud}>Pause uploads</button>:null}</p>:null}
     {recording && audio.state.status === "recording" && audio.state.message && <p role="status" className={styles.meta}>{audio.state.message}</p>}
-    {recording && audio.state.status === "idle" && <p className={styles.meta}>No microphone is active in this tab. Stop the open segment before starting another.</p>}
+    {recording && audio.state.status === "idle" && <p className={styles.notice} role="status">No microphone is active in this tab. Stop the open segment before starting another.</p>}
     {panel === "capture" ? <LinePanel label="Capture" placeholder="What happened?" onDone={async value => {
       if (!value || await prep.capture("fragment", value)) setPanel(null);
     }} /> : null}

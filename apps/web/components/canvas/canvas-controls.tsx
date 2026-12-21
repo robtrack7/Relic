@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { boundsFor } from "@/lib/desk/manipulation";
 import { MAX_SCALE, MIN_SCALE, screenToWorld, type Point, type Rect, type Size, type Viewport } from "@/lib/desk/viewport";
@@ -100,6 +100,9 @@ export function ProfileControl({
   const [speakStage, setSpeakStage] = useState(false);
   const [voiceCommands, setVoiceCommands] = useState(false);
   const [voiceKey, setVoiceKey] = useState("");
+  const [selectOpens, setSelectOpens] = useState(false);
+  const [keepFocus, setKeepFocus] = useState(true);
+  const [followKeys, setFollowKeys] = useState(true);
   const trigger = useRef<HTMLButtonElement>(null);
   const menuId = useId();
   const settingsId = useId();
@@ -116,6 +119,9 @@ export function ProfileControl({
       setSpeakStage(readPlayPreference("relic.voice.stageReplies") === "true");
       setVoiceCommands(readPlayPreference("relic.voice.commands") === "true");
       setVoiceKey(readPlayPreference("relic.voice.shortcut") ?? "");
+      setSelectOpens(readPlayPreference("relic.canvas.select") === "focus");
+      setFollowKeys(readPlayPreference("relic.canvas.followKeys") !== "false");
+      setKeepFocus(readPlayPreference("relic.canvas.keepFocus") !== "false");
     } catch { /* localStorage can be unavailable in privacy mode */ }
   }, []);
   useEffect(() => {
@@ -181,11 +187,19 @@ export function ProfileControl({
         <label>Light<select autoFocus value={lightPreference} onChange={event => updateLight(event.target.value as "system" | "daylight" | "lamplit")}><option value="system">Use system setting</option><option value="daylight">Daylight</option><option value="lamplit">Lamplit · for dim rooms</option></select></label>
         <label>Motion preference<select value={motionPreference} onChange={event => updateMotion(event.target.value as "system" | "reduced" | "full")}><option value="system">Use system setting</option><option value="reduced">Reduced motion</option><option value="full">Full motion</option></select></label>
         <label className={styles.settingsCheck}><input type="checkbox" checked={readableText} onChange={event => updateReadable(event.target.checked)} /><span><strong>Readable text</strong><small>Increase working copy size and spacing</small></span></label>
+        <fieldset className={styles.settingsChoice}>
+          <legend>Selecting a card</legend>
+          <label className={styles.settingsCheck}><input type="radio" name="relic-select" checked={!selectOpens} onChange={() => { setSelectOpens(false); savePlayPreference("relic.canvas.select", "select"); }} /><span><strong>Select only</strong><small>Press F or use the card&rsquo;s Focus action to open it</small></span></label>
+          <label className={styles.settingsCheck}><input type="radio" name="relic-select" checked={selectOpens} onChange={() => { setSelectOpens(true); savePlayPreference("relic.canvas.select", "focus"); }} /><span><strong>Open in Focus</strong><small>A click also shows the card in Focus. Ignored during Stage</small></span></label>
+          {selectOpens ? <><label className={styles.settingsCheck}><input type="checkbox" checked={followKeys} onChange={event => { setFollowKeys(event.target.checked); savePlayPreference("relic.canvas.followKeys", String(event.target.checked)); }} /><span><strong>Follow the keyboard</strong><small>Alt+arrow moves between cards; Focus follows after a short rest</small></span></label>
+          <label className={styles.settingsCheck}><input type="checkbox" checked={keepFocus} onChange={event => { setKeepFocus(event.target.checked); savePlayPreference("relic.canvas.keepFocus", String(event.target.checked)); }} /><span><strong>Keep Focus open when selection clears</strong><small>Clicking empty canvas leaves the last card in Focus</small></span></label></> : null}
+        </fieldset>
         <label className={styles.settingsCheck}><input type="checkbox" checked={speakReplies} onChange={event => { setSpeakReplies(event.target.checked); savePlayPreference("relic.voice.replies", String(event.target.checked)); }} /><span><strong>Speak Librarian replies</strong><small>Read answers aloud with this device&rsquo;s voice</small></span></label>
         <label className={styles.settingsCheck}><input type="checkbox" checked={speakStage} onChange={event => { setSpeakStage(event.target.checked); savePlayPreference("relic.voice.stageReplies", String(event.target.checked)); }} /><span><strong>Speak during Stage</strong><small>Also read answers aloud in live play</small></span></label>
         <label className={styles.settingsCheck}><input type="checkbox" checked={voiceCommands} onChange={event => { setVoiceCommands(event.target.checked); savePlayPreference("relic.voice.commands", String(event.target.checked)); }} /><span><strong>Voice commands</strong><small>Send held speech to OpenAI to transcribe</small></span></label>
         {voiceCommands ? <label>Hold key for voice<select value={voiceKey} onChange={event => { setVoiceKey(event.target.value); savePlayPreference("relic.voice.shortcut", event.target.value); }}><option value="">Microphone button only</option>{["F2", "F4", "F8", "F9"].map(key => <option key={key}>{key}</option>)}</select></label> : null}
         <a className={styles.settingsLink} href="/settings">AI usage, limits and Ink</a>
+        <a className={styles.settingsLink} href="/settings/templates">Stat block templates</a>
         <button type="button" className={styles.settingsDone} onClick={() => closeSecondary(true)}>Done</button>
       </form>
     </FloatingSurface>
@@ -193,7 +207,7 @@ export function ProfileControl({
       <div className={styles.helpPanel}>
         <div className={styles.settingsHeading}><strong>Keyboard guide</strong><small>Shortcuts work when the Canvas has focus</small></div>
         <p><kbd>V</kbd> Select · <kbd>H</kbd> Hand · <kbd>C</kbd> Create · <kbd>B</kbd> Compose · <kbd>L</kbd> Connect</p>
-        <p><kbd>0</kbd> Fit Board · <kbd>1</kbd> Actual size · <kbd>F</kbd> Open Focus</p>
+        <p><kbd>0</kbd> Fit Board · <kbd>1</kbd> Actual size · <kbd>F</kbd> Open Focus · <kbd>Alt</kbd>+arrows Next card</p>
         <button type="button" className={styles.settingsDone} onClick={() => closeSecondary(true)}>Done</button>
       </div>
     </FloatingSurface>
@@ -266,7 +280,8 @@ export function CanvasViewControls({
   onFitSelection,
   gridVisible,
   onGridVisibleChange,
-  onMinimapModeChange
+  onMinimapModeChange,
+  extraOptions
 }: {
   scale: number;
   hasSelection: boolean;
@@ -279,6 +294,8 @@ export function CanvasViewControls({
   gridVisible?: boolean;
   onGridVisibleChange?: (visible: boolean) => void;
   onMinimapModeChange?: (mode: MinimapMode) => void;
+  /** Choices that belong to one kind of canvas, shown after the shared ones. */
+  extraOptions?: readonly { label: string; options: readonly { label: string; checked?: boolean; radio?: boolean; onSelect: () => void }[] }[];
 }) {
   const [optionsOpen, setOptionsOpen] = useState(false);
   const options = useRef<HTMLDivElement>(null);
@@ -316,7 +333,14 @@ export function CanvasViewControls({
     if (tool) observer.observe(tool);
     if (expanded) observer.observe(expanded);
     window.addEventListener("resize", measure);
-    return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
+    // A carriage or Focus moves the controls without resizing them: measure when
+    // the workspace insets change, and again once the slide has settled.
+    const workspace = root.closest<HTMLElement>("[data-right-mode]");
+    const insets = new MutationObserver(measure);
+    if (workspace) insets.observe(workspace, { attributes: true, attributeFilter: ["style", "data-right-mode", "data-focus-mode"] });
+    const area = root.parentElement;
+    area?.addEventListener("transitionend", measure);
+    return () => { observer.disconnect(); insets.disconnect(); area?.removeEventListener("transitionend", measure); window.removeEventListener("resize", measure); };
   }, []);
 
   const closeOptions = (restoreFocus = false) => {
@@ -386,6 +410,7 @@ export function CanvasViewControls({
               ))
             : null}
           {onGridVisibleChange ? <><span>Canvas</span><button type="button" role="menuitemcheckbox" aria-checked={gridVisible} onClick={() => onGridVisibleChange(!gridVisible)}>Dot grid{gridVisible ? <CanvasGlyph name="check" /> : null}</button></> : null}
+          {extraOptions?.map(group => <Fragment key={group.label}><span>{group.label}</span>{group.options.map(option => <button key={option.label} type="button" role={option.radio ? "menuitemradio" : "menuitemcheckbox"} aria-checked={!!option.checked} onClick={() => { option.onSelect(); closeOptions(true); }}>{option.label}{option.checked ? <CanvasGlyph name="check" /> : null}</button>)}</Fragment>)}
         </FloatingSurface>
       ) : null}
       {compact ? <>
@@ -528,6 +553,7 @@ export function CanvasChrome({
   onMinimapModeChange,
   onToolChange,
   onToolAction,
+  extraViewOptions,
   availableToolActions,
   onSearchRequest,
   onRelicMenuRequest,
@@ -565,6 +591,8 @@ export function CanvasChrome({
   onRelicMenuRequest?: () => void;
   onProfileRequest?: () => void;
   connectAvailable?: boolean;
+  /** Choices that belong to one kind of canvas, shown in the view menu. */
+  extraViewOptions?: Parameters<typeof CanvasViewControls>[0]["extraOptions"];
 }) {
   const [toolState, setActiveTool] = useState<PersistentCanvasTool>("select");
   const activeTool = controlledTool ?? toolState;
@@ -759,6 +787,7 @@ export function CanvasChrome({
           gridVisible={gridVisible}
           onGridVisibleChange={onGridVisibleChange}
           onMinimapModeChange={onMinimapModeChange}
+          extraOptions={extraViewOptions}
         />
       </div> : null}
 

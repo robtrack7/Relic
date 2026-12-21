@@ -190,7 +190,7 @@ export function CarriageHeader({
         <div className={styles.titleLine}><h2>{title}</h2></div>
         <div className={styles.subtitle}>
           {status ? <span className={styles.status} role="status" data-tone={statusTone ?? (variant === "prepare" ? "draft" : variant === "stage" || variant === "librarian" ? "ready" : "quiet")}>{status}</span> : null}
-          {eyebrow ? <span className={styles.eyebrow}>{eyebrow}</span> : null}
+          {eyebrow ? <span className={styles.eyebrow} /* a live clock ticks between the server and here */ suppressHydrationWarning>{eyebrow}</span> : null}
         </div>
       </div>
       {side === "right" ? <span className={styles.icon}>{icon ?? <CarriageIcon kind={variant} />}</span> : null}

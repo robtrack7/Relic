@@ -5,8 +5,9 @@ import {artFields,thumbnail,type Asset} from "@/lib/art/media";
 export function ArtWorker(){
   useEffect(()=>{
     let active=true,timer:number;
-    let lastCleanup=0;
+    let lastCleanup=0,waiting=true;
     async function next(clean=false){
+      waiting=false;
       if(clean)lastCleanup=Date.now();
       let delay=60000;
       try{
@@ -16,10 +17,14 @@ export function ArtWorker(){
           delay=1000;
         }
       }catch{/* Pending work stays in the world until the next visit. */}
+      waiting=true;
       if(active)timer=window.setTimeout(()=>void next(Date.now()-lastCleanup>3600000),delay);
     }
     timer=window.setTimeout(()=>void next(true),1000);
-    return ()=>{active=false;clearTimeout(timer)};
+    // Someone just asked for a picture: start on it now rather than at the next look.
+    const wake=()=>{if(waiting){clearTimeout(timer);void next();}};
+    window.addEventListener("relic:paint",wake);
+    return ()=>{active=false;clearTimeout(timer);window.removeEventListener("relic:paint",wake)};
   },[]);
   return null;
 }

@@ -27,7 +27,7 @@ Defines Chronicle as the human-facing temporal lens over the living world.
 
 Entered through [[APP-005 — Current Context Control]], Event/Object history, Recent Change Trace, temporal deep links, or Librarian navigation.
 
-Chronicle is not a permanent global nav destination.
+Story is a destination in the Navigation Rail. History is not a separate one: it is the left of the same canvas.
 
 ## Workspace composition
 
@@ -64,7 +64,7 @@ Editorial narrative history, not a project-management timeline or Git log. Favor
 
 ## Implementation latitude
 
-Chronicle may eventually render as a vertically flowing stream, hybrid spatial-document surface, or responsive composition. Preserve the information hierarchy and navigation contracts rather than freezing an early pixel layout.
+Chronicle renders as a spatial surface: the Story canvas. Preserve the information hierarchy and navigation contracts rather than freezing an early pixel layout.
 
 ## Relationships
 
@@ -81,8 +81,14 @@ Future [[PUB-007 — Player Chronicle Projection]] filters this same Chronicle/T
 
 Build **CHR-004** on the existing workspace shell; avoid creating a separate application shell or persistence model for Chronicle.
 
-## Implementation note (2026-11-21)
+## Implementation note (2026-12-20)
 
-- Implemented as the Chronicle view of the Narrative surface, reached only through the Temporal View Switcher (Chronicle, Weave, Ripples). Straight rows and vertical ties, one ordinal slot per story position, unplayed history compressed behind a // break, marks sized by consequence (8/12/16) and filled by truth, pivotal Events and open fork questions labelled on stems by clearance search, two clocks (Story order and As played, with beats told late marked), and a draggable As-of cursor that veils later history with Return to Now.
-- Weave and Ripples (Wake & Field) are implemented beside it from the same read model (`apps/web/lib/narrative/`); they have no catalogue entries yet. A Ripples possibility can be carried into the Weave as a planned Beat for the visit (not yet persisted).
-- The read model projects a world's Thread and Event objects with placed story positions; a world with none shows the Ironshore reference saga, labelled as a sample. Code: `apps/web/components/narrative/`, `apps/web/lib/narrative/`, route `/narrative`.
+The Story canvas (`/narrative`, navigation label Story) is the one temporal workspace. It replaces Chronicle, Weave and Ripples as three destinations, by GM decision; the behaviour is in `docs/design/story-canvas.md`. This contract's history duties live on that canvas:
+
+- What happened sits left of Now, drawn solid; plans are dashed and possibilities dotted. Played scenes can fold into one block per session. Events with no story position wait on the shelf; placing one on the canvas is arrangement only and never dates it.
+- Looking back is dragging Now left. It settles on the end of a session, veils everything later, changes nothing and offers Return to now.
+- A settled record keeps its words until it is corrected through [[CHR-011 — Historical Editing, Correction & Retcon]], whose carriage opens beside the canvas with its consequences shown.
+- Scenes, their lines and their beats are the world's `story_items` and `story_links`. Position, colour, folds, sagas (named groups of threads), the shelf and What if belong to `story_canvas`, one row per world, so arranging never changes what is true. Edits save by revision; two open canvases merge, and a stale save never overwrites newer work.
+- The earlier views' data is kept. Consequences planned on a Thread appear as scenes and become items of their own the first time they are edited or joined to.
+
+Code: `apps/web/components/story/`, `apps/web/lib/story/`, route `apps/web/app/narrative/`.

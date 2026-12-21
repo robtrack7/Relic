@@ -92,6 +92,29 @@ export function clusterAt(
 }
 
 /**
+ * One column per group, side by side, in the order the groups come: "arrange
+ * them by allegiance". Returns a spot for each item, group after group, so the
+ * caller hands the items over in the same order. Like a cluster, the block moves
+ * as one when something is in the way.
+ */
+export function columnsAt(groups: readonly number[], centre: Point, occupied: readonly Rect[] = []): readonly Rect[] {
+  const sizes = groups.filter(n => n > 0);
+  if (!sizes.length) return [];
+  const stepX = DEFAULT_CARD_WIDTH + GUTTER * 3;
+  const stepY = DEFAULT_CARD_HEIGHT + GUTTER;
+  const rows = Math.max(...sizes);
+  const originX = centre.x - ((sizes.length - 1) * stepX) / 2 - DEFAULT_CARD_WIDTH / 2;
+  const originY = centre.y - ((rows - 1) * stepY) / 2 - DEFAULT_CARD_HEIGHT / 2;
+  const block = (dx: number, dy: number): readonly Rect[] =>
+    sizes.flatMap((n, column) => Array.from({ length: n }, (_, row) => rectAt(originX + column * stepX + dx, originY + row * stepY + dy)));
+  for (const [dx, dy] of spiral(stepX, stepY)) {
+    const candidate = block(dx, dy);
+    if (candidate.every(rect => clear(rect, occupied))) return candidate;
+  }
+  return block(0, 0);
+}
+
+/**
  * Immediately to the right of an anchor, dropping down past anything in the way.
  *
  * The gesture behind this is "and here is the thing you just asked about" —

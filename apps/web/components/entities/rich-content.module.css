@@ -122,6 +122,11 @@
 .floatingBar .formatGlyph em { font-style: italic; font-weight: 500; }
 .floatingBar .formatRule { height: 18px; margin: 0 3px; }
 .formatBar.floatingBar { flex-wrap: nowrap; }
+.askButton { display: inline-flex; height: 32px; align-items: center; gap: 7px; margin-left: 4px; padding: 0 12px; border: 0; border-radius: var(--radius-pill); background: var(--ink); color: var(--card-raised); cursor: pointer; font: 600 12px/1 var(--font-ui); }
+.askButton svg { width: 15px; height: 15px; }
+.askButton:hover { background: color-mix(in srgb, var(--ink) 86%, var(--card-raised)); }
+.askButton:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@container (max-width: 640px) { .askButton { padding: 0 9px; } .askButton span { display: none; } }
 .mentionGlyph { font: 500 14px/1 var(--font-ui, "Instrument Sans", sans-serif); }
 
 .floatingPopover { margin: 0; max-width: min(320px, 100%); position: absolute; width: 320px; z-index: 9; background: var(--chrome-surface, #faf8f4); box-shadow: 0 1px 2px rgb(26 25 22 / 6%), 0 10px 24px -10px rgb(26 25 22 / 28%); }

@@ -9,8 +9,7 @@ import styles from "./workspace-navigation.module.css";
  * The places a GM can stand (Figma `Navigation Rail` 364:3279, decision D26).
  *
  * Prepare is not a place: it opens from the left launcher and from Sessions.
- * Chronicle is not a place either: it is one reading of Narrative, reached from
- * the Temporal View Switcher.
+ * The story is one place: the whole of it, past and planned, on one canvas.
  */
 export type WorkspaceDestination = "narrative" | "desk" | "boards" | "library" | "sessions";
 

@@ -1,0 +1,19 @@
+/* A Section at overview (Figma 425:7121). Everything here is in screen px. */
+.token { position: absolute; z-index: 1; box-sizing: border-box; transform-origin: 0 0; border: 1px solid var(--rule); border-radius: 10px; background: var(--canvas-region); cursor: grab; outline: none; animation: arrive 160ms ease-out; }
+.token:hover { border-color: var(--rule-strong); }
+.token:active { cursor: grabbing; }
+.token[data-selected], .token[data-drop-target] { border-color: var(--orange); box-shadow: inset 0 0 0 1px var(--orange); }
+.token:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+.name { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; color: var(--ink); }
+.name strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 14px/1.2 var(--font-editorial); }
+.name small { flex: none; color: var(--ink-quiet); font: 400 11px/1.2 var(--font-ui); font-variant-numeric: tabular-nums; }
+.name i { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.stack { position: absolute; left: 14px; top: 28px; }
+.stack[data-many]::before, .stack[data-many]::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--rule); border-radius: 6px; background: var(--card-raised); }
+.stack[data-many]::before { transform: rotate(-2deg) translate(-2px, 3px); }
+.stack[data-many]::after { transform: rotate(2.4deg) translate(3px, 1px); }
+.face { --canvas-scale: 1; position: absolute; z-index: 1; left: 0; top: 0; display: block; overflow: hidden; transform-origin: 0 0; border-radius: var(--radius-card); background: var(--card-raised); box-shadow: 0 0 0 1px var(--rule); }
+.face > * { width: 100%; height: auto; min-height: 0; }
+.stack { clip-path: inset(-8px -8px -8px -8px); }
+@keyframes arrive { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .token { animation: none; } }

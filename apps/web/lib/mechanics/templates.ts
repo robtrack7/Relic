@@ -1,3 +1,4 @@
+import type { MechanicTemplateRecord } from "./modules";
 import { richText, type EntitySnapshot, type MechanicsEdition, type MechanicsProfile } from "@/lib/world/entity-document";
 
 /** A first-party mechanics starting point. The content is Relic-authored and intentionally rules-neutral. */
@@ -120,6 +121,11 @@ export function mechanicsTemplateFromEntity(entity: EntitySnapshot): MechanicsTe
     tags: ["gm-authored", "world entity", profile.variant, profile.system],
     profile
   };
+}
+
+/** A layout the GM built in Settings, offered beside Relic's own. */
+export function savedMechanicsTemplate(record: MechanicTemplateRecord): MechanicsTemplate {
+  return { id: `saved:${record.id}`, name: record.name, description: "Your template.", system: record.profile.system, variant: record.profile.variant, ...(record.profile.edition ? { edition: record.profile.edition } : {}), tags: ["your template", record.profile.variant, record.profile.system], profile: record.profile };
 }
 
 export type TemplateMapping = Readonly<{

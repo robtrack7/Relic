@@ -6,7 +6,7 @@ import type { Saga, StoryBeat, ThreadPressure } from "./model";
  * Settlement shows what Relic thinks happened in a Session and what that
  * changes, grouped the way the GM reads it: Events (they become history in the
  * Chronicle), world changes (relationships, Thread states, proposed facts) and
- * the Weave's plans that no longer fit (set aside or revise).
+ * plans that no longer fit (set aside or revise).
  *
  * Nothing here writes. `applySettlement` returns the Saga as it would read
  * after settling, so the preview (D31: the Weave, not the Braided Current) and
@@ -169,10 +169,10 @@ const plural = (count: number, one: string, many = `${one}s`) => `${count} ${cou
 /** The panel's consequence lines, in reading order. Empty groups are left out. */
 export function describeSettlement(diff: SettlementDiff): { heading: string; body: string }[] {
   const lines: { heading: string; body: string }[] = [];
-  lines.push({ heading: "Now moves", body: `to ${diff.now.to}. Everything before it is settled in the Chronicle.` });
+  lines.push({ heading: "Now moves", body: `to ${diff.now.to}. Everything before it is settled.` });
   if (diff.inked.length) lines.push({
     heading: plural(diff.inked.length, "Event"),
-    body: `enter${diff.inked.length === 1 ? "s" : ""} the Chronicle.${diff.unplanned ? ` ${word(diff.unplanned)} ${diff.unplanned === 1 ? "was" : "were"} never planned in the Weave.` : ""}`
+    body: `enter${diff.inked.length === 1 ? "s" : ""} the story’s history.${diff.unplanned ? ` ${word(diff.unplanned)} ${diff.unplanned === 1 ? "was" : "were"} never planned.` : ""}`
   });
   if (diff.relationships.length) {
     const count = diff.relationships.length;
@@ -184,7 +184,7 @@ export function describeSettlement(diff: SettlementDiff): { heading: string; bod
   });
   if (diff.setAside.length || diff.toRevise) lines.push({
     heading: [diff.setAside.length ? `${plural(diff.setAside.length, "beat")} set aside` : null, diff.toRevise ? `${diff.toRevise} to revise` : null].filter(Boolean).join(", "),
-    body: `Plans in the Weave, not history.${diff.setAside.length ? " Set-aside beats stay as ghosts you can restore." : ""}`
+    body: `Plans, not history.${diff.setAside.length ? " Set-aside beats stay as ghosts you can restore." : ""}`
   });
   return lines;
 }

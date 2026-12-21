@@ -37,3 +37,39 @@ export const EveryFamily: Story = {
     await expect(scene.getByLabelText("5 of 8 beats established")).toBeVisible();
   }
 };
+
+/** The faces a GM can choose for a card (Figma 49:69 §10): the same objects, three presentations. */
+export const ChosenFaces: Story = {
+  render: (_args, { loaded }) => {
+    const { desk } = loaded.world as StoryWorld;
+    const wearing = (card: (typeof desk.cards)[number], composition: string) => ({ ...card, representation: card.representation && { ...card.representation, fields: { ...card.representation.fields, composition } } });
+    return <div style={{ display: "grid", gap: 24, padding: 24, background: "var(--paper)" }}>
+      {(["full-art", "written", "compact"] as const).map(face => <section key={face} aria-label={face} style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", gap: 20 }}>
+        {desk.cards.filter(card => card.representation).map(card => <div key={card.cardId} style={{ width: 230, display: "flex" }}><WorldObjectCard card={wearing(card, face)} /></div>)}
+      </section>)}
+    </div>;
+  },
+  play: async ({ canvasElement }) => {
+    for (const face of ["full-art", "written", "compact"]) {
+      const row = within(within(canvasElement).getByRole("region", { name: face }));
+      await expect(row.getByText("Mara Veyra")).toBeVisible();
+      await expect(row.getByText("The Tide Bell")).toBeVisible();
+    }
+  }
+};
+
+/** Every family opened to its expanded rung (Figma 28:921). */
+export const EveryFamilyExpanded: Story = {
+  parameters: { layout: "fullscreen" },
+  render: (_args, { loaded }) => {
+    const { desk } = loaded.world as StoryWorld;
+    return <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", gap: 24, padding: 24, background: "var(--paper)" }}>
+      {desk.cards.map(card => <div key={card.cardId} style={{ width: 460, display: "flex" }}><WorldObjectCard card={card} disclosure="expanded" /></div>)}
+    </div>;
+  },
+  play: async ({ canvasElement }) => {
+    const scene = within(canvasElement);
+    await expect(scene.getAllByText("Mara Veyra").length).toBeGreaterThan(0);
+    await expect(scene.getAllByText(/^What happened the night the bell rang/).length).toBeGreaterThan(0);
+  }
+};

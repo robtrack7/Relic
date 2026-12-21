@@ -45,6 +45,23 @@ describe("tie projection (D43)", () => {
     expect(kept.label).toEqual({ width: 60, height: 22 });
   });
 
+  it("offers what the Board leaves out once the card is open in Focus", () => {
+    const shown = cards.map(card => card.cardId === "c-spire" ? { ...card, shown: ["r2"] } : card);
+    const { ties } = projectTies({ cards: shown, focal: "c-bell", labelSize: size, inFocus: true });
+    expect(ties.find(tie => tie.far === "c-spire")?.tier).toBe("selected");
+    const left = ties.find(tie => tie.far === "c-aldren")!;
+    expect(left).toMatchObject({ tier: "revealed", predicate: relationshipPhrase("keeps", "in") });
+    expect(left.labelText).toBe(`${left.predicate} · Show on Board`);
+  });
+
+  it("draws an ended relationship only while its history is read", () => {
+    const past = cards.map(card => card.cardId === "c-bell" ? { ...card, former: [link("r9", "feared", "in", aldren, { ended: { at: "2026-12-01", label: "Session 9" } })] } : card);
+    expect(projectTies({ cards: past, focal: "c-bell", labelSize: size, inFocus: true }).ties.some(tie => tie.tier === "ended")).toBe(false);
+    const ended = projectTies({ cards: past, focal: "c-bell", labelSize: size, inFocus: true, history: true }).ties.filter(tie => tie.tier === "ended");
+    expect(ended).toHaveLength(1);
+    expect(ended[0]).toMatchObject({ far: "c-aldren", labelText: "ended Session 9" });
+  });
+
   it("never hides an unreviewed Librarian proposal", () => {
     const proposed = cards.map(card => card.cardId === "c-ledger" ? { ...card, links: [link("r4", "records", "out", spire, { truthState: "pencil", provenance: { kind: "librarian" } as Link["provenance"] })] } : card);
     const { ties } = projectTies({ cards: proposed, focal: "c-bell", labelSize: size });

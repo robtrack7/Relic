@@ -5,10 +5,11 @@ import { useEffect, useRef, useState } from "react";
 
 import { loadEntityAction } from "@/app/entity-actions";
 import { Glyph } from "@/components/ui/glyph";
-import { diceSpans, encounterReference, type EncounterReference } from "@/lib/world/encounter-reference";
+import { encounterReference, type EncounterReference } from "@/lib/world/encounter-reference";
 import { legacyMechanicsProfile } from "@/lib/world/mechanics-presentation";
 import type { ObjectRef, Participant, WorldId } from "@/lib/world/model";
 
+import { EncounterReferenceSheet } from "./encounter-reference-sheet";
 import styles from "./stage.module.css";
 
 /**
@@ -100,26 +101,11 @@ export function StageFocus({
         : problem ? <p className={styles.empty}>Relic could not read its mechanics.</p>
         : !reference ? <p className={styles.empty} role="status">Reading its mechanics…</p>
         : <>
-          {reference.vitals.length ? <dl className={styles.vitals}>{reference.vitals.map(vital => <div key={vital.label}><dd>{vital.value}</dd><dt>{vital.label}</dt></div>)}</dl> : null}
-          {hp ? <div className={styles.track}>
-            <span className={styles.caps}>Hit points</span>
-            <span className={styles.trackBar} aria-hidden="true"><i style={{ width: `${(hp.current / hp.max) * 100}%` }} /></span>
-            {participant.hp && editingHp
+          <EncounterReferenceSheet reference={reference} hp={hp}
+            hpValue={hp && participant.hp ? editingHp
               ? <HpInput panel={panel.current} label={`Hit points for ${name}`} initial={hp.current} onDone={value => { setEditingHp(false); if (value !== null) onHp(value); }} />
-              : participant.hp
-                ? <button type="button" className={styles.trackValue} aria-label={`${hp.current} / ${hp.max} hit points: edit`} onClick={() => setEditingHp(true)}>{hp.current} / {hp.max}</button>
-                : <span className={styles.trackValue}>{hp.current} / {hp.max}</span>}
-          </div> : null}
-          {reference.turn.length ? <>
-            <h3 className={styles.statSection}>On its turn</h3>
-            {reference.turn.map((line, index) => <p key={index} className={styles.turnLine}>
-              {line.name ? <strong>{line.name}</strong> : null}{line.name ? " " : null}
-              {diceSpans(line.rest).map((span, at) => span.dice && onRoll
-                ? <button key={at} type="button" className={styles.dice} aria-label={`Roll ${span.text}`} disabled={rolling} onClick={async () => {setRolling(true);setResult(await onRoll(span.text));setRolling(false)}}>{span.text}</button>
-                : <span key={at}>{span.text}</span>)}
-            </p>)}
-          </> : null}
-          {reference.defences ? <p className={styles.defences}>{reference.defences}</p> : null}
+              : <button type="button" className={styles.trackValue} aria-label={`${hp.current} / ${hp.max} hit points: edit`} onClick={() => setEditingHp(true)}>{hp.current} / {hp.max}</button> : undefined}
+            dice={onRoll ? (text, key) => <button key={key} type="button" className={styles.dice} aria-label={`Roll ${text}`} disabled={rolling} onClick={async () => {setRolling(true);setResult(await onRoll(text));setRolling(false)}}>{text}</button> : undefined} />
         </>}
       {result && <output className={styles.turnLine}>{result}</output>}
       <SharedMechanics key={participant.id} world={worldId} holder={subject.kind==="object"?{objectId:subject.object.objectId}:{instanceId:subject.instance.id}} onRoll={onRoll}/>

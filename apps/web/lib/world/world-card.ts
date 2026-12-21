@@ -1,5 +1,6 @@
 import type { Claim, DeskCard, Link, ObjectRef } from "./model";
 import { cardFacePreference, objectFamily, objectField, objectInitials, objectMedia, objectProse, type ObjectFamily, type CardFacePreference } from "./object-presentation";
+import type { StoryDevelopment } from "./object-projection";
 import { relationshipTypeFor } from "./relationship-types";
 
 /**
@@ -15,6 +16,9 @@ export type CardFace = Readonly<{ objectId: string; name: string; initials: stri
 export type CardFaces = Readonly<{ label: string; faces: readonly CardFace[]; more: number }>;
 export type CardFact = Readonly<{ label: string; value: string }>;
 export type ThreadPressure = "dormant" | "active" | "escalating" | "resolved";
+
+/** The parts of a record a face reads: a placed card has them, and so does an opened entity. */
+export type CardRecord = Pick<DeskCard, "body" | "maturity" | "representation" | "claims" | "links" | "threadPlan">;
 
 type Identity = Readonly<{ title: string; label: string | null; pencil: boolean; composition: CardFacePreference }>;
 
@@ -37,7 +41,7 @@ const AFFILIATION = new Set(["allegiance", "member-of", "envoy of", "captains", 
 /** Relationships that make an object held: "held by" from the object, "owns" towards it. */
 const HELD_BY = "held by";
 
-export function worldCardView(card: DeskCard, claims: readonly Claim[], links: readonly Link[]): WorldCardView {
+export function worldCardView(card: CardRecord, claims: readonly Claim[], links: readonly Link[]): WorldCardView {
   const family = objectFamily(card);
   const title = card.representation?.label?.trim() || firstLine(objectProse(card)) || "Untitled";
   const identity: Identity = { title, label: field(card, "role"), pencil: card.maturity === "pencil", composition: cardFacePreference(card) };
@@ -53,6 +57,7 @@ export function worldCardView(card: DeskCard, claims: readonly Claim[], links: r
       const affiliation = current(links.filter(link => link.direction === "out" && link.other.kind === "faction" && AFFILIATION.has(predicate(link))));
       const facts: CardFact[] = [];
       const lead = affiliation ? { label: "Faction", value: affiliation.other.label }
+        : claim("allegiance") ? { label: "Faction", value: claim("allegiance")! }
         : claim("origin") ? { label: "Origin", value: claim("origin")! }
         : claim("location") ? { label: "Location", value: claim("location")! } : null;
       if (lead) facts.push(lead);
@@ -109,6 +114,72 @@ export function worldCardView(card: DeskCard, claims: readonly Claim[], links: r
   }
 }
 
+/** What an Expanded Card adds under the same identity (Figma 49:69 §1): one paragraph, three facts, ties. */
+export type ExpandedCardView = Readonly<{
+  /** The role line, falling back to what the character does. */
+  label: string | null;
+  prose: string | null;
+  quote: string | null;
+  notes: readonly Readonly<{ label: string; items: readonly string[] }>[];
+  facts: readonly CardFact[];
+  ties: Readonly<{ label: string; links: readonly Link[]; more: number }> | null;
+  /** The count at the strip's far end: "2 threads", "3 sources". */
+  tail: string | null;
+}>;
+
+const LIMIT = 3;
+/** Which facts each family answers with, best first; a card shows three. */
+const FACTS: Record<ObjectFamily, readonly (readonly [string, string])[]> = {
+  character: [["origin", "Origin"], ["status", "Status"], ["location", "Location"], ["disposition", "Disposition"], ["occupation", "Occupation"], ["ancestry", "Ancestry"]],
+  place: [["region", "Region"], ["status", "Status"], ["danger", "Danger"], ["climate", "Weather"], ["ruler", "Ruler"], ["terrain", "Terrain"], ["population", "Population"]],
+  faction: [["leader", "Leader"], ["goal", "Wants"], ["status", "Status"], ["seat", "Seat"], ["size", "Scale"]],
+  artifact: [["location", "Location"], ["origin", "Origin"], ["rarity", "Rarity"], ["attunement", "Attunement"]],
+  event: [["participants", "Who"], ["consequence", "What followed"]],
+  source: [["origin", "Origin"], ["sourceType", "Kind"], ["citation", "Reference"]],
+  thread: [["status", "Status"], ["stakes", "Stakes"], ["next", "Next"]],
+  fragment: [], note: []
+};
+
+export function expandedCardView(card: CardRecord, claims: readonly Claim[], links: readonly Link[], developments: readonly StoryDevelopment[] = []): ExpandedCardView {
+  const view = worldCardView(card, claims, links), named = involved(links);
+  const known = (key: string) => current(claims.filter(item => item.claimKind === key))?.value?.trim() || field(card, key);
+  const facts: CardFact[] = [];
+  const add = (label: string, value: string | null | undefined) => { if (value && !facts.some(fact => fact.label === label)) facts.push({ label, value }); };
+  if (view.family === "character") view.facts.filter(fact => fact.label !== "Status").forEach(fact => add(fact.label, fact.value));
+  if (view.family === "artifact") add("Held by", view.holder);
+  if (view.family === "event") add("Where", view.where);
+  if (view.family === "source") { const confidence = field(card, "confidence"); add("Confidence", confidence ? confidence.charAt(0).toUpperCase() + confidence.slice(1) : confidence); }
+  if (view.family === "thread") {
+    if (view.progress) add("Progress", `${view.progress.established} of ${view.progress.total} beats`);
+    if (view.movedIn) add("Last moved", `Session ${view.movedIn}`);
+  }
+  const role = view.label ?? (view.family === "character" ? known("occupation") : null);
+  // A fact the lockup already states is not repeated beneath it.
+  for (const [key, label] of FACTS[view.family]) { if (view.family === "thread" && key === "status" && view.pressure) continue; const value = known(key); if (value && value.toLowerCase() !== role?.toLowerCase()) add(label, value); }
+
+  const threads = unique(named.filter(link => link.other.kind === "thread")), sources = unique(named.filter(link => link.other.kind === "source"));
+  const people = unique(named.filter(link => link.other.kind !== "thread" && link.other.kind !== "source"));
+  const led = view.family === "place" && threads.length ? threads : people.length ? people : threads;
+  const count = led === threads ? sources : threads;
+  const concerns = (field(card, "concerns") ?? "").split(/\n+/).map(line => line.replace(/^[-*•]\s*/, "").trim()).filter(Boolean).slice(0, LIMIT);
+  const paragraph = objectProse(card).trim().split(/\n\s*\n/)[0]?.trim() || null;
+  const said = view.family === "fragment" || view.family === "note" || paragraph === view.title || (view.family === "thread" && paragraph === view.question);
+  const quote = field(card, "quote");
+  return {
+    label: role,
+    prose: said ? null : paragraph,
+    quote: view.family === "character" && view.byline !== quote ? quote : null,
+    notes: view.family === "thread" ? [{ label: "Concerns", items: concerns }, { label: "Recent developments", items: developments.slice(-LIMIT).map(item => item.summary) }].filter(note => note.items.length) : [],
+    facts: facts.slice(0, LIMIT),
+    ties: led.length ? { label: led === threads ? (led.length > 1 ? "Threads" : "Thread") : "Ties", links: led.slice(0, LIMIT), more: Math.max(0, led.length - LIMIT) } : null,
+    tail: count.length ? `${count.length} ${count === sources ? "source" : "thread"}${count.length === 1 ? "" : "s"}` : null
+  };
+}
+
+function unique(links: readonly Link[]): readonly Link[] {
+  return links.filter((link, index) => links.findIndex(other => other.other.objectId === link.other.objectId) === index);
+}
+
 /** One bead per beat on the Thread; filled for each established in play. */
 export function threadBeads(progress: Readonly<{ established: number; total: number }>): readonly boolean[] {
   return Array.from({ length: progress.total }, (_, index) => index < progress.established);
@@ -141,7 +212,7 @@ function current<T extends { story?: Claim["story"] }>(items: readonly T[]): T |
   return items.reduce<T | undefined>((best, item) => !best || (item.story?.order ?? -Infinity) > (best.story?.order ?? -Infinity) ? item : best, undefined);
 }
 
-function field(card: DeskCard, key: string): string | null {
+function field(card: CardRecord, key: string): string | null {
   return objectField(card, key).trim() || null;
 }
 

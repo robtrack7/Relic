@@ -21,7 +21,7 @@ export function EntityRecovery({ session }: { session: EntitySession }) {
   if (!state.error) return null;
   return <div className={styles.recovery} role="alert"><p>{state.error}</p>{state.status === "conflict" && state.remote ? <><details><summary>Compare saved text</summary><p>{state.remote.body || "The saved narrative is empty."}</p></details><div className={styles.rowActions}><button type="button" onClick={session.saveRecoveredVersion}>Save my draft instead</button><button type="button" onClick={session.useSavedVersion}>Use saved version</button></div></> : <button type="button" onClick={() => { void session.retry(); if (!state.entity) void session.load(true); }}>Try again</button>}</div>;
 }
-export function NameEditor({ entity, session, compact = false }: { entity: EntitySnapshot; session: EntitySession; compact?: boolean }) {
+export function NameEditor({ entity, session, compact = false, readOnly = false }: { entity: EntitySnapshot; session: EntitySession; compact?: boolean; readOnly?: boolean }) {
   const name = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     const field = name.current;
@@ -39,5 +39,5 @@ export function NameEditor({ entity, session, compact = false }: { entity: Entit
     observer.observe(field);
     return () => { observer.disconnect(); cancelAnimationFrame(frame); };
   }, [entity.representation?.label]);
-  return entity.representation ? <textarea ref={name} rows={1} data-shared="title" className={compact ? styles.focusName : styles.builderName} aria-label="Entity name" value={entity.representation.label ?? ""} placeholder={`Unnamed ${objectFamily(entity)}`} onChange={event => session.setIdentityDraft(event.target.value.replace(/[\r\n]+/g, " "))} onBlur={() => { void session.flush(); }} onKeyDown={event => { event.stopPropagation(); if (event.key === "Enter" || event.key === "Escape") { event.preventDefault(); event.currentTarget.blur(); } }}/> : <h1 data-shared="title" className={compact ? styles.focusName : styles.builderName}>{entityTitle(entity)}</h1>;
+  return entity.representation && !readOnly ? <textarea ref={name} rows={1} data-shared="title" className={compact ? styles.focusName : styles.builderName} aria-label="Entity name" value={entity.representation.label ?? ""} placeholder={`Unnamed ${objectFamily(entity)}`} onChange={event => session.setIdentityDraft(event.target.value.replace(/[\r\n]+/g, " "))} onBlur={() => { void session.flush(); }} onKeyDown={event => { event.stopPropagation(); if (event.key === "Enter" || event.key === "Escape") { event.preventDefault(); event.currentTarget.blur(); } }}/> : <h1 data-shared="title" className={compact ? styles.focusName : styles.builderName}>{entityTitle(entity)}</h1>;
 }

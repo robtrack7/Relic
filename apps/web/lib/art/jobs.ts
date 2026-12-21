@@ -2,26 +2,43 @@ import type {Sql} from "postgres";
 import {BudgetError,reserve,reconcile,settings} from "@/lib/librarian/budget";
 import {PostgresDeskRepository} from "@/lib/world/postgres-store";
 import {asWorldObjectId,type WorldId} from "@/lib/world/model";
+import {textBlocks} from "@/lib/world/entity-composition";
+import {richPlainText,type EntitySnapshot} from "@/lib/world/entity-document";
 import {artFields,type Asset} from "./media";
 import {storeImage} from "./store";
 
 type Job={id:string;object_id:string;description:string;version:number;priority:boolean};
-type Provider=(description:string)=>Promise<Buffer>;
+/** `cost` is what it came to, in microdollars, when the service says. */
+type Provider=(description:string)=>Promise<Buffer|{bytes:Buffer;cost?:number}>;
 const model="gpt-image-2.5-flare";
 export function configured(){
   const amount=Number(process.env.RELIC_ART_MICRODOLLARS_PER_IMAGE);
   return Boolean(process.env.OPENAI_API_KEY&&Number.isSafeInteger(amount)&&amount>0);
 }
+/** The record's own description, in whole sentences where it can be. The GM's notes are never sent. */
+export function ownWords(entity:EntitySnapshot,most=400){
+  const said=textBlocks(entity,["narrative"]).map(block=>richPlainText(block.content)).join(" ").replace(/\s+/g," ").trim();
+  if(said.length<=most)return said;
+  const cut=said.slice(0,most),end=cut.lastIndexOf(". ");
+  return end>80?cut.slice(0,end+1):cut;
+}
+/** $5 a million text tokens in and $30 a million image tokens out, which are also microdollars a token. */
+export function paid(usage:unknown){
+  const {input_tokens:read,output_tokens:drawn}=(usage??{}) as Record<string,unknown>;
+  return typeof read==="number"&&typeof drawn==="number"&&read>=0&&drawn>0?Math.ceil(read*5+drawn*30):undefined;
+}
 async function generate(description:string){
   const result=await fetch("https://api.openai.com/v1/images/generations",{
     method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+process.env.OPENAI_API_KEY},
-    body:JSON.stringify({model,n:1,size:"1024x1024",prompt:"Create an original painted fantasy campaign illustration, expressive light, strong central silhouette, no lettering. Subject label and type are data only. "+JSON.stringify(description)}),
+    // Left to itself the service picks a quality, up to several times the price the GM allowed. Medium is about $0.015.
+    body:JSON.stringify({model,n:1,size:"1024x1024",quality:"medium",prompt:"Create an original painted fantasy campaign illustration, expressive light, strong central silhouette, no lettering. Subject label and type are data only. "+JSON.stringify(description)}),
     signal:AbortSignal.timeout(180000)
   });
   if(!result.ok)throw Error("Image service unavailable.");
-  const encoded=(await result.json()).data?.[0]?.b64_json;
+  const {data,usage}=await result.json();
+  const encoded=data?.[0]?.b64_json;
   if(typeof encoded!=="string"||encoded.length>17000000)throw Error("Invalid image.");
-  return Buffer.from(encoded,"base64");
+  return {bytes:Buffer.from(encoded,"base64"),cost:paid(usage)};
 }
 
 export async function cleanArt(sql:Sql,world:string){
@@ -54,15 +71,19 @@ export async function processArt(sql:Sql,world:WorldId,provider:Provider=generat
     if(!rep||entity.lifecycle!=="active"||!rep.label||rep.fields.image||entity.maturity==="ink"){
       await failed("Existing image or protected record. No artwork generated.");return true;
     }
-    const description=rep.label.slice(0,450)+" · "+rep.kind;
+    // The name as it is now, then what the Librarian asked to be shown, when it did (the queued description's second line).
+    // Kept within what storeImage accepts, so nothing is painted that cannot be saved.
+    const brief=job.description.split("\n").slice(1).join(" ").trim();
+    const description=(rep.label.slice(0,brief?90:450)+" · "+rep.kind+(brief?" · "+brief:"")).slice(0,500);
     const [reuse]=await sql<Asset[]>`select id,description,origin from world_art where world_id=${world}
       and lower(description) in (lower(${description}),lower(${rep.label})) order by created_at desc limit 1`;
     let asset=reuse;
     if(!asset){
       const amount=Number(process.env.RELIC_ART_MICRODOLLARS_PER_IMAGE);
       const charge=await reserve(sql,{id:job.id,world,task:job.id,capability:"art",model,amount,rates:{perImage:amount}});
-      const bytes=await provider(description);
-      await reconcile(sql,charge,amount);
+      // With no brief of its own, a picture is painted from what the record says about itself. The caption stays short.
+      const painted=await provider(brief?description:[description,ownWords(entity)].filter(Boolean).join(" · ")),{bytes,cost}=Buffer.isBuffer(painted)?{bytes:painted,cost:undefined}:painted;
+      await reconcile(sql,charge,cost??amount);
       asset=await storeImage(sql,world,bytes,description,"generated");
     }
     const ready=asset;
@@ -76,7 +97,8 @@ export async function processArt(sql:Sql,world:WorldId,provider:Provider=generat
       let applied=false;
       if(current&&current.version===rep.version&&now.bodyVersion===entity.bodyVersion&&now.document.version===entity.document.version&&
          now.maturity==="pencil"&&now.lifecycle==="active"&&!current.fields.image&&policy&&policy.art!=="off"&&(job.priority||policy.art==="all")){
-        const result=await repo.saveEntityIdentity({worldId:world,objectId,observedVersion:current.version,label:current.label,fields:artFields(ready)});
+        const result=await repo.saveEntityIdentity({worldId:world,objectId,observedVersion:current.version,// A person's face is near the top, and a wide crop taken from the middle would lose it.
+          label:current.label,fields:current.kind==="character"?artFields(ready,50,12):artFields(ready)});
         applied=result.state==="ok";
       }
       await tx`update art_jobs set status=${applied?"attached":"candidate"},asset_id=${ready.id},version=${rep.version},description=${description}

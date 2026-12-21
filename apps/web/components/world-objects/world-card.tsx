@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 
 import { Glyph, type GlyphName } from "@/components/ui/glyph";
-import type { Claim, DeskCard, Link } from "@/lib/world/model";
-import { PRESSURE_TICKS, threadBeads, worldCardView, type CardFaces, type CardMedia, type WorldCardView } from "@/lib/world/world-card";
+import type { BoardFace, Claim, DeskCard, Link } from "@/lib/world/model";
+import { objectInitials, objectMedia, wornFace } from "@/lib/world/object-presentation";
+import { expandedCardView, PRESSURE_TICKS, threadBeads, worldCardView, type CardFaces, type CardMedia, type WorldCardView } from "@/lib/world/world-card";
 import styles from "./world-card.module.css";
 
 const CUE: Record<WorldCardView["family"], { glyph: GlyphName; label: string }> = {
@@ -15,6 +16,9 @@ const CUE: Record<WorldCardView["family"], { glyph: GlyphName; label: string }> 
   note: { glyph: "fragment", label: "Note" }
 };
 
+/** The Board's own default, for cards that have not chosen a face. */
+export const BoardFaceContext = createContext<BoardFace>("editorial");
+
 /**
  * The World Card (Figma 45:584): the Desk's card-level face for every family.
  * Shared grammar — type cue, identity lockup, maturity as the shell's edge
@@ -23,7 +27,43 @@ const CUE: Record<WorldCardView["family"], { glyph: GlyphName; label: string }> 
  */
 export function WorldCard({ card, claims, links }: { card: DeskCard; claims: readonly Claim[]; links: readonly Link[] }) {
   const view = worldCardView(card, claims, links);
-  return <div className={styles.card} data-family={view.family} data-composition={view.composition} data-recognition="small">{face(view)}</div>;
+  const media = objectMedia(card) ?? null, board = useContext(BoardFaceContext);
+  const chosen = wornFace(card, board);
+  // A chosen face is the same object seen another way. Full art without art would be an empty frame.
+  const body = chosen === "full-art" && media ? <FullArt view={view} media={media} />
+    : chosen === "compact" ? <Compact view={view} media={media} />
+    : chosen === "written" ? <Written view={view} media={media} prose={expandedCardView(card, claims, links).prose} />
+    : face(view);
+  return <div className={styles.card} data-family={view.family} data-composition={chosen} data-recognition="small">{body}</div>;
+}
+
+/** Imagery carries the object: the picture is the card, its name set over it. */
+function FullArt({ view, media }: { view: WorldCardView; media: CardMedia }) {
+  return <div className={styles.fullArt}>
+    <Picture media={media} />
+    <div className={styles.overArt}><Cue view={view} /><Title view={view} />{caption(view) ? <p className={styles.labelLine}>{caption(view)}</p> : null}</div>
+  </div>;
+}
+
+/** The writing carries it: the name, a few lines, and a small picture beside where it belongs. */
+function Written({ view, media, prose }: { view: WorldCardView; media: CardMedia | null; prose: string | null }) {
+  return <div className={styles.written}>
+    <Cue view={view} /><Title view={view} />
+    {prose ? <p className={styles.writing}>{prose}</p> : null}
+    {media || caption(view) ? <div className={styles.belongs}>{media ? <span className={styles.thumb}><Picture media={media} /></span> : null}<span>{caption(view)}</span></div> : null}
+  </div>;
+}
+
+/** One row, for dense Boards and rosters. */
+function Compact({ view, media }: { view: WorldCardView; media: CardMedia | null }) {
+  return <div className={styles.row}>
+    <span className={styles.thumb}>{media ? <Picture media={media} /> : <b aria-hidden="true">{objectInitials(view.title)}</b>}</span>
+    <span className={styles.rowText}><Title view={view} /><span>{[CUE[view.family].label, caption(view), view.pencil ? "Pencil" : null].filter(Boolean).join(" · ")}</span></span>
+  </div>;
+}
+
+function caption(view: WorldCardView): string | null {
+  return view.family === "artifact" && view.holder ? `Held by ${view.holder}` : view.family === "event" ? view.date ?? view.label : view.label;
 }
 
 function face(view: WorldCardView) {
@@ -102,7 +142,7 @@ function face(view: WorldCardView) {
     case "thread": return <>
       <div className={styles.body} data-spacious>
         <Cue view={view}>{view.pressure ? <span className={styles.pressure}>
-          <span className={styles.ticks} aria-hidden="true">{[1, 2, 3, 4].map(tick => <i key={tick} data-on={tick <= PRESSURE_TICKS[view.pressure!] || undefined} />)}</span>
+          <Pressure level={view.pressure} />
           {view.pressure}
         </span> : null}</Cue>
         <Title view={view} />
@@ -128,7 +168,7 @@ function face(view: WorldCardView) {
   }
 }
 
-function Cue({ view, children }: { view: WorldCardView; children?: React.ReactNode }) {
+export function Cue({ view, children }: { view: WorldCardView; children?: React.ReactNode }) {
   const cue = CUE[view.family];
   return <div className={styles.header}>
     <span className={styles.cue}><Glyph name={cue.glyph} size={14} />{cue.label}</span>
@@ -138,12 +178,16 @@ function Cue({ view, children }: { view: WorldCardView; children?: React.ReactNo
   </div>;
 }
 
-function Title({ view }: { view: WorldCardView }) {
+export function Pressure({ level }: { level: keyof typeof PRESSURE_TICKS }) {
+  return <span className={styles.ticks} aria-hidden="true">{[1, 2, 3, 4].map(tick => <i key={tick} data-on={tick <= PRESSURE_TICKS[level] || undefined} />)}</span>;
+}
+
+export function Title({ view }: { view: WorldCardView }) {
   return <h2 className={styles.title} data-card-title>{view.title}</h2>;
 }
 
 /** Missing or failed imagery collapses rather than leaving an empty frame. */
-function Picture({ media }: { media: CardMedia }) {
+export function Picture({ media }: { media: CardMedia }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [media.src]);
   if (failed) return null;

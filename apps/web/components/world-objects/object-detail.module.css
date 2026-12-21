@@ -53,7 +53,7 @@
 .proseBreak { display: block; height: 7px; }
 .emptyProse { color: var(--ink-quiet); font-style: italic; }
 .nameEdit { width: 100%; }
-.nameInput, .fieldRow input, .fieldRow textarea, .mediaEditor input, .claimEdit textarea, .addForm input, .addForm textarea, .proseInput, .picker input {
+.nameInput, .fieldRow input, .fieldRow textarea, .mediaEditor input, .claimEdit textarea, .addForm input, .endForm input, .addForm textarea, .proseInput, .picker input {
   width: 100%; min-height: 44px; min-width: 0; box-sizing: border-box; border: 1px solid var(--chrome-rule); border-radius: var(--radius-control); padding: 10px 11px; background: var(--card-raised); color: var(--ink); caret-color: var(--workflow-ink); font: 400 14px/1.5 var(--font-ui);
 }
 .nameInput { font: 600 28px/1.2 var(--font-editorial); }
@@ -64,6 +64,7 @@
 .strongAction { background: var(--workflow-ink); color: var(--card-raised); }
 .strongAction:hover:not(:disabled) { background: var(--ink); }
 .quietAction { background: transparent; color: var(--ink-quiet); }
+.sectionHead > .editAction:only-child { margin-left: -12px; }
 .editAction { background: transparent; color: var(--workflow-ink); }
 .quietAction:hover:not(:disabled), .editAction:hover:not(:disabled) { background: var(--chrome-hover); color: var(--ink); }
 .addAction { margin-top: 12px; border-color: var(--chrome-rule); background: transparent; color: var(--workflow-ink); }
@@ -156,18 +157,28 @@
 .suggestions button { display: flex; justify-content: space-between; min-height: 44px; padding: 10px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--ink); cursor: pointer; text-align: left; font: 400 13px/1.4 var(--font-ui); }
 .suggestions button:hover { background: var(--chrome-hover); }
 .connections { display: grid; gap: 0; }
-.connectionRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; border-bottom: 1px solid var(--chrome-rule); }
+.connectionRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 8px; padding: 6px 0; border-bottom: 1px solid var(--chrome-rule); }
 .connectionGroup { min-width: 0; }
 .connectionGroup + .connectionGroup { margin-top: 14px; }
 .connectionGroupTitle { margin: 0; padding: 8px 0 2px; color: var(--ink-quiet); font: 600 10px/1.3 var(--font-ui); letter-spacing: .08em; text-transform: uppercase; }
-.connectionLink { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 4px 9px; width: 100%; min-height: 62px; padding: 10px 0; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
-.connectionLink > span { overflow-wrap: anywhere; font: 400 13px/1.4 var(--font-ui); }
-.connectionLink:hover { color: var(--workflow-ink); }
-.connectionLink small { grid-column: 2 / -1; color: var(--ink-quiet); font: 400 11px/1.4 var(--font-ui); }
-.connectionActions { display: inline-flex; gap: 3px; }
-.connectionAction { min-height: 36px; padding: 5px 7px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--ink-quiet); cursor: pointer; font: 500 11px/1.3 var(--font-ui); }
+.connectionLink { display: grid; grid-template-columns: 32px minmax(0, 1fr); align-items: center; column-gap: 12px; width: 100%; min-height: 48px; padding: 4px 0; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
+.connectionLink > strong { align-self: end; overflow-wrap: anywhere; font: 600 13px/1.35 var(--font-ui); }
+.connectionLink:hover > strong { text-decoration: underline; text-underline-offset: 3px; }
+.connectionLink small { grid-column: 2; align-self: start; display: flex; flex-wrap: wrap; gap: 2px 8px; color: var(--ink-quiet); font: 400 12px/1.4 var(--font-ui); }
+.connectionLink small [data-truth] { font-size: 10px; color: var(--ink-quiet); }
+.connectionFace { display: grid; grid-row: 1 / span 2; width: 32px; height: 32px; place-items: center; overflow: hidden; border-radius: 50%; background: var(--family-tint-cool); }
+.connectionFace img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; }
+.connectionActions { display: inline-flex; grid-column: 2; align-self: start; gap: 2px; margin-right: -7px; opacity: 0; transition: opacity var(--motion-feedback) ease-out; }
+.connectionRow:is(:hover, :focus-within) .connectionActions { opacity: 1; }
+@media (pointer: coarse) { .connectionActions { opacity: 1; } }
+.connectionAction { min-height: 28px; padding: 5px 7px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--ink-quiet); cursor: pointer; font: 500 11px/1.3 var(--font-ui); }
 .connectionAction:hover:not(:disabled) { background: var(--chrome-hover); color: var(--workflow-ink); }
-.connectionProtected { max-width: 190px; color: var(--ink-quiet); font: 500 10px/1.35 var(--font-ui); text-align: right; }
+.connectionShow { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; margin-right: -8px; padding: 5px 8px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--ink-quiet); cursor: pointer; font: 500 12px/1.3 var(--font-ui); white-space: nowrap; }
+.connectionShow:hover { background: var(--chrome-hover); color: var(--ink); }
+.connectionRow[data-ended] .connectionLink { color: var(--ink-quiet); }
+.connectionRow[data-ended] .connectionFace { opacity: .6; }
+.endForm { grid-column: 1 / -1; padding: 8px 0 12px 44px; }
+.endForm label { display: grid; gap: 5px; color: var(--ink-quiet); font: 500 11px/1.4 var(--font-ui); }
 .relationshipSentence { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px; margin: 0; color: var(--ink); font: 400 14px/1.5 var(--font-ui); }
 .relationshipSentence > input { min-width: 0; }
 .relationshipTarget { grid-column: 1 / -1; min-width: 0; }
@@ -244,7 +255,7 @@
 .sourceOverview dt { color: var(--ink-quiet); font: 400 11px/1.4 var(--font-ui); }
 .sourceOverview dd { margin: 4px 0 0; font: 400 13px/1.5 var(--font-ui); }
 .sourceOverview blockquote { margin: 16px 0 0; font: italic 400 17px/1.55 var(--serif); }
-.relationshipContext { grid-column: 1 / -1; padding: 0 8px 10px; color: var(--ink-quiet); font: 12px/1.5 var(--font-ui); }
+.relationshipContext { grid-column: 1; align-self: start; padding: 5px 0 5px 44px; color: var(--ink-quiet); font: 12px/1.5 var(--font-ui); }
 .relationshipContext summary { cursor: pointer; width: fit-content; }
 .relationshipContext summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 .relationshipContext p { margin: 6px 0 0; }

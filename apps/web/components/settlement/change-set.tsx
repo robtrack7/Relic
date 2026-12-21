@@ -27,9 +27,9 @@ export function ChangeSetView({ set, decisions, onDecide, settled = false, notic
   settled?: boolean;
 }) {
   const groups = [
-    { id: "events", title: "Events", meta: "become history in the Chronicle", items: set.events, plan: false },
+    { id: "events", title: "Events", meta: "become history", items: set.events, plan: false },
     { id: "world", title: "The world changes", meta: `as of Session ${set.session.number}`, items: set.world, plan: false },
-    { id: "weave", title: "The Weave", meta: "plans to reconcile · nothing here is history", items: set.weave, plan: true }
+    { id: "weave", title: "Plans", meta: "to reconcile · nothing here is history", items: set.weave, plan: true }
   ] as const;
 
   return <div className={styles.changeSet} role="region" aria-label="Change set" tabIndex={0}>

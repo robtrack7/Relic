@@ -6,6 +6,7 @@ import {
   boundsOf,
   centreOfView,
   centreOn,
+  showWithin,
   fitToBounds,
   panBy,
   rectFromCorners,
@@ -21,6 +22,7 @@ import {
 import { CanvasChrome, CanvasGlyph, CanvasSelectionToolbar, ToolbarSpacer, type MinimapMode, type PersistentCanvasTool } from "@/components/canvas/canvas-controls";
 import { Button, IconButton } from "@/components/ui/control";
 import { SpatialCollection } from "@/components/canvas/spatial-collection";
+import { SectionToken } from "@/components/canvas/section-token";
 import { useSpatialCamera } from "@/components/canvas/use-spatial-camera";
 import { collectionFor, collectionBounds, hitCollection, projectCollections } from "@/lib/desk/collections";
 import { RelationshipComposer } from "@/components/world-objects/relationship-composer";
@@ -28,6 +30,7 @@ import { edgeLabelSize, Tie, TieEdgeChip, TieLayers, UPPER } from "@/components/
 import { relationshipPhrase } from "@/lib/world/relationship-types";
 import { curveCrosses, layoutTies, tieExit, TIE_DRAW_ORDER } from "@/lib/desk/tie-layout";
 import { projectTies } from "@/lib/desk/tie-projection";
+import { aggregateTies, spreadTokens, threadWeight, tokenHeight, TOKEN_WIDTH } from "@/lib/desk/overview";
 import {
   add,
   EMPTY_SELECTION,
@@ -40,7 +43,7 @@ import {
 } from "@/lib/desk/selection";
 import {objectMedia} from "@/lib/world/object-presentation";
 import {overviewFor,clusterCards,type Overview, tierFor, type Tier } from "@/lib/desk/zoom";
-import { cardRef, cardTitle, DEFAULT_CARD_WIDTH, DEFAULT_CARD_HEIGHT, type CardId, type RepresentationKind } from "@/lib/world/model";
+import { cardRef, cardTitle, DEFAULT_CARD_WIDTH, DEFAULT_CARD_HEIGHT, type BoardFace, type CardId, type RepresentationKind } from "@/lib/world/model";
 
 import { DeskCard } from "./desk-card";
 import { ObjectProposalPreview } from "@/components/world-objects/object-proposal";
@@ -56,7 +59,7 @@ type Gesture =
   | { kind: "pinch"; pointerId: number; pointerIds: readonly number[]; lastMid: Point; lastDistance: number }
   | { kind: "marquee"; pointerId: number; origin: Point; base: Selection; additive: boolean }
   | { kind: "resize"; pointerId: number; cardId: CardId; startWorld: Point; original: Size }
-  | { kind: "drag"; pointerId: number; ids: readonly CardId[]; startWorld: Point; lastWorld: Point; moved: boolean; collectionId?: string; liftOffset?: Point; before: readonly import("@/lib/world/model").DeskCard[] };
+  | { kind: "drag"; pointerId: number; ids: readonly CardId[]; startWorld: Point; lastWorld: Point; moved: boolean; pressed?: CardId; collectionId?: string; liftOffset?: Point; before: readonly import("@/lib/world/model").DeskCard[] };
 
 const NUDGE_COMMIT_MS = 350;
 const WHEEL_ZOOM_SENSITIVITY = 0.0022;
@@ -71,8 +74,16 @@ type Props = {
   onEditingChange: (cardId: CardId | null) => void;
   /** The card being deepened into, if any. Focus is a second, deliberate stage. */
   focusId: CardId | null;
+  /** Focus is on its History page, so relationships that ended are drawn as well. */
+  readingHistory?: boolean;
   onFocusChange: (cardId: CardId | null, section?: import("@/components/world-objects/use-focus-history").FocusSection) => void;
   onInspect?: (cardId: CardId) => void;
+  /** One plain click finished, without a drag: on a card, or (null) on empty Canvas. */
+  onPress?: (cardId: CardId | null) => void;
+  /** The keyboard moved the selection to this card (Alt+arrow). */
+  onStep?: (cardId: CardId) => void;
+  /** The face this Board gives cards that have not chosen one. */
+  cardFace?: { value: BoardFace; onChange: (face: BoardFace) => void };
   onFollow?: (link: import("@/lib/world/model").Link) => void;
   /** Cards the focused object is connected to. They do not recede. */
   neighbours: ReadonlySet<string>;
@@ -103,7 +114,11 @@ export function DeskCanvas({
   editing,
   onEditingChange,
   focusId,
+  readingHistory = false,
   onFocusChange,
+  onPress,
+  onStep,
+  cardFace,
   onInspect,
   onFollow,
   neighbours,
@@ -171,7 +186,7 @@ export function DeskCanvas({
     const expanded = expandedCards.has(card.cardId);
     const measured = measuredSizes.get(card.cardId);
     const preview = resizePreview?.cardId === card.cardId ? resizePreview : null;
-    return { ...card, layout: { ...card.layout, width: preview?.width ?? (expanded ? Math.max(400, card.layout.width) : card.layout.width), height: preview?.height ?? measured?.height ?? card.layout.height } };
+    return { ...card, layout: { ...card.layout, width: preview?.width ?? (expanded ? Math.max(460, card.layout.width) : card.layout.width), height: preview?.height ?? measured?.height ?? card.layout.height } };
   }), [store.cards, expandedCards, measuredSizes, resizePreview]);
   const cards = useMemo(() => projectCollections(baseCards, collections, liftedCards, frozenOrigins), [baseCards, collections, liftedCards, frozenOrigins]);
   const toggleExpanded = (cardId: CardId) => setExpandedCards(current => { const next = new Set(current); if (next.has(cardId)) next.delete(cardId); else next.add(cardId); return next; });
@@ -237,6 +252,21 @@ export function DeskCanvas({
         const card = cardsRef.current.find((c) => c.cardId === cardId);
         if (!card) return;
         navigate(centreOn(viewportRef.current, sizeRef.current, card.layout));
+      },
+      show: (cardIds, onlyIfHidden) => {
+        const wanted = new Set<string>(cardIds);
+        const bounds = boundsOf(cardsRef.current.filter((c) => wanted.has(c.cardId)).map((c) => c.layout));
+        if (!bounds) return;
+        const inset = (name: string) => surface.current ? parseFloat(getComputedStyle(surface.current).getPropertyValue(name)) || 0 : 0;
+        // Room for the chrome above and below, the rail on the left, and whatever panel is open.
+        const left = inset("--workspace-left-inset") + 100, right = inset("--workspace-right-inset") + inset("--workspace-focus-inset") + 32;
+        if (onlyIfHidden) {
+          // A card already in the clear stays put, so walking between neighbours never moves the canvas.
+          const { x, y, scale } = viewportRef.current, { width, height } = sizeRef.current;
+          if (bounds.x * scale + x >= left - 20 && (bounds.x + bounds.width) * scale + x <= width - right + 20
+            && bounds.y * scale + y >= 128 && (bounds.y + bounds.height) * scale + y <= height - 80) return;
+        }
+        navigate(showWithin(viewportRef.current, sizeRef.current, bounds, { top: 204, bottom: 110, left, right }));
       }
     };
     return () => {
@@ -411,6 +441,7 @@ export function DeskCanvas({
         startWorld: toWorld(event),
         lastWorld: toWorld(event),
         moved: false,
+        pressed: !additive && next.size === 1 ? cardId : undefined,
         before: store.cards.filter(card => next.has(card.cardId))
       };
       setInteracting("drag");
@@ -527,9 +558,14 @@ export function DeskCanvas({
         }
         store.commitMove(active.ids);
       }
+      if (active.kind === "drag" && !active.moved && active.pressed) onPress?.(active.pressed);
+      if (active.kind === "marquee" && !active.additive) {
+        const end = toWorld(event);
+        if (Math.hypot(end.x - active.origin.x, end.y - active.origin.y) * viewportRef.current.scale < 4) onPress?.(null);
+      }
       setLiftedCards(new Set()); setFrozenOrigins(undefined); setDropCollection(null);
     },
-    [store, toWorld, resizePreview]
+    [store, toWorld, resizePreview, onPress]
   );
 
   const cancelGesture = useCallback(() => {
@@ -663,6 +699,17 @@ export function DeskCanvas({
         return;
       }
 
+      // Alt+arrow walks the selection to the nearest card that way; plain arrows move the cards.
+      if (event.altKey && !event.metaKey && !event.ctrlKey && event.key.startsWith("Arrow")) {
+        event.preventDefault();
+        const next = nearestCard(cardsRef.current, soleMember(selection), event.key, centreOfView(viewportRef.current, sizeRef.current));
+        if (!next) return;
+        onSelectionChange(only(next.cardId));
+        controls.current?.show([next.cardId], true);
+        onStep?.(next.cardId);
+        return;
+      }
+
       const step = event.shiftKey ? 32 : 8;
       const delta =
         event.key === "ArrowLeft"
@@ -690,6 +737,8 @@ export function DeskCanvas({
       onEditingChange,
       onFocusChange,
       onSelectionChange,
+      onStep,
+      controls,
       selection,
       size,
       store,
@@ -713,11 +762,35 @@ export function DeskCanvas({
   const tier = tierFor(viewport.scale, lastTier);
   if (overview !== lastOverview) setOverview(overview);
   if (tier !== lastTier) setTier(tier);
+  /**
+   * Below 15% a Section is one object (D41), unless the card being worked on,
+   * or one it is tied to, is inside: then its cards stay cards.
+   */
+  const sections = useMemo(() => {
+    if (overview !== "cluster") return [];
+    const one = focusId ?? soleMember(selection), worked = cards.find(card => card.cardId === one);
+    const company = new Set(worked?.links.map(link => link.other.objectId));
+    return collections.flatMap(collection => {
+      const members = cards.filter(card => collection.cardIds.includes(card.cardId));
+      const inside = members.some(card => card.cardId === one || card.cardId === editing || expandedCards.has(card.cardId) || liftedCards.has(card.cardId) || company.has(card.objectId))
+        || (members.some(card => selection.has(card.cardId)) && !members.every(card => selection.has(card.cardId)));
+      const top = members.find(card => card.cardId === collection.cardIds.at(-1)) ?? members[0], bounds = collectionBounds(collection, members);
+      return inside || !top || !bounds ? [] : [{ collection, top, bounds, ids: new Set<string>(collection.cardIds) }];
+    });
+  }, [cards, overview, collections, selection, expandedCards, liftedCards, editing, focusId]);
+  const inSection = new Map(sections.flatMap(section => [...section.ids].map(id => [id, section.collection.id] as const)));
   const clusters=useMemo(()=>overview==="cluster"?clusterCards(
-    cards.filter(card=>!selection.has(card.cardId)&&!expandedCards.has(card.cardId)&&editing!==card.cardId&&focusId!==card.cardId),
+    cards.filter(card=>!sections.some(section=>section.ids.has(card.cardId))&&!selection.has(card.cardId)&&!expandedCards.has(card.cardId)&&editing!==card.cardId&&focusId!==card.cardId),
     viewport.scale,card=>collectionFor(collections,card.cardId)?.id??"") : [],
-    [cards,overview,viewport.scale,collections,selection,expandedCards,editing,focusId]);
-  const grouped=new Set(clusters.flatMap(g=>g.members.map(c=>c.cardId)));
+    [cards,overview,viewport.scale,collections,sections,selection,expandedCards,editing,focusId]);
+  const grouped=new Set<string>([...clusters.flatMap(g=>g.members.map(c=>c.cardId)),...inSection.keys()]);
+  const clusterRect=(g:{x:number;y:number}):Rect=>({x:g.x-22/viewport.scale,y:g.y-15/viewport.scale,width:44/viewport.scale,height:30/viewport.scale});
+  const [faceHeights, setFaceHeights] = useState<ReadonlyMap<string, number>>(new Map());
+  const tokenRects = spreadTokens(new Map(sections.map(({ collection, bounds, top }) => {
+    const width = TOKEN_WIDTH / viewport.scale, height = tokenHeight({ width: top.layout.width, height: faceHeights.get(top.cardId) ?? top.layout.height }) / viewport.scale;
+    return [collection.id, { x: bounds.x + (bounds.width - width) / 2, y: bounds.y + (bounds.height - height) / 2, width, height }];
+  })), sections.length ? [...clusters.map(clusterRect), ...cards.filter(card => !grouped.has(card.cardId)).map(card => card.layout)] : [], 16 / viewport.scale);
+  const [litSection, setLitSection] = useState<string | null>(null);
 
   const zoom = useCallback(
     (factor: number) => navigate(zoomAboutCentre(viewportRef.current, size, factor)),
@@ -859,8 +932,8 @@ export function DeskCanvas({
   const stackedCards = new Map<string, { stack: string; top: boolean }>();
   for (const collection of collections) if (collection.collapsed) collection.cardIds.forEach((id, index) => stackedCards.set(id, { stack: collection.id, top: index === collection.cardIds.length - 1 }));
   const projectedTies = projectTies({
-    cards: cards.map(card => ({ cardId: card.cardId, objectId: card.objectId, links: card.links, shown: card.presentation?.semanticEdges })),
-    focal: edgeCard?.cardId ?? null, labelSize: edgeLabelSize, stacked: stackedCards
+    cards: cards.map(card => ({ cardId: card.cardId, objectId: card.objectId, links: card.links, former: card.former, shown: card.presentation?.semanticEdges })),
+    focal: edgeCard?.cardId ?? null, labelSize: edgeLabelSize, stacked: stackedCards, inFocus: Boolean(focusId && edgeCard), history: Boolean(focusId && readingHistory)
   });
   // Pull-forward (D42): a buried card slides half its width out toward the selection.
   const pulledLayout = new Map<string, Rect>();
@@ -870,15 +943,25 @@ export function DeskCanvas({
     const toward = edgeCard.layout.x + edgeCard.layout.width / 2 >= card.layout.x + card.layout.width / 2 ? 1 : -1;
     pulledLayout.set(id, { ...card.layout, x: card.layout.x + toward * card.layout.width * 0.5 });
   }
-  const tieMeta = new Map(projectedTies.ties.map(tie => [tie.key, tie]));
-  const tieRects = new Map(cards.map(card => [card.cardId as string, pulledLayout.get(card.cardId) ?? card.layout]));
-  let tieGeometry = layoutTies({ rects: tieRects, ties: projectedTies.ties, scale: viewport.scale });
+  // At overview the ends are whatever a card is drawn inside, and each pair shares one thread.
+  const ownerOf = new Map<string, string>(inSection);
+  for (const group of clusters) for (const card of group.members) ownerOf.set(card.cardId, `cluster:${group.members[0]!.cardId}`);
+  const ownerName = (id: string) => collections.find(item => item.id === id)?.title ?? (id.startsWith("cluster:") ? `${clusters.find(g => `cluster:${g.members[0]!.cardId}` === id)?.members.length ?? 0} cards` : cardTitle(cards.find(card => card.cardId === id)!) || "Untitled");
+  const threads = overview === "cluster" && !edgeCard ? aggregateTies(projectedTies.ties, ownerOf, ownerName) : null;
+  const drawnTies = threads ?? projectedTies.ties.filter(tie => !inSection.has(tie.from) && !inSection.has(tie.to));
+  const tieMeta = new Map(drawnTies.map(tie => [tie.key, tie]));
+  const threadCounts = new Map(threads?.map(tie => [tie.key, tie.count]));
+  const tieRects = threads
+    ? new Map<string, Rect>([...tokenRects, ...clusters.map(group => [`cluster:${group.members[0]!.cardId}`, clusterRect(group)] as const), ...cards.filter(card => !grouped.has(card.cardId)).map(card => [card.cardId as string, card.layout] as const)])
+    : new Map(cards.map(card => [card.cardId as string, pulledLayout.get(card.cardId) ?? card.layout]));
+  const goInto = (rect: Rect) => { onSelectionChange(EMPTY_SELECTION); setLitSection(null); navigate(fitToBounds(rect, size)); };
+  let tieGeometry = layoutTies({ rects: tieRects, ties: drawnTies, scale: viewport.scale, screenSized: threads ? new Set(tokenRects.keys()) : undefined });
   if (edgeCard) {
     // Background ties never pass beneath the selection or its tray (D43).
     const tray = 54 / viewport.scale;
     const guard = { x: edgeCard.layout.x, y: edgeCard.layout.y, width: edgeCard.layout.width, height: edgeCard.layout.height + tray };
     const hidden = new Set(tieGeometry.filter(tie => tie.tier === "background" && curveCrosses(tie.points, guard)).map(tie => tie.key));
-    if (hidden.size) tieGeometry = layoutTies({ rects: tieRects, ties: projectedTies.ties.filter(tie => !hidden.has(tie.key)), scale: viewport.scale });
+    if (hidden.size) tieGeometry = layoutTies({ rects: tieRects, ties: drawnTies.filter(tie => !hidden.has(tie.key)), scale: viewport.scale });
   }
   tieGeometry.sort((p, q) => TIE_DRAW_ORDER[p.tier] - TIE_DRAW_ORDER[q.tier]);
   // The selection's ties whose far end is out of view dock an edge chip.
@@ -886,7 +969,7 @@ export function DeskCanvas({
   const toScreen = (point: Point) => ({ x: point.x * viewport.scale + viewport.x, y: point.y * viewport.scale + viewport.y });
   const edgeChips = tieGeometry.flatMap(tie => {
     const meta = tieMeta.get(tie.key);
-    if (tie.tier !== "selected" || !meta?.far || !edgeCard) return [];
+    if ((tie.tier !== "selected" && tie.tier !== "revealed") || !meta?.far || !edgeCard) return [];
     const forward = meta.far === tie.to.cardId;
     const ordered = (forward ? tie.points : [...tie.points].reverse()).map(toScreen) as unknown as readonly [Point, Point, Point, Point];
     const exit = tieExit(ordered, visibleScreen);
@@ -895,7 +978,7 @@ export function DeskCanvas({
     const inset = { left: 90, right: 90, up: 14, down: 14 }[direction];
     const x = Math.max(visibleScreen.x + (direction === "left" ? 0 : inset), Math.min(visibleScreen.x + visibleScreen.width - (direction === "right" ? 0 : inset), exit.x + (direction === "left" ? 90 : direction === "right" ? -90 : 0)));
     const y = Math.max(visibleScreen.y + 14, Math.min(visibleScreen.y + visibleScreen.height - 14, exit.y));
-    return [{ key: tie.key, x, y, direction, predicate: meta.labelText ?? "", name: meta.farName, far: meta.far }];
+    return [{ key: tie.key, x, y, direction, predicate: meta.predicate, name: meta.farName, far: meta.far }];
   });
   const activePlacementZ = Math.max(0, ...cards.map(card => card.z)) + 1000;
   const lastMenu = useRef<{ point: Point; label: string; groups: DeskMenuGroup[] } | null>(null);
@@ -948,6 +1031,8 @@ export function DeskCanvas({
           // Pointer capture makes the surface the click target after a press.
           // Resolve the same projected geometry used for selection and edges.
           const point = toWorld(event);
+          const section = sections.find(({ collection }) => { const r = tokenRects.get(collection.id)!; return point.x >= r.x && point.y >= r.y && point.x <= r.x + r.width && point.y <= r.y + r.height; });
+          if (section) { goInto(section.bounds); return; }
           const hit = [...cardsRef.current].sort((a, b) => b.z - a.z).find(card => point.x >= card.layout.x && point.y >= card.layout.y && point.x <= card.layout.x + card.layout.width && point.y <= card.layout.y + card.layout.height);
           if (hit) { onSelectionChange(only(hit.cardId)); onFocusChange(hit.cardId); }
           else captureAt(point);
@@ -958,11 +1043,6 @@ export function DeskCanvas({
           backgroundPosition: `${viewport.x - pitch * viewport.scale / 2}px ${viewport.y - pitch * viewport.scale / 2}px`
         }}
       >
-        {/* The tray is painted before the world layer so its card overlaps it (D39). */}
-        {trayCard ? <CanvasSelectionToolbar attach size={expandedCards.has(trayCard.cardId) ? "regular" : "compact"} scale={viewport.scale}
-          bounds={{ x: trayCard.layout.x * viewport.scale + viewport.x, y: trayCard.layout.y * viewport.scale + viewport.y, width: trayCard.layout.width * viewport.scale, height: trayCard.layout.height * viewport.scale }} viewportSize={size}>
-          {selectionActions}
-        </CanvasSelectionToolbar> : null}
         <div
           className={styles.world} data-overview={overview}
           style={{
@@ -971,7 +1051,15 @@ export function DeskCanvas({
             "--canvas-scale": viewport.scale
           } as React.CSSProperties}
         >
+          {/* The tray lies just beneath its own card (D39) and above every neighbour, at screen size. */}
+          {trayCard ? <div style={{ position: "absolute", left: trayCard.layout.x, top: trayCard.layout.y, zIndex: activePlacementZ + (expandedCards.has(trayCard.cardId) ? 100 : 0) + 1, transform: `scale(${1 / viewport.scale})`, transformOrigin: "0 0" }}>
+            <CanvasSelectionToolbar attach size={expandedCards.has(trayCard.cardId) ? "regular" : "compact"} scale={viewport.scale}
+              bounds={{ x: 0, y: 0, width: trayCard.layout.width * viewport.scale, height: trayCard.layout.height * viewport.scale }} viewportSize={size}>
+              {selectionActions}
+            </CanvasSelectionToolbar>
+          </div> : null}
           {collections.map(collection => {
+            if (tokenRects.has(collection.id)) return null;
             const bounds = collectionBounds(collection, cards.filter(card => !liftedCards.has(card.cardId)));
             return bounds ? <SpatialCollection key={collection.id} collection={collection} bounds={bounds} cards={cards} selected={collection.cardIds.every(id => selection.has(id))} dropTarget={dropCollection === collection.id}
               onMoveStart={event => moveCollection(collection.id, event)} onSelect={() => onSelectionChange(new Set(collection.cardIds))}
@@ -986,9 +1074,16 @@ export function DeskCanvas({
             <TieLayers ties={tieGeometry} scale={viewport.scale}>{layer => tieGeometry.filter(tie => (layer === "upper") === UPPER.has(tie.tier)).map(tie => {
               const meta = tieMeta.get(tie.key)!;
               return <Tie key={tie.key} tie={tie} scale={viewport.scale} label={meta.labelText} title={meta.title}
-                onActivate={() => onFocusChange((edgeCard?.cardId ?? tie.from) as CardId, "relationships")} />;
+                {...(threads && tie.tier === "aggregated" ? { count: threadCounts.get(tie.key), weight: threadWeight(threadCounts.get(tie.key) ?? 1), lit: litSection !== null && (tie.from.cardId === litSection || tie.to.cardId === litSection) } : {})}
+                onActivate={() => { if (tie.tier === "revealed" && edgeCard) { for (const link of meta.links) void store.setRelationshipVisible(edgeCard.cardId, link.relationshipId!, true); } else if (threads) goInto(boundsOf([tieRects.get(tie.from.cardId)!, tieRects.get(tie.to.cardId)!])!); else onFocusChange((edgeCard?.cardId ?? tie.from.cardId) as CardId, tie.tier === "ended" ? "history" : "relationships"); }} />;
             })}</TieLayers>
           </svg> : null}
+          {sections.map(({ collection, top, bounds }) => <SectionToken key={collection.id} collection={collection} top={top} rect={tokenRects.get(collection.id)!} scale={viewport.scale}
+            faceHeight={faceHeights.get(top.cardId) ?? top.layout.height} onFace={height => setFaceHeights(was => was.get(top.cardId) === height ? was : new Map(was).set(top.cardId, height))}
+            selected={collection.cardIds.every(id => selection.has(id))} dropTarget={dropCollection === collection.id}
+            onMoveStart={event => moveCollection(collection.id, event)} onOpen={() => goInto(bounds)} onLight={lit => setLitSection(was => lit ? collection.id : was === collection.id ? null : was)}
+            onNudge={(dx, dy) => { onSelectionChange(new Set(collection.cardIds)); store.nudge(collection.cardIds, dx / viewport.scale, dy / viewport.scale); commitNudgeSoon(collection.cardIds); }}
+            onContextMenu={event => openContextMenu(event, undefined, collection.id)} />)}
           {clusters.map(({x,y,members})=><div className={styles.overviewGroup} data-count={Math.min(3,String(members.length).length)} key={members[0]!.cardId}
             style={{left:x,top:y,zIndex:activePlacementZ+10,transform:"translate(-50%, -50%) scale("+(1/viewport.scale)+")"}}
             onPointerDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()}>
@@ -1006,7 +1101,7 @@ export function DeskCanvas({
           {cards.filter(c=>!grouped.has(c.cardId)).map((card) => (
             <DeskCard
               key={card.cardId}
-              card={{ ...card, z: expandedCards.has(card.cardId) || editing === card.cardId || (interacting === "drag" && selection.has(card.cardId)) || pulledLayout.has(card.cardId) ? activePlacementZ : card.z, layout: { ...(pulledLayout.get(card.cardId) ?? card.layout), height: resizePreview?.cardId === card.cardId ? resizePreview.height : store.byId.get(card.cardId)?.layout.height ?? card.layout.height } }}
+              card={{ ...card, z: trayCardId === card.cardId ? activePlacementZ + 2 : expandedCards.has(card.cardId) || editing === card.cardId || (interacting === "drag" && selection.has(card.cardId)) || pulledLayout.has(card.cardId) ? activePlacementZ : card.z, layout: { ...(pulledLayout.get(card.cardId) ?? card.layout), height: resizePreview?.cardId === card.cardId ? resizePreview.height : store.byId.get(card.cardId)?.layout.height ?? card.layout.height } }}
               source={store.byId.get(card.cardId)}
               tier={tier}
               selected={selection.has(card.cardId)}
@@ -1115,7 +1210,7 @@ export function DeskCanvas({
           onCancel={() => { changeTool("select"); surface.current?.focus(); }} onSaved={() => { changeTool("select"); surface.current?.focus(); }}/>
       </section> : null}
 
-      <CanvasChrome activeTool={tool} onToolChange={changeTool} gridVisible={gridVisible} onGridVisibleChange={setGridVisible} showTopFrame={false} showCanvasControls={active} contextLabel={surfaceName} scale={viewport.scale} selectionCount={selection.size}
+      <CanvasChrome extraViewOptions={cardFace ? [{ label: "Cards on this board", options: BOARD_FACE_LABELS.map(([face, label]) => ({ label, radio: true, checked: cardFace.value === face, onSelect: () => cardFace.onChange(face) })) }] : undefined} activeTool={tool} onToolChange={changeTool} gridVisible={gridVisible} onGridVisibleChange={setGridVisible} showTopFrame={false} showCanvasControls={active} contextLabel={surfaceName} scale={viewport.scale} selectionCount={selection.size}
         placements={cards.map(card => ({ ...card.layout, id: card.cardId }))}
         viewport={viewport} viewportSize={size} selectedIds={[...selection]} minimapMode={minimapMode}
         onMinimapModeChange={setMinimapMode} onNavigate={(point) => navigate(centreOn(viewport, size, { ...point, width: 0, height: 0 }))}
@@ -1145,9 +1240,32 @@ function isTextEntry(target: EventTarget | null): boolean {
   );
 }
 
+const BOARD_FACE_LABELS: readonly (readonly [BoardFace, string])[] = [["editorial", "Standard"], ["written", "Editorial"], ["full-art", "Full art"], ["compact", "Compact"]];
+
+/** The closest card in one direction, preferring what lies straight ahead over what is merely near. */
+function nearestCard<T extends { cardId: CardId; layout: Rect }>(cards: readonly T[], from: CardId | null, key: string, centre: Point): T | null {
+  const middle = (rect: Rect) => ({ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 });
+  const start = cards.find(card => card.cardId === from);
+  const origin = start ? middle(start.layout) : centre;
+  let best: T | null = null, least = Infinity;
+  for (const card of cards) {
+    if (card.cardId === from) continue;
+    const at = middle(card.layout), dx = at.x - origin.x, dy = at.y - origin.y;
+    const ahead = key === "ArrowRight" ? dx : key === "ArrowLeft" ? -dx : key === "ArrowDown" ? dy : -dy;
+    const aside = Math.abs(key === "ArrowRight" || key === "ArrowLeft" ? dy : dx);
+    // With nothing selected, any arrow starts at the card nearest the middle of the view.
+    if (start && ahead <= 1) continue;
+    const score = start ? ahead + aside * 2 : Math.hypot(dx, dy);
+    if (score < least) { least = score; best = card; }
+  }
+  return best;
+}
+
 function fitSpatialScene(cards: readonly import("@/lib/world/model").DeskCard[], collections: readonly import("@/lib/world/model").SpatialCollection[], size: Size): Viewport {
   if (!collections.length) return fitToBounds(boundsOf(cards.map(card => card.layout)), size);
   const regions = collections.flatMap(collection => { const rect = collectionBounds(collection, cards); return rect ? [rect] : []; });
-  const fit = fitToBounds(boundsOf([...cards.map(card => card.layout), ...regions]), { width: size.width, height: Math.max(1, size.height - 220) }, 56);
-  return { ...fit, y: fit.y + 132 };
+  // The navigation rail stands over the left edge; the scene opens clear of it.
+  const rail = size.width > 480 ? 44 : 0;
+  const fit = fitToBounds(boundsOf([...cards.map(card => card.layout), ...regions]), { width: size.width - rail, height: Math.max(1, size.height - 220) }, 56);
+  return { ...fit, x: fit.x + rail, y: fit.y + 132 };
 }

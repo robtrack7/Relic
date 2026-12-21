@@ -13,8 +13,10 @@ export type Review=(id:string,action:string,draft?:Record<string,unknown>,show?:
 
 const KIND:Record<string,string>={
   capture:"New note",build_character:"New character",build_saga:"New campaign",prepare_session:"Session plan",
-  start_session:"Start Stage",compose_story:"Story element",roll_dice:"Dice roll",attach_artwork:"Artwork",
-  assert:"Detail",rewrite:"Rewrite",deepen:"Detail",place:"Placement",arrange:"Arrangement",plan:"Plan",clear:"Removal",attend:"Attention"
+  start_session:"Start Stage",compose_story:"Story element",sketch_story:"Scenes",roll_dice:"Dice roll",attach_artwork:"Artwork",
+  assert:"Detail",rewrite:"Rewrite",deepen:"Detail",place:"Placement",arrange:"Arrangement",plan:"Plan",clear:"Removal",attend:"Attention",
+  shape_story:"Story changes",prepare_from_story:"Scenes prepared",make_board:"New board",make_artwork:"Picture",
+  note_play:"Note from play",next_scene:"Scene change",encounter:"Encounter"
 };
 const STATUS:Record<string,string>={saved:"Accepted",skipped:"Not applied",failed:"Failed",undone:"Undone",pending:"Awaiting review"};
 // Identifiers and bookkeeping a GM never needs to read.
@@ -43,6 +45,9 @@ function plain(value:unknown):string|null{
 
 /** The proposal's fields a GM would read, in order, without raw JSON. */
 function Summary({step}:{step:Step}){
+  if(step.operation==="sketch_story"&&Array.isArray(step.proposal.scenes))return <dl className={styles.fields}>
+    {(step.proposal.scenes as {scene?:{id?:string;title?:string;text?:string}}[]).map(({scene},i)=><div key={scene?.id??i}><dt>{scene?.title}</dt><dd>{scene?.text||"No words yet"}</dd></div>)}
+  </dl>;
   const shown=new Set(["name","title","label"]);
   const rows=Object.entries(step.proposal)
     .filter(([key])=>!shown.has(key)&&!HIDDEN.test(key))
@@ -92,7 +97,7 @@ function Earlier({step,review,onFollowSource}:{step:Step;review:Review;onFollowS
         {step.receipt?<p>{step.status==="undone"?"Original receipt: ":""}{step.receipt}</p>:null}
         <div className={styles.links}>
           {saved&&step.object_id?<button type="button" onClick={()=>onFollowSource({objectId:step.object_id!,label:titleOf(step),kind:null})}>Open record</button>:null}
-          {saved&&step.story_id?<a href={"/narrative?view=weave&source="+step.story_id}>Open story element</a>:null}
+          {saved&&step.story_id?<a href={"/narrative?source="+step.story_id}>See it in the story</a>:null}
           {saved&&step.board_id?<><a href={"/c/"+step.board_id}>Open board</a><a href={"/narrative?source="+step.arc_id}>Open arc</a></>:null}
           {saved&&step.session_id?<a href={"/session/"+step.session_id}>{step.operation==="start_session"?"Open Stage":"Open prepared session"}</a>:null}
         </div>

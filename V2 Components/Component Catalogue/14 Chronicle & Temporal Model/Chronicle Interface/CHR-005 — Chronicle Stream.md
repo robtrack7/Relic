@@ -65,3 +65,7 @@ The stream can virtualize, chunk by Session/era, or use derived summary groups f
 ## Handoff
 
 Build **CHR-005** as a narrative projection over story history with adaptable grouping, not a write-authoritative timeline table.
+
+## Implementation note (2026-12-20)
+
+The stream is the settled scenes of the Story canvas ([[CHR-004 — Chronicle Workspace State]]), ordered left to right by the lines between them and then by story position. Sessions are folds over it, never a hierarchy the record depends on.

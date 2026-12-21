@@ -86,7 +86,8 @@ export function DeskStack({
         list.current
           ?.querySelector(`[data-card="${cardId}"]`)
           ?.scrollIntoView({ block: "center", behavior: "smooth" });
-      }
+      },
+      show: (cardIds) => { if (cardIds[0]) controls.current?.reveal(cardIds[0]); }
     };
     return () => {
       controls.current = null;

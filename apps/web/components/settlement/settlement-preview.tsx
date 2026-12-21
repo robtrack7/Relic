@@ -5,11 +5,10 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Saga } from "@/lib/narrative/model";
 import { describeSettlement, type SettlementDiff } from "@/lib/narrative/settlement";
 import { layoutSettlementPreview } from "@/lib/narrative/settlement-preview";
-import weave from "@/components/narrative/narrative.module.css";
 import styles from "./settlement.module.css";
 
 /**
- * "After settling" (D31; Figma 210:2676): the Weave as it will read once the
+ * "After settling" (D31; Figma 210:2676): the story as it will read once the
  * Session settles, with every change ringed in Workflow amber, then the same
  * consequences in words. A preview only: nothing is written.
  */
@@ -22,10 +21,10 @@ export function SettlementPreview({ after, diff, note }: { after: Saga; diff: Se
   return <section className={styles.after} aria-labelledby="after-settling-title" tabIndex={0}>
     <header className={styles.afterHeader}>
       <h2 id="after-settling-title">After settling</h2>
-      <p>The Weave after settling: a preview; nothing is written yet.</p>
+      <p>The story after settling: a preview; nothing is written yet.</p>
     </header>
 
-    <figure className={styles.preview} aria-label={`The Weave ${diff.now.to}, preview`}>
+    <figure className={styles.preview} aria-label={`The story ${diff.now.to}, preview`}>
       <div ref={plot} className={styles.previewPlot} style={{ height: layout.height }}>
         <svg width={layout.width} height={layout.height} aria-hidden="true">
           <defs>
@@ -41,8 +40,8 @@ export function SettlementPreview({ after, diff, note }: { after: Saga; diff: Se
 
           {layout.threads.map(thread => <g key={thread.id}>
             <path d={thread.path} fill="none" stroke="var(--paper)" strokeWidth={5} />
-            <path className={weave.line} data-tone="settled" data-spine={thread.spine || undefined} d={thread.path} clipPath="url(#settle-past)" />
-            {thread.future ? <path className={weave.line} data-tone={thread.future} d={thread.path} clipPath="url(#settle-future)" /> : null}
+            <path className={styles.line} data-tone="settled" data-spine={thread.spine || undefined} d={thread.path} clipPath="url(#settle-past)" />
+            {thread.future ? <path className={styles.line} data-tone={thread.future} d={thread.path} clipPath="url(#settle-future)" /> : null}
           </g>)}
 
           {layout.nodes.map(node => node.kind === "event"

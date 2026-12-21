@@ -107,3 +107,7 @@ Collection remains primary.
 ## Handoff
 
 Build **LIB-001 — Library Surface** as the systematic World Object + Source index, distinct from Desk composition and Sessions lifecycle.
+
+## Implementation note (2026-12-20)
+
+The Library is a full surface: its navigator (families with counts, narrowing, New object) stands in the left carriage's place, the index is a list or cards, and Focus docks beside it. While a Session is being prepared, or on a narrow window, the navigator folds into the index.

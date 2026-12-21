@@ -72,12 +72,12 @@ export function SettlementSurface({ before, changes, workspace, sample = false, 
     ? <div className={styles.settleBlock}>
       <p className={styles.meta} role="status"><strong>Session {session.number} is settled.</strong> Now is {changes.now.label}.{sample ? " This is the sample Session: nothing was written." : ""}</p>
       <div className={styles.settleButtons}>
-        <Button variant="primary" onClick={() => router.push("/narrative?view=weave")}>Open the Weave</Button>
+        <Button variant="primary" onClick={() => router.push("/narrative")}>Open the story</Button>
         <Button variant="quiet" onClick={() => router.push(desk ? `/c/${desk.compositionId}` : "/")}>Desk</Button>
       </div>
     </div>
     : <div className={styles.settleBlock}>
-      <p className={styles.meta}>Settling writes the Events into the Chronicle, applies the world changes and reconciles plans in the Weave. Now moves to {changes.now.label}.</p>
+      <p className={styles.meta}>Settling writes the Events into the story’s history, applies the world changes and reconciles the plans ahead. Now moves to {changes.now.label}.</p>
       <div className={styles.settleButtons}>
         <Button variant="primary" onClick={() => setSettled(true)}>Settle Session {session.number}</Button>
         <Button variant="quiet" onClick={() => router.push(desk ? `/c/${desk.compositionId}` : "/")}>Later</Button>
@@ -88,7 +88,7 @@ export function SettlementSurface({ before, changes, workspace, sample = false, 
         <ChangeSetView set={changes} decisions={decisions} onDecide={decide} settled={settled}
           notice={sample ? <p className={styles.sampleNote}><strong>Sample.</strong> No played Session has been gathered in this world yet; this is Ironshore’s Session {session.number}.</p> : null} />
         <SettlementPreview after={after} diff={diff}
-          note={!sample && nextSession ? `${nextSession.title} is in preparation. After settling, its prep sees the Weave as it now stands.` : `Session ${session.number + 1} has no prep yet. After settling, the Weave opens on what lies ahead.`} />
+          note={!sample && nextSession ? `${nextSession.title} is in preparation. After settling, its prep sees the story as it now stands.` : `Session ${session.number + 1} has no prep yet. After settling, the Weave opens on what lies ahead.`} />
   </SettlementShell>;
 }
 
@@ -110,7 +110,7 @@ export function SettlementShell({ workspace, session, carriageBody, carriageActi
     <WorkspaceShell rightCarriage={played?librarian:undefined} ariaLabel="Relic settlement" minCenterWidth={720} defaultLeftOpen
       leftCarriage={{
         id: "settlement", label: "Settlement", title: "Settlement", variant: "settlement", defaultWidth: 336,
-        eyebrow: `Session ${session.number} · ${session.title} · ${session.ended}`,
+        eyebrow: [...new Set([`Session ${session.number}`, session.title, session.ended])].join(" · "),
         icon: <Glyph name="history" size={20} />,
         content: carriageBody, actions: carriageActions, footer: false
       }}

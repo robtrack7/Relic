@@ -74,7 +74,7 @@ export type LibrarianMessage = Readonly<{
  * is looking at, never about what is on one.
  */
 export type Vantage = Readonly<{
-  story?:{view:"chronicle"|"weave"|"ripples"|"settlement";id?:string};
+  story?:{view:"story"|"settlement";id?:string};
   compositionId: CompositionId;
   /** The card the entity surface is open on, if any. */
   focusCardId: string | null;
@@ -147,13 +147,19 @@ export type Turn = Readonly<{
  * planned something the GM cannot see.
  */
 export type Effect =
-  | Readonly<{kind:"story";storyId:string;revision:number}>
+  | Readonly<{kind:"story";storyId:string;revision:number;sketch?:import("@/lib/story/sketch-store").Built;shaped?:import("./story-shape").Shaped}>
   | Readonly<{kind:"roll";capture:import("@/lib/world/model").Capture}>
   | Readonly<{kind:"session";sessionId:string;version:number;live?:true;boardId?:string;arcId?:string;createdCards?:readonly DeskCard[]}>
   | Readonly<{ kind: "cards"; cards: readonly DeskCard[] }>
   | Readonly<{ kind: "gone"; cardIds: readonly CardId[] }>
   | Readonly<{ kind: "attend"; cardIds: readonly CardId[] }>
-  | Readonly<{ kind: "beats"; beats: readonly Beat[] }>;
+  | Readonly<{ kind: "beats"; beats: readonly Beat[] }>
+  /** A board the Librarian made. The GM opens it from Boards. */
+  | Readonly<{ kind: "board"; boardId: string; name: string }>
+  /** Stage moved on: a scene, a turn, an encounter. The surface reads it again. */
+  | Readonly<{ kind: "stage" }>
+  /** A picture was asked for. It arrives on the card when it is painted. */
+  | Readonly<{ kind: "art"; objectId: string }>;
 
 /**
  * What a provider streams back.
@@ -202,7 +208,13 @@ export type ToolOutcome = Readonly<{
   conflict?:SagaConflict;
   reviewTitles?:boolean;
   told: string;
+  /** What to say to the GM when a proposal has its own place to be seen and decided. */
+  say?: string;
   effect?: Effect;
+  /** What Undo needs to take this back, when the work is not a record, a story or a session. */
+  reversal?: import("./reverse").Reversal;
+  /** Nothing was saved. A later success at the same work replaces this in what the GM reads. */
+  failed?: boolean;
 }>;
 
 /**

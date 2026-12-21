@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { beside, clusterAt, DEFAULT_SIZE, middleOf } from "@/lib/desk/arrange";
+import { beside, clusterAt, columnsAt, DEFAULT_SIZE, middleOf } from "@/lib/desk/arrange";
 import type { Point, Rect } from "@/lib/desk/viewport";
 import {
   asBeatId,
@@ -205,10 +205,21 @@ function placeTool(hands: Hands): LibrarianTool {
 
       return {
         told: `Brought ${names(wanted)} onto ${here(view)}.`,
-        effect: { kind: "cards", cards: result.data }
+        effect: { kind: "cards", cards: result.data },
+        reversal: { kind: "placed", cards: result.data.map((card) => ({ id: card.cardId, version: card.cardVersion })) }
       };
     }
   };
+}
+
+/** Cards in columns by what they are, or by something recorded about them. Those with nothing recorded come last. */
+export function columnsBy(cards: readonly DeskCard[], by: string): [string, DeskCard[]][] {
+  const valueOf = (card: DeskCard) => by === "kind"
+    ? card.representation?.kind ?? "note"
+    : card.claims.find((c) => c.claimKind.toLowerCase() === by)?.value.trim() || "Unknown";
+  const groups = new Map<string, DeskCard[]>();
+  for (const card of cards) groups.set(valueOf(card), [...(groups.get(valueOf(card)) ?? []), card]);
+  return [...groups.entries()].sort(([a], [b]) => (a === "Unknown" ? 1 : 0) - (b === "Unknown" ? 1 : 0) || a.localeCompare(b));
 }
 
 /**
@@ -223,7 +234,7 @@ function arrangeTool(hands: Hands): LibrarianTool {
     name: "arrange",
     writes: true,
     description:
-      "Move things on this composition into a group, or beside another thing. Changes only where cards sit — never what anything is or what is true about it. Use it when the GM asks you to gather, group, tidy, or put things next to each other.",
+      "Move things on this composition into a group, beside another thing, or into columns by kind or by an attribute. Changes only where cards sit — never what anything is or what is true about it. Use it when the GM asks you to gather, group, tidy, or put things next to each other.",
     schema: {
       type: "object",
       properties: {
@@ -236,6 +247,11 @@ function arrangeTool(hands: Hands): LibrarianTool {
           type: "integer",
           description:
             "Optional. A citation number to arrange the subjects next to. Omit to gather them into a group of their own."
+        },
+        by: {
+          type: "string",
+          description:
+            "Optional. Lay the subjects out in one column per value: \"kind\" (characters, places, factions…) or an attribute they carry, such as allegiance, location or occupation."
         }
       },
       required: ["subjects"],
@@ -292,6 +308,12 @@ function arrangeTool(hands: Hands): LibrarianTool {
         }
         spots = chosen;
         where = `beside ${anchorRef.label}`;
+      } else if (typeof input.by === "string" && input.by.trim()) {
+        const by = input.by.trim().toLowerCase();
+        const ordered = columnsBy(moving, by);
+        moving.splice(0, moving.length, ...ordered.flatMap(([, cards]) => cards));
+        spots = columnsAt(ordered.map(([, cards]) => cards.length), middleOf(moving.map((c) => c.layout)), obstacles);
+        where = `in columns by ${by}: ${ordered.map(([value]) => value).join(", ")}`;
       } else {
         spots = clusterAt(moving.length, middleOf(moving.map((c) => c.layout)), obstacles);
         where = "together";
@@ -312,7 +334,14 @@ function arrangeTool(hands: Hands): LibrarianTool {
 
       return {
         told: `Put ${names(moving.map(cardRef))} ${where}.`,
-        effect: { kind: "cards", cards: result.data }
+        effect: { kind: "cards", cards: result.data },
+        reversal: {
+          kind: "moved",
+          cards: result.data.map((card) => {
+            const was = moving.find((m) => m.cardId === card.cardId)?.layout ?? card.layout;
+            return { id: card.cardId, version: card.cardVersion, x: was.x, y: was.y };
+          })
+        }
       };
     }
   };
@@ -518,6 +547,7 @@ function captureTool(hands: Hands): LibrarianTool {
         told: `Written and placed as [${n}] ${cardTitle(card) || "an unnamed note"}${
           kind ? ` — ${kind}` : ""
         }, Pencil, recorded as yours. Cite it as [${n}].`,
+        say: `Made ${cardTitle(card) || "a note"} in pencil. It’s on ${here(view)}.`,
         effect: { kind: "cards", cards: [card] }
       };
     }
@@ -815,6 +845,7 @@ function planTool(hands: Hands, prep: Prep): LibrarianTool {
         told: `Added to ${session.title}${placed}: “${body}”${
           refs.length > 0 ? ` — about ${names(refs)}` : ""
         }. Marked as yours, and the GM can reorder or remove it.`,
+        say: `Added to ${session.title}${placed}: “${body}”`,
         effect: { kind: "beats", beats: [result.data] }
       };
     }
@@ -844,6 +875,6 @@ const asKind = (value: unknown): RepresentationKind | null =>
     : null;
 
 const here = (view: DeskView): string =>
-  view.name ?? (view.kind === "desk" ? "the Desk" : "this composition");
+  view.kind === "desk" ? "the Desk" : view.name ?? "this board";
 
 export type { CardId };

@@ -22,8 +22,8 @@ describe("context label and rail Current (D28, D29)", () => {
     expect(contextLabel(surfaceOf({ composition: prep, sessions: session("played"), libraryOpen: false }))).toBe("Session 12 · Settlement");
   });
 
-  it("names the Narrative views after the world", () => {
-    expect(contextLabel({ kind: "narrative", worldName: "Ironshore" })).toBe("Ironshore · Narrative");
+  it("names the story after the world", () => {
+    expect(contextLabel({ kind: "narrative", worldName: "Ironshore" })).toBe("Ironshore · Story");
   });
 
   it("marks one rail destination per surface", () => {

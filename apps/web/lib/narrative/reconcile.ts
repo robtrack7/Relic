@@ -21,6 +21,14 @@ export async function beatReviews(sql:Sql,world:WorldId,session:string){
     where s.world_id=${world} and s.id=${session} order by b.id,r.revision desc`;
 }
 
+/** Beats whose scene the GM has already set in ink on the Story canvas, with how it reads now. */
+export async function inkedBeats(sql:Sql,world:WorldId,session:string):Promise<Record<string,string>>{
+  const rows=await sql<{beat:string;title:string}[]>`select b.id beat,i.title from session_beats b join sessions s on s.id=b.session_id
+    join story_items i on i.world_id=s.world_id and i.id::text=regexp_replace(b.story_source,'^.*/','') and i.state='established'
+    where s.world_id=${world} and s.id=${session} and b.lifecycle='active'`;
+  return Object.fromEntries(rows.map(r=>[r.beat,r.title]));
+}
+
 export async function resolveBeat(sql:Sql,world:WorldId,input:Resolution):Promise<BeatReview|null>{
   if(!outcomes.includes(input.disposition)||!Array.isArray(input.evidence)||input.evidence.length>100||
      input.evidence.some(v=>typeof v!=="string")||new Set(input.evidence).size!==input.evidence.length)return null;

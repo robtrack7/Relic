@@ -16,6 +16,8 @@ import {
 } from "@/lib/world/model";
 import { closeDb } from "@/lib/world/db";
 import type { DeskRepository } from "@/lib/world/repository";
+import { focusPages } from "@/lib/world/entity-composition";
+import { RELATIONSHIP_TYPES, relationshipCardinality } from "@/lib/world/relationship-types";
 import { must, testRepository } from "./support";
 
 /**
@@ -322,6 +324,61 @@ describe("semantic relationship identity and cardinality", () => {
     const links = cardFor((await repo.openDesk(WORLD)).cards, mara.objectId).links;
     expect(links).toHaveLength(2);
     expect(new Set(links.map((link) => link.other.objectId)).size).toBe(2);
+  });
+});
+
+describe("ending a relationship (REL-007)", () => {
+  it("keeps it as history on both ends, and lets it recur or be taken back", async () => {
+    const desk = await repo.openDesk(WORLD);
+    const mara = await capture(desk.compositionId, "harbour master", "Mara");
+    const guild = await capture(desk.compositionId, "shipping cartel", "Harbour Guild");
+    const made = await relate(mara.objectId, "ally of", "Harbour Guild", guild.objectId);
+    if (made.state !== "ok") throw new Error("relate");
+    // Established first: ending says nothing about whether it was true.
+    const inked = must(await repo.settleTruth({ objectId: mara.objectId, maturity: null, claims: [{ claimId: made.data.id, truth: "ink", observedVersion: made.data.version }], author: "gm" }), "settle");
+    const version = inked.claims[0]!.version;
+
+    expect((await repo.endRelationship({ claimId: made.data.id, observedVersion: version + 4, ended: { label: "Session 9" } })).state).toBe("conflict");
+    expect((await repo.endRelationship({ claimId: made.data.id, observedVersion: version, ended: { label: "  Session 9 " } })).state).toBe("ok");
+
+    let cards = (await repo.openDesk(WORLD)).cards;
+    for (const [id, direction] of [[mara.objectId, "out"], [guild.objectId, "in"]] as const) {
+      const card = cardFor(cards, id);
+      expect(card.links).toEqual([]);
+      expect(card.claims.some(claim => claim.id === made.data.id)).toBe(false);
+      expect(card.former).toMatchObject([{ claimId: made.data.id, direction, truthState: "ink", ended: { label: "Session 9" } }]);
+    }
+    const entity = (await repo.loadEntity(WORLD, mara.objectId))!;
+    expect(entity.former).toHaveLength(1);
+    // It was their only tie: the pages that hold it, and can take it back, stay.
+    expect(focusPages(entity).map(page => page.id)).toEqual(expect.arrayContaining(["relationships", "history"]));
+
+    // It recurs as a new assertion, and the ended one is untouched.
+    expect((await relate(mara.objectId, "ally of", "Harbour Guild", guild.objectId)).state).toBe("ok");
+    cards = (await repo.openDesk(WORLD)).cards;
+    expect(cardFor(cards, mara.objectId).links).toHaveLength(1);
+    expect(cardFor(cards, mara.objectId).former).toHaveLength(1);
+
+    expect((await repo.endRelationship({ claimId: made.data.id, ended: null })).state).toBe("ok");
+    const back = cardFor((await repo.openDesk(WORLD)).cards, mara.objectId);
+    expect(back.links).toHaveLength(2);
+    expect(back.former).toBeUndefined();
+  });
+
+  it("will not bring back a single-valued relationship that was replaced", async () => {
+    const desk = await repo.openDesk(WORLD);
+    const mara = await capture(desk.compositionId, "harbour master", "Mara");
+    const guild = await capture(desk.compositionId, "shipping cartel", "Harbour Guild");
+    const crown = await capture(desk.compositionId, "the throne", "The Crown");
+    const kind = RELATIONSHIP_TYPES.find(type => relationshipCardinality(type.key) === "one")!.key;
+    const first = await relate(mara.objectId, kind, "Harbour Guild", guild.objectId);
+    if (first.state !== "ok") throw new Error("relate");
+    await repo.endRelationship({ claimId: first.data.id, ended: { label: null } });
+    expect((await relate(mara.objectId, kind, "The Crown", crown.objectId)).state).toBe("ok");
+    expect((await repo.endRelationship({ claimId: first.data.id, ended: null })).state).toBe("refused");
+    const card = cardFor((await repo.openDesk(WORLD)).cards, mara.objectId);
+    expect(card.links.map(link => link.other.objectId)).toEqual([crown.objectId]);
+    expect(card.former?.[0]?.other.objectId).toBe(guild.objectId);
   });
 });
 

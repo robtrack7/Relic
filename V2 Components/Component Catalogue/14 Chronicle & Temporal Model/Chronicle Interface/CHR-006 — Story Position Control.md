@@ -63,3 +63,7 @@ The picker/control can evolve with Chronicle density. Position semantics and dee
 ## Handoff
 
 Build **CHR-006** around meaningful semantic anchors and clear historical context, not calendar/timeline chrome for its own sake.
+
+## Implementation note (2026-12-20)
+
+The control is the Now line on the Story canvas. It can be dragged or moved with the arrow keys, but it only ever rests on a session's end, so it is a set of anchors and not a continuous scrubber.

@@ -1,39 +1,18 @@
-import {readStoryItems,applyStoryItems} from "@/lib/narrative/story-store";
-import { inspectEvent,reviseEvent,newThread,newCharacter, savePlan, saveStory } from "./actions";
-import { readThreads } from "@/lib/narrative/thread-store";
-import { applyPlans } from "@/lib/narrative/thread-plan";
-import { NarrativeSurface } from "@/components/narrative/narrative-surface";
-import { readReviews } from "@/lib/narrative/review-store";
-import { reviewedSaga } from "@/lib/narrative/session-review";
+import { StorySurface } from "@/components/story/story-surface";
+import { readSketches } from "@/lib/librarian/sketch";
+import { readStory } from "@/lib/story/store";
 import { db } from "@/lib/world/db";
-import type { TemporalView } from "@/lib/narrative/model";
-import { projectWorldSaga } from "@/lib/narrative/project-world";
-import { currentWorld, deskRepository } from "@/lib/world/store";
+import { currentWorld } from "@/lib/world/store";
+import { createStoryEntity, inspectEvent, openStory, prepareStoryScene, reviseEvent, saveStoryPatch } from "./actions";
+import { storyRecords, worldForStory } from "./read";
 
 export const dynamic = "force-dynamic";
 
-const VIEWS: readonly TemporalView[] = ["chronicle", "weave", "ripples"];
-
-/**
- * The Narrative destination (D26): the world's story read as Chronicle, Weave
- * or Ripples. Defaults to the Chronicle.
- */
-export default async function NarrativePage({ searchParams }: { searchParams: Promise<{ view?: string; source?:string }> }) {
-  const { view,source } = await searchParams;
-  const repository = deskRepository();
-  const world = await currentWorld();
-  const [workspace, items, objects] = await Promise.all([repository.openWorld(world),readStoryItems(db(),world),
-    db()<{id:import("@/lib/world/model").WorldObjectId;kind:string;name:string}[]>`select distinct on(o.id) o.id,r.kind,coalesce(r.label,'Untitled') as name
-      from world_objects o join representations r on r.object_id=o.id where o.world_id=${world}
-      and o.lifecycle='active' and r.lifecycle='active' order by o.id,r.seq`]);
-  const sources=await Promise.all(objects.filter(o=>o.kind==="event"||o.kind==="thread").map(o=>repository.loadEntity(world,o.id)));
-  const base = reviewedSaga(workspace, projectWorldSaga(workspace, sources.filter(s=>s!==null)), await readReviews(db(), world)) ?? {
-    source: "world" as const, worldName: workspace.name ?? "This world", sessionsPlayed: 0,
-    now: { order: 0, label: "Now" }, arcs: [{ id: "A1", numeral: "", name: "The story so far", span: "Plans", state: "current" as const }], threads: [], beats: [], forks: [], objects: [], pressures: [], possibilities: []
-  };
-  const threads = await readThreads(db(), world);
-  const saga = applyPlans(applyStoryItems({...base,objects:objects.map(o=>({...o,family:o.kind}))},items), threads);
-  const events = base.beats.filter(e => e.state === "established" && e.threadIds.includes("session-log"));
-  const initialView = VIEWS.includes(view as TemporalView) ? view as TemporalView : "chronicle";
-  return <NarrativeSurface planning={{ inspectEvent,reviseEvent,source, items, saveStory, threads, events, create: newThread, createCharacter: newCharacter, save: savePlan }} saga={saga} workspace={workspace} initialView={initialView} />;
+/** The Story destination: everything that has happened and everything planned, on one canvas. `source` opens on one scene. */
+export default async function StoryPage({ searchParams }: { searchParams: Promise<{ source?: string }> }) {
+  const { source } = await searchParams;
+  const world = await currentWorld(), { workspace, events } = await worldForStory(world);
+  const [open, records, sketches] = await Promise.all([readStory(db(), world, workspace.name ?? "Untitled story", events), storyRecords(world, workspace), readSketches(db(), world)]);
+  return <StorySurface key={world} workspace={workspace} open={open} focus={source} records={records} sketches={sketches}
+    world={{ save: saveStoryPatch, read: openStory, create: createStoryEntity }} prepareScene={prepareStoryScene} inspectEvent={inspectEvent} reviseEvent={reviseEvent} />;
 }

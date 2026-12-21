@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import {stageSourcesAction} from "@/app/__mocks__/actions";
-import { expect, within } from "storybook/test";
+import { expect, fireEvent, userEvent, waitFor, within } from "storybook/test";
 
 import { contextObjects, readiness, readinessLine } from "@/lib/world/session";
 
@@ -52,6 +52,77 @@ export const IronshoreDesk: Story = {
     const canvas = within(canvasElement.querySelector<HTMLElement>('[data-view="canvas"]')!);
     await expect(canvas.getByText("played by Sam · level 4")).toBeVisible();
     await expect(scene.getByRole("region", { name: "Collection: Ironshore research" })).toBeVisible();
+  }
+};
+
+/** Figma 49:69 §10: the Board sets a face for its cards, and a card's own choice wins. */
+export const BoardCardFace: Story = {
+  render: renderDesk,
+  parameters: { world: "ironshore" },
+  play: async ({ canvasElement }) => {
+    const scene = within(canvasElement), page = within(canvasElement.ownerDocument.body);
+    const mara = await scene.findByRole("article", { name: /Mara Veyra/ });
+    await expect(mara.querySelector("[data-composition]")).toHaveAttribute("data-composition", "editorial");
+    await waitFor(() => expect(canvasElement.querySelector("[data-view-controls-wrap] button[aria-haspopup]")).toBeVisible());
+    await userEvent.click([...canvasElement.querySelectorAll<HTMLElement>("[data-view-controls-wrap] button[aria-haspopup]")].at(-1)!);
+    await userEvent.click(await page.findByRole("menuitemradio", { name: "Compact" }));
+    await waitFor(() => expect(mara.querySelector("[data-composition]")).toHaveAttribute("data-composition", "compact"));
+  }
+};
+
+/** Figma Tie 448:1441, Revealed and Ended: a tie the Board leaves out, and one that stopped being true. */
+export const EndedAndRevealedTies: Story = {
+  render: renderDesk,
+  parameters: { world: "ironshore" },
+  play: async ({ canvasElement }) => {
+    const scene = within(canvasElement), drawn = (tier: string) => canvasElement.querySelectorAll(`[data-tie][data-tier="${tier}"]`);
+    await fireEvent.doubleClick(await scene.findByRole("article", { name: /The Tide Bell/ }));
+    const focus = within(canvasElement.querySelector<HTMLElement>("[data-focus-panel-region]")!);
+    await userEvent.click(await focus.findByRole("tab", { name: "Relationships" }));
+    await waitFor(() => expect(drawn("revealed").length).toBeGreaterThan(0));
+    const before = drawn("revealed").length;
+    const offer = (await focus.findAllByRole("button", { name: /^Show on Board/ }))[0]!;
+    const row = within(offer.closest<HTMLElement>("[data-relationship-id]")!);
+    await userEvent.click(offer);
+    await waitFor(() => expect(drawn("revealed").length).toBe(before - 1));
+    // End one: it leaves the list and the canvas, and history keeps it.
+    await userEvent.click(row.getByRole("button", { name: /^End relationship to/ }));
+    await expect(focus.getByRole("textbox", { name: "When did it end?" })).toHaveValue("Session 11");
+    await userEvent.click(focus.getByRole("button", { name: "End relationship" }));
+    await expect(await focus.findByRole("heading", { name: "Ended" })).toBeVisible();
+    await expect(drawn("ended").length).toBe(0);
+    await userEvent.click(focus.getByRole("tab", { name: "History" }));
+    await waitFor(() => expect(drawn("ended").length).toBe(1));
+    await userEvent.click(focus.getByRole("tab", { name: "Relationships" }));
+    await userEvent.click(await focus.findByRole("button", { name: /^Still true/ }));
+    await waitFor(() => expect(focus.queryByRole("heading", { name: "Ended" })).toBeNull());
+  }
+};
+
+/** Figma 49:69 §8: with "Open in Focus" on, Focus follows the selection until it is pinned. */
+export const FocusFollowsAndPins: Story = {
+  render: renderDesk,
+  parameters: { world: "ironshore" },
+  beforeEach: () => { localStorage.setItem("relic.canvas.select", "focus"); return () => localStorage.removeItem("relic.canvas.select"); },
+  play: async ({ canvasElement }) => {
+    const scene = within(canvasElement);
+    const press = async (name: RegExp) => {
+      const card = await scene.findByRole("article", { name }), box = card.getBoundingClientRect();
+      const at = { clientX: box.x + 30, clientY: box.bottom - 10, button: 0, pointerId: 1, isPrimary: true };
+      await fireEvent.pointerDown(card, at); await fireEvent.pointerUp(card, at);
+      card.focus({ preventScroll: true });
+    };
+    await press(/The Tide Bell/);
+    const focus = canvasElement.querySelector<HTMLElement>("[data-focus-panel-region]")!;
+    await within(focus).findByDisplayValue("The Tide Bell");
+    await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    await within(focus).findByDisplayValue("The Bell Rang at Low Tide");
+    await userEvent.click(within(focus).getByRole("button", { name: "Pin Focus" }));
+    await press(/The Tide Bell/);
+    await expect(await within(focus).findByText("Following paused")).toBeVisible();
+    await waitFor(() => expect(within(focus).getByDisplayValue("The Bell Rang at Low Tide")).toBeVisible());
+    await userEvent.click(within(focus).getByRole("button", { name: "Pin Focus" }));
+    await within(focus).findByDisplayValue("The Tide Bell");
   }
 };
 

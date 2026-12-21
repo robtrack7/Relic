@@ -12,7 +12,7 @@ import styles from "./tie.module.css";
  * is in world units, so every mark that must stay a constant screen size
  * (ports, beads, pills) is counter-scaled by `1 / scale`.
  */
-export function Tie({ tie, scale, label, title, count, weight, onActivate }: {
+export function Tie({ tie, scale, label, title, count, weight, lit = false, onActivate }: {
   tie: TieGeometry;
   scale: number;
   /** The predicate pill, read outward from the focused card. Only drawn where a slot cleared. */
@@ -23,15 +23,17 @@ export function Tie({ tie, scale, label, title, count, weight, onActivate }: {
   count?: number;
   /** Stroke weight override in screen px (aggregated threads). */
   weight?: number;
+  /** The object at one end is being pointed at: ring the ports and show the count. */
+  lit?: boolean;
   onActivate?: () => void;
 }) {
   const inverse = 1 / Math.max(0.01, scale);
-  const ringed = tie.tier === "selected";
+  const ringed = tie.tier === "selected" || lit;
   const keyDown = (event: KeyboardEvent) => {
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault(); event.stopPropagation(); onActivate?.();
   };
-  return <g className={styles.tie} data-tier={tie.tier} data-tie={tie.key}
+  return <g className={styles.tie} data-tier={tie.tier} data-tie={tie.key} data-lit={lit || undefined}
     style={weight ? { "--tie-weight": `${weight}px` } as CSSProperties : undefined}
     role={onActivate ? "button" : undefined} tabIndex={onActivate ? 0 : undefined}
     aria-roledescription="relationship" aria-label={title}

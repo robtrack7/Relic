@@ -58,7 +58,9 @@ export async function authorStoryIn(tx:TransactionSql,world:string,draft:Draft,a
     if(existing&&saved.state==="planned"&&saved.kind!=="arc"){
       await refreshPlannedLinks(tx,world,id,{thread_ids:existing.thread_ids,metadata:existing.metadata},saved);
     }
-    await tx`delete from story_links where world_id=${world} and to_item_id=${id} and kind='follows'`;
-    if(state!=="retired")for(const source of draft.follows)await tx`insert into story_links(world_id,from_item_id,to_item_id,kind) values(${world},${source},${id},'follows')`;
+    // Lines that stay keep what the GM wrote on them.
+    const follows=state==="retired"?[]:draft.follows;
+    await tx`delete from story_links where world_id=${world} and to_item_id=${id} and kind='follows' and not (from_item_id=any(${follows}::uuid[]))`;
+    for(const source of follows)await tx`insert into story_links(world_id,from_item_id,to_item_id,kind) values(${world},${source},${id},'follows') on conflict do nothing`;
     return saved;
 }

@@ -86,11 +86,13 @@ const FIVE_E: RulesetPresentation = {
   abbreviations: { strength: "STR", dexterity: "DEX", constitution: "CON", intelligence: "INT", wisdom: "WIS", charisma: "CHA" },
   deriveModifier: score => score >= 1 && score <= 30 ? Math.floor((score - 10) / 2) : null,
 };
+const PF2: RulesetPresentation = { vitals: ["hitpoints", "hp", "armorclass", "ac", "perception", "speed", "initiative"], attributes: ["str", "dex", "con", "int", "wis", "cha"], abbreviations: { strmodifier: "STR", dexmodifier: "DEX", conmodifier: "CON", intmodifier: "INT", wismodifier: "WIS", chamodifier: "CHA" } };
 const BLADES: RulesetPresentation = { vitals: ["stress", "harm", "trauma", "armor", "armour"], attributes: ["insight", "prowess", "resolve"] };
 const PBTA: RulesetPresentation = { vitals: ["harm", "hp", "armor", "armour"] };
 
 export const RULESET_PRESENTATION: Readonly<Record<string, RulesetPresentation>> = {
-  dd5e: FIVE_E, dnd5e: FIVE_E, "5e": FIVE_E, dd2024: FIVE_E, dnd2024: FIVE_E,
+  dd5e: FIVE_E, dd5e2014: FIVE_E, dd5e2024: FIVE_E, pathfinder2eremaster: PF2, pf2e: PF2, pathfinder2e: PF2,
+   dnd5e: FIVE_E, "5e": FIVE_E, dd2024: FIVE_E, dnd2024: FIVE_E,
   bladesinthedark: BLADES, blades: BLADES, scumandvillainy: BLADES,
   pbta: PBTA, poweredbytheapocalypse: PBTA, apocalypseworld: PBTA,
 };

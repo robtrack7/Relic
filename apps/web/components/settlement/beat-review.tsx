@@ -6,8 +6,11 @@ import type {BeatReview,Resolution} from "@/lib/narrative/reconcile";
 import {Button} from "@/components/ui/control";
 import styles from "./settlement.module.css";
 
-export function BeatDecision({beat,initial,proposal,evidence,targets,save}:{
-  beat:Beat;initial?:BeatReview;proposal:SessionDraft|null;evidence:{id:string;label:string;current:boolean}[];
+export function BeatDecision({beat,initial,inked,proposal,evidence,targets,save}:{
+  beat:Beat;initial?:BeatReview;
+  /** How its scene reads now, once the GM has set it in ink on the Story canvas. */
+  inked?:string;
+  proposal:SessionDraft|null;evidence:{id:string;label:string;current:boolean}[];
   targets:readonly SessionSummary[];save:(input:Resolution)=>Promise<BeatReview|null>
 }){
   const [saved,setSaved]=useState(initial);
@@ -33,8 +36,9 @@ export function BeatDecision({beat,initial,proposal,evidence,targets,save}:{
     finally{setBusy(false)}
   }
   return <details className={styles.review}>
-    <summary>{saved?.disposition??"Unreviewed"} · {beat.body}</summary>
+    <summary>{saved?.disposition??(inked?"In ink":"Unreviewed")} · {beat.body}</summary>
     {beat.storySource&&<a href={"/narrative?source="+encodeURIComponent(beat.storySource)}>Story source · {beat.sourceTitle}</a>}
+    {inked&&!saved&&<p>You set this in ink on the Story canvas{inked!==beat.body?` as “${inked}”`:""}. Nothing more is needed here.</p>}
     {match&&<p>Suggested · {match.outcome} · {match.reason}</p>}
     {saved?.destination&&<p><a href={"/session/"+saved.destination.sessionId}>Open {saved.destination.title}</a>
       {!saved.destination.active&&" · Beat removed from that session"}</p>}

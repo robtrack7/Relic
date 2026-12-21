@@ -106,10 +106,10 @@ function spread(slots: Slot[], low: number, high: number, pitch: number): Map<Sl
   return placed;
 }
 
-function sideRange(rect: Rect, side: Side) {
+function sideRange(rect: Rect, side: Side, head = HEADER_BAND, foot = FOOT_CLEAR) {
   if (side === "left" || side === "right") {
-    const low = rect.y + Math.min(HEADER_BAND, rect.height / 3);
-    return { low, high: Math.max(low, rect.y + rect.height - Math.min(FOOT_CLEAR, rect.height / 3)) };
+    const low = rect.y + Math.min(head, rect.height / 3);
+    return { low, high: Math.max(low, rect.y + rect.height - Math.min(foot, rect.height / 3)) };
   }
   const low = rect.x + Math.min(24, rect.width / 4);
   return { low, high: Math.max(low, rect.x + rect.width - Math.min(24, rect.width / 4)) };
@@ -149,12 +149,14 @@ export function curveCrosses(points: readonly [Point, Point, Point, Point], rect
  * `obstacles` are every card on the Board (labels keep 24 screen px clear of
  * them); `occupied` is anything else a label must not cover, such as chrome.
  */
-export function layoutTies({ rects, ties, scale, obstacles = [...rects.values()], occupied = [] }: {
+export function layoutTies({ rects, ties, scale, obstacles = [...rects.values()], occupied = [], screenSized }: {
   rects: ReadonlyMap<string, Rect>;
   ties: readonly TieRequest[];
   scale: number;
   obstacles?: readonly Rect[];
   occupied?: readonly Rect[];
+  /** Objects of constant screen size keep their ports a constant screen distance from the corners. */
+  screenSized?: ReadonlySet<string>;
 }): TieGeometry[] {
   const s = Math.max(0.01, scale);
   const drawable = ties.filter(tie => tie.from !== tie.to && rects.has(tie.from) && rects.has(tie.to));
@@ -185,7 +187,7 @@ export function layoutTies({ rects, ties, scale, obstacles = [...rects.values()]
     const next = new Map<string, number>();
     for (const slots of groups.values()) {
       const { cardId, side } = slots[0]!;
-      const range = sideRange(rects.get(cardId)!, side);
+      const range = screenSized?.has(cardId) ? sideRange(rects.get(cardId)!, side, 40 / s, 34 / s) : sideRange(rects.get(cardId)!, side);
       for (const [slot, value] of spread(slots, range.low, range.high, portPitch(s) / s)) next.set(`${slot.tie}:${slot.end}`, value);
     }
     positions = next;

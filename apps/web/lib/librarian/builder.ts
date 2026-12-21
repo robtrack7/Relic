@@ -4,7 +4,8 @@ import {randomUUID} from "node:crypto";
 import {adaptMechanicsProfile, MECHANICS_TEMPLATES} from "@/lib/mechanics/templates";
 import {calculateMechanicsProfile} from "@/lib/mechanics/calculations";
 import {BLOCK_CHOICES, legacyMechanics, richText, type EntitySnapshot} from "@/lib/world/entity-document";
-import {cardRef, type WorldId} from "@/lib/world/model";
+import {roll} from "@/lib/mechanics/dice";
+import {asClaimId,cardRef,type WorldId} from "@/lib/world/model";
 import {handTools, type Hands} from "./hands";
 import type {LibrarianTool} from "./model";
 
@@ -21,8 +22,10 @@ export const characterFields = {
   fields:rows({label:string,value:{type:["string","number"]}}),
   resources:rows({label:string,current:{type:"integer"},max:{type:"integer"}}),
   features:rows({name:string,description:string}),
-  shared:rows({kind:{type:"string",enum:["spell","ability","equipment"]},name:string,description:string,expression:{type:"string",maxLength:128}}),
-  equipment:{type:"array",items:string,maxItems:50}
+  shared:rows({kind:{type:"string",enum:["spell","ability","equipment"]},name:string,description:string,expression:{type:"string",maxLength:128,description:"Dice to roll, like d20 + 3, with numbers rather than stat names. Empty when there is nothing to roll."}}),
+  equipment:{type:"array",items:string,maxItems:50},
+  facts:{type:"array",maxItems:6,description:"New characters only. What the GM said about them that ties them to the world: allegiance, occupation, location, leads. Recorded in pencil.",
+    items:{type:"object",additionalProperties:false,required:["attribute","value"],properties:{attribute:{...string,maxLength:60},value:{...string,maxLength:200},about:{type:"integer",description:"Citation number, when the value is a record in the world"}}}}
 };
 
 function clean(value:unknown) {
@@ -75,6 +78,9 @@ export function patchSheet(entity:EntitySnapshot,input:Record<string,unknown>){
 }
 
 // Called inside the task transaction. Any failure must roll back creation and placement too.
+const SAID:Record<(typeof roles)[number],string>={narrative:"a description",goals:"goals",roleplay:"how to play them",notes:"GM notes"};
+const rolls=(expression:unknown)=>{try{if(typeof expression==="string"&&expression.trim())roll(expression,()=>0);return true;}catch{return false;}};
+const listed=(parts:string[])=>new Intl.ListFormat("en",{type:"conjunction"}).format(parts);
 export type SharedReceipt={definition:string;version:number;use:string;created:boolean};
 export function builderTool(hands:Hands,worldId:WorldId,sql:Sql,receipts?:SharedReceipt[]):LibrarianTool{
   return {name:"build_character",writes:true,
@@ -101,7 +107,23 @@ export function builderTool(hands:Hands,worldId:WorldId,sql:Sql,receipts?:Shared
       const blocks=[...entity.document.blocks];
       const sections=roles.filter(role=>input[role]!==undefined);
       const sheet=["template","fields","resources","features","equipment","shared"].some(k=>input[k]!==undefined);
+      // The GM's own facts about someone new. About someone who exists, assert asks first.
+      if(input.facts!==undefined&&input.subject!==undefined) throw Error("Use assert for facts about an existing character");
+      const facts=list(input.facts).slice(0,6).map(entry=>{const row=record(entry);
+        const far=row.about===undefined?null:catalogue.resolve(row.about);
+        return {kind:clean(row.attribute).toLowerCase().slice(0,60),value:clean(row.value).slice(0,200),other:far?.objectId??null};});
       if(!sections.length&&!sheet) throw Error("No changes requested");
+      // A shared mechanic whose name is taken by one that says something else, with the same
+      // dice, stays this character's own. Different dice is a real conflict, refused below.
+      const shared:unknown[]=[],own:unknown[]=[];
+      for(const entry of list(input.shared)){
+        const row=record(entry);
+        // Words where dice should be, such as “Might +2”, can't be shared or rolled, but still describe the ability.
+        if(!rolls(row.expression)){own.push(entry);continue;}
+        const taken=await sql`select 1 from mechanic_definitions where world_id=${worldId} and kind=${String(row.kind)}
+          and lower(name)=lower(${clean(row.name)}) and expression=${String(row.expression??"").trim()} and description<>${clean(row.description)}`;
+        (taken.length?own:shared).push(entry);
+      }
       for(const role of sections){
         const index=blocks.findIndex(b=>b.kind==="text"&&b.role===role);
         const old=blocks[index];
@@ -114,10 +136,10 @@ export function builderTool(hands:Hands,worldId:WorldId,sql:Sql,receipts?:Shared
         entity=result.data;
       }
       if(sheet){
-        const result=await repository.saveEntityMechanics({worldId,objectId,observedVersion:entity.representation!.version,profile:patchSheet(entity,input)});
+        const result=await repository.saveEntityMechanics({worldId,objectId,observedVersion:entity.representation!.version,profile:patchSheet(entity,own.length?{...input,features:[...list(input.features),...own.map(entry=>{const row=record(entry),dice=String(row.expression??"").trim();return {name:row.name,description:clean(row.description)+(dice?` (${dice})`:"")};})]}:input)});
         if(result.state!=="ok") throw Error("Mechanics conflict");
       }
-      for(const entry of list(input.shared)){
+      for(const entry of shared){
         const row=record(entry);
         const name=clean(row.name),description=clean(row.description);
         if(!["spell","ability","equipment"].includes(String(row.kind))||typeof row.expression!=="string")throw Error("Invalid shared mechanic");
@@ -135,8 +157,16 @@ export function builderTool(hands:Hands,worldId:WorldId,sql:Sql,receipts?:Shared
           receipts.push({definition,version:saved.version,use:saved.id,created:!match});
         }
       }
+      for(const fact of facts){
+        // “The Fleet” is the Fleet, when the world has exactly one.
+        const named=fact.other?[]:(await repository.searchWorld({worldId,query:fact.value,include:"active",limit:10})).filter(m=>key(m.ref.label)===key(fact.value)&&m.ref.objectId!==objectId);
+        const other=fact.other??(named.length===1?named[0]!.ref.objectId:null);
+        const kept=await repository.setClaim({subjectId:objectId,claimId:asClaimId(randomUUID()),claimKind:fact.kind,value:fact.value,objectValue:other,author:"librarian"});
+        if(kept.state!=="ok") throw Error("Fact not saved");
+      }
       const cards=(await repository.openComposition(compositionId))!.cards.filter(c=>c.objectId===objectId);
-      return {told:"Saved ["+catalogue.cite(ref)+"] "+ref.label+" · "+[...sections,...(sheet?["mechanics"]:[])].join(", "),effect:{kind:"cards",cards}};
+      return {told:"Saved ["+catalogue.cite(ref)+"] "+ref.label+" · "+[...sections,...(sheet?["mechanics"]:[])].join(", ")+(facts.length?" · "+facts.map(f=>f.kind+": "+f.value).join(", "):""),
+        say:(input.subject===undefined?"Made "+ref.label+" in pencil":"Updated "+ref.label)+", with "+listed([...sections.map(r=>SAID[r]),...(sheet?["a sheet to play from"]:[])])+"."+(facts.length?" Noted "+facts.map(f=>f.kind+": "+f.value).join("; ")+".":""),effect:{kind:"cards",cards}};
     }
   };
 }

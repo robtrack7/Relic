@@ -112,3 +112,13 @@
 .rowControls button { min-width: 28px; min-height: 28px; padding: 2px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-quiet); font: 500 12px/1 var(--font-ui); cursor: pointer; }
 .rowControls button:hover:not(:disabled) { color: var(--ink); background: var(--carriage-context); }
 .rowControls button:disabled { opacity: .35; cursor: default; }
+
+/* A template's grid (MEC-004). Rows rule themselves; narrow panels fall back to one column pair. */
+.statBlock > .moduleGrid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0 16px; }
+.moduleCell { grid-column: span 6; min-width: 0; padding-block: 9px; border-top: 1px solid var(--chrome-rule); }
+.moduleCell[data-width="half"] { grid-column: span 3; }
+.moduleCell[data-width="third"] { grid-column: span 2; }
+/* The first row needs no rule of its own: the system line already has one. */
+.statBlock > .system + .moduleGrid { margin-top: -7px; padding-top: 0; clip-path: inset(1px -4px -4px -4px); }
+.moduleCell .featureProse > p:not(:last-child) { margin-bottom: 6px; }
+@container (max-width: 300px) { .moduleCell[data-width="third"] { grid-column: span 3; } }

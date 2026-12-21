@@ -18,7 +18,7 @@ export function RelationshipComposer({
   onCancel,
   onSaved
 }: {
-  card: Pick<DeskCard, "objectId" | "claims" | "representation"> & Partial<Pick<DeskCard, "links">>;
+  card: Pick<DeskCard, "objectId" | "claims" | "representation"> & Partial<Pick<DeskCard, "links" | "body">>;
   store: Pick<DeskStore, "assert" | "findObjects" | "search">;
   existing?: Link | null;
   /** Optional endpoint supplied by Canvas Connect when the target is known. */
@@ -98,15 +98,13 @@ export function RelationshipComposer({
     <fieldset className={styles.addForm} disabled={saving} aria-label={existing ? "Edit relationship" : "New relationship"}>
       <legend className={styles.visuallyHidden}>{existing ? "Edit relationship" : "New relationship"}</legend>
       <div className={styles.relationshipSentence}>
-        <strong>{card.representation?.label || "This object"}</strong>
-        <span aria-hidden="true"> · </span>
+        <strong>{card.representation?.label || card.body?.trim().split("\n")[0]?.slice(0, 100) || "This object"}</strong>
         <label className={styles.visuallyHidden} htmlFor={predicateId}>Relationship</label>
         <input id={predicateId} list={predicateListId} value={relation} maxLength={120} autoFocus placeholder="relationship" onChange={(event) => setRelation(event.target.value)} onKeyDown={(event) => {
           if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onCancel?.(); }
           if (event.key === "Enter" && relation.trim() && target && !(replacing.length > 0 && !confirmReplace)) { event.preventDefault(); void save(); }
         }} />
         <datalist id={predicateListId}>{RELATIONSHIP_TYPES.map((type) => <option key={type.key} value={type.label}>{type.group}</option>)}</datalist>
-        <span aria-hidden="true"> · </span>
         <span className={styles.relationshipTarget}><ObjectPicker store={store} subject={card.objectId} label="Connected object" value={target} kinds={kinds} onChange={setTarget}/></span>
       </div>
       {!selected && relation.trim() ? <p className={styles.composerHint}>Custom predicate · saved as typed, with this object as its subject.</p> : null}

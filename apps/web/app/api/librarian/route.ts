@@ -141,7 +141,7 @@ export async function POST(request: Request) {
   if (sessionId !== null && !identifier(sessionId)) return bad("That is not a session.");
 
   const story=input.story;
-  if(story!==undefined&&(!story||!["chronicle","weave","ripples","settlement"].includes(story.view)||
+  if(story!==undefined&&(!story||!["story","settlement"].includes(story.view)||
     (story.id!==undefined&&(typeof story.id!=="string"||story.id.length>100))))return bad("Unknown story selection.");
   const vantage: Vantage = {
     ...(story?{story:{view:story.view,id:story.id}}:{}),

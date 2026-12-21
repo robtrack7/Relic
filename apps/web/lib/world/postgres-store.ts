@@ -5,7 +5,7 @@ import type postgres from "postgres";
 
 import { db } from "@/lib/world/db";
 import { applyCollectionCommand, type CollectionCommand } from "@/lib/desk/collections";
-import type { SpatialCollection, SpatialState } from "./model";
+import type { BoardFace, SpatialCollection, SpatialState } from "./model";
 import {
   asLibrarianMessageId,
   type LibrarianMessage,
@@ -82,6 +82,7 @@ import {
   type StoryPosition,
   type TruthState,
   type Workspace,
+  type WorldCounts,
   type WorldEntry,
   type WorldId,
   type WorldObjectId
@@ -113,10 +114,12 @@ import {
   type ReferenceObjectsInput,
   type RemoveBeatInput,
   type RemoveCardsInput,
+  type EndRelationshipInput,
   type RemoveClaimInput,
   type ReorderBeatsInput,
   type RepresentObjectInput,
   type SearchWorldInput,
+  type ThreadTie,
   type SetBeatInput,
   type MoveSessionInput,
   type RemoveChecklistItemInput,
@@ -346,12 +349,14 @@ type ClaimRow = {
   story_precision: string;
   story_label: string | null;
   version: number;
+  ended_at: string | Date | null;
+  ended_label: string | null;
 };
 
 const claimColumns = (sql: Sql) => sql`
   id, relationship_id, subject_id, claim_kind, value, object_value, truth_state, truth_by,
   truth_at, authored_by, provenance, recorded_at, story_order, story_precision,
-  story_label, version
+  story_label, version, ended_at, ended_label
 `;
 
 type ObjectRefRow = {
@@ -471,7 +476,8 @@ function toDeskCard(
   row: CardRow,
   representation: Representation | null,
   claims: readonly Claim[],
-  links: readonly Link[]
+  links: readonly Link[],
+  former?: readonly Link[]
 ): DeskCard {
   const rawPresentation = row.presentation && typeof row.presentation === "object" ? row.presentation as { tint?: unknown; semanticEdges?: unknown } : {};
   const tint = ["paper", "sand", "sage", "slate", "rose"].includes(String(rawPresentation.tint)) ? String(rawPresentation.tint) as CardTint : null;
@@ -489,9 +495,12 @@ function toDeskCard(
     bodyVersion: row.body_version,
     representation,
     claims,
-    links
+    links,
+    ...(former ? { former } : {})
   };
 }
+
+const endedOf = (row: ClaimRow) => row.ended_at === null ? {} : { ended: { at: asTimestamp(row.ended_at), label: row.ended_label } };
 
 type SessionRow = {
   id: string;
@@ -847,6 +856,7 @@ export class PostgresDeskRepository implements DeskRepository {
     }
 
     const links = await this.#linksFor(sql, objectIds, claimRows, inboundRows);
+    const former = await this.#formerFor(sql, objectIds);
 
     // Read all visible thread plans together. Recount accepted events on read
     // so withdrawing evidence doesn't leave a stale pressure meter on a Board.
@@ -890,11 +900,22 @@ export class PostgresDeskRepository implements DeskRepository {
         row,
         representations.get(row.object_id) ?? null,
         claims.get(row.object_id) ?? [],
-        links.get(row.object_id) ?? []
+        links.get(row.object_id) ?? [],
+        former.get(row.object_id)
       );
       const threadPlan=plans.get(row.object_id);
       return threadPlan?{...card,threadPlan}:card;
     });
+  }
+
+  /** Relationships that ended, newest ending first. */
+  async #formerFor(sql: Sql, objectIds: readonly string[]): Promise<Map<string, Link[]>> {
+    const rows = (await sql`
+      select ${claimColumns(sql)} from claims
+       where lifecycle = 'ended' and (subject_id = any(${objectIds}::uuid[]) or object_value = any(${objectIds}::uuid[]))
+       order by ended_at desc, seq desc
+    `) as unknown as ClaimRow[];
+    return this.#linksFor(sql, objectIds, rows.filter((row) => objectIds.includes(row.subject_id)), rows.filter((row) => objectIds.includes(row.object_value as string)));
   }
 
   /**
@@ -959,7 +980,8 @@ export class PostgresDeskRepository implements DeskRepository {
         claimKind: row.claim_kind,
         direction: "out",
         other,
-        truthState: row.truth_state as TruthState
+        truthState: row.truth_state as TruthState,
+        ...endedOf(row)
       });
     }
 
@@ -975,7 +997,8 @@ export class PostgresDeskRepository implements DeskRepository {
         claimKind: row.claim_kind,
         direction: "in",
         other,
-        truthState: row.truth_state as TruthState
+        truthState: row.truth_state as TruthState,
+        ...endedOf(row)
       });
     }
 
@@ -1021,6 +1044,7 @@ export class PostgresDeskRepository implements DeskRepository {
     `) as unknown as ClaimRow[];
     const claims = claimRows.map(toClaim);
     const links = await this.#linksFor(sql, [objectId], claimRows, inboundRows);
+    const former = (await this.#formerFor(sql, [objectId])).get(objectId);
     const content = {
       objectId: asWorldObjectId(row.object_id), body: row.body, bodyVersion: row.body_version,
       maturity: row.maturity as Maturity,
@@ -1028,7 +1052,8 @@ export class PostgresDeskRepository implements DeskRepository {
       written: toAuthorship(row.edited_by, row.edited_at, row.superseded_body),
       representation: representationRows[0] ? toRepresentation(representationRows[0]) : null,
       claims,
-      links: links.get(objectId) ?? []
+      links: links.get(objectId) ?? [],
+      ...(former ? { former } : {})
     };
     let resolvedDocument = document;
     if (!resolvedDocument) {
@@ -1165,7 +1190,8 @@ export class PostgresDeskRepository implements DeskRepository {
       kind: "desk",
       name: "Desk",
       cards: await this.#cardsOf(this.#sql, compositionId),
-      spatial: await this.#spatialOf(this.#sql, compositionId)
+      spatial: await this.#spatialOf(this.#sql, compositionId),
+      cardFace: await this.#cardFaceOf(compositionId)
     };
   }
 
@@ -1256,7 +1282,8 @@ export class PostgresDeskRepository implements DeskRepository {
       kind: row.kind as CompositionKind,
       name: row.name,
       cards: await this.#cardsOf(this.#sql, compositionId),
-      spatial: await this.#spatialOf(this.#sql, compositionId)
+      spatial: await this.#spatialOf(this.#sql, compositionId),
+      cardFace: await this.#cardFaceOf(compositionId)
     };
   }
 
@@ -1433,6 +1460,16 @@ export class PostgresDeskRepository implements DeskRepository {
       if (!snapshot) throw new Error("saveEntityMechanics: identity vanished inside its own transaction");
       return ok(snapshot);
     });
+  }
+
+  async #cardFaceOf(compositionId: CompositionId): Promise<BoardFace> {
+    const rows = await this.#sql`select card_face from compositions where id = ${compositionId}`;
+    return (rows[0]?.card_face ?? "editorial") as BoardFace;
+  }
+
+  async setCardFace({ compositionId, face }: { compositionId: CompositionId; face: BoardFace }): Promise<BoardFace> {
+    const rows = await this.#sql`update compositions set card_face = ${face} where id = ${compositionId} returning card_face`;
+    return (rows[0]?.card_face ?? face) as BoardFace;
   }
 
   async #spatialOf(sql: Sql, compositionId: CompositionId): Promise<SpatialState> {
@@ -2140,7 +2177,7 @@ export class PostgresDeskRepository implements DeskRepository {
             (id, world_id, lifecycle, maturity, version, created_at,
              creation_kind, creation_author, creation_recorded_at)
           values (${objectId}, ${session.world_id}, 'active', 'pencil', 1, ${moment},
-                  ${capturedBy("gm")}, 'gm', ${moment})
+                  ${capturedBy(input.author ?? "gm")}, ${input.author ?? "gm"}, ${moment})
         `;
         await tx`
           insert into fragments (id, object_id, body, version, updated_at, edited_by, edited_at)
@@ -3259,6 +3296,32 @@ export class PostgresDeskRepository implements DeskRepository {
     });
   }
 
+  async endRelationship(input: EndRelationshipInput): Promise<WriteResult<ClaimId>> {
+    const label = input.ended?.label?.trim() || null;
+    if (label && label.length > 200) return refused<ClaimId>("Say when it ended in 200 characters or fewer.");
+    return await this.#tx(async (tx) => {
+      const claim = ((await tx`
+        select subject_id, claim_kind, object_value, lifecycle, story_order, version from claims
+         where id = ${input.claimId} and lifecycle in ('active', 'ended')
+         for no key update
+      `) as unknown as { subject_id: string; claim_kind: string; object_value: string | null; lifecycle: string; story_order: string | number | null; version: number }[])[0];
+      if (!claim) return missing<ClaimId>();
+      if (claim.object_value === null) return refused<ClaimId>("Only a relationship can end.");
+      if (input.observedVersion != null && claim.version !== input.observedVersion) return conflict<ClaimId>([]);
+      if (!input.ended && claim.lifecycle === "ended" && claim.story_order === null && relationshipCardinality(claim.claim_kind) === "one") {
+        const type = relationshipTypeFor(claim.claim_kind);
+        const kinds = type ? [type.key.toLowerCase(), type.label.toLowerCase()] : [claim.claim_kind.toLowerCase()];
+        const standing = await tx`select 1 from claims where subject_id = ${claim.subject_id} and lifecycle = 'active' and story_order is null and lower(claim_kind) = any(${kinds}::text[]) limit 1`;
+        if (standing.length) return refused<ClaimId>("Another relationship took its place. End that one first.");
+      }
+      await tx`
+        update claims
+           set lifecycle = ${input.ended ? "ended" : "active"}, ended_at = ${input.ended ? now() : null}, ended_label = ${label}, version = version + 1
+         where id = ${input.claimId}`;
+      return ok(asClaimId(input.claimId));
+    });
+  }
+
   // Truth ------------------------------------------------------------------
 
   /**
@@ -3496,6 +3559,11 @@ export class PostgresDeskRepository implements DeskRepository {
         }
         ${input.excludeId ? sql`and wo.id <> ${input.excludeId}` : sql``}
         ${input.maturity ? sql`and wo.maturity = ${input.maturity}` : sql``}
+        ${input.among ? sql`and wo.id = any(${[...input.among]}::uuid[])` : sql``}
+        ${input.placedOn ? sql`and exists (
+          select 1 from composition_items placed
+           where placed.composition_id = ${input.placedOn} and placed.object_id = wo.id and placed.lifecycle = 'active'
+        )` : sql``}
         ${
           kinds.length === 0
             ? sql``
@@ -3520,13 +3588,77 @@ export class PostgresDeskRepository implements DeskRepository {
         }
       order by
         rank asc,
-        ${query === "" ? sql`r.label asc nulls last` : sql`coalesce(f.updated_at, wo.created_at) desc`},
+        ${(input.sort ?? (query === "" ? "name" : "recent")) === "name" ? sql`r.label asc nulls last` : sql`coalesce(f.updated_at, wo.created_at) desc`},
         wo.created_at desc,
         wo.id asc
       limit ${limit} offset ${offset}
     `) as unknown as WorldEntryRow[];
 
     return rows.map(toWorldEntry);
+  }
+
+  async objectCards(worldId: WorldId, objectIds: readonly WorldObjectId[]): Promise<readonly DeskCard[]> {
+    const ids = [...new Set(objectIds)].slice(0, 100);
+    if (ids.length === 0) return [];
+    const rows = (await this.#sql`
+      select wo.id as card_id, wo.id as object_id, 0 as x, 0 as y, 0 as width, 0 as height, 0 as z,
+             null as presentation, 1 as card_version, f.body as body, wo.maturity as maturity,
+             wo.settled_by as settled_by, wo.settled_at as settled_at, f.version as body_version,
+             f.edited_by as edited_by, f.edited_at as edited_at, f.superseded_body as superseded_body
+        from world_objects wo join fragments f on f.object_id = wo.id
+       where wo.world_id = ${worldId} and wo.id = any(${ids}::uuid[]) and wo.lifecycle <> 'deleted'
+    `) as unknown as CardRow[];
+    const cards = new Map((await this.#hydrate(this.#sql, rows)).map((card) => [card.objectId, card]));
+    return ids.flatMap((id) => cards.get(id) ?? []);
+  }
+
+  async threadTies(worldId: WorldId): Promise<readonly ThreadTie[]> {
+    const rows = (await this.#sql`
+      with live as (
+        select o.id, coalesce((select array_agg(r.kind) from representations r where r.object_id = o.id and r.lifecycle = 'active'), '{}') as kinds
+          from world_objects o where o.world_id = ${worldId} and o.lifecycle <> 'deleted'
+      ), pair as (
+        select c.subject_id as a, c.object_value as b from claims c join live on live.id = c.subject_id
+         where c.lifecycle = 'active' and c.object_value is not null
+        union
+        select c.object_value, c.subject_id from claims c join live on live.id = c.subject_id
+         where c.lifecycle = 'active' and c.object_value is not null
+      ), direct as (
+        select pair.a as thread, pair.b as object from pair join live on live.id = pair.a and 'thread' = any(live.kinds)
+      ), through_events as (
+        select direct.thread, pair.b as object from direct
+          join live event on event.id = direct.object and 'event' = any(event.kinds)
+          join pair on pair.a = event.id
+          join live reached on reached.id = pair.b and not 'thread' = any(reached.kinds)
+      ), planned as (
+        select live.id as thread, member.id::uuid as object
+          from story_items item
+          cross join lateral jsonb_array_elements_text(case when jsonb_typeof(item.thread_ids) = 'array' then item.thread_ids else '[]'::jsonb end) along(id)
+          cross join lateral jsonb_array_elements_text(case when jsonb_typeof(item.metadata->'participants') = 'array' then item.metadata->'participants' else '[]'::jsonb end) member(id)
+          join live on live.id::text = along.id
+         where item.world_id = ${worldId} and item.state <> 'retired' and member.id ~ '^[0-9a-f-]{36}$'
+      )
+      select tie.thread, tie.object from (select * from direct union select * from through_events union select * from planned) tie
+        join live on live.id = tie.object
+       where tie.thread <> tie.object
+    `) as unknown as { thread: string; object: string }[];
+    return rows.map((row) => ({ threadId: asWorldObjectId(row.thread), objectId: asWorldObjectId(row.object) }));
+  }
+
+  async countWorld(worldId: WorldId, include: SearchWorldInput["include"] = "active"): Promise<WorldCounts> {
+    const sql = this.#sql;
+    const rows = (await sql`
+      select k.kind as kind, count(distinct wo.id)::int as total, grouping(k.kind)::int as whole
+        from world_objects wo
+        left join representations k on k.object_id = wo.id and k.lifecycle = 'active'
+       where wo.world_id = ${worldId}
+         ${include === "all" ? sql`and wo.lifecycle <> 'deleted'` : sql`and wo.lifecycle = ${include}`}
+       group by grouping sets ((k.kind), ())
+    `) as unknown as { kind: string | null; total: number; whole: number }[];
+    return {
+      all: rows.find((row) => row.whole === 1)?.total ?? 0,
+      kinds: Object.fromEntries(rows.filter((row) => row.whole === 0).map((row) => [row.kind ?? "unclassified", row.total]))
+    };
   }
 
   /**

@@ -2,11 +2,38 @@ import type {Sql} from "postgres";
 import type {WorldId} from "@/lib/world/model";
 import {artFields,type Asset} from "@/lib/art/media";
 import {listArt} from "@/lib/art/store";
+import {configured} from "@/lib/art/jobs";
+import {settings} from "./budget";
 import type {LibrarianTool} from "./model";
 import type {Hands} from "./hands";
 
 export function artTools(hands:Hands,world:WorldId,sql:Sql):LibrarianTool[]{
   return [{
+    name:"make_artwork",writes:true,note:()=>"Painting a picture",
+    description:"Have a new picture painted for a cited person, place, faction or thing that has none yet, when find_artwork has nothing that fits. Describe what to show in one or two sentences: who or what, the look, the light. It arrives on the card in a minute or two and costs a little. Never for something that already has a picture.",
+    schema:{type:"object",properties:{subject:{type:"integer"},show:{type:"string",maxLength:400,description:"What the picture shows"}},required:["subject","show"],additionalProperties:false},
+    async run(input){
+      if(!configured())return {told:"Picture generation isn’t set up in this world. Upload one, or attach one with attach_artwork."};
+      const policy=await settings(sql,world);
+      if(!policy||policy.art==="off")return {told:"Pictures are turned off in AI settings."};
+      const ref=hands.catalogue.resolve(input.subject);
+      if(!ref)return {told:"Search first, then cite what the picture is of."};
+      const entity=await hands.repository.loadEntity(world,ref.objectId);
+      const rep=entity?.representation;
+      if(!rep||entity.lifecycle!=="active")return {told:"Give it a kind first: a picture needs a person, place, faction or thing."};
+      if(rep.fields.image)return {told:`${ref.label} already has a picture. The GM can change it from its card.`};
+      if(entity.maturity==="ink")return {told:`${ref.label} is in ink. The GM chooses its picture.`};
+      const show=typeof input.show==="string"?input.show.trim().slice(0,400):"";
+      const [job]=await sql`insert into art_jobs(world_id,object_id,version,description,priority)
+        values(${world},${ref.objectId},${rep.version},${((rep.label??ref.label).slice(0,200)+" · "+rep.kind+(show?"\n"+show.replace(/\s+/g," "):""))},true)
+        on conflict(world_id,object_id) where status in ('queued','working','paused')
+        -- A picture queued in the background takes the Librarian's brief, until it starts.
+        do update set description=excluded.description,priority=true where art_jobs.status='queued'
+        returning id`;
+      if(!job)return {told:`A picture of ${ref.label} is already on its way.`};
+      return {told:`Painting ${ref.label}. It will appear on the card in a minute or two.`,effect:{kind:"art",objectId:ref.objectId},reversal:{kind:"art",object:ref.objectId}};
+    }
+  },{
     name:"find_artwork",writes:false,note:()=>"Checking world artwork",
     description:"Find existing images in the current world by description. Empty query lists recent uploads and generated candidates. Use the returned asset ID in attach_artwork.",
     schema:{type:"object",properties:{query:{type:"string"}},required:["query"],additionalProperties:false},

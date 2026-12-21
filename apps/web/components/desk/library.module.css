@@ -1,0 +1,153 @@
+/* The Library (LIB-001, Figma 67:756): navigator, index, and Focus beside it. */
+.library {
+  position: absolute; z-index: 50; isolation: isolate; container-type: inline-size;
+  top: var(--workspace-top, 20px); bottom: var(--workspace-edge, 20px);
+  left: max(84px, calc(var(--workspace-left-inset, 0px) + 80px));
+  right: calc(var(--workspace-right-inset, 0px) + var(--workspace-edge, 20px));
+  color: var(--ink); font-family: var(--font-ui);
+  animation: arrive 160ms var(--ease-standard, ease-out);
+}
+@keyframes arrive { from { opacity: 0; } }
+
+/* ------------------------------------------------------------ navigator -- */
+.navigator { display: flex; min-height: 100%; box-sizing: border-box; flex-direction: column; gap: 2px; padding: 16px 12px 12px; }
+.navigator h3 { margin: 0; padding: 16px 8px 6px; color: var(--ink-faint); font: 600 11px/15px var(--font-ui); letter-spacing: .08em; text-transform: uppercase; }
+.navigator ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.field { display: flex; height: 38px; box-sizing: border-box; flex: none; align-items: center; gap: 8px; padding: 0 6px 0 12px; border: 1px solid var(--chrome-rule); border-radius: var(--radius-control); background: var(--card-raised); color: var(--ink-quiet); }
+.field:focus-within { border-color: var(--workflow-ink); }
+.field svg { flex: none; }
+.field input { min-width: 0; flex: 1; padding: 0; border: 0; outline: 0; background: none; color: var(--ink); font: 400 13px/18px var(--font-ui); }
+.field input::placeholder { color: var(--ink-faint); opacity: 1; }
+.field button { display: grid; width: 28px; height: 28px; place-items: center; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--ink-quiet); cursor: pointer; }
+.field button:hover { background: var(--control-hover); color: var(--ink); }
+
+.family { display: flex; width: 100%; min-height: 32px; box-sizing: border-box; align-items: center; gap: 10px; padding: 0 8px; border: 0; border-radius: var(--radius-control); background: none; color: var(--ink); font: 500 13px/18px var(--font-ui); text-align: left; cursor: pointer; }
+.family > span:nth-of-type(2) { min-width: 0; flex: 1; }
+.family[aria-current] small { color: var(--ink-quiet); }
+.family small { color: var(--ink-faint); font: 400 11px/16px var(--font-ui); font-variant-numeric: tabular-nums; }
+.family:hover, .narrow:hover { background: var(--control-hover); }
+.family[aria-current] { background: color-mix(in srgb, var(--ink) 8%, transparent); font-weight: 600; }
+
+.narrow { position: relative; display: grid; min-height: 47px; box-sizing: border-box; align-content: center; padding: 4px 8px; border-radius: var(--radius-control); }
+.narrowLabel { color: var(--ink-faint); font: 400 11px/16px var(--font-ui); }
+.narrowValue { overflow: hidden; color: var(--ink); font: 500 13px/18px var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
+.narrow[data-set] { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.narrow[data-set] .narrowValue { font-weight: 600; }
+/* The platform's own list, laid over the row that names it. */
+.narrow select, .sort select { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; font-size: 16px; cursor: pointer; }
+.make { display: flex; align-items: center; gap: 4px; margin-top: auto; padding: 16px 0 0; }
+/* On a short screen the list scrolls beneath the footer; making something stays in reach. */
+.navigator > .make { position: sticky; bottom: -1px; margin-inline: -12px; margin-bottom: -12px; padding: 12px; background: linear-gradient(to top, var(--carriage-surface) 80%, transparent); }
+.create { display: inline-flex; min-height: 36px; align-items: center; justify-content: center; gap: 6px; padding: 0 14px 0 12px; border: 0; border-radius: var(--radius-control); background: var(--workflow-ink); color: var(--card-raised); font: 600 13px/1 var(--font-ui); white-space: nowrap; cursor: pointer; }
+.create:hover { background: color-mix(in srgb, var(--workflow-ink) 88%, var(--ink)); }
+.create:disabled { opacity: .5; cursor: default; }
+.quiet { min-height: 30px; padding: 0 8px; border: 0; border-radius: var(--radius-control); background: none; color: var(--ink); font: 500 13px/18px var(--font-ui); white-space: nowrap; cursor: pointer; }
+.quiet:hover { background: var(--control-hover); }
+
+/* ---------------------------------------------------------------- index -- */
+.index { display: flex; height: 100%; max-width: 1040px; min-height: 0; flex-direction: column; }
+.head { display: flex; flex: none; align-items: baseline; gap: 12px; padding-right: 150px; }
+.head h2 { overflow: hidden; margin: 0; font: 600 30px/32px var(--font-editorial); letter-spacing: -.01em; text-overflow: ellipsis; white-space: nowrap; }
+.head > span { flex: none; color: var(--ink-quiet); font: 400 11px/16px var(--font-ui); font-variant-numeric: tabular-nums; }
+.bar { display: flex; min-height: 30px; flex: none; flex-wrap: wrap; align-items: center; gap: 8px; margin: 20px 0 14px; }
+.space { flex: 1; }
+.chip { display: inline-flex; max-width: 320px; min-height: 30px; box-sizing: border-box; align-items: center; gap: 6px; padding: 0 10px; border: 1px solid var(--rule-strong); border-radius: 999px; background: var(--card-raised); color: var(--ink); font: 500 13px/18px var(--font-ui); cursor: pointer; }
+.chip span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip:hover { border-color: var(--ink-faint); }
+.sort { position: relative; display: inline-flex; min-height: 30px; align-items: center; gap: 6px; padding: 0 8px; border-radius: var(--radius-control); font: 500 13px/18px var(--font-ui); }
+.sort > span:nth-child(2) { transform: rotate(90deg); }
+.sort:hover { background: var(--control-hover); }
+.view { display: inline-flex; box-sizing: border-box; padding: 2px; border: 1px solid var(--chrome-rule); border-radius: var(--radius-control); }
+.view button { min-height: 24px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--ink-quiet); font: 500 11px/16px var(--font-ui); cursor: pointer; }
+.view button:hover { color: var(--ink); }
+.view button[aria-pressed="true"] { background: var(--card-raised); color: var(--ink); box-shadow: 0 0 0 1px var(--chrome-rule); }
+:is(.family, .chip, .quiet, .create, .view button, .more, .place, .pick, .field button):focus-visible, :is(.narrow, .sort):has(:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+.body { min-height: 0; flex: 1; overflow-y: auto; overscroll-behavior: contain; margin-inline: -4px; padding: 2px 4px 24px; scrollbar-width: thin; scrollbar-color: var(--rule-strong) transparent; transition: opacity 140ms; }
+.body[aria-busy] { opacity: .6; }
+.note { margin: 0 0 12px; color: var(--ink-quiet); font: 400 13px/20px var(--font-ui); }
+.empty { display: grid; justify-items: start; gap: 8px; padding: 32px 0; }
+.empty p { margin: 0; font: 400 20px/26px var(--font-editorial); }
+.empty button { margin-left: -8px; color: var(--workflow-ink); }
+
+.rows { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
+.row { position: relative; border-radius: 12px; }
+.open { display: grid; width: 100%; min-height: 68px; box-sizing: border-box; grid-template-columns: 48px minmax(0, 1.2fr) minmax(0, 1fr) 84px 36px; align-items: center; gap: 14px; padding: 10px 12px; border: 0; border-radius: 12px; background: none; color: inherit; text-align: left; cursor: pointer; }
+.row:hover .open { background: color-mix(in srgb, var(--card-raised) 70%, transparent); }
+.row[data-open-now] .open { background: var(--card-raised); box-shadow: inset 0 0 0 1.5px var(--selection-orange); }
+.row[data-chosen] .open { background: color-mix(in srgb, var(--selection-orange) 9%, transparent); }
+.open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.thumb { display: grid; width: 48px; height: 48px; box-sizing: border-box; place-items: center; overflow: hidden; border: 1px solid var(--chrome-rule); border-radius: var(--radius-control); background: var(--family-tint-cool); color: var(--ink-quiet); }
+.thumb[data-family="event"], .thumb[data-family="thread"] { background: var(--family-tint-warm); }
+.thumb[data-family="fragment"], .thumb[data-family="note"] { background: var(--family-tint-sand, var(--family-tint-warm)); }
+.thumb img { width: 100%; height: 100%; object-fit: cover; }
+.thumb b { color: var(--ink); font: 500 20px/1 var(--font-editorial); letter-spacing: .03em; }
+.identity { display: grid; min-width: 0; gap: 2px; }
+.name { overflow: hidden; font: 600 13px/16px var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
+.line { display: flex; min-width: 0; align-items: center; gap: 6px; color: var(--ink-quiet); font: 400 11px/16px var(--font-ui); }
+.line > span:last-child, .fact { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.line > span:first-child { flex: none; }
+.fact, .when, .threads { color: var(--ink-quiet); font: 400 11px/16px var(--font-ui); }
+.threads > span { display: inline-flex; min-height: 24px; box-sizing: border-box; align-items: center; gap: 5px; padding: 0 8px; border: 1px solid var(--chrome-rule); border-radius: 999px; white-space: nowrap; }
+.when { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* What can be done with a row waits at its end until the row is meant. */
+.actions { position: absolute; top: 50%; right: 10px; display: flex; align-items: center; gap: 2px; padding-left: 28px; background: linear-gradient(90deg, transparent, var(--card-raised) 24px); opacity: 0; pointer-events: none; transform: translateY(-50%); transition: opacity 120ms; }
+:is(.row, .tile):is(:hover, :focus-within) .actions { opacity: 1; pointer-events: auto; }
+.row:is(:hover, :focus-within) .open { background: var(--card-raised); }
+.place { min-height: 34px; padding: 0 12px; border: 1px solid var(--rule-strong); border-radius: var(--radius-control); background: var(--card-raised); color: var(--ink); font: 600 12px/1 var(--font-ui); white-space: nowrap; cursor: pointer; }
+.place:hover { background: var(--control-hover); }
+.pick { position: absolute; top: 4px; left: 4px; display: grid; width: 24px; height: 24px; place-items: center; padding: 0; border: 0; background: none; color: var(--card-raised); opacity: 0; cursor: pointer; }
+.pick::before { content: ""; position: absolute; inset: 3px; z-index: -1; border: 1.5px solid var(--ink-faint); border-radius: 5px; background: var(--card-raised); }
+.pick { isolation: isolate; }
+.pick[aria-pressed="true"]::before { border-color: var(--workflow-ink); background: var(--workflow-ink); }
+:is(.row, .tile):is(:hover, :focus-within, [data-chosen]) .pick, .index:has([data-chosen]) .pick { opacity: 1; }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 14px; margin: 0; padding: 2px 0; list-style: none; }
+.tile { position: relative; display: grid; min-height: 150px; border: 1px solid var(--rule); border-radius: 14px; background: var(--card); box-shadow: var(--lift); }
+.tile .card { min-width: 0; container-type: inline-size; overflow: hidden; border-radius: 13px; pointer-events: none; }
+.tile .card > * { min-height: 100%; }
+.tile .open { position: absolute; z-index: 1; inset: 0; width: auto; border-radius: 13px; }
+.tile .pick { z-index: 2; top: 8px; left: 8px; }
+.tile .actions { z-index: 2; top: 8px; right: 8px; padding: 2px; border-radius: 10px; background: var(--card-raised); box-shadow: var(--chrome-lift); transform: none; }
+.tile:hover { border-color: var(--rule-strong); }
+.tile[data-open-now], .tile[data-chosen] { border-color: var(--selection-orange); box-shadow: 0 0 0 .5px var(--selection-orange), var(--lift); }
+.more { display: block; min-height: 40px; margin: 12px auto 0; padding: 0 18px; border: 1px solid var(--chrome-rule); border-radius: 999px; background: var(--chrome-surface); color: var(--ink); font: 500 13px/1 var(--font-ui); cursor: pointer; }
+.more:hover { background: var(--control-hover); }
+.foot { display: flex; flex: none; align-items: center; gap: 8px; align-self: center; margin-top: 8px; padding: 6px 6px 6px 18px; border: 1px solid var(--chrome-rule); border-radius: 14px; background: var(--chrome-surface); box-shadow: var(--chrome-lift); font: 500 13px/18px var(--font-ui); }
+
+/* --------------------------------------------- folded into the index -- */
+.compact { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
+.compact .field { flex: 1 1 240px; }
+.compact .narrow { min-height: 38px; grid-auto-flow: column; justify-content: start; gap: 6px; padding: 0 10px; border: 1px solid var(--chrome-rule); }
+.compact .narrow > span { align-self: center; }
+.compact .narrowValue { max-width: 18ch; }
+.compact .make { margin: 0; padding: 0; }
+
+/* Focus stands beside the index while there is room for both. */
+@container (min-width: 900px) { .library[data-inspecting] .index { margin-right: 440px; } }
+@container (max-width: 760px) {
+  .open { grid-template-columns: 48px minmax(0, 1fr) 84px 32px; }
+  .fact { display: none; }
+}
+@container (min-width: 900px) { .library[data-inspecting] .open { grid-template-columns: 48px minmax(0, 1.2fr) minmax(0, 1fr) 84px 28px; } }
+@container (max-width: 520px) {
+  .open { grid-template-columns: 48px minmax(0, 1fr); }
+  .threads, .when { display: none; }
+  .head { padding-right: 0; }
+}
+@media (pointer: coarse) {
+  .family, .quiet, .create, .chip, .sort, .view button, .place { min-height: 44px; }
+  .field { height: 44px; }
+  .actions, .pick { opacity: 1; pointer-events: auto; }
+  .row .threads, .row .when { visibility: hidden; }
+}
+@media (max-width: 720px) { .library { left: 80px; top: var(--workspace-content-top, 132px); } .library .head { padding-right: 0; } }
+@media (prefers-reduced-motion: reduce) { .library { animation: none; } .actions, .body { transition: none; } }
+
+/* Standing alone, the Library brings its own Focus. */
+.host { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+.host :global([data-detail-panel]) { top: 0; right: 0; bottom: 0; max-height: none; pointer-events: auto; }
+.host :global([data-detail-panel][data-focus-mode=full]) { right: 0; left: 0; width: auto; max-width: none; transform: none; }
+.localFocus { position: absolute; top: 0; right: 0; bottom: 0; width: 420px; max-width: calc(100% - 24px); border: 1px solid var(--chrome-rule); border-radius: var(--radius-surface); background: var(--chrome-surface); box-shadow: var(--chrome-lift); pointer-events: auto; }
+.localFocus[hidden] { display: none; }

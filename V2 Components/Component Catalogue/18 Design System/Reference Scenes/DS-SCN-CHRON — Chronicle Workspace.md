@@ -22,7 +22,7 @@ Reference Storybook scene used as a visual integration test, not an alternate pr
 
 ## Composition
 
-Compose Chronicle stream, Story Position control, Event/Story Change grouping, historical object projection, Then↔Now comparison and Librarian context. Validate story time as narrative history rather than audit log.
+The scene is the Story canvas in Storybook (`Story canvas/Canvas`). Compose Chronicle stream, Story Position control, Event/Story Change grouping, historical object projection, Then↔Now comparison and Librarian context. Validate story time as narrative history rather than audit log.
 
 ## Manual test
 

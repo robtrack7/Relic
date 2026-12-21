@@ -21,6 +21,7 @@ const referenceObjectsAction = vi.fn();
 const createBoardAction = vi.fn();
 const createSessionAction = vi.fn();
 const searchWorldAction = vi.fn();
+const browseLibraryAction = vi.fn();
 const setClaimAction = vi.fn();
 const push = vi.fn();
 
@@ -33,6 +34,8 @@ vi.mock("@/app/actions", () => ({
   createBoardAction: (input: unknown) => createBoardAction(input),
   createSessionAction: (input: unknown) => createSessionAction(input),
   searchWorldAction: (input: unknown) => searchWorldAction(input),
+  browseLibraryAction: (input: unknown) => browseLibraryAction(input),
+  countWorldAction: async () => ({ state: "ok", data: { all: 0, kinds: {} } }),
   setClaimAction: (input: unknown) => setClaimAction(input)
 }));
 
@@ -132,6 +135,7 @@ beforeEach(() => {
   removeCardsAction.mockResolvedValue({ state: "ok", data: [] });
   referenceObjectsAction.mockResolvedValue({ state: "ok", data: [] });
   searchWorldAction.mockResolvedValue({ state: "ok", data: [] });
+  browseLibraryAction.mockResolvedValue({ state: "ok", data: [] });
   setClaimAction.mockImplementation(async (input: Record<string, unknown>) => ({
     state: "ok",
     data: {
@@ -234,7 +238,7 @@ describe("workspace navigation", () => {
     await user.keyboard("{Escape}");
     expect(document.activeElement).toBe(rail.getByRole("button", { name: "Sessions" }));
     await user.click(rail.getByRole("button", { name: "Library" }));
-    expect(searchWorldAction).toHaveBeenCalled();
+    await waitFor(() => expect(browseLibraryAction).toHaveBeenCalled());
     expect(captureCardAction).not.toHaveBeenCalled();
   });
 
@@ -249,9 +253,12 @@ describe("workspace navigation", () => {
     await user.type(screen.getByRole("combobox", { name: "Search this world" }), "ironshore");
     await user.click(screen.getByRole("button", { name: "Open the Library" }));
 
-    const librarySearch = await screen.findByRole("textbox", { name: "Search this world" }) as HTMLInputElement;
+    const librarySearch = await screen.findByRole("textbox", { name: "Filter the library" }) as HTMLInputElement;
     expect(librarySearch.value).toBe("ironshore");
-    await user.click(screen.getByRole("button", { name: "Back to the desk" }));
+    await waitFor(() => expect(browseLibraryAction).toHaveBeenLastCalledWith(expect.objectContaining({ query: "ironshore" })));
+    // The rail's Desk is the way back, and Escape is the short one.
+    await user.click(librarySearch);
+    await user.keyboard("{Escape}");
     // The full-surface Library owns the return action; the mounted projection
     // may relinquish focus while it transitions back to the Desk.
     await waitFor(() => expect(document.activeElement).toBeTruthy());

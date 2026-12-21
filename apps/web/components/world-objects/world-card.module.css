@@ -11,13 +11,23 @@
   color: var(--ink);
 }
 .card[data-family="fragment"], .card[data-family="note"] { background: var(--canvas-note); }
-/* A face preference changes the projection only. Identity, truth and
-   placement remain shared with every other representation. */
-.card[data-composition="compact"] :is(.labelLine, .byline, .facts, .prose, .quote, .question, .context, .footer, .where) { display: none; }
-.card[data-composition="full-art"][data-family="character"] .split,
-.card[data-composition="cinematic"][data-family="character"] .split { display: block; }
-.card[data-composition="full-art"][data-family="character"] .portrait,
-.card[data-composition="cinematic"][data-family="character"] .portrait { width: 100%; height: 164px; }
+/* A face preference changes the projection only (Figma 49:69 §10). Identity,
+   truth and placement remain shared with every other representation. */
+.card[data-composition="cinematic"] .lead { height: 240px; }
+.fullArt { position: relative; display: flex; min-height: max(228px, 122cqi); flex: 1; flex-direction: column; justify-content: flex-end; background: #15120f; color: var(--over-image, #fbf8f1); }
+.fullArt > .picture { position: absolute; inset: 0; }
+.overArt { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 72px 16px 16px; background: linear-gradient(to bottom, transparent, color-mix(in srgb, #15120f 86%, transparent) 62%); }
+.overArt :is(.title, .cue, .labelLine, .pencil) { color: inherit; }
+.written { display: flex; flex: 1; flex-direction: column; gap: 6px; padding: 18px 20px 16px; }
+.written .title { font-size: max(28px, var(--title-floor, 0px)); }
+.writing { display: -webkit-box; margin: 2px 0 0; overflow: hidden; font: var(--type-card-body); -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+.belongs { display: flex; align-items: center; gap: 12px; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--rule); color: var(--ink-quiet); font: 400 11px/1.45 var(--font-ui); }
+.thumb { display: grid; width: 44px; height: 44px; flex: none; place-items: center; overflow: hidden; border-radius: var(--radius-control); background: var(--family-tint-cool); }
+.thumb b { color: var(--ink); font: 500 18px/1 var(--font-editorial); letter-spacing: .03em; }
+.row { display: flex; min-height: 64px; box-sizing: border-box; flex: 1; align-items: center; gap: 12px; padding: 10px 14px 10px 10px; }
+.rowText { display: grid; min-width: 0; gap: 1px; color: var(--ink-quiet); font: 400 11px/1.45 var(--font-ui); }
+.rowText .title { font-size: max(19px, var(--title-floor, 0px)); line-height: 1.1; }
+.rowText > :is(.title, span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .body { display: flex; min-width: 0; flex-direction: column; gap: 4px; padding: 14px 16px; }
 .body[data-spacious] { gap: 6px; padding: 16px; }
@@ -37,7 +47,7 @@
 .picture { display: block; width: 100%; height: 100%; object-fit: cover; }
 
 /* Character: portrait split */
-.split { display: flex; align-items: stretch; }
+.split { display: flex; flex: 1; align-items: stretch; }
 .split .body { flex: 1; }
 .portrait { position: relative; display: grid; width: 124px; flex: none; place-items: center; overflow: hidden; background: var(--family-tint-warm); }
 .portrait .picture { position: absolute; inset: 0; }
@@ -96,6 +106,7 @@
 /* Footer: relationships, members, holder, confidence, progress */
 .footer { display: flex; min-width: 0; align-items: center; gap: 8px; margin-top: auto; padding: 10px 16px 12px; border-top: 1px solid var(--rule); color: var(--ink-quiet); font: 400 11px/1.45 var(--font-ui); white-space: nowrap; }
 .footer > span:not(.spacer):not(.faces) { overflow: hidden; text-overflow: ellipsis; }
+.footer > span.progress:not(.spacer):not(.faces) { flex: none; overflow: visible; }
 .faces { display: inline-flex; }
 .face { display: grid; width: 26px; height: 26px; box-sizing: border-box; margin-right: -4px; place-items: center; overflow: hidden; border: 1.5px solid var(--card); border-radius: var(--radius-pill); background: var(--family-tint-cool); color: var(--ink); font: 600 11px/1 var(--font-ui); letter-spacing: .04em; object-fit: cover; }
 .face:last-child { margin-right: 0; }

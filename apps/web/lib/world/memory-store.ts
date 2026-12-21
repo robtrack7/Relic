@@ -71,8 +71,11 @@ import {
   type CompositionSummary,
   type DeskCard,
   type DeskView,
+  BOARD_FACES,
+  type BoardFace,
   type Lifecycle,
   type Link,
+  type KindFilter,
   type Maturity,
   type ObjectRef,
   type Prep,
@@ -89,6 +92,7 @@ import {
   type StoryPosition,
   type TruthState,
   type Workspace,
+  type WorldCounts,
   type WorldEntry,
   type WorldId,
   type WorldObjectId
@@ -115,6 +119,7 @@ import {
   type ReferenceObjectsInput,
   type RemoveBeatInput,
   type RemoveCardsInput,
+  type EndRelationshipInput,
   type RemoveClaimInput,
   type RenameWorldInput,
   type ReorderBeatsInput,
@@ -123,6 +128,7 @@ import {
   type SaveEntityIdentityInput,
   type SaveEntityMechanicsInput,
   type SearchWorldInput,
+  type ThreadTie,
   type SetBeatInput,
   type MoveSessionInput,
   type RemoveChecklistItemInput,
@@ -215,6 +221,7 @@ type CompositionRow = Readonly<{
   seq: number;
   collections: unknown;
   spatialVersion: number;
+  cardFace?: BoardFace;
 }>;
 
 type ItemRow = Readonly<{
@@ -263,7 +270,9 @@ type ClaimRow = Readonly<{
   storyPrecision: StoryPosition["precision"];
   storyLabel: string | null;
   version: number;
-  lifecycle: Lifecycle;
+  lifecycle: Lifecycle | "ended";
+  endedAt?: string | null;
+  endedLabel?: string | null;
   seq: number;
 }>;
 
@@ -884,6 +893,13 @@ export class MemoryDeskRepository implements DeskRepository {
       .sort(inboundOrder);
   }
 
+  /** Relationships that ended, newest ending first. */
+  #formerFor(objectId: string): { former?: readonly Link[] } {
+    const rows = [...this.#t.claims.values()].filter(row => row.lifecycle === "ended").sort((a, b) => (b.endedAt ?? "").localeCompare(a.endedAt ?? "") || b.seq - a.seq);
+    const former = this.#linksFor(rows.filter(row => row.subjectId === objectId), rows.filter(row => row.objectValue === objectId));
+    return former.length ? { former } : {};
+  }
+
   /**
    * Both halves of an object's neighbourhood, named from the object now. An end
    * that no longer resolves drops out; the claim survives.
@@ -901,7 +917,8 @@ export class MemoryDeskRepository implements DeskRepository {
         claimKind: row.claimKind,
         direction,
         other,
-        truthState: row.truthState
+        truthState: row.truthState,
+        ...(row.endedAt ? { ended: { at: row.endedAt, label: row.endedLabel ?? null } } : {})
       };
     };
     for (const row of outbound) {
@@ -941,7 +958,8 @@ export class MemoryDeskRepository implements DeskRepository {
         bodyVersion: fragment.version,
         representation: representation ? toRepresentation(representation) : null,
         claims: outbound.map(toClaim),
-        links: this.#linksFor(outbound, this.#claimsPointingAt(object.id))
+        links: this.#linksFor(outbound, this.#claimsPointingAt(object.id)),
+        ...this.#formerFor(object.id)
       };
     });
   }
@@ -968,7 +986,8 @@ export class MemoryDeskRepository implements DeskRepository {
       written: toAuthorship(fragment.editedBy, fragment.editedAt, fragment.supersededBody),
       representation: representation ? toRepresentation(representation) : null,
       claims: outbound.map(toClaim),
-      links: this.#linksFor(outbound, this.#claimsPointingAt(objectId))
+      links: this.#linksFor(outbound, this.#claimsPointingAt(objectId)),
+      ...this.#formerFor(objectId)
     };
     let resolved = document;
     if (!resolved) {
@@ -1151,7 +1170,8 @@ export class MemoryDeskRepository implements DeskRepository {
         kind: "desk" as const,
         name: "Desk",
         cards: this.#cardsOf(compositionId),
-        spatial: this.#spatialOf(compositionId)
+        spatial: this.#spatialOf(compositionId),
+        cardFace: this.#t.compositions.get(compositionId)?.cardFace ?? "editorial"
       };
     });
   }
@@ -1217,8 +1237,19 @@ export class MemoryDeskRepository implements DeskRepository {
         kind: row.kind,
         name: row.name,
         cards: this.#cardsOf(compositionId),
-        spatial: this.#spatialOf(compositionId)
+        spatial: this.#spatialOf(compositionId),
+        cardFace: row.cardFace ?? "editorial"
       };
+    });
+  }
+
+  async setCardFace({ compositionId, face }: { compositionId: CompositionId; face: BoardFace }): Promise<BoardFace> {
+    uuid(compositionId);
+    return this.#tx(() => {
+      oneOf(face, [...BOARD_FACES], "compositions_card_face_check", "compositions");
+      const row = this.#t.compositions.get(compositionId);
+      if (row) this.#t.compositions.set(compositionId, { ...row, cardFace: face });
+      return face;
     });
   }
 
@@ -1888,8 +1919,8 @@ export class MemoryDeskRepository implements DeskRepository {
           worldId: session.worldId,
           lifecycle: "active",
           createdAt: moment,
-          creationKind: capturedBy("gm"),
-          creationAuthor: "gm"
+          creationKind: capturedBy(input.author ?? "gm"),
+          creationAuthor: input.author ?? "gm"
         });
         this.#insertFragment({ id: randomId(), objectId, body, updatedAt: moment, editedBy: null, editedAt: null });
       } else if (kind === "mark") {
@@ -2585,6 +2616,25 @@ export class MemoryDeskRepository implements DeskRepository {
     });
   }
 
+  async endRelationship(input: EndRelationshipInput): Promise<WriteResult<ClaimId>> {
+    uuid(input.claimId);
+    const label = input.ended?.label?.trim() || null;
+    if (label && label.length > 200) return refused<ClaimId>("Say when it ended in 200 characters or fewer.");
+    return this.#tx(() => {
+      const claim = this.#t.claims.get(input.claimId);
+      if (!claim || (claim.lifecycle !== "active" && claim.lifecycle !== "ended")) return missing<ClaimId>();
+      if (claim.objectValue === null) return refused<ClaimId>("Only a relationship can end.");
+      if (input.observedVersion != null && claim.version !== input.observedVersion) return conflict<ClaimId>([]);
+      if (!input.ended && claim.lifecycle === "ended" && claim.storyOrder === null && relationshipCardinality(claim.claimKind) === "one") {
+        const type = relationshipTypeFor(claim.claimKind);
+        const kinds = type ? [type.key.toLowerCase(), type.label.toLowerCase()] : [claim.claimKind.toLowerCase()];
+        if (this.#claimsAbout(claim.subjectId).some(row => row.storyOrder === null && kinds.includes(row.claimKind.toLowerCase()))) return refused<ClaimId>("Another relationship took its place. End that one first.");
+      }
+      this.#updateClaim(claim.id, { lifecycle: input.ended ? "ended" : "active", endedAt: input.ended ? now() : null, endedLabel: label, version: claim.version + 1 });
+      return ok(asClaimId(claim.id));
+    });
+  }
+
   // Truth ---------------------------------------------------------------------
 
   async settleTruth(input: SettleTruthInput): Promise<WriteResult<Settled>> {
@@ -2674,6 +2724,9 @@ export class MemoryDeskRepository implements DeskRepository {
         if (!lifecycleOk) return [];
         if (input.excludeId && object.id === input.excludeId) return [];
         if (input.maturity && object.maturity !== input.maturity) return [];
+        if (input.among && !input.among.some(id => id === object.id)) return [];
+        if (input.placedOn && ![...this.#t.items.values()].some(item =>
+          item.compositionId === input.placedOn && item.objectId === object.id && item.lifecycle === "active")) return [];
 
         const representations = this.#activeRepresentations(object.id);
         const objectKinds = representations.map(row => row.kind);
@@ -2722,7 +2775,7 @@ export class MemoryDeskRepository implements DeskRepository {
 
       rows.sort((a, b) => {
         if (a.rank !== b.rank) return a.rank - b.rank;
-        if (query === "") {
+        if ((input.sort ?? (query === "" ? "name" : "recent")) === "name") {
           if (a.label !== b.label) {
             if (a.label === null) return 1;
             if (b.label === null) return -1;
@@ -2737,6 +2790,46 @@ export class MemoryDeskRepository implements DeskRepository {
       });
 
       return rows.slice(offset, offset + limit).map(row => row.entry);
+    });
+  }
+
+  async objectCards(worldId: WorldId, objectIds: readonly WorldObjectId[]): Promise<readonly DeskCard[]> {
+    uuid(worldId);
+    return this.#tx(() => this.#hydrate([...new Set(objectIds)].slice(0, 100).flatMap((id): CardJoin[] => {
+      const object = this.#t.objects.get(uuid(id));
+      const fragment = this.#t.fragments.get(id);
+      if (!object || !fragment || object.worldId !== worldId || object.lifecycle === "deleted") return [];
+      const item: ItemRow = { id, compositionId: id, objectId: id, x: 0, y: 0, width: 0, height: 0, z: 0, version: 1, lifecycle: "active", seq: 0, presentation: {} };
+      return [{ item, object, fragment }];
+    })));
+  }
+
+  /** Without planned scenes: this store keeps no Story canvas. */
+  async threadTies(worldId: WorldId): Promise<readonly ThreadTie[]> {
+    uuid(worldId);
+    return this.#tx(() => {
+      const kindOf = (id: string) => this.#activeRepresentations(id).map(row => row.kind);
+      const next = (id: string) => [...this.#claimsAbout(id).flatMap(row => row.objectValue ?? []), ...this.#claimsPointingAt(id).map(row => row.subjectId)]
+        .filter(other => { const object = this.#t.objects.get(other); return object?.worldId === worldId && object.lifecycle !== "deleted"; });
+      return [...this.#t.objects.values()].filter(object => object.worldId === worldId && object.lifecycle !== "deleted" && kindOf(object.id).includes("thread")).flatMap(thread => {
+        const direct = next(thread.id);
+        const reached = direct.filter(id => kindOf(id).includes("event")).flatMap(next).filter(id => !kindOf(id).includes("thread"));
+        return [...new Set([...direct, ...reached])].filter(id => id !== thread.id).map(id => ({ threadId: asWorldObjectId(thread.id), objectId: asWorldObjectId(id) }));
+      });
+    });
+  }
+
+  async countWorld(worldId: WorldId, include: SearchWorldInput["include"] = "active"): Promise<WorldCounts> {
+    uuid(worldId);
+    return this.#tx(() => {
+      const objects = [...this.#t.objects.values()].filter(object => object.worldId === worldId &&
+        (include === "all" ? object.lifecycle !== "deleted" : object.lifecycle === include));
+      const kinds: Partial<Record<KindFilter, number>> = {};
+      for (const object of objects) {
+        const held = new Set<KindFilter>(this.#activeRepresentations(object.id).map(row => row.kind));
+        for (const kind of held.size ? held : (["unclassified"] as const)) kinds[kind] = (kinds[kind] ?? 0) + 1;
+      }
+      return { all: objects.length, kinds };
     });
   }
 

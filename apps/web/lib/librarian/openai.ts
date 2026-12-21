@@ -130,25 +130,33 @@ export class OpenAILibrarian implements LibrarianProvider {
 
     try {
       for (let lookup = 0; ; lookup += 1) {
-        const settle = await turn.meter?.(MODEL, {instructions,input,definitions}, MAX_TOKENS);
-        const stream = await client.responses.create({
-          model: MODEL,
-          instructions,
-          input,
-          tools: definitions,
-          max_output_tokens: MAX_TOKENS,
-          reasoning: { effort: EFFORT },
-          /*
-           * Relic keeps the transcript, in Postgres, read on the server by world
-           * id. That is a security decision before it is a storage one — a
-           * conversation held anywhere the server has to be told about is a
-           * conversation something else can rewrite. Not storing it here also
-           * means reasoning has to ride back in `input`, hence the include.
-           */
-          store: false,
-          include: ["reasoning.encrypted_content"],
-          stream: true
-        }, {signal:turn.signal});
+        const ask = async () => ({
+          settle: await turn.meter?.(MODEL, {instructions,input,definitions}, MAX_TOKENS),
+          stream: await client.responses.create({
+            model: MODEL,
+            instructions,
+            input,
+            tools: definitions,
+            max_output_tokens: MAX_TOKENS,
+            reasoning: { effort: EFFORT },
+            /*
+             * Relic keeps the transcript, in Postgres, read on the server by world
+             * id. That is a security decision before it is a storage one — a
+             * conversation held anywhere the server has to be told about is a
+             * conversation something else can rewrite. Not storing it here also
+             * means reasoning has to ride back in `input`, hence the include.
+             */
+            store: false,
+            include: ["reasoning.encrypted_content"],
+            stream: true
+          }, {signal:turn.signal})
+        });
+        // A connection that drops before an answer starts is tried once more. The
+        // first try keeps its place in the budget, since it may have been charged.
+        const { settle, stream } = await ask().catch((error: unknown) => {
+          if (!(error instanceof OpenAI.APIConnectionError) || error instanceof OpenAI.APIUserAbortError || turn.signal?.aborted) throw error;
+          return ask();
+        });
 
         let reply: OpenAI.Responses.Response | null = null;
 

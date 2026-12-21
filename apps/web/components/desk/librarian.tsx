@@ -66,6 +66,9 @@ export function Librarian({
   selectedCardIds,
   onFollowSource,
   onActed,
+  onChanged,
+  opener,
+  pulse,
   here,
   carriage,
   request = fetch
@@ -91,6 +94,12 @@ export function Librarian({
   onFollowSource: (ref: ObjectRef) => void;
   /** Something the Librarian changed, already committed, for the Desk to adopt. */
   onActed: (effect: Effect) => void;
+  /** A request finished or a proposal was decided, whether or not the world changed. */
+  onChanged?: () => void;
+  /** Words to begin the next request with, put there by something outside the carriage. */
+  opener?: {text:string}|null;
+  /** Moves on when a proposal was decided outside the carriage. */
+  pulse?: number;
   /** Where the GM is looking. Asked for at send time, never held as state. */
   here: () => Point | null;
   carriage?: WorkspaceCarriageRenderProps;
@@ -119,6 +128,8 @@ export function Librarian({
   const [acceptInk,setAcceptInk]=useState(true);
   const [view,setView]=useState<"conversation"|"review">("conversation");
   const pendingCount=steps.filter(s=>s.status==="pending").length;
+  // A sketch is decided on the canvas it is drawn on.
+  const sketchOnly=story?.view==="story"&&steps.every(s=>s.status!=="pending"||s.operation==="sketch_story");
   const [reviewError,setReviewError]=useState("");
   async function review(id:string,action:string,draft?:Record<string,unknown>,showConflict?: (message:string)=>void,ink?:boolean){
     try{
@@ -137,6 +148,7 @@ export function Librarian({
       if(result.effect) acted.current(result.effect);
       setReviewError(result.told??"");
       setLoaded(false);
+      changed.current?.();
     }catch{(showConflict??setReviewError)("Could not confirm this change. Check recent work before retrying.")}
   }
   const [draft, setDraft] = useState("");
@@ -161,6 +173,20 @@ export function Librarian({
   // A running stream must use current workspace visibility, even after collapse.
   const acted = useRef(onActed);
   acted.current = onActed;
+  const changed = useRef(onChanged);
+  changed.current = onChanged;
+
+  // Decided elsewhere, so what is listed here is out of date.
+  const heard = useRef(pulse);
+  useEffect(() => { if (heard.current !== pulse) { heard.current = pulse; if (!requestPending.current) setLoaded(false); } }, [pulse]);
+  const begun = useRef<typeof opener>(null);
+  useEffect(() => {
+    if (!opener || !open || begun.current === opener) return;
+    begun.current = opener;
+    setView("conversation");
+    setDraft(opener.text);
+    requestAnimationFrame(() => { const input = field.current; input?.focus({ preventScroll: true }); input?.setSelectionRange(input.value.length, input.value.length); });
+  }, [opener, open]);
 
   /*
    * The conversation is fetched when the carriage first opens, not when the page
@@ -337,6 +363,7 @@ export function Librarian({
         activeTask.current=null;
         if(launched&&request===fetch)window.location.assign("/session/"+launched);
         else if(request===fetch) setLoaded(false);
+        changed.current?.();
       }
     },
     [speak,mode,story, compositionId, focusCardId, here, loaded, ready, request, scope, selectedCardIds, sessionId]
@@ -400,8 +427,8 @@ export function Librarian({
           </p>
         ) : null}
 
-        {messages.map((message) => (
-          <Said key={message.id} message={message} onFollowSource={onFollowSource} />
+        {messages.map((message, i) => (
+          <Said key={message.id} message={message} onFollowSource={onFollowSource} onAnswer={ready && !turn && i === messages.length - 1 ? answer => void ask(answer) : undefined} />
         ))}
 
         {turn ? (
@@ -424,7 +451,7 @@ export function Librarian({
               ) : null}
               {turn.said ? (
                 <p className={styles.saidBody}>
-                  {turn.said}
+                  {spoken(turn.said)}
                   {!settled ? <span className={styles.cursor} aria-hidden="true" /> : null}
                 </p>
               ) : null}
@@ -435,7 +462,7 @@ export function Librarian({
             </article>
           </>
         ) : null}
-        {pendingCount>0&&!(turn&&!turn.failure)?<div className={styles.librarianPending} role="status">
+        {pendingCount>0&&!sketchOnly&&!(turn&&!turn.failure)?<div className={styles.librarianPending} role="status">
           <span>{pendingCount===1?"1 proposal is":pendingCount+" proposals are"} waiting for your decision.</span>
           <Button variant="secondary" density="compact" onClick={()=>setView("review")}>Review</Button>
         </div>:null}
@@ -518,11 +545,15 @@ function Meter({ spent }: { spent: Reckoning }) {
  */
 function Said({
   message,
-  onFollowSource
+  onFollowSource,
+  onAnswer
 }: {
   message: LibrarianMessage;
   onFollowSource: (ref: ObjectRef) => void;
+  /** Given only for the last thing said, while its questions can still be answered. */
+  onAnswer?: (answer: string) => void;
 }) {
+  const [given, setGiven] = useState<Record<number, string>>({});
   if (message.speaker === "gm") {
     return (
       <article className={styles.saidGm} aria-label="You">
@@ -533,9 +564,18 @@ function Said({
 
   return (
     <article className={styles.saidLibrarian} aria-label="Librarian">
-      <p className={styles.saidBody}>
-        <Cited body={message.body} sources={message.sources} onFollowSource={onFollowSource} />
-      </p>
+      {questions(message.body).map((part, i, all) => "text" in part
+        ? <p key={i} className={styles.saidBody}><Cited body={part.text} sources={message.sources} onFollowSource={onFollowSource} /></p>
+        : onAnswer
+          ? <div key={i} className={styles.answers} role="group" aria-label="Suggested answers">
+              {part.options.map(option => <button key={option} type="button" aria-pressed={given[i] === option} onClick={() => {
+                const next = { ...given, [i]: option }, asked = all.flatMap((p, n) => "options" in p ? [n] : []);
+                setGiven(next);
+                // One tap each, and it goes once every question has its answer.
+                if (asked.every(n => next[n])) onAnswer(asked.map(n => next[n]).join(". ") + ".");
+              }}>{option}</button>)}
+            </div>
+          : <p key={i} className={styles.answered}>{part.options.join(" · ")}</p>)}
       {message.sources.length > 0 ? (
         <p className={styles.sourceList}>
           {message.sources.map((source) => (
@@ -554,6 +594,24 @@ function Said({
     </article>
   );
 }
+
+const OFFERED = /^[ \t]*\[\[([^\]\n]+)\]\][ \t]*$/gm;
+/** What was said, with each line of suggested answers taken out of the prose. */
+function questions(body: string): ({ text: string } | { options: string[] })[] {
+  const parts: ({ text: string } | { options: string[] })[] = [];
+  let at = 0;
+  const prose = (text: string) => { if (text.trim()) parts.push({ text: text.trim() }); };
+  for (const match of body.matchAll(OFFERED)) {
+    const options = [...new Set(match[1]!.split("|").map(o => o.trim()).filter(Boolean))].slice(0, 5);
+    prose(body.slice(at, match.index));
+    if (options.length) parts.push({ options });
+    at = match.index + match[0].length;
+  }
+  prose(body.slice(at));
+  return parts.length ? parts : [{ text: body }];
+}
+/** The same while it is still arriving, when a line of answers may be half there. */
+const spoken = (said: string) => said.replace(/\n*[ \t]*\[\[[^\]\n]*(?:\]\]?)?/g, "");
 
 function Evidence({id,index,revision}:{id:string;index:number;revision:string}){
   const [quote,setQuote]=useState("");

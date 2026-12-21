@@ -19,7 +19,7 @@ const entry = (label: string, objectId: string, cardHere: WorldEntry["cardHere"]
 
 function renderFinder(search: ReturnType<typeof vi.fn>, pullIn = vi.fn(), onOpenLibrary = vi.fn()) {
   const controls: SurfaceControlsRef = {
-    current: { landing: () => ({ x: 40, y: 60 }), reveal: vi.fn() }
+    current: { landing: () => ({ x: 40, y: 60 }), reveal: vi.fn(), show: vi.fn() }
   };
   render(
     <Finder

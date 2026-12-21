@@ -4,7 +4,7 @@ import {useRouter} from "next/navigation";
 import {Button} from "@/components/ui/control";
 import type {inspectEvent as Inspect,reviseEvent as Revise} from "@/app/narrative/actions";
 import type {StoryBeat} from "@/lib/narrative/model";
-import styles from "./story-carriage.module.css";
+import styles from "./history-editor.module.css";
 
 export function HistoryEditor({event,close,inspectEvent,reviseEvent}:{event:StoryBeat;close:()=>void;inspectEvent:typeof Inspect;reviseEvent:typeof Revise}){
   const router=useRouter();
@@ -35,7 +35,7 @@ export function HistoryEditor({event,close,inspectEvent,reviseEvent}:{event:Stor
     <div className={styles.properties}>
       <div className={styles.property}><span className={styles.propertyLabel}>Position</span>
         <div className={styles.propertyValue}><input className={styles.select} type="number" aria-label="Story position" required disabled={busy||withdraw} value={Number.isFinite(order)?order:""} onChange={e=>{setOrder(e.target.valueAsNumber);setImpact(null)}}/></div></div>
-      <label className={styles.toggleRow} data-plain><input type="checkbox" checked={withdraw} disabled={busy} onChange={e=>{setWithdraw(e.target.checked);setImpact(null);setTitle(event.title);setOrder(event.order)}}/> <span>Withdraw from the Chronicle</span></label>
+      <label className={styles.toggleRow} data-plain><input type="checkbox" checked={withdraw} disabled={busy} onChange={e=>{setWithdraw(e.target.checked);setImpact(null);setTitle(event.title);setOrder(event.order)}}/> <span>Take it out of the story</span></label>
     </div>
     {impact&&<section className={styles.impact} aria-label="Impact">
       <h3>Before you save</h3>

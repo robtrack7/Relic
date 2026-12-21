@@ -250,3 +250,17 @@ describe("Librarian carriage UI boundary", () => {
     expect(firstActed).not.toHaveBeenCalled();
   });
 });
+
+it("answers the Librarian's questions with one tap each", async () => {
+  const asked = { id: "message-9" as LibrarianMessage["id"], speaker: "librarian" as const, sources: [], body: "How should it feel?\n[[Slow dread | A chase]]\nWho should it cost something?\n[[Mara | The town]]" } as unknown as LibrarianMessage;
+  const request = vi.fn<typeof fetch>(async (_url, init) => init?.method === "POST" ? streamResponse([{ type: "done", body: "Good.", sources: [], spent: { turns: 1, tokens: 1, usd: null } }]) : getResponse(true, [asked]));
+  render(<Librarian open onOpenChange={() => {}} compositionId={COMPOSITION_ID} compositionName="Story" story={{ view: "story" }} focusCardId={null} focusLabel={null} selectedCardIds={[]} onFollowSource={() => {}} onActed={() => {}} here={() => null} request={request} />);
+  await userEvent.click(await screen.findByRole("button", { name: "Slow dread" }));
+  expect(screen.getByRole("button", { name: "Slow dread" }).getAttribute("aria-pressed")).toBe("true");
+  expect(request.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+  await userEvent.click(screen.getByRole("button", { name: "Mara" }));
+  await waitFor(() => expect(request.mock.calls.some(([, init]) => init?.method === "POST" && JSON.parse(String(init.body)).ask === "Slow dread. Mara.")).toBe(true));
+  // Answered, so they are words now and not buttons.
+  await waitFor(() => expect(screen.queryByRole("button", { name: "A chase" })).toBeNull());
+  expect(document.body.textContent).not.toContain("[[");
+});

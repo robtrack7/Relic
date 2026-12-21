@@ -19,7 +19,7 @@ export async function preparedPlans(sql:Sql,world:WorldId):Promise<NonNullable<P
     for(const branch of thread.plan.branches)if(branch.carried)
       plans.push({id:thread.id+"/"+branch.id,title:branch.title,revision:thread.revision,refs:[ref]});
   }
-  const pending=items.filter(item=>item.kind!=="arc"&&item.state==="planned").map(item=>({
+  const pending=items.filter(item=>item.kind!=="arc"&&item.state==="planned"&&item.metadata.piece!=="gap"&&item.metadata.piece!=="idea").map(item=>({
     item,ids:members(item.threadIds,item.metadata.participants)
   }));
   const ids=[...new Set(pending.flatMap(row=>[...row.ids]))].filter(id=>!refs.has(id));

@@ -12,7 +12,7 @@ This file is the running record. Update it at the end of each increment.
 | 3 | Workspace status: one placement rule | §3, §5 | Done |
 | 4 | Selection: one tray on every single selected card, Lift Selected, no orange ring | D36, D39 | Done |
 | 5 | Tie grammar: side ports, tiers, beads, pills, edge chips, gaps, density | D40, D43 | Done |
-| 6 | Stacks: pull-forward; other ties into collapsed stacks held | D41, D42 | Done (overview aggregation < 15% not built) |
+| 6 | Stacks: pull-forward; other ties into collapsed stacks held | D41, D42 | Done |
 | 7 | Narrative route, Temporal View Switcher, Chronicle, Weave, Ripples | D26, D30, D34 | Done (see limitations) |
 | 8 | Settlement surface and its preview on the Weave | D31, REV-002 | Done (sample change set; no persistence) |
 | 9 | Motion and responsive: carriage open/close, View Controls placement, tablet pass | D38, D33 | Done for 1440 and 1024; phone not started |
@@ -368,16 +368,47 @@ One fix: Rec no longer shows a pressed background while recording. The red dot a
 
 ## Known limitations
 
-- Narrative is read-only apart from Ripples' Carry, which lasts for the visit only. No narrative persistence exists (Threads, Beats, Forks, Possibilities, Pressures). The world projection reads only the Desk composition's Thread and Event objects.
-- Narrative shows no Canvas Tool Dock (no authoring actions would back it) and no Librarian carriage; there are no carriage launchers there (the D38 open question is unresolved).
-- Chronicle: Compare (H2), Retcon (H3), object history (H1) and corrected marks (I4) are not built. As played shows told-late beats but not Session row label tones.
-- Weave: no zoom levels (B, C), no card-level beats, no Focus (D). Edge paths are not animated in Ripples refocus (pills glide; edges jump).
-- Ties: no Section aggregation below 15% zoom; Revealed and Ended tiers are styled but no data drives them yet; inverse predicates fall back to the registry's phrasing.
-- Settlement: no change set is gathered or stored. `/settlement` always shows Ironshore's Session 11 as a sample, and Settle writes nothing. Not built: REV-005 Settlement Canvas View, REV-007 inline edit, REV-008 evidence inspector, and a real Revise editor (accepting Revise applies the suggested wording). The preview names one Event only when clear room exists; on the sample it has none, so the Figma "Night at the Quay" label does not appear.
-- Settlement preview lane order follows the shared `laneOrder` (Mara's Debt on top), not Figma's hand order (Ironshore Incident on top).
-- Phone widths (< 768) not addressed for any surface.
+Corrected 2026-12-20. Chronicle, Weave and Ripples were replaced by the Story canvas (`story-canvas.md`). Settlement now reads and saves real Sessions.
+
+- Ties: inverse predicates fall back to the registry's phrasing.
+- Phone and tablet touch: being designed by the GM in Figma (pages 14 and 15). Not started here, on their instruction.
 - The dev database still holds ~8,650 throwaway worlds written by test runs before the `relic_test` split. They are unreachable from the app; cleaning them is a manual delete.
 - Older stories still use the Drowned Coast fixtures (`object-fixtures.ts`); they move to Ironshore as each increment touches them.
+
+### 2026-12-20 · Desk overview (D41, Figma 425:7121)
+
+Below 15% each Section is a token of constant screen size: name, count, top card. Each pair shares one thread, heavier for more relationships; counts and ports show while an end is pointed at. Proposals never join a count. Double-click or Enter goes in. A Section stays open while the selected card, or one it is tied to, is inside. Tie strokes and hit areas now hold their screen size at every zoom; `non-scaling-stroke` ignored the Canvas's CSS transform.
+
+### 2026-12-20 · Pages 02, 03 and 09 compared frame by frame
+
+Earlier entries checked these pages against the build notes. Comparing the frames themselves showed parts that had never been built to the design. Built now:
+
+- **Library (67:756):** rebuilt as a full surface with its own navigator, list and card views, narrowing chips and Focus beside it.
+- **Expanded card (28:921):** one component for every family, with the fact strip and ties. The old per-family faces are deleted.
+- **Card faces (49:69 §10):** Full art, Editorial and Compact, chosen per card in the Builder.
+- **Far cards (49:69 §9):** keep the card's composition; long names wrap and clamp by line.
+- **Focus (28:1214):** full-width picture, sticky tabs, ruled Essentials, then relationships, threads, history and sources, each linking to its tab. A read-only preview while the Builder is open on the same object.
+- **Builder (28:1525):** role line, ruled essentials, framed blocks, a grouped add menu, "Ask about selection".
+- **Selecting a card (49:69 §8):** in Settings.
+- **Overlaps:** view controls stay clear of Focus and the tools; the card's hover actions no longer cover its name while it is in Focus; the scene opens clear of the rail.
+
+Left out at first, built later the same day:
+
+- **"Now · after Session" in Focus:** a quiet pill beside the type label. Every Focus on the Desk is read at Now.
+- **Follow the keyboard:** Alt+arrow walks the selection to the nearest card that way, and Focus follows after a 240 ms rest. Plain arrows still move cards. The canvas only pans when the next card is out of view.
+- **Pinning Focus:** a pin in the header while "Open in Focus" is on, with "Following paused" while it is pinned or holding unsaved writing. Unpinning catches up with the selection.
+- **Card face for a Board:** in the canvas view menu, "Cards on this board". A card's own choice wins; "The board's choice" in the Builder hands it back. Compact cards close up around their one line.
+- **Template builder (MEC-004, 62:69 §4):** `/settings/templates`, linked from Settings and the Builder's template panel. Palette, full/half/third grid, and a preview as Card, Focus or Encounter with example values. Sheets copy a template, so editing or deleting one never changes a character.
+
+Both the Board face and saved templates need migration `20261220010000`.
+
+### 2026-12-20 · Ended and Revealed ties (Tie 448:1441, Relationship Row 50:191)
+
+A relationship can now end without being removed (REL-007), and Focus offers to show a tie the Board leaves out (REL-006). Relationship rows follow the Figma row: face, name, predicate; the edit actions appear on hover or focus. Needs migration `20261221000000`.
+
+### 2026-12-20 · Generated pictures
+
+Checked with a real picture: medium quality at 1024 × 1024, about $0.014 each. Quality is fixed, because the service's own choice can cost several times more. `RELIC_ART_MICRODOLLARS_PER_IMAGE` in `apps/web/.env.local` turns pictures on and is what each one reserves; the real cost is what counts afterwards. A picture with no brief from the Librarian is painted from the record's own description, never its notes.
 
 ## Open questions
 

@@ -79,8 +79,8 @@ Build **REV-002 — Session Settlement Workspace** as the narrative/spatial sett
 
 ## Implementation note (2026-11-21)
 
-- Built as `/settlement` (`components/settlement/`): Settlement carriage (session as told, To review counts, Evidence, Settle / Later), the change set in three groups (Events, The world changes, The Weave · plans to reconcile) and the "After settling" panel (Figma 210:2530).
-- The preview shows the Weave, not the Braided Current (D31). It is computed from `applySettlement` in `lib/narrative/settlement.ts`; the preview and a real settle share that one rule. Changes are ringed in Workflow amber; set-aside plans show as ghosts past Now; Now moves from the old position to the new.
+- Built as `/settlement` (`components/settlement/`): Settlement carriage (session as told, To review counts, Evidence, Settle / Later), the change set in three groups (Events, The world changes, Plans to reconcile) and the "After settling" panel (Figma 210:2530).
+- The preview shows Threads as lanes meeting at Events, not the Braided Current (D31). It is computed from `applySettlement` in `lib/narrative/settlement.ts`; the preview and a real settle share that one rule. Changes are ringed in Workflow amber; set-aside plans show as ghosts past Now; Now moves from the old position to the new.
 - Review rule: reviewed and accepted items settle; pending items stay Pending and never become history on their own. The preview shows the proposal as it stands, except revisions, which wait for the GM's wording.
 - A played Session in the Sessions chooser opens Settlement.
 - Not yet built: change-set gathering and persistence (the surface shows Ironshore's Session 11, labelled as a sample), REV-005 Settlement Canvas View, REV-007 inline edit, REV-008 evidence inspector, the Revise editor (accepting Revise applies the suggested wording).

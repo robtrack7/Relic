@@ -1,5 +1,6 @@
 "use server";
 
+import type { LibraryEntry } from "@/lib/world/library";
 import { revalidatePath } from "next/cache";
 
 import {
@@ -43,6 +44,8 @@ import {
   type CompositionSummary,
   type DeskCard,
   type DeskView,
+  BOARD_FACES,
+  type BoardFace,
   type FieldValues,
   type KindFilter,
   type Maturity,
@@ -52,6 +55,7 @@ import {
   type Session,
   type StoryPosition,
   type TruthState,
+  type WorldCounts,
   type WorldEntry,
   type WorldObjectId
 } from "@/lib/world/model";
@@ -275,6 +279,15 @@ export async function changeCollectionAction(raw: { compositionId: string; obser
       case "dissolve": command = { kind: "dissolve", id: collectionId! }; break;
     }
     return deskRepository().changeCollection({ compositionId, observedVersion, command });
+  });
+}
+
+/** What a Board's cards look like unless a card has chosen a face of its own. */
+export async function setCardFaceAction(raw: { compositionId: string; face: string }): Promise<ActionResult<BoardFace>> {
+  return run(async () => {
+    const face = BOARD_FACES.find(item => item === raw.face);
+    if (!face) throw new InvalidInput("Unknown card face");
+    return { state: "ok" as const, data: await deskRepository().setCardFace({ compositionId: asCompositionId(id(raw.compositionId, "compositionId")), face }) };
   });
 }
 
@@ -980,6 +993,61 @@ export async function readCompositionObjectsAction(raw: { worldId: string; compo
   } catch { return { state: "failed", message: "This workspace could not be refreshed. Try again." }; }
 }
 
+/** What the Library can be narrowed to, beyond what search already filters. */
+type LibraryNarrowing = { threadId?: string; sessionPrepId?: string; boardId?: string; sort?: string };
+
+/**
+ * One page of the Library: the shared index, narrowed, each with the card that
+ * describes it. "On this thread" and "in this session" are worked out here from
+ * what the world already records, so neither becomes a filter to keep in sync.
+ */
+export async function browseLibraryAction(raw: Parameters<typeof searchWorldAction>[0] & LibraryNarrowing): Promise<ActionResult<readonly LibraryEntry[]>> {
+  try {
+    const repo = deskRepository();
+    const worldId = asWorldId(id(raw.worldId, "worldId"));
+    let among: readonly WorldObjectId[] | undefined;
+    const keep = (ids: readonly WorldObjectId[]) => { among = among ? among.filter(one => ids.includes(one)) : ids; };
+    const ties = await repo.threadTies(worldId);
+    if (raw.threadId) {
+      const threadId = id(raw.threadId, "threadId");
+      keep(ties.filter(tie => tie.threadId === threadId).map(tie => tie.objectId));
+    }
+    if (raw.sessionPrepId) {
+      const prep = await repo.openPrep(asCompositionId(id(raw.sessionPrepId, "sessionPrepId")));
+      keep(prep ? [
+        ...prep.context.flatMap(entry => entry.target.kind === "object" ? [entry.target.object] : entry.target.members),
+        ...prep.scenes.flatMap(scene => scene.place ? [scene.place] : []),
+        ...prep.beats.flatMap(beat => beat.refs)
+      ].map(ref => ref.objectId) : []);
+    }
+    const entries = await repo.searchWorld({
+      worldId,
+      query: typeof raw.query === "string" ? raw.query.slice(0, 200) : "",
+      kinds: kindFilters(raw.kinds),
+      maturity: maturity(raw.maturity),
+      include: include(raw.include),
+      compositionId: raw.compositionId ? asCompositionId(id(raw.compositionId, "compositionId")) : undefined,
+      among,
+      placedOn: raw.boardId ? asCompositionId(id(raw.boardId, "boardId")) : undefined,
+      sort: raw.sort === "name" ? "name" : "recent",
+      limit: typeof raw.limit === "number" ? raw.limit : undefined,
+      offset: typeof raw.offset === "number" ? raw.offset : undefined
+    });
+    const cards = new Map((await repo.objectCards(worldId, entries.map(entry => entry.ref.objectId))).map(card => [card.objectId, card]));
+    return { state: "ok", data: entries.map(entry => ({ ...entry, card: cards.get(entry.ref.objectId) ?? null, threads: ties.filter(tie => tie.objectId === entry.ref.objectId).length })) };
+  } catch (error) {
+    if (error instanceof InvalidInput) return { state: "invalid", message: error.message };
+    console.error("[relic] library failed", error);
+    return { state: "failed", message: "The Library could not load. Try again." };
+  }
+}
+
+export async function countWorldAction(raw: { worldId: string; include?: string }): Promise<ActionResult<WorldCounts>> {
+  try {
+    return { state: "ok", data: await deskRepository().countWorld(asWorldId(id(raw.worldId, "worldId")), include(raw.include)) };
+  } catch { return { state: "failed", message: "The Library could not be counted." }; }
+}
+
 export async function searchWorldAction(raw: {
   worldId: string;
   query: string;
@@ -1027,6 +1095,15 @@ export async function removeClaimAction(raw: {
       ...(raw.observedVersion !== undefined ? { observedVersion: version(raw.observedVersion, "observed claim version") } : {})
     })
   );
+}
+
+/** The relationship was true and stopped being true. `ended: null` takes the ending back. */
+export async function endRelationshipAction(raw: { claimId: string; observedVersion?: number; ended: { label: string | null } | null }): Promise<ActionResult<ClaimId>> {
+  return run(() => deskRepository().endRelationship({
+    claimId: asClaimId(id(raw.claimId, "claimId")),
+    ...(raw.observedVersion !== undefined ? { observedVersion: version(raw.observedVersion, "observed claim version") } : {}),
+    ended: raw.ended ? { label: typeof raw.ended.label === "string" ? raw.ended.label.slice(0, 200) : null } : null
+  }));
 }
 
 // Truth ----------------------------------------------------------------------

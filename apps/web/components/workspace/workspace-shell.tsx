@@ -104,8 +104,10 @@ export function WorkspaceShell({ children, chrome, canvasChrome, navigation, ove
   const [measuredWidth, setMeasuredWidth] = useState(layoutWidth ?? 1440);
   const [internalLeft, setInternalLeft] = useState(Boolean(leftCarriage && defaultLeftOpen));
   const [internalRight, setInternalRight] = useState(Boolean(rightCarriage && defaultRightOpen));
-  const [leftWidth, setLeftWidth] = useState(() => initialWidth(leftCarriage));
-  const [rightWidth, setRightWidth] = useState(() => initialWidth(rightCarriage));
+  const [leftDragged, setLeftWidth] = useState<number>();
+  const [rightDragged, setRightWidth] = useState<number>();
+  // A carriage may arrive later than the page does.
+  const leftWidth = leftDragged ?? initialWidth(leftCarriage), rightWidth = rightDragged ?? initialWidth(rightCarriage);
   const focusWidth = 420;
   const [activeRightPanel, setActiveRightPanel] = useState<"focus" | "librarian">("focus");
   const [focusPreviewRequested, setFocusPreviewRequested] = useState(false);
@@ -306,6 +308,7 @@ export function WorkspaceShell({ children, chrome, canvasChrome, navigation, ove
       "--workspace-builder-left-inset": `${builderLeftInset}px`,
       "--workspace-builder-right-inset": `${builderRightInset}px`,
       "--workspace-focus-panel-width": `${focusWidth}px`,
+      "--workspace-focus-inset": `${focusVisible ? focusWidth + LANE_GAP : 0}px`,
       "--workspace-focus-right-offset": `${focusRightOffset}px`,
       "--workspace-focus-switch-right": `${librarianVisible ? actualRight + 32 : focusWidth + 32}px`,
       "--navigation-left": `${railLeft}px` } as CSSProperties}>

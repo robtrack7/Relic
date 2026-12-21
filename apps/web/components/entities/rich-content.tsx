@@ -1,5 +1,6 @@
 "use client";
 
+import { CarriageIcon } from "@/components/carriage/carriage";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
@@ -250,6 +251,7 @@ export function RichContentEditor({
   onReference,
   variant = "panel",
   insertChoices,
+  onAsk,
   onInsert,
 }: {
   value: RichDocument;
@@ -268,6 +270,8 @@ export function RichContentEditor({
   variant?: "panel" | "manuscript";
   insertChoices?: readonly InsertChoice[];
   onInsert?: (id: string) => void;
+  /** Manuscript only: takes the selected words to the Librarian. */
+  onAsk?: (passage: string) => void;
 }) {
   const manuscript = variant === "manuscript";
   const onChangeRef = useLatest(onChange);
@@ -543,7 +547,7 @@ export function RichContentEditor({
       } : undefined}
       ref={toolbarRef}
       role="toolbar"
-      style={floating(toolbarAnchor, TOOLBAR_HALF_WIDTH)}
+      style={floating(toolbarAnchor, onAsk && selectionAnchor ? TOOLBAR_HALF_WIDTH + 84 : TOOLBAR_HALF_WIDTH)}
     >
       <FormatButton active={editor.isActive("heading", { level: 2 })} label="Heading 2" shortcut="Ctrl+Alt+2" onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}>H2</FormatButton>
       <FormatButton active={editor.isActive("heading", { level: 3 })} label="Heading 3" shortcut="Ctrl+Alt+3" onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}>H3</FormatButton>
@@ -558,6 +562,7 @@ export function RichContentEditor({
       {manuscript
         ? <FormatButton label="Insert reference" shortcut="@" onClick={referenceSearch}><span className={styles.mentionGlyph}>@</span></FormatButton>
         : <><span className={styles.formatSpacer} /><button className={styles.referenceTrigger} onMouseDown={(event) => event.preventDefault()} onClick={referenceSearch} type="button">+ Insert reference</button></>}
+      {manuscript && onAsk && selectionAnchor ? <button type="button" className={styles.askButton} aria-label="Ask about selection" onMouseDown={(event) => event.preventDefault()} onClick={() => { const { from, to } = editor.state.selection; const passage = editor.state.doc.textBetween(from, to, " ").trim(); if (passage) onAsk(passage); }}><CarriageIcon kind="librarian"/><span>Ask about selection</span></button> : null}
     </div>
   );
 

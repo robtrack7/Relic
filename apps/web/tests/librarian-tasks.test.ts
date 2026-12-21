@@ -198,6 +198,11 @@ it.skipIf(MEMORY_REPOSITORY)("creates a reusable ability with the sheet and reje
   const objectId=hands.catalogue.resolve(1)!.objectId;
   expect((await readDefinitions(db(),world,{objectId})).uses).toHaveLength(1);
   expect((await build.run({...stardust,name:"Mica",shared:[{...power,expression:"d20"}]})).told).toMatch(/could not save/i);
+  // Words where dice belong can't be rolled or shared, but don't cost the GM the character.
+  expect((await build.run({...stardust,name:"Bram",shared:[{name:"Baton",kind:"ability",description:"A close blow.",expression:"Might +2"}]})).told).toMatch(/Saved/);
+  // The same name and dice, worded another way: theirs alone, and nothing shared is changed.
+  expect((await build.run({...stardust,name:"Sorrel",shared:[{...power,description:"Return a scent."}]})).told).toMatch(/Saved/);
+  expect((await readDefinitions(db(),world)).definitions.map(d=>[d.description,d.holders])).toEqual([["Return a memory.",["Stardust"]]]);
   expect((await build.run({...stardust,name:"Mica",shared:[power]})).told).toMatch(/Saved/);
   expect((await readDefinitions(db(),world)).definitions[0]!.holders.sort()).toEqual(["Mica","Stardust"]);
 });
@@ -238,10 +243,10 @@ it.skipIf(MEMORY_REPOSITORY)("uses the selected plan revision and ignores an inj
   const made=await tool.run(draft);
   expect(made.effect?.kind).toBe("story");
   const [item]=await readStoryItems(db(),world);
-  const context=await storyContext(db(),world,{view:"weave",id:item!.id});
+  const context=await storyContext(db(),world,{view:"story",id:item!.id});
   expect(context.brief).toContain("Pay the guard");
   const other=await scenario();
-  expect((await storyContext(db(),other.world,{view:"weave",id:item!.id})).brief).not.toContain("Pay the guard");
+  expect((await storyContext(db(),other.world,{view:"story",id:item!.id})).brief).not.toContain("Pay the guard");
   const change={...draft,action:"revise",summary:"Offer a favour",target:randomUUID()};
   expect((await tool.run(change)).told).toMatch(/Select/);
   expect((await (await compose("auto",context.target)).run(change)).told).toMatch(/review/);
@@ -249,7 +254,7 @@ it.skipIf(MEMORY_REPOSITORY)("uses the selected plan revision and ignores an inj
   expect((await (await compose("autonomous",context.target)).run({...change,summary:"Keep the coin"})).effect?.kind).toBe("story");
   expect((await applyStep(world,owner,pending!.id)).told).toMatch(/changed/);
   expect(await readStoryItems(db(),world)).toMatchObject([{summary:"Keep the coin",metadata:{author:"librarian"}}]);
-  const latest=await storyContext(db(),world,{view:"weave",id:item!.id});
+  const latest=await storyContext(db(),world,{view:"story",id:item!.id});
   const extend=await compose("auto",latest.target);
   expect((await extend.run({...draft,action:"extend",title:"Open the gate",order:5})).effect?.kind).toBe("story");
   const updated=await readStoryItems(db(),world);

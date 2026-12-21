@@ -4,25 +4,32 @@ import type {LibrarianEvent,LibrarianProvider,LibrarianTool,Turn} from "./model"
 // example, that a ready session is live). Report what the tools confirmed.
 // Keep ordinary questions and creative writing on the normal streaming path.
 export async function* taskResponse(provider:LibrarianProvider,turn:Turn,tools:readonly LibrarianTool[]):AsyncIterable<LibrarianEvent>{
-  const receipts:string[]=[];
+  const receipts:{text:string;of:string;failed?:boolean}[]=[];
   let proposals=0;
   const checked=tools.map((tool):LibrarianTool=>!tool.writes?tool:{
     ...tool,
     async run(input,callId){
+      // The same work, tried again: only how it ended is worth the GM's time.
+      const of=tool.name+"·"+String(input.name??input.subject??"").toLowerCase();
+      const note=(text:string,failed?:boolean)=>{
+        for(let i=receipts.length-1;i>=0;i--)if(receipts[i]!.failed&&receipts[i]!.of===of)receipts.splice(i,1);
+        receipts.push({text,of,failed});
+      };
       try{
         const outcome=await tool.run(input,callId);
         // Proposals are counted, not repeated: one line says how many wait in Review.
-        if(outcome.told.startsWith("Proposed for GM review."))proposals++;
-        else receipts.push(outcome.told);
+        if(outcome.say)note(outcome.say,outcome.failed);
+        else if(outcome.told.startsWith("Proposed for GM review."))proposals++;
+        else note(outcome.told);
         return outcome;
       }catch(error){
-        receipts.push("Could not confirm this operation. Check Review before retrying.");
+        note("Could not confirm this operation. Check Review before retrying.");
         throw error;
       }
     }
   });
   const wrote=()=>receipts.length>0||proposals>0;
-  const summary=()=>[...receipts,...(proposals?[proposals===1
+  const summary=()=>[...receipts.map(r=>r.text),...(proposals?[proposals===1
     ?"1 proposal is waiting in Review. Nothing changes until you accept it."
     :proposals+" proposals are waiting in Review. Nothing changes until you accept them."]:[])].join("\n\n");
   const interrupted=():LibrarianEvent=>({type:"done",body:"The reply was interrupted. Check Review before retrying.\n\n"+summary()});

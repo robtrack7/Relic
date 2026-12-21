@@ -1,0 +1,132 @@
+// @vitest-environment node
+import { randomBytes, randomUUID } from "node:crypto";
+import { afterAll, describe, expect, it } from "vitest";
+import { catalogue } from "@/lib/librarian/context";
+import { readSketches, saysGoAhead, saysJustDoIt } from "@/lib/librarian/sketch";
+import { storyContext } from "@/lib/librarian/story";
+import { applyStep, beginTask, recentSteps, taskTools, undoTask, type Task } from "@/lib/librarian/tasks";
+import { addPiece, connect, editWords } from "@/lib/story/actions";
+import { diff, readPatch } from "@/lib/story/canvas";
+import type { StoryDoc } from "@/lib/story/model";
+import { sketchInto } from "@/lib/story/sketch";
+import { readStory, saveStory } from "@/lib/story/store";
+import { closeDb, db } from "@/lib/world/db";
+import { asWorldObjectId } from "@/lib/world/model";
+import { PostgresDeskRepository } from "@/lib/world/postgres-store";
+import { createWorld, ownerDigest } from "@/lib/world/world-access";
+import { MEMORY_REPOSITORY, must } from "./support";
+
+afterAll(closeDb);
+
+it("only takes plain agreement as agreement", () => {
+  for (const yes of ["Go ahead", "yes, build it", "Perfect. Do it!", "ok go for it please"]) expect(saysGoAhead(yes)).toBe(true);
+  for (const no of ["Go ahead and change the ending", "don't build it", "what would it do if I build it?", "make it darker"]) expect(saysGoAhead(no)).toBe(false);
+  expect(saysJustDoIt("Fill the middle, just do it")).toBe(true);
+  expect(saysJustDoIt("Fill the middle")).toBe(false);
+});
+
+describe.skipIf(MEMORY_REPOSITORY)("a sketch on the Story canvas", () => {
+  /** A beginning and an ending with a gap between them, and Mara. */
+  async function scenario() {
+    const token = randomBytes(32).toString("hex"), world = await createWorld(db(), token, "The watch"), owner = ownerDigest(token)!, repository = PostgresDeskRepository.open(db());
+    const desk = (await repository.openWorld(world)).compositions.find(c => c.kind === "desk")!, mara = randomUUID() as string;
+    must(await repository.createEntity({ worldId: world, objectId: asWorldObjectId(mara), kind: "character", label: "Mara" }), "mara");
+    const bell = randomUUID() as string, end = randomUUID() as string, gap = randomUUID() as string;
+    const read = () => readStory(db(), world, "The watch");
+    const save = async (change: (doc: StoryDoc) => StoryDoc) => {
+      const was = await read(), patch = readPatch(JSON.parse(JSON.stringify(diff(was.doc, change(was.doc), was.revisions, was.canvasRevision))));
+      expect(await saveStory(db(), world, patch!)).toMatchObject({ saved: true });
+    };
+    const join = (doc: StoryDoc, a: string, b: string) => connect(doc, a, b).doc!;
+    await save(doc => join(join(addPiece(addPiece(addPiece(doc, { id: bell, title: "A bell rings" }, { x: 0, y: 0 }), { id: gap, title: "Something happens here", kind: "gap" }, { x: 270, y: 0 }), { id: end, title: "The town learns why", kind: "anchor" }, { x: 540, y: 0 }), bell, gap), gap, end));
+    const ask = async (goal = "Fill in the middle", mode: Task["mode"] = "auto") => {
+      const sources = catalogue(); sources.cite({ objectId: asWorldObjectId(mara), label: "Mara", kind: "character" });
+      const hands = { repository, compositionId: desk.compositionId, catalogue: sources, here: null, prep: null }, task: Task = { id: randomUUID(), world, owner, mode };
+      await beginTask(task, desk.compositionId, goal);
+      const finish = () => db()`update librarian_tasks set status='finished' where id=${task.id}`;
+      return { task, finish, tool: (name: string) => taskTools(hands, task).find(t => t.name === name)! };
+    };
+    return { world, owner, mara, bell, end, gap, read, save, ask };
+  }
+  const middle = { title: "The middle", scenes: [
+    { title: "Someone who knows", text: "Mara has heard it before.", after: [{ scene: "a bell rings" }], cast: [{ record: 1, why: "Heard it as a child" }], beats: ["She won’t say where"] },
+    { title: "A cost to waiting", text: "The tide is early.", possible: true, after: [{ scene: "A bell rings", condition: "If they wait" }] },
+    { title: "A way down", text: "Steps, under the quay.", after: [{ scene: "Someone who knows" }, { scene: "A cost to waiting" }], leads_to: ["The town learns why"] }
+  ] };
+
+  it("builds in pencil straight away when the GM asks for the thing itself", async () => {
+    const s = await scenario(), { tool } = await s.ask("Fill in the middle");
+    expect((await tool("sketch_story").run(middle)).effect).toMatchObject({ kind: "story", sketch: { items: [{}, {}, {}] } });
+    expect((await readSketches(db(), s.world)).waiting).toBeNull();
+    expect((await s.read()).doc.story.scenes.filter(x => x.maker === "librarian")).toHaveLength(3);
+  });
+
+  it("waits for the GM when asked for ideas, shows what it will build, then builds exactly that in pencil", async () => {
+    const s = await scenario(), { tool } = await s.ask("Suggest something for the middle");
+    const outcome = await tool("sketch_story").run(middle);
+    expect(outcome.told).toMatch(/^Proposed for GM review/);
+    expect(outcome.say).toContain("“Someone who knows”, “A cost to waiting” and “A way down”");
+    expect(outcome.effect).toBeUndefined();
+    const before = await s.read(), { waiting } = await readSketches(db(), s.world);
+    expect(before.doc.story.scenes).toHaveLength(3);
+    const shown = sketchInto(before.doc, waiting!.plan);
+    if ("refused" in shown) throw new Error(shown.refused);
+
+    expect((await applyStep(s.world, s.owner, waiting!.id, undefined, undefined, undefined, 0, true)).told).toContain("in pencil");
+    const { doc } = await s.read(), ids = new Map(doc.story.scenes.map(x => [x.title, x]));
+    expect(doc.story.scenes.map(x => x.title).sort()).toEqual(["A bell rings", "A cost to waiting", "A way down", "Someone who knows", "The town learns why"]);
+    expect([...doc.story.links].map(l => l.id).sort()).toEqual([...shown.doc.story.links].map(l => l.id).sort());
+    expect(doc.layout.at).toEqual(shown.doc.layout.at);
+    expect(doc.story.scenes.some(x => x.state === "happened")).toBe(false);
+    expect(ids.get("A cost to waiting")).toMatchObject({ state: "possible", maker: "librarian" });
+    expect(ids.get("Someone who knows")).toMatchObject({ state: "planned", maker: "librarian", entities: [{ entityId: s.mara, part: "Heard it as a child" }], beats: [{ title: "She won’t say where" }] });
+    expect(doc.story.links.find(l => l.to === ids.get("A cost to waiting")!.id)?.condition).toBe("If they wait");
+    // Room was made, so nothing runs backwards.
+    for (const l of doc.story.links) expect(doc.layout.at[l.to]!.x).toBeGreaterThan(doc.layout.at[l.from]!.x);
+    expect((await readSketches(db(), s.world)).waiting).toBeNull();
+  });
+
+  it("takes the whole sketch out again, and puts back what it replaced", async () => {
+    const s = await scenario(), { tool, task, finish } = await s.ask("Fill the middle, just do it"), was = await s.read();
+    expect((await tool("sketch_story").run(middle)).effect).toMatchObject({ kind: "story", sketch: { items: [{}, {}, {}] } });
+    await finish();
+    expect((await recentSteps(s.world))[0]).toMatchObject({ operation: "sketch_story", reversible: true });
+    expect((await undoTask(s.world, s.owner, task.id)).told).toContain("undone");
+    const now = await s.read(), shape = (d: StoryDoc) => [d.story.scenes.map(x => x.id).sort(), d.story.links.map(l => l.id).sort()];
+    expect(shape(now.doc)).toEqual(shape(was.doc));
+  });
+
+  it("leaves everything alone once the GM has worked on it", async () => {
+    const s = await scenario(), { tool, task, finish } = await s.ask("Just build it");
+    await tool("sketch_story").run(middle);
+    await finish();
+    await s.save(doc => editWords(doc, doc.story.scenes.find(x => x.title === "A way down")!.id, { title: "A way further down", text: "" }));
+    expect((await s.read()).doc.story.scenes.find(x => x.title === "A way further down")?.maker).toBeUndefined();
+    expect((await undoTask(s.world, s.owner, task.id)).told).toMatch(/“A way further down” has changed/);
+    expect((await s.read()).doc.story.scenes).toHaveLength(5);
+  });
+
+  it("keeps one sketch waiting, and builds that one when told to go ahead", async () => {
+    const s = await scenario(), first = await s.ask("Suggest a middle"), second = await s.ask("Suggest something darker"), third = await s.ask("What would that cost?"), fourth = await s.ask("Yes, go ahead");
+    await first.tool("sketch_story").run(middle);
+    await second.tool("sketch_story").run({ title: "Darker", scenes: [{ title: "Nobody answers", text: "", after: [{ scene: "A bell rings" }] }] });
+    expect((await recentSteps(s.world)).map(x => [x.status, x.receipt])).toEqual([["pending", null], ["skipped", "Replaced by a newer sketch."]]);
+    const { brief } = await storyContext(db(), s.world, { view: "story", id: s.bell });
+    expect(brief).toContain("Nobody answers");
+    expect((await third.tool("build_sketch").run({})).effect).toBeUndefined();
+    expect((await fourth.tool("build_sketch").run({})).told).toContain("“Nobody answers”");
+    expect((await s.read()).doc.story.scenes.map(x => x.title)).toContain("Nobody answers");
+  });
+
+  it("refuses loops, unknown names and other worlds without saving", async () => {
+    const s = await scenario(), { tool } = await s.ask("Just do it"), run = async (scenes: object[]) => (await tool("sketch_story").run({ title: "x", scenes })).told;
+    expect(await run([{ title: "Before it all", text: "", after: [{ scene: "The town learns why" }], leads_to: ["A bell rings"] }])).toMatch(/loop/);
+    expect(await run([{ title: "Lost", text: "", after: [{ scene: "A door" }] }])).toMatch(/“A door” isn’t a scene/);
+    expect(await run([{ title: "Lost", text: "", cast: [{ record: 9 }] }])).toMatch(/citation/);
+    expect(await recentSteps(s.world)).toHaveLength(0);
+    const other = await scenario();
+    await (await s.ask("Any ideas for the middle?")).tool("sketch_story").run(middle);
+    const { waiting } = await readSketches(db(), s.world);
+    expect((await applyStep(other.world, other.owner, waiting!.id)).told).toMatch(/no longer pending/);
+  });
+});

@@ -1,13 +1,11 @@
 /**
- * The narrative read model: one Saga seen three ways.
+ * The narrative read model: one world's story as settled reviews, plans and
+ * world objects describe it. Settlement and the Story canvas read it; nothing
+ * here owns story truth. Story position is the ordinal of CHR-001 (`order`),
+ * never calendar time.
  *
- * "Chronicle remembers. Weave composes. Ripples imagines." All three views
- * read this one shape; none of them owns story truth. Story position is the
- * ordinal of CHR-001 (`order`), never calendar time.
- *
- * Vocabulary (confirmed in Figma page 04):
- * - Arc: an act across the top (I–IV).
- * - Thread: one storyline, drawn as a row (Chronicle) or a lane (Weave).
+ * - Arc: an act (I–IV).
+ * - Thread: one storyline.
  * - Story Beat: one thing that happens on one or more Threads.
  * - Event: a Beat shared by several Threads; the Threads meet only there.
  */
@@ -25,7 +23,7 @@ export type NarrativeThread = Readonly<{ id: string; name: string; spine?: boole
  * longer on the table (kept for the record, never drawn as live).
  */
 export type BeatState = "established" | "planned" | "possible" | "revised" | "set-aside";
-/** Consequence: minor, turning, pivotal (Chronicle mark 8 / 12 / 16). */
+/** Consequence: minor, turning, pivotal. */
 export type BeatWeight = 1 | 2 | 3;
 
 export type StoryBeat = Readonly<{
@@ -50,11 +48,11 @@ export type Fork = Readonly<{ id: string; question: string; session?: number; st
 
 export type SagaObject = Readonly<{ id: string; name: string; family: string }>;
 
-/** A front or faction pushing the story (Ripples' header, where the Weave has Arcs). */
+/** A front or faction pushing the story. */
 export type Pressure = Readonly<{ id: string; name: string; aim: string; progress: number; of: number; /** The Threads it pushes; a carried possibility lands on these. */ threadIds: readonly string[] }>;
 
 /**
- * One possibility in Ripples. `order` is global from Now (1 = a direct
+ * Something that might follow. `order` is global from Now (1 = a direct
  * response), so depth never resets on refocus.
  */
 export type Possibility = Readonly<{
@@ -70,7 +68,7 @@ export type Possibility = Readonly<{
   /** Possibilities that cannot both happen with this one. */
   excludes?: readonly string[];
   question?: boolean;
-  /** Carried into the Weave as a planned Beat, Fork or Thread. */
+  /** Already part of the plan. */
   carried?: boolean;
 }>;
 
@@ -91,13 +89,6 @@ export type Saga = Readonly<{
   possibilities: readonly Possibility[];
 }>;
 
-export type TemporalView = "chronicle" | "weave" | "ripples";
-export const TEMPORAL_VIEWS: readonly { id: TemporalView; label: string }[] = [
-  { id: "chronicle", label: "Chronicle" },
-  { id: "weave", label: "Weave" },
-  { id: "ripples", label: "Ripples" }
-];
-
 /** Live beats: what the record and the loom draw. Set-aside beats stay in history only. */
 export const liveBeats = (saga: Saga) => saga.beats.filter(beat => beat.state !== "set-aside");
 
@@ -110,26 +101,4 @@ export const isAhead = (beat: StoryBeat) => beat.state !== "established";
 /** The ordered list of story positions in use; each is one slot. */
 export function storySlots(beats: readonly StoryBeat[]): number[] {
   return [...new Set(beats.map(beat => beat.order))].sort((a, b) => a - b);
-}
-
-/**
- * Carries a possibility into the Weave as a planned Beat (Ripples §L).
- * It lands on the Threads its pressures push (the spine if none), at the
- * story position its order of implication puts it ahead of Now.
- */
-export function carryPossibility(saga: Saga, possibilityId: string): Saga {
-  const possibility = saga.possibilities.find(candidate => candidate.id === possibilityId);
-  if (!possibility || possibility.carried) return saga;
-  const threads = [...new Set((possibility.pressureIds ?? []).flatMap(id => saga.pressures.find(pressure => pressure.id === id)?.threadIds ?? []))];
-  const spine = saga.threads.find(thread => thread.spine)?.id ?? saga.threads[0]?.id;
-  const arc = saga.arcs.find(candidate => candidate.state === "current") ?? saga.arcs[saga.arcs.length - 1]!;
-  const beat: StoryBeat = {
-    id: `carried-${possibility.id}`, order: saga.now.order + possibility.order, arcId: arc.id, state: "planned", weight: 2,
-    threadIds: threads.length ? threads : spine ? [spine] : [], objectIds: [], title: possibility.title, note: "Carried from Ripples"
-  };
-  return {
-    ...saga,
-    beats: [...saga.beats, beat],
-    possibilities: saga.possibilities.map(candidate => candidate.id === possibilityId ? { ...candidate, carried: true } : candidate)
-  };
 }

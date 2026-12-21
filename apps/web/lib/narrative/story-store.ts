@@ -1,5 +1,4 @@
 import type postgres from "postgres";
-import type { BeatState, Saga, StoryBeat } from "./model";
 
 export type StoryItemKind = "arc" | "beat" | "event";
 export type StoryItemState = "planned" | "established" | "possible" | "retired";
@@ -68,27 +67,4 @@ export async function updateStoryItem(sql: postgres.Sql, worldId: string, id: st
     returning id, world_id, kind, title, summary, state, story_order, arc_id, thread_ids, revision, metadata
   `;
   return rows[0] ? fromRow(rows[0]) : null;
-}
-
-/** Merge authored items into the legacy world projection without copying world truth. */
-export function applyStoryItems(base: Saga, items: readonly StoryItem[]): Saga {
-  if (!items.length) return base;
-  const threads=[...base.threads];
-  const arcs = [...base.arcs];
-  const beats = [...base.beats];
-  for (const item of items) {
-    if(item.state==="retired")continue;
-    if (item.kind === "arc") {
-      if (!arcs.some(arc => arc.id === item.id)) arcs.push({ id: item.id, numeral: "", name: item.title, span: item.summary, state: item.state === "established" ? "past" : "ahead" });
-      continue;
-    }
-    if (beats.some(beat => beat.id === item.id)) continue;
-    const state: BeatState = item.state === "established" ? "established" : item.state === "possible" ? "possible" : "planned";
-    const arcId = item.arcId ?? arcs.find(arc => arc.state === "current")?.id ?? arcs[0]?.id ?? "A1";
-    if(!item.threadIds.length&&!threads.some(t=>t.id==="unassigned"))threads.push({id:"unassigned",name:"Unassigned",pressure:"active"});
-    beats.push({ id: item.id, title: item.title, note: item.summary || undefined, arcId, order: item.storyOrder, weight: item.kind === "event" ? 2 : 1, state, threadIds: item.threadIds.length?[...item.threadIds]:["unassigned"], objectIds: jsonArray(item.metadata.participants) });
-  }
-  const established = beats.filter(beat => beat.state === "established");
-  const nowOrder = established.length ? Math.max(...established.map(beat => beat.order)) : base.now.order;
-  return { ...base, threads, arcs, beats, now: { ...base.now, order: nowOrder } };
 }

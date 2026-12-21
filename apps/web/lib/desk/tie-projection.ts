@@ -11,6 +11,9 @@ import type { TieRequest, TieTier } from "./tie-layout";
  *   unlabelled.
  * - Every other tie the Board has chosen to show is Background.
  * - An unreviewed Librarian proposal is always Proposal, whatever its place.
+ * - While the focal card is open in Focus, a tie this Board does not draw at
+ *   rest is Revealed: dashed, and its pill offers to show it here.
+ * - A relationship that ended is drawn only while its history is being read.
  *
  * Ties run card to card only. A relationship to something not on this Board
  * draws nothing here; Focus is where it is read.
@@ -20,6 +23,8 @@ export type TieCard = Readonly<{
   cardId: string;
   objectId: string;
   links: readonly Link[];
+  /** Relationships that ended. */
+  former?: readonly Link[];
   /** Relationships this Board shows at rest. */
   shown?: readonly string[];
 }>;
@@ -29,6 +34,8 @@ export type ProjectedTie = TieRequest & Readonly<{
   links: readonly Link[];
   /** The pill text, or null. Read outward from the focal card when it is an end. */
   labelText: string | null;
+  /** The relationship in words, without what the pill adds. */
+  predicate: string;
   /** Hover tooltip and accessible name. */
   title: string;
   /** The end that is not the focal card, when one end is. */
@@ -50,11 +57,18 @@ function phrase(links: readonly Link[], owned: boolean) {
   return relationshipPhrase(link.claimKind, owned ? link.direction : flip(link.direction));
 }
 
-export function projectTies({ cards, focal, labelSize, stacked = new Map() }: {
+/** "ended Session 9", or just "ended" when nobody said when. */
+export const endedPhrase = (link: Link) => `ended${link.ended?.label ? ` ${link.ended.label}` : ""}`;
+
+export function projectTies({ cards, focal, labelSize, inFocus = false, history = false, stacked = new Map() }: {
   cards: readonly TieCard[];
   /** The selected (or focused) card, if exactly one. */
   focal: string | null;
   labelSize: (text: string) => { width: number; height: number };
+  /** The focal card is open in Focus, so what this Board leaves out is worth offering. */
+  inFocus?: boolean;
+  /** Its history is being read, so what ended is drawn too. */
+  history?: boolean;
   /**
    * Cards inside collapsed stacks: which stack, and whether it is the top
    * card (the one that stands for the stack).
@@ -118,8 +132,9 @@ export function projectTies({ cards, focal, labelSize, stacked = new Map() }: {
   const ties = [...pairs.entries()].map(([key, pair]): ProjectedTie => {
     const touchesFocal = focalCard !== null && (pair.from === focalCard || pair.to === focalCard);
     const proposal = pair.links.every(isProposal);
+    const atRest = pair.links.some(link => link.relationshipId && (pair.from.shown?.includes(link.relationshipId) || pair.to.shown?.includes(link.relationshipId)));
     const tier: TieTier = proposal ? "proposal"
-      : touchesFocal ? "selected"
+      : touchesFocal ? inFocus && !atRest && pair.links.every(link => link.relationshipId) ? "revealed" : "selected"
       : focalCard && company.has(pair.from.cardId) && company.has(pair.to.cardId) && !dense ? "neighbour"
       : "background";
     // Read outward from the focal card; otherwise from the canonical end.
@@ -127,13 +142,22 @@ export function projectTies({ cards, focal, labelSize, stacked = new Map() }: {
     const predicate = phrase(pair.links, owned);
     const far = touchesFocal && pair.to === focalCard ? pair.from : pair.to;
     const farName = names.get(far.objectId) ?? "";
-    const labelText = tier === "selected" ? predicate : null;
+    const labelText = tier === "selected" ? predicate : tier === "revealed" ? `${predicate} · Show on Board` : null;
     return {
       key, from: pair.from.cardId, to: pair.to.cardId, tier,
       label: labelText ? labelSize(labelText) : null,
-      links: pair.links, labelText, title: `${predicate} · ${farName}`,
+      links: pair.links, labelText, predicate, title: tier === "revealed" ? `${predicate} · ${farName}. Show on Board` : `${predicate} · ${farName}`,
       far: touchesFocal ? far.cardId : null, farName
     };
   });
+  if (focalCard && history) for (const link of focalCard.former ?? []) {
+    const other = byObject.get(link.other.objectId);
+    if (!other || other === focalCard || stacked.get(other.cardId)?.top === false) continue;
+    const predicate = relationshipPhrase(link.claimKind, link.direction), labelText = endedPhrase(link);
+    ties.push({
+      key: `${focalCard.cardId}~${other.cardId}~${link.claimId}`, from: focalCard.cardId, to: other.cardId, tier: "ended",
+      label: labelSize(labelText), links: [link], labelText, predicate, title: `${predicate} · ${link.other.label} · ${labelText}`, far: other.cardId, farName: link.other.label
+    });
+  }
   return { ties, company, pulled };
 }

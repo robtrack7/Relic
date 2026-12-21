@@ -14,8 +14,10 @@ import type { settleEvents, suggestRecap } from "@/app/settlement/actions";
 import { SettlementShell } from "./settlement-surface";
 import styles from "./settlement.module.css";
 
-export function SessionReview({ beats=[],decisions=[],reviewBeat,passages=[], subjects = [], workspace, session, captures, initial, revision, save, suggest, initialRecap = "", history = [] }: {
+export function SessionReview({ beats=[],decisions=[],inked={},reviewBeat,passages=[], subjects = [], workspace, session, captures, initial, revision, save, suggest, initialRecap = "", history = [] }: {
   beats?:readonly import("@/lib/world/model").Beat[];
+  /** Titles of scenes already set in ink on the Story canvas, by the beat prepared from them. */
+  inked?:Readonly<Record<string,string>>;
   decisions?:import("@/lib/narrative/reconcile").BeatReview[];
   reviewBeat?:typeof import("@/app/settlement/actions").reviewBeat;
   passages?:{id:string;label:string;current:boolean}[];
@@ -98,7 +100,7 @@ export function SessionReview({ beats=[],decisions=[],reviewBeat,passages=[], su
   }
   const body = <div className={styles.carriageBody}>
     <section><h3>{session.title}</h3>
-      <p className={styles.told}>Only accepted events enter the Chronicle. Your original notes stay here.</p>
+      <p className={styles.told}>Only accepted events become part of the story. Your original notes stay here.</p>
       <p className={styles.meta}>{accepted.length} accepted · {pending} pending · {draft.filter(e=>e.decision==="unknown").length} unknown · {draft.filter(e=>e.decision==="declined").length} excluded</p>
     </section>
     <section><h3><label htmlFor="recap">GM recap</label></h3>
@@ -132,7 +134,7 @@ export function SessionReview({ beats=[],decisions=[],reviewBeat,passages=[], su
     <div className={styles.settleButtons}>
       <Button variant="primary" disabled={!dirty || busy} onClick={commit}>{busy ? "Saving…" : "Save & settle"}</Button>
       {dirty ? <Button variant="quiet" disabled={busy} onClick={() => {setDraft(saved.entries); setRecap(saved.recap); setError("");}}>Discard edits</Button>
-        : <Button variant="quiet" onClick={() => router.push("/narrative")}>Chronicle</Button>}
+        : <Button variant="quiet" onClick={() => router.push("/narrative")}>Open the story</Button>}
     </div>
   </div>;
   return <SettlementShell workspace={workspace} session={{ ...session, ended: "Played" }} carriageBody={body} carriageActions={actions}>
@@ -141,7 +143,7 @@ export function SessionReview({ beats=[],decisions=[],reviewBeat,passages=[], su
         <p className={styles.told}>Edit each account and set its place in story time. Events can share a position.</p>
         <div><Button variant="secondary" disabled={busy} onClick={()=>add()}>Add event</Button></div>
       </header>
-      {!draft.length && <p className={styles.told}>Add what happened, then accept it when you’re ready to update the Chronicle.</p>}
+      {!draft.length && <p className={styles.told}>Add what happened, then accept it when you’re ready to add it to the story.</p>}
       {proposal?.suggestions.filter(s=>s.id.startsWith("voice:")).map((s,i)=><div key={i}>
         <p>{s.title}</p><p>{evidence.find(c=>c.id===s.id)?.label}</p>
         <Button variant="secondary" disabled={busy} onClick={()=>add({id:s.id,title:s.title,order:Math.max(0,...draft.map(e=>e.order))+1,decision:"pending"},s.title)}>Review as event</Button>
@@ -189,14 +191,14 @@ export function SessionReview({ beats=[],decisions=[],reviewBeat,passages=[], su
       </fieldset>)}
     </section>
     <aside className={styles.after}>
-      <header className={styles.afterHeader}><h2>{dirty ? "Chronicle preview" : "In the Chronicle"}</h2>
+      <header className={styles.afterHeader}><h2>{dirty ? "How it will read" : "In the story"}</h2>
         <p>Session {session.number} · {accepted.length} {accepted.length === 1 ? "event" : "events"}</p></header>
       {accepted.map(entry => <p className={styles.told} key={entry.id}>{entry.order} · {entry.title}</p>)}
       {!accepted.length && <p className={styles.told}>No events accepted for this session.</p>}
       {reviewBeat&&beats.length>0&&<>
         <h3>Prepared beats</h3>
-        <p className={styles.told}>Save each decision separately. Only accepted events change the Chronicle.</p>
-        {beats.map(beat=><BeatDecision key={beat.id} beat={beat} initial={decisions.find(d=>d.beat===beat.id)} proposal={proposal} evidence={[...accounts,...evidence]} targets={workspace.sessions.filter(s=>s.state==="planned"||s.state==="ready")} save={reviewBeat}/>)}
+        <p className={styles.told}>Save each decision separately. Only accepted events change the story.</p>
+        {beats.map(beat=><BeatDecision key={beat.id} beat={beat} inked={inked[beat.id]} initial={decisions.find(d=>d.beat===beat.id)} proposal={proposal} evidence={[...accounts,...evidence]} targets={workspace.sessions.filter(s=>s.state==="planned"||s.state==="ready")} save={reviewBeat}/>)}
       </>}
       {!dirty && <Button variant="secondary" disabled={busy} onClick={prepareNext}>{next ? "Prepare " + next.title : "Prepare next session"}</Button>}
     </aside>

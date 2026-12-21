@@ -141,6 +141,23 @@ export function centreOn(viewport: Viewport, size: Size, rect: Rect): Viewport {
   };
 }
 
+export type Insets = Readonly<{ top: number; left: number; right: number; bottom: number }>;
+
+/**
+ * Bring work into the part of the canvas nothing covers. The GM's scale is kept
+ * when everything fits at it, and only ever reduced: a panel open over the
+ * canvas must not hide what was just arranged there.
+ */
+export function showWithin(viewport: Viewport, size: Size, bounds: Rect, insets: Insets): Viewport {
+  const clear = {
+    width: Math.max(1, size.width - insets.left - insets.right),
+    height: Math.max(1, size.height - insets.top - insets.bottom)
+  };
+  const scale = clampScale(Math.min(viewport.scale, clear.width / Math.max(1, bounds.width), clear.height / Math.max(1, bounds.height)));
+  const placed = centreOn({ ...viewport, scale }, clear, bounds);
+  return { scale, x: placed.x + insets.left, y: placed.y + insets.top };
+}
+
 export function rectsIntersect(a: Rect, b: Rect): boolean {
   return (
     a.x < b.x + b.width &&

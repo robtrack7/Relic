@@ -16,6 +16,8 @@ import {
   removeClaimAction,
   representObjectAction,
   searchWorldAction,
+  browseLibraryAction,
+  countWorldAction,
   inspectObjectAction,
   readCompositionObjectsAction,
   setClaimAction,
@@ -45,9 +47,11 @@ import {
   type RelationshipId,
   type StoryPosition,
   type TruthState,
+  type WorldCounts,
   type WorldEntry,
   type WorldObjectId
 } from "@/lib/world/model";
+import type { LibraryEntry, LibraryQuery } from "@/lib/world/library";
 import { relationshipCardinality, relationshipTypeFor } from "@/lib/world/relationship-types";
 import { clusterAt, DEFAULT_SIZE } from "@/lib/desk/arrange";
 import type { Point } from "@/lib/desk/viewport";
@@ -1046,6 +1050,18 @@ export function useDesk(initial: DeskView) {
     [compositionId, worldId]
   );
 
+  /** The Library's page of that same index, each entry carrying its card. */
+  const browse = useCallback(async (input: LibraryQuery): Promise<readonly LibraryEntry[]> => {
+    const result = await browseLibraryAction({ worldId, compositionId, ...input });
+    if (result.state === "ok") return result.data;
+    throw new Error(result.state === "failed" ? result.message : "The Library could not load.");
+  }, [compositionId, worldId]);
+
+  const countWorld = useCallback(async (include: "active" | "archived" | "all"): Promise<WorldCounts | null> => {
+    const result = await countWorldAction({ worldId, include });
+    return result.state === "ok" ? result.data : null;
+  }, [worldId]);
+
   /** The relationship picker's narrower question: what could the other end be? */
   const findObjects = useCallback(
     async (query: string, excludeId?: WorldObjectId): Promise<readonly ObjectRef[]> => {
@@ -1068,15 +1084,15 @@ export function useDesk(initial: DeskView) {
       let changed = false;
       const next = current.map(card => {
         const source = incoming.get(card.objectId);
-        if (!source || (source.bodyVersion === card.bodyVersion && source.representation === card.representation && source.claims === card.claims && source.links === card.links && source.maturity === card.maturity)) return card;
+        if (!source || (source.bodyVersion === card.bodyVersion && source.representation === card.representation && source.claims === card.claims && source.links === card.links && source.former === card.former && source.maturity === card.maturity)) return card;
         changed = true;
         const bodySource = source.bodyVersion >= card.bodyVersion ? source : card;
         const { body, bodyVersion, written } = bodySource;
         const representation = (source.representation?.version ?? 0) >= (card.representation?.version ?? 0) ? source.representation : card.representation;
-        const { claims, links, maturity, settled } = source;
+        const { claims, links, former, maturity, settled } = source;
         versions.current.set(card.cardId, { cardVersion: card.cardVersion, bodyVersion });
         savedBodies.current.set(card.cardId, body);
-        return { ...card, body, bodyVersion, representation, claims, links, written, maturity, settled };
+        return { ...card, body, bodyVersion, representation, claims, links, former, written, maturity, settled };
       });
       return changed ? next : current;
     });
@@ -1106,7 +1122,7 @@ export function useDesk(initial: DeskView) {
     // Neither touches a card. `attend` moves attention; `beats` changes the
     // running order, which belongs to the session rather than the composition
     // and is absorbed by the Prep rail.
-    if (effect.kind === "story" || effect.kind === "roll" || effect.kind === "session" || effect.kind === "attend" || effect.kind === "beats") return;
+    if (effect.kind === "story" || effect.kind === "roll" || effect.kind === "session" || effect.kind === "attend" || effect.kind === "beats" || effect.kind === "board" || effect.kind === "stage" || effect.kind === "art") return;
 
     if (effect.kind === "gone") {
       const going = new Set<string>(effect.cardIds);
@@ -1283,6 +1299,8 @@ export function useDesk(initial: DeskView) {
     search,
     findObjects,
     inspectObject,
+    browse,
+    countWorld,
     absorbObjects,
     refreshObjects,
     absorbExternal,

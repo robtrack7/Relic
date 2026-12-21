@@ -1,6 +1,6 @@
 # Story canvas prototype
 
-Status: plan, 2026-12-19. Nothing has been forked or built. Design: Figma page 13. Behaviour: [story-canvas.md](story-canvas.md).
+Status: finished, 2026-12-20. The GM played the prototype and asked for all five milestones in the app, where the canvas now lives. Kept as the record of the plan. Design: Figma page 13. Behaviour: [story-canvas.md](story-canvas.md).
 
 ## Goal
 

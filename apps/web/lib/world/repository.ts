@@ -4,6 +4,7 @@ import type {
   AuthorKind,
   Beat,
   BeatId,
+  BoardFace,
   CardTint,
   CardId,
   Claim,
@@ -46,6 +47,7 @@ import type {
   StoryPosition,
   TruthState,
   Workspace,
+  WorldCounts,
   WorldEntry,
   WorldId,
   WorldObjectId
@@ -82,6 +84,9 @@ export interface DeskRepository {
 
   /** One composition's cards. `null` when the composition does not exist. */
   openComposition(compositionId: CompositionId): Promise<DeskView | null>;
+
+  /** The face this composition's cards wear by default. Presentation only. */
+  setCardFace(input: { compositionId: CompositionId; face: BoardFace }): Promise<BoardFace>;
 
   /** Read an identity in this world without placing it on the current Board. */
   inspectObject(worldId: WorldId, objectId: WorldObjectId): Promise<DeskView | null>;
@@ -311,6 +316,14 @@ export interface DeskRepository {
   removeClaim(input: RemoveClaimInput): Promise<WriteResult<ClaimId>>;
 
   /**
+   * Records that a relationship was true and stopped being true (REL-007).
+   *
+   * Not a removal, which says it never was. Its wording, truth and provenance
+   * stay as they were, so an established one can end without being reopened.
+   */
+  endRelationship(input: EndRelationshipInput): Promise<WriteResult<ClaimId>>;
+
+  /**
    * Settles truth deliberately. **The only path in Relic that writes Ink.**
    *
    * Every other write — capture, edit, assertion, and whatever the Librarian
@@ -349,6 +362,26 @@ export interface DeskRepository {
    * one that drifted would be the one that could not find something.
    */
   searchWorld(input: SearchWorldInput): Promise<readonly WorldEntry[]>;
+
+  /**
+   * The same objects as their cards would tell them: picture, facts, links.
+   *
+   * Read by identity, so something that sits on no composition at all still has
+   * a face in the index. `cardId` is therefore the object's own id and the
+   * layout is empty: nothing here is a placement. In the order asked for.
+   */
+  objectCards(worldId: WorldId, objectIds: readonly WorldObjectId[]): Promise<readonly DeskCard[]>;
+
+  /**
+   * Which objects each thread touches, world-wide: what is tied to it, who and
+   * what is tied to an Event on it, and who is in the scenes planned along it.
+   * One answer for "2 threads" on a row and for narrowing to a thread, so the
+   * two can never disagree.
+   */
+  threadTies(worldId: WorldId): Promise<readonly ThreadTie[]>;
+
+  /** How many objects each kind holds, under one lifecycle scope. */
+  countWorld(worldId: WorldId, include?: SearchWorldInput["include"]): Promise<WorldCounts>;
 
   /**
    * What the GM and the Librarian have said to each other in this world.
@@ -415,6 +448,8 @@ export type RecordExchangeInput = Readonly<{
   spend?: Spend | null;
 }>;
 
+export type ThreadTie = Readonly<{ threadId: WorldObjectId; objectId: WorldObjectId }>;
+
 export type SearchWorldInput = Readonly<{
   worldId: WorldId;
   /** Empty means "everything", which is what an opened index wants. */
@@ -435,6 +470,12 @@ export type SearchWorldInput = Readonly<{
   excludeId?: WorldObjectId;
   /** Resolves `cardHere`: is this already on the composition I am looking at? */
   compositionId?: CompositionId;
+  /** Only these identities. Empty means none of them, not all of them. */
+  among?: readonly WorldObjectId[];
+  /** Only what is placed on this composition. */
+  placedOn?: CompositionId;
+  /** Rank still leads when there is a query; this settles the rest. */
+  sort?: "name" | "recent";
   limit?: number;
   offset?: number;
 }>;
@@ -484,6 +525,13 @@ export type SetClaimInput = Readonly<{
 export type RemoveClaimInput = Readonly<{
   claimId: ClaimId;
   observedVersion?: number;
+}>;
+
+export type EndRelationshipInput = Readonly<{
+  claimId: ClaimId;
+  observedVersion?: number;
+  /** When it ended, in the GM's words. `null` takes an ending back: it is still true. */
+  ended: Readonly<{ label: string | null }> | null;
 }>;
 
 export type ClaimSettlement = Readonly<{
@@ -705,6 +753,8 @@ export type CaptureInput = Readonly<{
   /** For a `fragment`: the new Fragment's id, supplied so capture is replay-safe. */
   objectId?: WorldObjectId;
   sceneId: SceneId | null;
+  /** Who wrote it down. The GM, unless they asked the Librarian to. */
+  author?: "gm" | "librarian";
 }>;
 
 export type StartRecordingInput = Readonly<{ sessionId: SessionId; recordingId: RecordingId; consent: boolean }>;

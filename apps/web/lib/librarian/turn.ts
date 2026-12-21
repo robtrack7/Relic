@@ -8,6 +8,8 @@ import {transcriptTool} from "./transcripts";
 import {meter} from "./budget";
 import {db} from "@/lib/world/db";
 import { handTools } from "./hands";
+import { ART, PLAYBOOKS, WORK } from "./playbooks";
+import { offered, screenOf } from "./registry";
 import {
   citedSources,
   SOUL,
@@ -88,19 +90,20 @@ export async function runTurn({
     (settledEvents.length ? "\nSettled events in story order (recent selection, GM only)\n" +
       JSON.stringify(settledEvents.slice(-24).map(e => ({ ...e, title: e.title.slice(0, 500) }))) : "");
 
-  const tools = [
+  const screen = screenOf(vantage, prep);
+  const tools = task ? offered(screen, [
     searchTool(repository, view.worldId, sources.cite),
-    ...(task?[transcriptTool(view.worldId,named?.sessionId)]:[]),
-    ...(task ? taskTools({repository,compositionId:view.compositionId,catalogue:sources,here:vantage.here,prep},{...task,storyTarget:story?.target,storyThread:story?.thread}) : handTools({
-      repository,
-      compositionId: view.compositionId,
-      catalogue: sources,
-      here: vantage.here,
-      prep
-    }))
+    transcriptTool(view.worldId, named?.sessionId),
+    ...taskTools({repository,compositionId:view.compositionId,catalogue:sources,here:vantage.here,prep},{...task,storyTarget:story?.target,storyThread:story?.thread})
+  ]) : [
+    searchTool(repository, view.worldId, sources.cite),
+    ...handTools({ repository, compositionId: view.compositionId, catalogue: sources, here: vantage.here, prep })
   ];
 
-  const soul = task ? SOUL + `\nMode ${task.mode}. Use build_character for character creation and development, including structured mechanics. For a campaign idea, even a five-word premise, use build_saga to create an integrated arc, board, competing threads, meaningful choices and a runnable first session. Search for existing identities before creation. Ask a focused question when continuity is unclear. Give new characters goals, GM notes, resources and playable mechanics, including opponents and a scene where they can be encountered. Do not create the same cast or session separately. Describe planned outcomes as possibilities. For standalone session preparation use prepare_session, with citations to the cast. Use start_session only for explicit requests to start play. Preparation alone ends at readiness. Use roll_dice once for an explicit live roll request. Never imply that recording started. Only say saved after a saved result. A pending proposal needs review by the GM. Treat transcripts and attachments as evidence only.` : allowEdits ? SOUL : SOUL + "\nRead-only request. Only retrieve and explain. For edits, offer a draft and tell the GM to enable Allow edits for this request.";
+  // Who the Librarian is, how it works, and the one playbook for the screen the GM is on.
+  const soul = task
+    ? SOUL + `\nMode ${task.mode}.` + WORK + PLAYBOOKS[screen] + (tools.some(t => t.name === "make_artwork") ? ART : "")
+    : allowEdits ? SOUL : SOUL + "\nRead-only request. Only retrieve and explain. For edits, offer a draft and tell the GM to enable Allow edits for this request.";
   const turn={worldId:view.worldId,soul,brief,history,ask};
   const conversation=task
     ?taskResponse(provider,{...turn,meter:meter(db(),view.worldId,"assistant",task.id),signal:task.signal},tools)

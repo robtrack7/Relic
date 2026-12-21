@@ -12,6 +12,7 @@ export const historyEvents = fn(async () => []);
  * with `mocked(action).mockImplementation(...)`.
  */
 export const captureCardAction = fn<typeof Actions.captureCardAction>(Actions.captureCardAction);
+export const setCardFaceAction = fn<typeof Actions.setCardFaceAction>(Actions.setCardFaceAction);
 export const changeCollectionAction = fn<typeof Actions.changeCollectionAction>(Actions.changeCollectionAction);
 export const replaceSpatialAction = fn<typeof Actions.replaceSpatialAction>(Actions.replaceSpatialAction);
 export const restoreCompositionAction = fn<typeof Actions.restoreCompositionAction>(Actions.restoreCompositionAction);
@@ -50,8 +51,11 @@ export const editRepresentationAction = fn<typeof Actions.editRepresentationActi
 export const setClaimAction = fn<typeof Actions.setClaimAction>(Actions.setClaimAction);
 export const setRelationshipVisibilityAction = fn<typeof Actions.setRelationshipVisibilityAction>(Actions.setRelationshipVisibilityAction);
 export const searchWorldAction = fn<typeof Actions.searchWorldAction>(Actions.searchWorldAction);
+export const browseLibraryAction = fn<typeof Actions.browseLibraryAction>(Actions.browseLibraryAction);
+export const countWorldAction = fn<typeof Actions.countWorldAction>(Actions.countWorldAction);
 export const inspectObjectAction = fn<typeof Actions.inspectObjectAction>(Actions.inspectObjectAction);
 export const readCompositionObjectsAction = fn<typeof Actions.readCompositionObjectsAction>(Actions.readCompositionObjectsAction);
+export const endRelationshipAction = fn<typeof Actions.endRelationshipAction>(Actions.endRelationshipAction);
 export const removeClaimAction = fn<typeof Actions.removeClaimAction>(Actions.removeClaimAction);
 export const settleTruthAction = fn<typeof Actions.settleTruthAction>(Actions.settleTruthAction);
 export const loadEntityAction = fn<typeof EntityActions.loadEntityAction>(EntityActions.loadEntityAction);

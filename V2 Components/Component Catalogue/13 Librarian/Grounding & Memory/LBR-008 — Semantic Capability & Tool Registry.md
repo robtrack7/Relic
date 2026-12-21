@@ -28,15 +28,23 @@ Defines product-semantic capabilities the Librarian can invoke without exposing 
 
 **World** — create/edit/archive allowed World Objects, create/end/edit Relationships.
 
-**Session** — add/remove prepared references, create/reorder Scene/Beat, create Session Instance, add/remove Encounter Participant, change Encounter Flow, capture Fragment.
+**Story** — sketch new Scenes; on planned Scenes, reword, add and reorder Beats, link cast, set conditions, Threads, Sagas and stacks. Established history is never changed.
+
+**Artwork** — reuse a picture from the world, or request a generated one for a Record without one. Never from the web, and never replacing a picture the GM chose.
+
+**Session** — prepare planned Scenes from the story, advance to the next Scene, run an Encounter as the GM directs, write live notes into the Session's captures; add/remove prepared references, create/reorder Scene/Beat, create Session Instance, add/remove Encounter Participant, change Encounter Flow, capture Fragment.
 
 **Settlement** — revise Story Change, settle allowed changes, resolve Session Instance, revert/correct settlement.
 
 **Retrieval** — search, retrieve Source, inspect temporal history, retrieve rules reference.
 
+## Capabilities by screen
+
+Each screen (Desk, Prepare, Stage, Story, Settlement) offers only the capabilities that belong to it, with a short playbook on how to use them well there. Search is offered everywhere. Settlement offers no capability that settles.
+
 ## Semantic abstraction
 
-The Librarian requests intent-level operations such as `Arrange these Characters by faction.` The application owns geometry, snapping, collision, validation, permissions, and persistence.
+The Librarian requests intent-level operations such as `Arrange these Characters by faction.` The application owns geometry, snapping, collision, validation, permissions, and persistence. The model is given a written description of the screen, never a screenshot or coordinates.
 
 ## Permissions and authority
 

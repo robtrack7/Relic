@@ -1,6 +1,6 @@
 # The Story canvas
 
-Status: direction agreed with the GM on 2026-12-19; design in exploration. It replaces Weave, Chronicle and Ripples as three destinations once the design is accepted. No app code or catalogue contract has changed yet.
+Status: built, 2026-12-20. It replaces Weave, Chronicle and Ripples and is the Story destination at `/narrative`. Contract: CHR-004.
 
 ## Goal
 
@@ -18,7 +18,7 @@ The first version is designed for the blank page. Everything must also hold for 
 
 | Level | What it is | How it comes about |
 |---|---|---|
-| Saga | Threads that belong together | Gather threads and name them |
+| Saga | Threads that belong together | Right-click a thread’s name and start a saga, then add others to it. Its name stands beside its threads once zoomed out |
 | Thread | Scenes that follow from one another | Wire scenes. The line is unnamed until it is named or grouped; after that a crossing wire never merges it |
 | Scene | Anything the GM would name in one breath | Double-click empty space and type |
 | Beat | A moment within a scene; beats can branch | Type inside the scene, or drop a card onto it |
@@ -37,17 +37,19 @@ When the Librarian creates, its default is: one scene holds one place, one open 
 - **Choice points** give each outcome its own wire. A **condition** sits on the wire it governs.
 - **Open gaps** hold a place for something unknown.
 - **Pressures** run along the top and advance if the party does nothing.
-- **People, places, items and clues** spring out from behind a scene or beat when the pointer rests on it for about two seconds, and settle evenly around it. No lines join them: they belong because they came from it. They slip back behind it when the pointer leaves. A beat brings out only what belongs to that beat. Resting on one says why it is there; dragging one to another scene links it there too. They are the same records as on the Desk.
+- **People, places, items and clues** spring out from behind a scene or beat when the pointer rests on it for about a second, and settle evenly around it. No lines join them: they belong because they came from it. They slip back behind it when the pointer leaves. A beat brings out only what belongs to that beat. Resting on one says why it is there; dragging one to another scene links it there too. They are the same records as on the Desk.
 - **Beats are connected dots beneath their scene**, or above it when there is no room below. The dot under the pointer opens where it stands to show its title, and the rest slide along. Nothing drops down. Pulling from a dot adds the next beat or a branch. Inside the scene, beats become full cards.
-- **Loose ideas** sit anywhere on the canvas with no wire. They can also be put on a shelf that slides up from the bottom.
+- **Loose ideas** sit anywhere on the canvas with no wire. They can also be put on a shelf that slides up from the bottom. Events the world already holds without a place in story time wait there too; putting one on the canvas says where it sits, not when it happened.
 
 ## Views of the same canvas
 
-- **Zoom** is free and continuous, with no levels to switch between. Zooming out, cards settle into titles, then into points on thin thread lines with their beats as satellites. Zooming into a scene opens its own board, where neighbouring scenes are doorways at the edges. That board is where a session is prepared.
+- **Zoom** is free and continuous, with no levels to switch between. Zooming out, cards settle into titles, then into points on thin thread lines with their beats as satellites. A scene where threads meet keeps its name while there is room. Zooming into a scene opens its own board, where neighbouring scenes are doorways at the edges. That board is where a session is prepared.
 - **The Desk's toolbar and zoom control** are used unchanged and in the same places. Create offers story pieces and a colour.
+- **A stack** holds scenes gathered together. Dropping a scene on it puts it in at the end, the stack stays where it is, and it can be named from its menu.
+- **Putting a thread away** shrinks its scenes to points where they stand, still joined by the thread's line. Now does not move, and one click opens the thread again.
 - **The story map** appears above the zoom control while moving around: the whole story in miniature, with a frame to drag.
 - **Looking back** is dragging the Now line left. It shows only what was known at that moment and changes nothing.
-- **After a session**, each scene is marked as planned, differently or not yet. A changed scene keeps its old plan beneath it. The GM then sets it in ink.
+- **After a session**, each scene is marked as planned, differently or not yet. A changed scene keeps its old plan beneath it. The GM then sets it in ink. Settlement shows those scenes as already in ink and does not ask again. An event accepted there stands before Now, never past a plan.
 - **Now** divides ink from plan. Played scenes can fold into one block per session.
 - **What if** lays a separate sheet over the story. Keep or discard it whole.
 - **Spotlight** follows one character through their scenes while the rest recedes.
@@ -55,7 +57,7 @@ When the Librarian creates, its default is: one scene holds one place, one open 
 
 ## The Librarian
 
-A creative partner that can do everything the GM can do here. It asks a few questions that draw out intent, shows what it plans to make, then builds it on the canvas in pencil once the GM agrees. Cards it made carry a small maker's mark until the GM edits or inks them. The whole piece of work can be undone in one step. It starts only from a GM request and never establishes ink (Product Laws 3 and 6). When the GM says "just do it", it skips the questions.
+A creative partner that can do everything the GM can do here. It asks one or two questions that draw out intent, with answers to tap, draws what it plans to make as dotted places on the canvas, then builds it on the canvas in pencil once the GM agrees. Cards it made carry a small maker's mark until the GM edits or inks them. The whole piece of work can be undone in one step. A scene's or thread's menu begins the conversation about it. It starts only from a GM request and never establishes ink (Product Laws 3 and 6). When the GM says "just do it", it skips the questions.
 
 ## Where the three views went
 
@@ -65,12 +67,8 @@ A creative partner that can do everything the GM can do here. It asks a few ques
 | Chronicle | Ink to the left of Now, session folding, correction in place |
 | Ripples | Pulled wires, fan out, What if, pressures |
 
-## Still open
+## Settled while building
 
-- Whether mixed cards are the default, as recommended.
-- Whether the Collaborative, Auto and Autonomous modes remain once the Librarian works this way.
-- The exact wait before linked entities appear; to be settled by use in the prototype.
-
-## Next
-
-The working prototype is planned in [story-canvas-prototype.md](story-canvas-prototype.md).
+- Cards are mixed by default. The view control's menu changes that, folds the past into sessions, and stops linked entities from coming out on their own.
+- Linked entities appear after about a second. `E` or a click brings them out at once.
+- The Librarian's modes remain. Auto shows a sketch first, Collaborative reviews every edit, and Autonomous builds at once.

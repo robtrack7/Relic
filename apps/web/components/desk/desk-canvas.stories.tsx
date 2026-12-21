@@ -175,6 +175,46 @@ export const DenseOverview:Story={
   }
 };
 
+/** Five Sections far apart: [name, x, y, how many cards]. Ties run between cards; the overview gathers them. */
+const PLACES = [["Greyhaven", 0, 0, 4], ["House Seradine", 3200, -1300, 3], ["The Spire", 3300, 1200, 4], ["The Sable Fleet", 7200, 1500, 2], ["Valemark Court", 6800, -900, 1]] as const;
+const TIED = [["0-0", "2-0"], ["0-1", "2-1"], ["0-2", "2-0"], ["0-0", "1-0"], ["1-1", "4-0"], ["2-1", "3-0"], ["2-2", "3-1"], ["0-0", "0-1"]] as const;
+const farDesk: DeskView = (() => {
+  const cards = PLACES.flatMap(([name, x, y, many], place) => Array.from({ length: many }, (_, index) => {
+    const base = OBJECT_DESK.cards[(place + index) % 4]!, id = `${place}-${index}`, objectId = asWorldObjectId(`far-${id}`);
+    const links = TIED.flatMap(([from, to], n) => from !== id && to !== id ? [] : [{
+      other: { objectId: asWorldObjectId(`far-${from === id ? to : from}`), label: `Card ${from === id ? to : from}`, kind: "place" }, relationshipId: `far-tie-${n}`, claimKind: "located_in",
+      direction: from === id ? "out" : "in", truthState: "ink", provenance: { kind: "gm" }
+    }]) as unknown as typeof base.links;
+    return { ...base, cardId: asCardId(`far-card-${id}`), objectId, z: index, claims: [], links, presentation: { tint: null, ...base.presentation, semanticEdges: links.map(link => link.relationshipId!) },
+      layout: { ...base.layout, x: x + (index % 2) * 420, y: y + Math.floor(index / 2) * 300 },
+      representation: { ...base.representation!, objectId, id: asRepresentationId(`far-rep-${id}`), label: `${name} ${index + 1}` } };
+  }));
+  return { ...OBJECT_DESK, cards, spatial: { version: 1, collections: PLACES.map(([title, , , many], place) => ({ id: `far-${place}`, title, collapsed: false, cardIds: Array.from({ length: many }, (_, index) => asCardId(`far-card-${place}-${index}`)) })) } };
+})();
+
+/** Below 15% each Section is one small stack, and each pair of Sections shares one line (Figma 425:7121). */
+export const SectionsFromFarOut: Story = {
+  args: { initial: farDesk },
+  play: async ({ canvasElement }) => {
+    const ui = within(canvasElement), desk = ui.getByRole("application", { name: "Desk canvas" });
+    const tokens = () => [...desk.querySelectorAll<HTMLElement>("[data-section-token]")], threads = () => [...desk.querySelectorAll<SVGGElement>('[data-tier="aggregated"]')];
+    desk.focus();
+    await userEvent.keyboard("{0}{->3/}");
+    await waitFor(() => expect(tokens()).toHaveLength(5));
+    expect(desk.querySelectorAll("[data-card-id]")).toHaveLength(0);
+    const boxes = tokens().map(token => token.getBoundingClientRect());
+    for (const [index, box] of boxes.entries()) expect(boxes.slice(index + 1).some(other => other.left < box.right && other.right > box.left && other.top < box.bottom && other.bottom > box.top)).toBe(false);
+    // Eight ties, one of them inside a Section, between four pairs.
+    expect(threads().map(thread => thread.getAttribute("aria-label")).sort()).toEqual(["Greyhaven and House Seradine · 1 relationship", "Greyhaven and The Spire · 3 relationships", "House Seradine and Valemark Court · 1 relationship", "The Spire and The Sable Fleet · 2 relationships"]);
+    const spire = ui.getByRole("button", { name: /^The Spire 4 cards/ });
+    spire.focus();
+    await waitFor(() => expect(threads().filter(thread => thread.dataset.lit).map(thread => thread.querySelector("text")!.textContent).sort()).toEqual(["2", "3"]));
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(tokens()).toHaveLength(0));
+    await waitFor(() => expect(desk.querySelector('[data-card-id="far-card-2-0"]')).toBeVisible());
+  }
+};
+
 export const ReducedMotion: Story = {
   parameters: { viewport: { defaultViewport: "responsive" }, chromatic: { disableSnapshot: true } },
   play: async ({ canvasElement }) => {

@@ -177,7 +177,7 @@ export const FocusNavigation: Story = { play: async context => {
   const c = within(context.canvasElement);
   let panel = within(c.getByRole("complementary", { name: /Character Focus/i }));
   await userEvent.click(panel.getByRole("tab", { name: "Relationships" }));
-  await userEvent.click(within(panel.getByRole("region", { name: "Connections" })).getByRole("button", { name: /Watcher’s Spire/ }));
+  await userEvent.click(within(panel.getByRole("region", { name: "Connections" })).getByRole("button", { name: /^Follow Watcher’s Spire/ }));
   await waitFor(() => expect(c.getByRole("complementary", { name: /Place Focus/i })).toBeVisible());
   await userEvent.click(c.getByRole("button", { name: "Back in Focus" }));
   panel = within(c.getByRole("complementary", { name: /Character Focus/i }));

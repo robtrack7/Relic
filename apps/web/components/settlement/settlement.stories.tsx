@@ -42,13 +42,13 @@ export const ReviewChangesThePreview: Story = {
   }
 };
 
-/** Settling confirms where Now stands and offers the Weave. */
+/** Settling confirms where Now stands and offers the story. */
 export const Settled: Story = {
   play: async ({ canvasElement }) => {
     const scene = within(canvasElement);
     await userEvent.click(scene.getByRole("button", { name: "Settle Session 11" }));
     await expect(scene.getByText(/Session 11 is settled/)).toBeDefined();
-    await expect(scene.getByRole("button", { name: "Open the Weave" })).toBeDefined();
+    await expect(scene.getByRole("button", { name: "Open the story" })).toBeDefined();
     await expect(scene.getByRole("button", { name: "Accept" })).toBeDisabled();
   }
 };
@@ -59,7 +59,7 @@ const after = applySettlement(IRONSHORE_BEFORE_SESSION_11, SESSION_11_CHANGES);
 export const PreviewOnly: StoryObj<typeof SettlementPreview> = {
   render: () => <div style={{ width: 352, padding: 0 }}>
     <SettlementPreview after={after} diff={settlementDiff(IRONSHORE_BEFORE_SESSION_11, after, SESSION_11_CHANGES)}
-      note="Session 12 has no prep yet. After settling, the Weave opens on what lies ahead." />
+      note="Session 12 has no prep yet. After settling, the story opens on what lies ahead." />
   </div>,
   parameters: { layout: "centered" }
 };

@@ -167,6 +167,16 @@
   --radius-card: 14px;
   --radius-emblem: 10px;
   --radius-collection: 20px;
+  /* Story threads. Colour is only ever the thread; truth reads through the line itself. */
+  --thread-blue: #456f8f;
+  --thread-teal: #2f7467;
+  --thread-green: #667b3e;
+  --thread-ochre: #9a6a17;
+  --thread-red: #ad463c;
+  --thread-purple: #81558a;
+  --thread-slate: #5f6678;
+  --thread-ink: var(--ink);
+  --thread-keep: 100%;
 }
 /* Lamplit: the low-light world for dim rooms (P8, option A). Warm umber
    surfaces and parchment ink held near 11:1 so text does not halate; amber
@@ -215,6 +225,14 @@
   --maturity-ink: rgba(228, 217, 198, 0.14);
   --maturity-pencil: rgba(228, 217, 198, 0.34);
   --canvas-region: rgba(228, 217, 198, 0.05);
+  --thread-blue: #86adca;
+  --thread-teal: #6fb3a4;
+  --thread-green: #a5ba78;
+  --thread-ochre: #d4a556;
+  --thread-red: #dd8073;
+  --thread-purple: #bd95c6;
+  --thread-slate: #a3aabb;
+  --thread-keep: 62%;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-relic-light="daylight"]) {
@@ -260,6 +278,14 @@
     --maturity-ink: rgba(228, 217, 198, 0.14);
     --maturity-pencil: rgba(228, 217, 198, 0.34);
     --canvas-region: rgba(228, 217, 198, 0.05);
+    --thread-blue: #86adca;
+    --thread-teal: #6fb3a4;
+    --thread-green: #a5ba78;
+    --thread-ochre: #d4a556;
+    --thread-red: #dd8073;
+    --thread-purple: #bd95c6;
+    --thread-slate: #a3aabb;
+    --thread-keep: 62%;
   }
 }
 /* Native controls without authored styling take the Lamplit chrome, not the

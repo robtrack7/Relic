@@ -22,6 +22,8 @@ export type SurfaceControls = Readonly<{
    * decisions, and this is only a matter of where the eye is pointed.
    */
   reveal(cardId: CardId): void;
+  /** Bring several cards into view together, clear of any open panel. The view may step back, never closer. */
+  show(cardIds: readonly CardId[], onlyIfHidden?: boolean): void;
 }>;
 
 export type SurfaceControlsRef = RefObject<SurfaceControls | null>;

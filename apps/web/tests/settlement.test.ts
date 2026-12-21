@@ -42,17 +42,17 @@ describe("Settlement (REV-002) over the narrative read model", () => {
     const after = applySettlement(before, set);
     const lines = describeSettlement(settlementDiff(before, after, set));
     expect(lines.map(line => line.heading)).toEqual(["Now moves", "3 Events", "1 Relationship ends, 1 begins", "2 Threads change state", "5 beats set aside, 2 to revise"]);
-    expect(lines[1]!.body).toBe("enter the Chronicle. Two were never planned in the Weave.");
+    expect(lines[1]!.body).toBe("enter the story’s history. Two were never planned.");
     expect(lines[3]!.body).toBe("Mara's Debt resolves and its lane ends. The Sable Fleet escalates.");
   });
 });
 
-describe("Settlement preview: the Weave after settling (D31)", () => {
+describe("Settlement preview: the story after settling (D31)", () => {
   const after = applySettlement(before, set);
   const diff = settlementDiff(before, after, set);
   const layout = layoutSettlementPreview(after, diff);
 
-  it("crops the Weave to the Threads the Session touched, in shared lane order", () => {
+  it("keeps to the Threads the Session touched, in shared lane order", () => {
     expect(layout.threads.map(thread => thread.id).sort()).toEqual(["T1", "T2", "T3", "T5"]);
     expect(layout.threads.find(thread => thread.id === "T2")!.future).toBeNull();
     expect(layout.threads.find(thread => thread.id === "T1")!.future).toBe("planned");

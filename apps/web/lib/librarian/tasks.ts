@@ -2,7 +2,11 @@ import {createHash,randomUUID} from "node:crypto";
 import {isDeepStrictEqual} from "node:util";
 import {authorStoryIn} from "@/lib/narrative/author";
 import {storyTool} from "./story";
-import type {Sql} from "postgres";
+import {planSketch,readSketches,saysGoAhead,saysJustDoIt,saysSuggest} from "./sketch";
+import {sayScenes} from "@/lib/story/sketch";
+import {removeSketch,type Built} from "@/lib/story/sketch-store";
+import {readStory} from "@/lib/story/store";
+import type {Sql,TransactionSql} from "postgres";
 import {db} from "@/lib/world/db";
 import {PostgresDeskRepository} from "@/lib/world/postgres-store";
 import {scopedRepository} from "@/lib/world/scoped-repository";
@@ -20,6 +24,9 @@ import {preparationTool} from "./prepare";
 import {builderTool,type SharedReceipt} from "./builder";
 import {wordingLimit} from "./saga-wording";
 import type {LibrarianTool,ToolOutcome,SagaConflict} from "./model";
+import {allTools} from "./registry";
+import {unshape,type Shaped} from "./story-shape";
+import {Kept,reverse,takeBackPicture,type Moved,type Reversal} from "./reverse";
 
 export type Task={storyThread?:{id:string;revision:number};storyTarget?:{id:string;revision:number};id:string; world:WorldId; owner:string; mode:"auto"|"autonomous"|"collaborative"; signal?:AbortSignal};
 type Proposal={conflict?:SagaConflict;input:Record<string,unknown>;refs:readonly ObjectRef[];here:Hands["here"];prepId:CompositionId|null;before:EntitySnapshot[]};
@@ -49,6 +56,8 @@ function needsReview(mode:Task["mode"],name:string,{input,before}:Proposal){
   if(name==="attach_artwork"&&(before[0]?.representation?.fields.image||before[0]?.maturity==="ink"))return true;
   if(mode==="collaborative"||name==="clear") return true;
   if(mode==="autonomous") return false;
+  // On the canvas the Librarian builds in pencil, and one undo takes it all back. A request for ideas keeps the sketch.
+  if(name==="sketch_story")return false;
   if(name==="compose_story"&&input.action==="revise")return true;
   if(["rewrite","assert","deepen"].includes(name)) return true;
   if(name!=="build_character"||!before.length) return false;
@@ -65,7 +74,7 @@ function needsReview(mode:Task["mode"],name:string,{input,before}:Proposal){
 }
 
 export function taskTools(hands:Hands,task:Task){
-  return [...handTools(hands),storyTool(task.world),rollTool(hands),builderTool(hands,task.world,db()),preparationTool(hands,task.world),launchTool(hands,task.world),...artTools(hands,task.world,db()),sagaTool(hands,task.world,db())].map((tool):LibrarianTool=>({
+  return [...allTools(hands,task.world,db()),buildWaitingSketch(task,hands)].map((tool):LibrarianTool=>({
     ...tool, async run(input,callId){
       task.signal?.throwIfAborted();
       const [active]=await db()`select t.goal from librarian_tasks t join world_access a using(world_id)
@@ -73,7 +82,14 @@ export function taskTools(hands:Hands,task:Task){
         and t.composition_id=${hands.compositionId} and t.mode=${task.mode}`;
       if(!active) throw Error("Inactive request");
       if(!tool.writes)return tool.run(input);
+      if(tool.name==="build_sketch")return tool.run({goal:active.goal});
       let requireReview=false;
+      if(tool.name==="sketch_story"){
+        const {doc}=await readStory(db(),task.world,"");
+        const plan=planSketch(input,doc,hands.catalogue,task.storyTarget?.id);
+        if("refused" in plan)return {told:plan.refused};
+        input=plan as unknown as Record<string,unknown>;
+      }
       if(tool.name==="compose_story"){
         const {action,kind,title,summary,order}=input;
         if(action!=="create"&&action!=="revise"&&action!=="extend")return {told:"Choose create, extend or revise."};
@@ -120,10 +136,30 @@ export function taskTools(hands:Hands,task:Task){
         where t.id=${task.id} and t.status='running' for update of t
         on conflict(id) do nothing returning id`;
       if(!step)return {told:"Operation already received or request stopped. Check Review before continuing."};
-      if(requireReview||needsReview(task.mode,tool.name,payload)) return {told:"Proposed for GM review. No change has been saved. Do not retry."};
+      if(tool.name==="sketch_story"){
+        // One sketch stands on the canvas at a time. A new answer to the GM replaces the last.
+        await db()`update librarian_steps s set status='skipped',receipt='Replaced by a newer sketch.' from librarian_tasks t
+          where t.id=s.task_id and t.world_id=${task.world} and s.operation='sketch_story' and s.status='pending' and s.task_id<>${task.id}`;
+        if(needsReview(task.mode,tool.name,payload)||(task.mode==="auto"&&saysSuggest(String(active.goal))&&!saysJustDoIt(String(active.goal)))){
+          const plan=input as unknown as Parameters<typeof sayScenes>[0],n=plan.scenes.length;
+          return {told:"Proposed for GM review. No change has been saved. Do not retry.",say:`I’d add ${sayScenes(plan)}. ${n===1?"Its place is":"Their places are"} marked on the canvas. Nothing is added until you build ${n===1?"it":"them"}.`};
+        }
+      }else if(requireReview||needsReview(task.mode,tool.name,payload)) return {told:"Proposed for GM review. No change has been saved. Do not retry."};
       return applyStep(task.world,task.owner,step!.id,hands.catalogue,task.signal);
     }
   }));
+}
+
+/** "Go ahead", said rather than clicked. It builds the sketch the GM is looking at, never a fresh one. */
+function buildWaitingSketch(task:Task,hands:Hands):LibrarianTool{
+  return {name:"build_sketch",writes:true,note:()=>"Building the sketch",schema:{type:"object",additionalProperties:false,properties:{}},
+    description:"Build the sketch already waiting on the Story canvas, exactly as shown. Use only when the GM’s message plainly agrees to it.",
+    async run({goal}){
+      const {waiting}=await readSketches(db(),task.world);
+      if(!waiting)return {told:"No sketch is waiting on the canvas."};
+      if(!saysGoAhead(String(goal))&&!saysJustDoIt(String(goal)))return {told:"The GM hasn’t plainly agreed yet. Ask, or let them press Build it."};
+      return applyStep(task.world,task.owner,waiting.id,hands.catalogue,task.signal);
+    }};
 }
 
 function safeRevision(original:unknown,next:unknown,sessionOnly:boolean,key="",root=false):boolean{
@@ -181,7 +217,7 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
       }
       const hands={repository,compositionId:step.composition_id,catalogue:local,here,prep:prepId?await repository.openPrep(prepId):null};
       const shared:SharedReceipt[]=[];
-      const tool=[...handTools(hands),storyTool(world,tx),rollTool(hands),builderTool(hands,world,tx as unknown as Sql,shared),preparationTool(hands,world),launchTool(hands,world),...artTools(hands,world,tx as unknown as Sql),sagaTool(hands,world,tx as unknown as Sql,shared)].find(t=>t.name===step.operation&&t.writes);
+      const tool=allTools(hands,world,tx as unknown as Sql,shared,tx).find(t=>t.name===step.operation&&t.writes);
       if(!tool)throw Error("Tool unavailable");
       signal?.throwIfAborted();
       const result=await tool.run(input);
@@ -216,7 +252,7 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
       const preparation=result.effect?.kind==="session"&&!result.effect.live
         ?await preparationReceipt(tx,world,result.effect):undefined;
       if(preparation===null)throw Error("Missing preparation");
-      const changes={after,effect,shared,preparation};
+      const changes={after,effect,shared,preparation,reversal:result.reversal};
       signal?.throwIfAborted();
       await tx`update librarian_steps set status=${effect?"saved":"skipped"},receipt=${effect!==result.effect?result.told.replace(/\bPencil\b/g,"Ink"):result.told},
         changes=${tx.json(changes as never)} where id=${id}`;
@@ -230,143 +266,184 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
   }catch(error){
     // Postgres explicitly rolled this transaction back. Re-read the pending step,
     // ownership and all observed versions before attempting the write again.
-    if(attempt<3&&!signal?.aborted&&error instanceof Error&&"code" in error&&
+    if(attempt<6&&!signal?.aborted&&error instanceof Error&&"code" in error&&
        (error.code==="40001"||error.code==="40P01")){
-      await new Promise(resolve=>setTimeout(resolve,20*2**attempt));
+      await new Promise(resolve=>setTimeout(resolve,20*2**attempt*(1+Math.random())));
       return applyStep(world,owner,id,sources,signal,draft,attempt+1,ink);
     }
     console.error("Librarian step failed",id,error instanceof Error?error.message:error);
-    const told="Could not save this change. Review the latest record before retrying.";
-    await db()`update librarian_steps s set status='failed',receipt=${told} from librarian_tasks t join world_access a using(world_id)
+    const said="Could not save this change. Review the latest record before retrying.";
+    // The model hears what was wrong, so it can put it right. Database errors stay in the log.
+    const why=error instanceof Error&&!("code" in error)?error.message.replace(/\.$/,""):"";
+    const told=why?`Could not save this change: ${why}. Correct it and try once more.`:said;
+    await db()`update librarian_steps s set status='failed',receipt=${said} from librarian_tasks t join world_access a using(world_id)
       where t.id=s.task_id and t.world_id=${world} and a.owner_digest=${owner} and s.id=${id} and s.status='pending'`;
-    return {told};
+    return {told,say:said,failed:true};
   }
 }
 
-type SavedStep={payload:Proposal;operation:string;changes:{after:EntitySnapshot[];effect:{cards?:DeskCard[];createdCards?:DeskCard[];sessionId?:string;boardId?:string;arcId?:string;storyId?:string;revision?:number};preparation?:PreparationReceipt;shared?:SharedReceipt[]}};
-export async function undoTask(world:WorldId,owner:string,id:string){
-  return db().begin("isolation level serializable",async tx=>{
-    const [task]=await tx<{composition_id:CompositionId}[]>`select composition_id from librarian_tasks t join world_access a using(world_id)
-      where t.id=${id} and t.world_id=${world} and a.owner_digest=${owner} and t.status in ('finished','cancelled') for update of t`;
-    if(!task)return {told:"Task unavailable or still running."};
-    const steps=await tx<SavedStep[]>`select payload,operation,changes from librarian_steps where task_id=${id} and status='saved' order by seq for update`;
-    if(!steps.length||steps.some(s=>(s.payload.input.shared!==undefined&&!s.changes.shared)||(!["build_character","capture","compose_story"].includes(s.operation)&&!(["prepare_session","build_saga"].includes(s.operation)&&s.changes.preparation)))) return {told:"This task includes work that cannot yet be undone together."};
-    const preparations:PreparationReceipt[]=[];
-    for(const {payload,changes:{effect,preparation}} of steps){
-      if(!preparation||!effect.sessionId)continue;
-      const current=await preparationReceipt(tx,world,{...effect,sessionId:effect.sessionId});
-      if(!current)return {told:"The session has started or the campaign changed. Your work was preserved."};
-      const changed=Object.keys(preparation.hashes).find(key=>preparation.hashes[key]!==current.hashes[key]);
-      if(changed==="Scenes"&&Array.isArray(payload.input.scenes)){
-        const titles=await tx`select title from session_scenes where session_id=${current.session} and lifecycle='active' order by position,seq`;
-        const before=payload.input.scenes.map(s=>s.title).join(" · ");
-        const now=titles.map(s=>s.title).join(" · ");
-        if(before!==now)return {told:"Scenes changed. Original order — "+before+". Current order — "+(now||"No scenes")+". Later work preserved."};
-      }
-      if(changed||!isDeepStrictEqual(current,preparation))return {told:(changed??"Preparation")+" changed since this task. Later work preserved."};
-      if((await tx`select 1 from librarian_tasks where composition_id=any(${current.compositions}::uuid[]) limit 1`).length)
-        return {told:"Later Librarian work uses this board or session. Changes preserved."};
-      preparations.push(current);
+type SavedStep={payload:Proposal;operation:string;changes:{after:EntitySnapshot[];effect:{cards?:DeskCard[];createdCards?:DeskCard[];sessionId?:string;boardId?:string;arcId?:string;storyId?:string;revision?:number;sketch?:Built;shaped?:Shaped};preparation?:PreparationReceipt;shared?:SharedReceipt[];reversal?:Reversal}};
+type Undone={told:string;reload?:boolean;removedCompositions?:string[]};
+export async function undoTask(world:WorldId,owner:string,id:string,attempt=0):Promise<Undone>{
+  try{
+    // A refusal at any point takes back everything this undo had already done.
+    return await db().begin("isolation level serializable",async tx=>{
+      const outcome=await undoIn(tx,world,owner,id);
+      if(!outcome.reload)throw new Kept(outcome.told);
+      return outcome;
+    }) as Undone;
+  }catch(error){
+    if(error instanceof Kept)return {told:error.message};
+    // Postgres rolled the whole undo back because other work ran beside it. Check everything again.
+    if(attempt<6&&error instanceof Error&&"code" in error&&(error.code==="40001"||error.code==="40P01")){
+      await new Promise(resolve=>setTimeout(resolve,20*2**attempt*(1+Math.random())));
+      return undoTask(world,owner,id,attempt+1);
     }
-    const repo=PostgresDeskRepository.within(tx);
-    const view=await repo.openComposition(task.composition_id);
-    if(view?.worldId!==world)throw Error("Missing board");
-    const edits=new Map<string,{first?:EntitySnapshot;last:EntitySnapshot;created?:DeskCard}>();
-    for(const {payload,changes} of steps){
-      for(const last of changes.after){
-        const previous=edits.get(last.objectId);
-        const before=payload.before.find(e=>e.objectId===last.objectId);
-        if(previous&&!isDeepStrictEqual(previous.last,before))throw Error("Interleaved edits");
-        edits.set(last.objectId,{first:previous?previous.first:before,last,created:previous?.created??(!before?(changes.effect.cards??changes.effect.createdCards??[]).find(c=>c.objectId===last.objectId):undefined)});
-      }
+    throw error;
+  }
+}
+async function undoIn(tx:TransactionSql,world:WorldId,owner:string,id:string):Promise<Undone>{
+  const [task]=await tx<{composition_id:CompositionId}[]>`select composition_id from librarian_tasks t join world_access a using(world_id)
+    where t.id=${id} and t.world_id=${world} and a.owner_digest=${owner} and t.status in ('finished','cancelled') for update of t`;
+  if(!task)return {told:"Task unavailable or still running."};
+  const steps=await tx<SavedStep[]>`select payload,operation,changes from librarian_steps where task_id=${id} and status='saved' order by seq for update`;
+  if(!steps.length||steps.some(s=>(s.payload.input.shared!==undefined&&!s.changes.shared)||(!["build_character","capture","compose_story","sketch_story","shape_story","attach_artwork"].includes(s.operation)&&!s.changes.reversal&&!(["prepare_session","build_saga"].includes(s.operation)&&s.changes.preparation)))) return {told:"This task includes work that cannot yet be undone together."};
+  const preparations:PreparationReceipt[]=[];
+  for(const {payload,changes:{effect,preparation}} of steps){
+    if(!preparation||!effect.sessionId)continue;
+    const current=await preparationReceipt(tx,world,{...effect,sessionId:effect.sessionId});
+    if(!current)return {told:"The session has started or the campaign changed. Your work was preserved."};
+    const changed=Object.keys(preparation.hashes).find(key=>preparation.hashes[key]!==current.hashes[key]);
+    if(changed==="Scenes"&&Array.isArray(payload.input.scenes)){
+      const titles=await tx`select title from session_scenes where session_id=${current.session} and lifecycle='active' order by position,seq`;
+      const before=payload.input.scenes.map(s=>s.title).join(" · ");
+      const now=titles.map(s=>s.title).join(" · ");
+      if(before!==now)return {told:"Scenes changed. Original order — "+before+". Current order — "+(now||"No scenes")+". Later work preserved."};
     }
-    const generatedBoards=preparations.flatMap(p=>p.compositions);
-    for(const {first,last,created} of edits.values()){
-      const current=await repo.loadEntity(world,last.objectId);
-      if(!isDeepStrictEqual(JSON.parse(JSON.stringify(current)),last)){
-        return {told:"Later edits preserved. Saved document revision "+last.document.version+", current revision "+(current?.document.version??"unavailable")+". Saved sheet revision "+last.representation?.version+", current revision "+current?.representation?.version+"."};
-      }
-      if(!first){
-        const [placements]=await tx`select count(*)::int as n from composition_items where object_id=${last.objectId} and lifecycle='active' and not (composition_id=any(${generatedBoards}::uuid[]))`;
-        if(!created||placements?.n!==1||!view.cards.some(c=>c.cardId===created.cardId&&c.cardVersion===created.cardVersion))
-          return {told:"This card was moved or placed elsewhere. Your changes were preserved."};
-      }
+    if(changed||!isDeepStrictEqual(current,preparation))return {told:(changed??"Preparation")+" changed since this task. Later work preserved."};
+    if((await tx`select 1 from librarian_tasks where composition_id=any(${current.compositions}::uuid[]) limit 1`).length)
+      return {told:"Later Librarian work uses this board or session. Changes preserved."};
+    preparations.push(current);
+  }
+  // Layout, boards, pictures and prepared scenes first, newest first, so records are as each step left them.
+  const moved:Moved={cards:new Map(),pictures:new Map()};
+  for(const {changes} of [...steps].reverse())if(changes.reversal)await reverse(tx,world,changes.reversal,moved);
+  // Relic may have painted something this request made. Records that were here before keep their pictures.
+  for(const {payload,changes} of steps)if(!changes.reversal)for(const last of changes.after)
+    if(!last.representation?.fields.image&&!payload.before.some(e=>e.objectId===last.objectId))await takeBackPicture(tx,world,last.objectId,moved);
+  const repo=PostgresDeskRepository.within(tx);
+  const view=await repo.openComposition(task.composition_id);
+  if(view?.worldId!==world)throw Error("Missing board");
+  const edits=new Map<string,{first?:EntitySnapshot;last:EntitySnapshot;created?:DeskCard}>();
+  for(const {payload,changes} of steps){
+    if(changes.reversal)continue;
+    for(const last of changes.after){
+      const previous=edits.get(last.objectId);
+      const before=payload.before.find(e=>e.objectId===last.objectId);
+      if(previous&&!isDeepStrictEqual(previous.last,before))throw Error("Interleaved edits");
+      edits.set(last.objectId,{first:previous?previous.first:before,last,created:previous?.created??(!before?(changes.effect.cards??changes.effect.createdCards??[]).find(c=>c.objectId===last.objectId):undefined)});
     }
-    // Validate every shared link before changing anything. A later holder,
-    // rules edit or spent charge makes the whole undo ineligible.
-    const links=steps.flatMap(s=>s.changes.shared??[]);
-    const groups=new Map<string,SharedReceipt[]>();
-    for(const link of links){
-      const group=groups.get(link.definition)??[];
-      group.push(link);
-      groups.set(link.definition,group);
+  }
+  const generatedBoards=preparations.flatMap(p=>p.compositions);
+  for(const {first,last,created} of edits.values()){
+    const current=await repo.loadEntity(world,last.objectId);
+    const now=JSON.parse(JSON.stringify(current)) as EntitySnapshot|null;
+    // Taking a painted picture off again moved the sheet on without changing it.
+    if(now?.representation&&now.representation.version===moved.pictures.get(last.objectId))
+      (now.representation as {version:number}).version=last.representation!.version;
+    if(!isDeepStrictEqual(now,last)){
+      return {told:"Later edits preserved. Saved document revision "+last.document.version+", current revision "+(current?.document.version??"unavailable")+". Saved sheet revision "+last.representation?.version+", current revision "+current?.representation?.version+"."};
     }
-    for(const [definition,group] of groups){
-      const [record]=await tx`select version from mechanic_definitions where world_id=${world} and id=${definition} for update`;
-      const uses=await tx`select id,version from mechanic_uses where world_id=${world} and definition_id=${definition} for update`;
-      const intact=group.every((link,index)=>link.version===group[0]!.version+index &&
-        uses.some(u=>u.id===link.use&&u.version===1));
-      if(!intact || record?.version!==group.at(-1)!.version || (group[0]!.created&&uses.length!==group.length))
-        return {told:"Shared mechanics changed after this task. Later edits and holders were preserved."};
+    if(!first){
+      const [placements]=await tx`select count(*)::int as n from composition_items where object_id=${last.objectId} and lifecycle='active' and not (composition_id=any(${generatedBoards}::uuid[]))`;
+      if(!created||placements?.n!==1||!view.cards.some(c=>c.cardId===created.cardId&&c.cardVersion===(moved.cards.get(created.cardId)??created.cardVersion)))
+        return {told:"This card was moved or placed elsewhere. Your changes were preserved."};
     }
-    // Undo dependent story items newest first. If any later link blocks retirement,
-    // roll back the entire group before returning a comparison to the GM.
-    const storySteps=steps.filter(step=>step.operation==="compose_story").reverse();
-    if(storySteps.length){
-      class StoryConflict extends Error {}
-      try {
-        await tx.savepoint(async scoped=>{
-          for(const {changes:{effect}} of storySteps){
-            const {storyId,revision}=effect;
-            if(!storyId||revision===undefined)throw new StoryConflict("Missing story receipt. Changes preserved.");
-            const [current]=await scoped`select revision,title,state from story_items where world_id=${world} and id=${storyId} for update`;
-            if(current?.revision!==revision||current.state!=="planned")
-              throw new StoryConflict("Later edits preserved. Saved revision "+revision+", current revision "+(current?.revision??"unavailable")+".");
-            const [scheduled]=await scoped`select 1 from session_beats b join sessions s on s.id=b.session_id
-              where s.world_id=${world} and b.story_source=${storyId} and b.lifecycle='active' limit 1`;
-            if(scheduled)throw new StoryConflict(current.title+" is in a session. Linked work preserved.");
-            const restored=await authorStoryIn(scoped,world,{id:storyId,revision,undo:true,title:"",kind:"beat",summary:"",
-              storyOrder:0,threadIds:[],arcId:null,participants:[],follows:[]},"gm");
-            if(!restored)throw new StoryConflict(current.title+" has dependent story changes. Linked work preserved.");
+  }
+  // Validate every shared link before changing anything. A later holder,
+  // rules edit or spent charge makes the whole undo ineligible.
+  const links=steps.flatMap(s=>s.changes.shared??[]);
+  const groups=new Map<string,SharedReceipt[]>();
+  for(const link of links){
+    const group=groups.get(link.definition)??[];
+    group.push(link);
+    groups.set(link.definition,group);
+  }
+  for(const [definition,group] of groups){
+    const [record]=await tx`select version from mechanic_definitions where world_id=${world} and id=${definition} for update`;
+    const uses=await tx`select id,version from mechanic_uses where world_id=${world} and definition_id=${definition} for update`;
+    const intact=group.every((link,index)=>link.version===group[0]!.version+index &&
+      uses.some(u=>u.id===link.use&&u.version===1));
+    if(!intact || record?.version!==group.at(-1)!.version || (group[0]!.created&&uses.length!==group.length))
+      return {told:"Shared mechanics changed after this task. Later edits and holders were preserved."};
+  }
+  // Undo dependent story items newest first. If any later link blocks retirement,
+  // roll back the entire group before returning a comparison to the GM.
+  const storySteps=steps.filter(step=>["compose_story","sketch_story","shape_story"].includes(step.operation)).reverse();
+  if(storySteps.length){
+    class StoryConflict extends Error {}
+    try {
+      await tx.savepoint(async scoped=>{
+        for(const {changes:{effect}} of storySteps){
+          if(effect.shaped){
+            const kept=await unshape(scoped,world,effect.shaped);
+            if(kept)throw new StoryConflict(kept);
+            continue;
           }
-        });
-      } catch(error) {
-        if(error instanceof StoryConflict)return {told:error.message};
-        throw error;
+          if(effect.sketch){
+            const kept=await removeSketch(scoped,world,effect.sketch);
+            if(kept)throw new StoryConflict(kept);
+            continue;
+          }
+          const {storyId,revision}=effect;
+          if(!storyId||revision===undefined)throw new StoryConflict("Missing story receipt. Changes preserved.");
+          const [current]=await scoped`select revision,title,state from story_items where world_id=${world} and id=${storyId} for update`;
+          if(current?.revision!==revision||current.state!=="planned")
+            throw new StoryConflict("Later edits preserved. Saved revision "+revision+", current revision "+(current?.revision??"unavailable")+".");
+          const [scheduled]=await scoped`select 1 from session_beats b join sessions s on s.id=b.session_id
+            where s.world_id=${world} and b.story_source=${storyId} and b.lifecycle='active' limit 1`;
+          if(scheduled)throw new StoryConflict(current.title+" is in a session. Linked work preserved.");
+          const restored=await authorStoryIn(scoped,world,{id:storyId,revision,undo:true,title:"",kind:"beat",summary:"",
+            storyOrder:0,threadIds:[],arcId:null,participants:[],follows:[]},"gm");
+          if(!restored)throw new StoryConflict(current.title+" has dependent story changes. Linked work preserved.");
+        }
+      });
+    } catch(error) {
+      if(error instanceof StoryConflict)return {told:error.message};
+      throw error;
+    }
+  }
+  for(const preparation of preparations)await revertPreparation(tx,world,preparation);
+  for(const [definition,group] of groups){
+    await tx`delete from mechanic_uses where world_id=${world} and definition_id=${definition} and id in ${tx(group.map(g=>g.use))}`;
+    if(group[0]!.created)
+      await tx`delete from mechanic_definitions where world_id=${world} and id=${definition}`;
+    else
+      await tx`update mechanic_definitions set version=version+1 where world_id=${world} and id=${definition}`;
+  }
+  for(const {first,last,created} of edits.values()){
+    if(created){
+      const result=await repo.removeCards({compositionId:view.compositionId,cardIds:[created.cardId]});
+      if(result.state!=="ok"||result.data.length!==1)throw Error("Card changed");
+    }else if(first){
+      if(first.document.version!==last.document.version){
+        const result=await repo.saveEntityDocument({worldId:world,objectId:last.objectId,observedVersion:last.document.version,document:first.document});
+        if(result.state!=="ok")throw Error("Document changed");
       }
-    }
-    for(const preparation of preparations)await revertPreparation(tx,world,preparation);
-    for(const [definition,group] of groups){
-      await tx`delete from mechanic_uses where world_id=${world} and definition_id=${definition} and id in ${tx(group.map(g=>g.use))}`;
-      if(group[0]!.created)
-        await tx`delete from mechanic_definitions where world_id=${world} and id=${definition}`;
-      else
-        await tx`update mechanic_definitions set version=version+1 where world_id=${world} and id=${definition}`;
-    }
-    for(const {first,last,created} of edits.values()){
-      if(created){
-        const result=await repo.removeCards({compositionId:view.compositionId,cardIds:[created.cardId]});
-        if(result.state!=="ok"||result.data.length!==1)throw Error("Card changed");
-      }else if(first){
-        if(first.document.version!==last.document.version){
-          const result=await repo.saveEntityDocument({worldId:world,objectId:last.objectId,observedVersion:last.document.version,document:first.document});
-          if(result.state!=="ok")throw Error("Document changed");
-        }
-        const rep=first.representation;
-        if(rep&&rep.version!==last.representation?.version){
-          // Restore both projections. Profile merging would retain newly introduced field keys.
-          const restored=await tx`update representations set fields=${tx.json(rep.fields as never)},
-            mechanics=${rep.mechanics?tx.json(rep.mechanics as never):null},version=version+1
-            where id=${rep.id} and object_id=${last.objectId} and version=${last.representation!.version} returning id`;
-          if(!restored.length)throw Error("Sheet changed");
-        }
-      }else throw Error("Unknown change");
-    }
-    await tx`update librarian_steps set status=case when status='saved' then 'undone' else 'skipped' end where task_id=${id} and status in ('pending','saved')`;
-    await tx`update librarian_tasks set status='undone' where id=${id}`;
-    return {told:"Task undone. Provider charges are unchanged.",reload:true,
-      removedCompositions:preparations.flatMap(p=>p.compositions)};
-  });
+      const rep=first.representation;
+      if(rep&&rep.version!==last.representation?.version){
+        // Restore both projections. Profile merging would retain newly introduced field keys.
+        const restored=await tx`update representations set fields=${tx.json(rep.fields as never)},
+          mechanics=${rep.mechanics?tx.json(rep.mechanics as never):null},version=version+1
+          where id=${rep.id} and object_id=${last.objectId} and version=${moved.pictures.get(last.objectId)??last.representation!.version} returning id`;
+        if(!restored.length)throw Error("Sheet changed");
+      }
+    }else throw Error("Unknown change");
+  }
+  await tx`update librarian_steps set status=case when status='saved' then 'undone' else 'skipped' end where task_id=${id} and status in ('pending','saved')`;
+  await tx`update librarian_tasks set status='undone' where id=${id}`;
+  return {told:"Task undone. Provider charges are unchanged.",reload:true,
+    removedCompositions:[...preparations.flatMap(p=>p.compositions),...steps.flatMap(s=>s.changes.reversal?.kind==="board"?[s.changes.reversal.id]:[])]};
 }
 
 // Change only the stored draft. Applying it remains a separate GM decision.
@@ -434,7 +511,7 @@ export async function recentSteps(world:WorldId){
   return db()`with recent as (
       select x.id from librarian_steps x join librarian_tasks task on task.id=x.task_id
       where task.world_id=${world} and x.status<>'pending' order by x.seq desc limit 30
-    ) select s.id,t.id as task,t.goal,s.operation,s.status,s.receipt, (s.status='saved' and t.status in ('finished','cancelled') and not exists (select 1 from librarian_steps other where other.task_id=t.id and other.status='saved' and ((other.operation not in ('capture','build_character','compose_story') and not (other.operation in ('build_saga','prepare_session') and other.changes ? 'preparation')) or (other.payload->'input'->'shared' is not null and other.changes->'shared' is null)))) as reversible,s.payload->'input' as proposal,s.payload->'conflict' as conflict,
+    ) select s.id,t.id as task,t.goal,s.operation,s.status,s.receipt, (s.status='saved' and t.status in ('finished','cancelled') and not exists (select 1 from librarian_steps other where other.task_id=t.id and other.status='saved' and ((other.operation not in ('capture','build_character','compose_story','sketch_story','shape_story','attach_artwork') and not coalesce(other.changes ? 'reversal',false) and not (other.operation in ('build_saga','prepare_session') and other.changes ? 'preparation')) or (other.payload->'input'->'shared' is not null and other.changes->'shared' is null)))) as reversible,s.payload->'input' as proposal,s.payload->'conflict' as conflict,
       case when s.operation='prepare_session' then jsonb_path_query_array(s.payload,'$.refs[*].label') end as source_labels,
       (select jsonb_agg(jsonb_build_object('session',coalesce(p.payload->'input'->>'session',p.payload->'input'->>'title'),
         'board',case when p.operation='build_saga' then p.payload->'input'->>'title' end) order by p.seq)

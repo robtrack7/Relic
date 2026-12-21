@@ -332,6 +332,9 @@ export type ObjectRef = Readonly<{
  */
 export type KindFilter = RepresentationKind | "unclassified";
 
+/** What an index holds, by kind. An object understood two ways counts under both. */
+export type WorldCounts = Readonly<{ all: number; kinds: Readonly<Partial<Record<KindFilter, number>>> }>;
+
 /**
  * One World Object as an index sees it: enough to recognise the thing and
  * decide to pull it in, and no more.
@@ -374,6 +377,8 @@ export type Link = Readonly<{
   provenance?: Provenance;
   story?: StoryPosition;
   settled?: Settlement | null;
+  /** Set once it stopped being true. `label` is when in the story, in the GM's words. */
+  ended?: Readonly<{ at: string; label: string | null }>;
 }>;
 
 export type CompositionKind = "desk" | "board" | "prep" | "session";
@@ -453,6 +458,8 @@ export type DeskCard = Readonly<{
    * property of the world, and a Board showing half of one would be lying.
    */
   links: readonly Link[];
+  /** Relationships that ended (REL-007): history, never part of `links`. Absent when there are none. */
+  former?: readonly Link[];
 }>;
 
 /** What a card shows as its name, falling back through what it actually has. */
@@ -487,7 +494,12 @@ export type DeskView = Readonly<{
   cards: readonly DeskCard[];
   /** Board-only arrangement. Never a World Object or a semantic relationship. */
   spatial?: SpatialState;
+  /** What this Board's cards look like unless a card has chosen for itself. */
+  cardFace?: BoardFace;
 }>;
+
+export const BOARD_FACES = ["editorial", "written", "full-art", "compact"] as const;
+export type BoardFace = (typeof BOARD_FACES)[number];
 
 export type SpatialCollection = Readonly<{
   id: string;

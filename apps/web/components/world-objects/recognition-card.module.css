@@ -7,7 +7,7 @@
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  background: var(--family-tint);
+  background: var(--object-paper, var(--card));
   color: var(--ink);
 }
 
@@ -23,52 +23,46 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
+  background: var(--family-tint);
 }
-
 .farMark { display: grid; }
+
+/* The lead keeps the side the Card gave it, so zooming out moves nothing. */
+.far:is([data-family="character"], [data-family="faction"]) { flex-direction: row; }
+.far[data-family="source"][data-media] { flex-direction: row-reverse; }
+.far:is([data-family="character"], [data-family="faction"], [data-family="source"]) :is(.farImage, .farMark) { width: 38%; flex: none; }
+.far:is([data-family="fragment"], [data-family="note"]) { background: var(--canvas-note); }
 
 .farName {
   display: flex;
+  min-width: 0;
   align-items: flex-start;
   gap: calc(var(--far-name) * .3);
   padding: calc(var(--far-name) * .45) calc(var(--far-name) * .55);
-  background: var(--object-paper, var(--card));
 }
+/* Beside a lead, or alone, the name has the height to itself. */
+.far:is([data-family="character"], [data-family="faction"], [data-family="source"]) .farName,
+.far:not([data-media]):not(:has(.farMark)) .farName { flex: 1; flex-direction: column; justify-content: center; }
 
-/* Text-led families are their name: it fills the card instead of a band. */
-.far:not([data-media]):not(:has(.farMark)) .farName {
-  flex: 1;
-  flex-direction: column;
-  justify-content: center;
-  background: transparent;
-}
-
-.farGlyph {
-  flex: none;
-  width: calc(var(--far-name) * .7);
-  height: calc(var(--far-name) * .7);
-  margin-top: calc(var(--far-name) * .12);
-  color: var(--ink-quiet);
-}
+.farGlyph { flex: none; width: calc(var(--far-name) * .7); height: calc(var(--far-name) * .7); margin-top: calc(var(--far-name) * .12); color: var(--ink-quiet); }
+.farTicks { zoom: 1.8; }
 
 .farName h2 {
   display: -webkit-box;
   min-width: 0;
+  max-width: 100%;
   margin: 0;
   overflow: hidden;
   font: var(--type-card-title);
   font-size: var(--far-name);
   line-height: 1.05;
   letter-spacing: -.01em;
-  white-space: nowrap;
-  display: block;
-  text-overflow: ellipsis;
-  max-width:100%;
+  overflow-wrap: break-word;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
 }
-
-.far:not([data-media]):not(:has(.farMark)) .farName h2 {
-  font-size: calc(var(--far-name) * 1.35);
-  -webkit-line-clamp: 4;
-}
+.far:is([data-family="place"], [data-family="artifact"], [data-family="thread"]) .farName h2 { -webkit-line-clamp: 2; }
+.far:not([data-media]):not(:has(.farMark)) .farName h2 { font-size: calc(var(--far-name) * 1.15); }
+.far:is([data-family="fragment"], [data-family="note"]) .farName h2 { font-weight: 500; -webkit-line-clamp: 4; }
+/* A Fragment is its words; the glyph returns only when the words are too far to read. */
+:not([data-overview]) > * .far[data-family="fragment"] .farGlyph { display: none; }
