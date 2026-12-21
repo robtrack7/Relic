@@ -108,6 +108,8 @@ export type Vantage = Readonly<{
 
 export type Turn = Readonly<{
   meter?: import("./budget").Meter;
+  /** Which model, how much thought, how much room. Relic's choice, never the model's. */
+  pace?: import("./models").Pace;
   signal?: AbortSignal;
   worldId: WorldId;
   soul: string;
@@ -290,6 +292,9 @@ export type LibrarianTool = Readonly<{
 export interface LibrarianProvider {
   /** Whether this provider can actually run. False when unconfigured. */
   readonly ready: boolean;
+  /** Which service this is, and the model it runs unless a turn says otherwise. */
+  readonly name?: string;
+  readonly model?: string;
   converse(turn: Turn, tools: readonly LibrarianTool[]): AsyncIterable<LibrarianEvent>;
 }
 

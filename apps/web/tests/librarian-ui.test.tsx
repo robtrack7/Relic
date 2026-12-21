@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
@@ -114,8 +114,8 @@ describe("Librarian carriage UI boundary", () => {
     await waitUntilReady(request);
     const input = screen.getByRole("textbox", { name: "Ask the Librarian" });
     await userEvent.type(input, "Where did the crews go?");
-    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    const send = screen.getByRole("button", { name: "Send message" });
+    act(() => { send.click(); send.click(); });
     const postCalls = request.mock.calls.filter(([, init]) => init?.method === "POST");
     expect(postCalls).toHaveLength(1);
     const body = JSON.parse(String(postCalls[0]![1]?.body));

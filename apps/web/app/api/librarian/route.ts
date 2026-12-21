@@ -2,6 +2,7 @@ import type { Vantage, WireEvent } from "@/lib/librarian/model";
 import { reckon } from "@/lib/librarian/spend";
 import { librarian } from "@/lib/librarian/store";
 import { runTurn } from "@/lib/librarian/turn";
+import { chosenPace, modelChoices } from "@/lib/librarian/models";
 import { asCompositionId, asSessionId } from "@/lib/world/model";
 import { db } from "@/lib/world/db";
 import {settings} from "@/lib/librarian/budget";
@@ -74,8 +75,11 @@ export async function GET(request: Request) {
     repository.librarianSpend(view.worldId)
   ]);
 
+  const provider = librarian();
   return Response.json({
-    ready: librarian().ready,
+    ready: provider.ready,
+    models: modelChoices(provider.ready ? provider.name : undefined),
+    model: provider.model,
     messages,
     steps:await recentSteps(view.worldId),
     acceptInk:(await settings(db(),view.worldId))?.acceptInk!==false,
@@ -129,6 +133,8 @@ export async function POST(request: Request) {
     ask: string;
     mode:"auto"|"autonomous"|"collaborative";
     taskId:string;
+    model:string;
+    effort:string;
   }>;
 
   const ask = typeof input.ask === "string" ? input.ask.trim() : "";
@@ -166,7 +172,8 @@ export async function POST(request: Request) {
     const reviews = await readReviews(db(), world);
     const settledEvents = reviews.flatMap(r => r.entries.filter(e => e.decision === "accepted")
       .map(e => ({ session: r.number, order: e.order, title: e.title }))).sort((a,b) => a.order - b.order);
-    return runTurn({ settledEvents, task, repository: deskRepository(), provider: librarian(), vantage, ask });
+    const provider = librarian();
+    return runTurn({ settledEvents, task, repository: deskRepository(), provider, vantage, ask, pace: chosenPace(provider.name, input.model, input.effort) });
   })().catch(async error=>{
     await cancelTask(world,owner,task.id);
     throw error;

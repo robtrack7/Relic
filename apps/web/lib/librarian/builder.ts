@@ -16,7 +16,7 @@ const rows = (properties:Record<string,unknown>) => ({
 const roles = ["narrative","goals","roleplay","notes"] as const;
 export const characterFields = {
   subject:{type:"integer",minimum:1,description:"Existing citation. Omit only for creation."},
-  name:{...string,description:"New character name only."},
+  name:{...string,description:"For someone new. Leave out when subject is given."},
   narrative:string, goals:string, roleplay:string, notes:string,
   template:{type:"string",enum:MECHANICS_TEMPLATES.map(t=>t.id)},
   fields:rows({label:string,value:{type:["string","number"]}}),
@@ -24,7 +24,7 @@ export const characterFields = {
   features:rows({name:string,description:string}),
   shared:rows({kind:{type:"string",enum:["spell","ability","equipment"]},name:string,description:string,expression:{type:"string",maxLength:128,description:"Dice to roll, like d20 + 3, with numbers rather than stat names. Empty when there is nothing to roll."}}),
   equipment:{type:"array",items:string,maxItems:50},
-  facts:{type:"array",maxItems:6,description:"New characters only. What the GM said about them that ties them to the world: allegiance, occupation, location, leads. Recorded in pencil.",
+  facts:{type:"array",maxItems:6,description:"What the GM said about them that ties them to the world: allegiance, occupation, location, leads. Recorded in pencil. Never replaces a fact already recorded.",
     items:{type:"object",additionalProperties:false,required:["attribute","value"],properties:{attribute:{...string,maxLength:60},value:{...string,maxLength:200},about:{type:"integer",description:"Citation number, when the value is a record in the world"}}}}
 };
 
@@ -99,20 +99,25 @@ export function builderTool(hands:Hands,worldId:WorldId,sql:Sql,receipts?:Shared
         const card=result.effect?.kind==="cards"?result.effect.cards[0]:null;
         if(!card) throw Error("Character creation failed");
         ref=cardRef(card);
-      }else if(input.name!==undefined) throw Error("Choose creation or update");
+      }else if(input.name!==undefined&&ref&&key(clean(input.name))!==key(ref.label))
+        throw Error(`[${input.subject}] is ${ref.label}. To update them, leave out name. To make someone new, leave out subject`);
       if(!ref) throw Error("Missing source");
       const objectId=ref.objectId;
       let entity=await repository.loadEntity(worldId,objectId);
-      if(!entity||entity.lifecycle!=="active"||entity.maturity!=="pencil"||entity.representation?.kind!=="character") throw Error("Choose an active Pencil character");
+      if(!entity||entity.lifecycle!=="active"||entity.representation?.kind!=="character") throw Error("Choose an active character");
+      // Ink changes only when the GM accepts it.
+      if(entity.maturity!=="pencil"&&!hands.accepted) throw Error("That character is in ink. Only the GM can accept changes to them");
       const blocks=[...entity.document.blocks];
       const sections=roles.filter(role=>input[role]!==undefined);
       const sheet=["template","fields","resources","features","equipment","shared"].some(k=>input[k]!==undefined);
-      // The GM's own facts about someone new. About someone who exists, assert asks first.
-      if(input.facts!==undefined&&input.subject!==undefined) throw Error("Use assert for facts about an existing character");
+      // What is already recorded about someone stands. Replacing it is what assert is for, and that asks first.
+      const known=new Map(entity.claims.map(c=>[c.claimKind.toLowerCase(),c.value]));
+      const kept:string[]=[];
       const facts=list(input.facts).slice(0,6).map(entry=>{const row=record(entry);
         const far=row.about===undefined?null:catalogue.resolve(row.about);
-        return {kind:clean(row.attribute).toLowerCase().slice(0,60),value:clean(row.value).slice(0,200),other:far?.objectId??null};});
-      if(!sections.length&&!sheet) throw Error("No changes requested");
+        return {kind:clean(row.attribute).toLowerCase().slice(0,60),value:clean(row.value).slice(0,200),other:far?.objectId??null};})
+        .filter(fact=>{const was=known.get(fact.kind);if(was===undefined)return true;if(key(was)!==key(fact.value))kept.push(`${fact.kind}: ${was}`);return false;});
+      if(!sections.length&&!sheet&&!facts.length) throw Error(kept.length?`Already recorded (${kept.join("; ")}). Use assert to propose a change`:"No changes requested");
       // A shared mechanic whose name is taken by one that says something else, with the same
       // dice, stays this character's own. Different dice is a real conflict, refused below.
       const shared:unknown[]=[],own:unknown[]=[];
@@ -161,12 +166,12 @@ export function builderTool(hands:Hands,worldId:WorldId,sql:Sql,receipts?:Shared
         // “The Fleet” is the Fleet, when the world has exactly one.
         const named=fact.other?[]:(await repository.searchWorld({worldId,query:fact.value,include:"active",limit:10})).filter(m=>key(m.ref.label)===key(fact.value)&&m.ref.objectId!==objectId);
         const other=fact.other??(named.length===1?named[0]!.ref.objectId:null);
-        const kept=await repository.setClaim({subjectId:objectId,claimId:asClaimId(randomUUID()),claimKind:fact.kind,value:fact.value,objectValue:other,author:"librarian"});
-        if(kept.state!=="ok") throw Error("Fact not saved");
+        const recorded=await repository.setClaim({subjectId:objectId,claimId:asClaimId(randomUUID()),claimKind:fact.kind,value:fact.value,objectValue:other,author:"librarian"});
+        if(recorded.state!=="ok") throw Error("Fact not saved");
       }
       const cards=(await repository.openComposition(compositionId))!.cards.filter(c=>c.objectId===objectId);
-      return {told:"Saved ["+catalogue.cite(ref)+"] "+ref.label+" · "+[...sections,...(sheet?["mechanics"]:[])].join(", ")+(facts.length?" · "+facts.map(f=>f.kind+": "+f.value).join(", "):""),
-        say:(input.subject===undefined?"Made "+ref.label+" in pencil":"Updated "+ref.label)+", with "+listed([...sections.map(r=>SAID[r]),...(sheet?["a sheet to play from"]:[])])+"."+(facts.length?" Noted "+facts.map(f=>f.kind+": "+f.value).join("; ")+".":""),effect:{kind:"cards",cards}};
+      return {told:"Saved ["+catalogue.cite(ref)+"] "+ref.label+" · "+[...sections,...(sheet?["mechanics"]:[])].join(", ")+(facts.length?" · "+facts.map(f=>f.kind+": "+f.value).join(", "):"")+(kept.length?". Left as recorded: "+kept.join("; ")+". Use assert to propose a change":""),
+        say:(input.subject===undefined?"Made "+ref.label+" in pencil":"Updated "+ref.label)+", with "+listed([...sections.map(r=>SAID[r]),...(sheet?["a sheet to play from"]:[]),...(!sections.length&&!sheet?["new facts"]:[])])+"."+(facts.length?" Noted "+facts.map(f=>f.kind+": "+f.value).join("; ")+".":""),effect:{kind:"cards",cards}};
     }
   };
 }

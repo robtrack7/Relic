@@ -21,23 +21,33 @@ const KIND:Record<string,string>={
 const STATUS:Record<string,string>={saved:"Accepted",skipped:"Not applied",failed:"Failed",undone:"Undone",pending:"Awaiting review"};
 // Identifiers and bookkeeping a GM never needs to read.
 const PROSE=new Set(["text","narrative","body","premise","intent","description","purpose"]);
-const HIDDEN=/^(launchId|launchVersion|reuse|shared|.*Id|.*_id)$/;
+const HIDDEN=/^(subject|launchId|launchVersion|reuse|shared|.*Id|.*_id)$/;
 
-function kindOf(step:Step){return KIND[step.operation]??step.operation.replaceAll("_"," ")}
+/** The record a change is about. The Librarian cites it by number, which means nothing to a GM. */
+function subjectOf(step:Step){
+  const n=step.proposal.subject;
+  return typeof n==="number"?step.source_labels?.[n-1]:undefined;
+}
+function kindOf(step:Step){return step.operation==="build_character"&&step.proposal.subject!==undefined?"Character update":KIND[step.operation]??step.operation.replaceAll("_"," ")}
 function titleOf(step:Step){
   const p=step.proposal;
-  const named=p.name??p.title??p.session??p.label;
+  const named=subjectOf(step)??p.name??p.title??p.session??p.label;
   return typeof named==="string"&&named.trim()?named:step.goal;
 }
 function words(key:string){
   const spaced=key.replace(/_/g," ").replace(/([a-z])([A-Z])/g,"$1 $2").toLowerCase();
   return spaced.charAt(0).toUpperCase()+spaced.slice(1);
 }
+/** One row of a list: "Allegiance: The Watch", "Level: 5", or just its name. */
+function entry(row:Record<string,unknown>){
+  const name=String(row.name??row.title??row.attribute??row.label??""),value=row.value??row.current;
+  return value===undefined||value===null||value===""?name:words(name)+": "+String(value);
+}
 function plain(value:unknown):string|null{
   if(value===null||value===undefined||value==="")return null;
   if(typeof value==="string"||typeof value==="number"||typeof value==="boolean")return String(value);
   if(Array.isArray(value)){
-    const parts=value.map(v=>typeof v==="object"&&v?String((v as Record<string,unknown>).name??(v as Record<string,unknown>).title??""):plain(v)).filter(Boolean);
+    const parts=value.map(v=>typeof v==="object"&&v?entry(v as Record<string,unknown>):plain(v)).filter(Boolean);
     return parts.length?parts.join(" · "):value.length+" items";
   }
   return null;
@@ -80,7 +90,7 @@ function Proposal({step,review,inkByDefault}:{step:Step;review:Review;inkByDefau
           apply={step.conflict?undefined:(draft,ink)=>accept(ink,draft)} reject={reject}/>
       </details>
       :<Summary step={step}/>}
-    {!editable||step.conflict?<ProposalActions operation={step.operation} inkByDefault={inkByDefault} disabled={Boolean(step.conflict)}
+    {!editable||step.conflict?<ProposalActions operation={step.operation} updates={step.proposal.subject!==undefined} inkByDefault={inkByDefault} disabled={Boolean(step.conflict)}
       accept={ink=>accept(ink)} reject={reject}/>:null}
   </li>;
 }
@@ -119,7 +129,8 @@ export function RecentWork({steps,review,inkByDefault,onFollowSource,error}:{
   const pending=steps.filter(s=>s.status==="pending");
   const earlier=steps.filter(s=>s.status!=="pending");
   return <div className={styles.review}>
-    {error?<p className={styles.receipt} role="status">{error}</p>:null}
+    {/* The button that caused this may be far down the list. */}
+    {error?<p key={error} ref={node=>node?.scrollIntoView?.({block:"nearest"})} className={styles.receipt} role="status">{error}</p>:null}
     <section aria-labelledby="review-pending">
       <h2 id="review-pending" className={styles.heading}>Awaiting review</h2>
       {pending.length

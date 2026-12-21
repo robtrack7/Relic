@@ -68,6 +68,8 @@ export type Hands = Readonly<{
    * tool that should not have been offered.
    */
   prep: Prep | null;
+  /** The GM has read this exact change and accepted it, which is what lets it touch Ink. */
+  accepted?: boolean;
 }>;
 
 export function handTools(hands: Hands): readonly LibrarianTool[] {

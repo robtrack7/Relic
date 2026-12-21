@@ -32,6 +32,8 @@ export type LibrarianComposerProps = {
   accessory?: ReactNode;
   /** Trailing detail on the scope line, such as the spend meter. */
   meta?: ReactNode;
+  /** While a request runs, Send becomes Stop. */
+  onStop?: () => void;
 };
 
 const MAX_LENGTH = 4000;
@@ -53,7 +55,8 @@ export const LibrarianComposer = forwardRef<HTMLTextAreaElement, LibrarianCompos
       placeholder = "Ask about this world…",
       ariaLabel = "Ask the Librarian",
       accessory,
-      meta
+      meta,
+      onStop
     },
     forwardedRef
   ) {
@@ -145,7 +148,9 @@ export const LibrarianComposer = forwardRef<HTMLTextAreaElement, LibrarianCompos
             onKeyDown={handleKeyDown}
           />
           {accessory}
-          <IconButton
+          {status === "submitting" && onStop ? <IconButton type="button" className={styles.send} label="Stop" title="Stop this request" variant="primary" onClick={onStop}>
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5" /></svg>
+          </IconButton> : <IconButton
             type="submit"
             className={styles.send}
             label="Send message"
@@ -155,11 +160,12 @@ export const LibrarianComposer = forwardRef<HTMLTextAreaElement, LibrarianCompos
             loading={status === "submitting"}
           >
             {status === "submitting" ? null : <ArrowUpIcon />}
-          </IconButton>
+          </IconButton>}
         </div>
         {/* One line under the field: where the Librarian is looking, or what it is doing. */}
         <div className={styles.meta}>
-          {scope ? (
+          {/* While it works, the line says so; where it is looking has not changed. */}
+          {scope && status !== "submitting" ? (
             <span className={styles.scope} title={scope}>
               <span className={styles.scopeMark} data-status={status} aria-hidden="true" />
               <span>{scope}</span>

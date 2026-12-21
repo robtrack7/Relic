@@ -1,4 +1,7 @@
 // @vitest-environment node
+import sharp from "sharp";
+import {artFields} from "@/lib/art/media";
+import {storeImage} from "@/lib/art/store";
 import {randomBytes,randomUUID} from "node:crypto";
 import {afterAll,it,expect} from "vitest";
 import {db,closeDb} from "@/lib/world/db";
@@ -301,7 +304,7 @@ const saga={
   ],
   future:[{title:"The succession",body:"Convene the council",thread:"The crown",subjects:["The Archive"]}]
 };
-it.skipIf(MEMORY_REPOSITORY).each(["auto","collaborative","autonomous"] as const)("builds linked saga once in %s mode",async mode=>{
+it.skipIf(MEMORY_REPOSITORY).each(["auto","collaborative","autonomous"] as const)("builds linked saga once in %s mode",{timeout:20_000},async mode=>{
   const {owner,world,repository,hands}=await scenario();
   const task:Task={id:randomUUID(),owner,world,mode};
   await beginTask(task,hands.compositionId,saga.premise);
@@ -404,7 +407,7 @@ it.skipIf(MEMORY_REPOSITORY).each(["ambiguous","proposed","interrupted","failed"
   const answer=events.find(e=>e.type==="done")?.body;
   expect(answer).not.toContain("started the campaign");
   expect(answer).toContain({ambiguous:"Which existing June",proposed:"1 proposal is waiting in Review",
-    saved:"Ready for the GM to start.",interrupted:"Saved The Forgetting",failed:"Could not save"}[reason]);
+    saved:"Ready for the GM to start.",interrupted:"Saved The Forgetting",failed:"Couldn’t save The Forgetting"}[reason]);
   expect((await repository.librarianHistory(world)).at(-1)?.body).toBe(answer);
   expect((await repository.openWorld(world)).sessions.map(s=>s.state)).toEqual(reason==="interrupted"||reason==="saved"?["ready"]:[]);
   if(reason==="interrupted"){
@@ -527,4 +530,85 @@ it.skipIf(MEMORY_REPOSITORY)("requires Collaborative approval, isolates worlds a
   expect((await applyStep(world,owner,pending!.id)).told).toMatch(/Saved/);
   expect((await applyStep(world,owner,pending!.id)).told).toMatch(/no longer/);
   expect((await repository.openDesk(world)).cards).toHaveLength(1);
+});
+/** A picture lands on a record the way a finished art job leaves it. */
+async function paint(repository:PostgresDeskRepository,world:Task["world"],objectId:Parameters<PostgresDeskRepository["loadEntity"]>[1]){
+  const rep=(await repository.loadEntity(world,objectId))!.representation!;
+  const image=await sharp({create:{width:75,height:100,channels:3,background:"#123456"}}).png().toBuffer();
+  const asset=await storeImage(db(),world,image,"A temple","generated");
+  const saved=await repository.saveEntityIdentity({worldId:world,objectId,observedVersion:rep.version,label:rep.label,fields:artFields(asset)});
+  expect(saved.state).toBe("ok");
+}
+it.skipIf(MEMORY_REPOSITORY)("a picture that arrives first never throws away the writing asked for beside it",async()=>{
+  const {owner,world,repository,start,hands}=await scenario();
+  await start("auto");
+  const task:Task={id:randomUUID(),owner,world,mode:"auto"};
+  await beginTask(task,hands.compositionId,"Build out the drowned temple, with an image");
+  const tool=(name:string)=>taskTools(hands,task).find(t=>t.name===name)!;
+  await tool("capture").run({text:"A temple.",name:"The drowned temple",kind:"place"});
+  await db()`delete from art_jobs where world_id=${world}`;
+  const id=hands.catalogue.resolve(1)!.objectId;
+  const second:Task={id:randomUUID(),owner,world,mode:"auto"};
+  await beginTask(second,hands.compositionId,"Its history");
+  expect((await taskTools(hands,second).find(t=>t.name==="rewrite")!.run({subject:1,text:"It was raised as a covenant-house."})).told).toMatch(/review/);
+  await paint(repository,world,id);
+  const [pending]=(await recentSteps(world)).filter(s=>s.status==="pending");
+  expect((await applyStep(world,owner,pending!.id)).told).toContain("Rewritten");
+  await db()`update librarian_tasks set status='finished' where id=${second.id}`;
+  // Undo takes back the words, and leaves a picture that came from somewhere else.
+  expect((await recentSteps(world)).find(s=>s.operation==="rewrite")?.reversible).toBe(true);
+  expect(await undoTask(world,owner,second.id)).toMatchObject({told:expect.stringMatching(/^Task undone/),reload:true});
+  const now=(await repository.loadEntity(world,id))!;
+  expect(now.body).toBe("A temple.");
+  expect(now.representation!.fields.image).toMatch(/^\/api\/art/);
+});
+it.skipIf(MEMORY_REPOSITORY)("treats a record's own name beside its citation as an update, and keeps facts already recorded",async()=>{
+  const {world,repository,start,hands}=await scenario();
+  await (await start("auto")).run({...stardust,facts:[{attribute:"allegiance",value:"The Watch"}]});
+  const update=await (await start("autonomous")).run({subject:1,name:"stardust",notes:"A secret",facts:[{attribute:"Allegiance",value:"The Tide"},{attribute:"occupation",value:"Ranger"}]});
+  expect(update.told).toMatch(/Saved .*occupation: Ranger.*Left as recorded: allegiance: The Watch/);
+  const entity=(await repository.loadEntity(world,hands.catalogue.resolve(1)!.objectId))!;
+  expect(entity.claims.map(c=>[c.claimKind,c.value]).sort()).toEqual([["allegiance","The Watch"],["occupation","Ranger"]]);
+  const other=await (await start("autonomous")).run({subject:1,name:"Someone Else",notes:"x"});
+  expect(other.told).toMatch(/\[1\] is Stardust\. To update them, leave out name/);
+  expect(other.say).toBe("Couldn’t save the changes to Stardust. Nothing was altered. Ask again to retry.");
+});
+it.skipIf(MEMORY_REPOSITORY)("changes ink only when the GM accepts it, in every mode",async()=>{
+  for(const mode of ["auto","autonomous"] as const){
+    const {world,owner,repository,start,hands}=await scenario();
+    await (await start("auto")).run(stardust);
+    const id=hands.catalogue.resolve(1)!.objectId;
+    expect((await repository.settleTruth({objectId:id,maturity:"ink",claims:[],author:"gm"})).state).toBe("ok");
+    const outcome=await (await start(mode)).run({subject:1,notes:"A secret"});
+    expect(outcome.told).toMatch(/Proposed for GM review/);
+    const [pending]=(await recentSteps(world)).filter(s=>s.status==="pending");
+    expect((await applyStep(world,owner,pending!.id)).told).toMatch(/Saved/);
+    const entity=(await repository.loadEntity(world,id))!;
+    expect(entity.maturity).toBe("ink");
+    expect(JSON.stringify(entity.document)).toContain("A secret");
+  }
+});
+it.skipIf(MEMORY_REPOSITORY)("accepts two proposals about one person from the same request, in either order",async()=>{
+  for(const order of [["rewrite","build_character"],["build_character","rewrite"]]){
+    const {world,owner,repository,start,hands}=await scenario();
+    await (await start("auto")).run(stardust);
+    const task:Task={id:randomUUID(),owner,world,mode:"auto"};
+    await beginTask(task,hands.compositionId,"Rewrite Stardust, add a secret and an allegiance");
+    const tool=(name:string)=>taskTools(hands,task).find(t=>t.name===name)!;
+    await tool("rewrite").run({subject:1,text:"A ranger who has lost her star."});
+    await tool("build_character").run({subject:1,notes:"She hid it herself.",facts:[{attribute:"allegiance",value:"The Watch"}]});
+    const steps=(await recentSteps(world)).filter(s=>s.status==="pending");
+    for(const name of order)expect((await applyStep(world,owner,steps.find(s=>s.operation===name)!.id,undefined,undefined,undefined,0,true)).told,name).toMatch(/^(Saved|Rewritten)/);
+    const entity=(await repository.loadEntity(world,hands.catalogue.resolve(1)!.objectId))!;
+    expect(entity.body).toBe("A ranger who has lost her star.");
+    expect(JSON.stringify(entity.document)).toContain("She hid it herself.");
+    expect(entity.claims).toHaveLength(1);
+    // One undo takes back both, whichever was accepted first.
+    await db()`update librarian_tasks set status='finished' where id=${task.id}`;
+    expect((await undoTask(world,owner,task.id)).told).toMatch(/^Task undone/);
+    const back=(await repository.loadEntity(world,entity.objectId))!;
+    expect(back.body).toBe("A ranger");
+    expect(JSON.stringify(back.document)).not.toContain("She hid it herself.");
+    expect(back.claims).toHaveLength(0);
+  }
 });

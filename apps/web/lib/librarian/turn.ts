@@ -10,6 +10,7 @@ import {db} from "@/lib/world/db";
 import { handTools } from "./hands";
 import { ART, PLAYBOOKS, WORK } from "./playbooks";
 import { offered, screenOf } from "./registry";
+import type { Pace } from "./models";
 import {
   citedSources,
   SOUL,
@@ -42,8 +43,10 @@ export async function runTurn({
   ask,
   task,
   allowEdits = false,
-  settledEvents = []
+  settledEvents = [],
+  pace
 }: {
+  pace?: Pace;
   repository: DeskRepository;
   provider: LibrarianProvider;
   vantage: Vantage;
@@ -104,7 +107,7 @@ export async function runTurn({
   const soul = task
     ? SOUL + `\nMode ${task.mode}.` + WORK + PLAYBOOKS[screen] + (tools.some(t => t.name === "make_artwork") ? ART : "")
     : allowEdits ? SOUL : SOUL + "\nRead-only request. Only retrieve and explain. For edits, offer a draft and tell the GM to enable Allow edits for this request.";
-  const turn={worldId:view.worldId,soul,brief,history,ask};
+  const turn={worldId:view.worldId,soul,brief,history,ask,...(pace?{pace}:{})};
   const conversation=task
     ?taskResponse(provider,{...turn,meter:meter(db(),view.worldId,"assistant",task.id),signal:task.signal},tools)
     :provider.converse(turn,allowEdits?tools:tools.filter(tool=>!tool.writes));

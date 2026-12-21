@@ -2811,12 +2811,13 @@
 .librarianStream[hidden] { display: none; }
 
 /* Librarian footer: mode, voice, then the composer. Flat controls inside the carriage. */
-.librarianControls { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.librarianControls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 4px; }
 .librarianMode { position: relative; display: inline-flex; align-items: center; min-width: 0; max-width: 100%; height: 32px; border: 1px solid var(--chrome-rule); border-radius: var(--radius-pill); background: var(--carriage-context); color: var(--ink); font: 500 12px/1 var(--font-ui); }
 .librarianMode:hover { border-color: var(--rule-strong); }
 .librarianMode:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .librarianModeLabel { padding: 0 8px 0 12px; color: var(--ink-quiet); border-right: 1px solid var(--chrome-rule); line-height: 30px; }
-.librarianMode select { appearance: none; -webkit-appearance: none; min-width: 0; height: 30px; margin: 0; padding: 0 28px 0 10px; border: 0; border-radius: 0 var(--radius-pill) var(--radius-pill) 0; background: transparent; color: var(--ink); font: 500 12px/1 var(--font-ui); text-overflow: ellipsis; cursor: pointer; outline: none; }
+.librarianSelect { field-sizing: content; appearance: none; -webkit-appearance: none; min-width: 0; height: 30px; margin: 0; padding: 0 26px 0 10px; border: 0; border-radius: 0 var(--radius-pill) var(--radius-pill) 0; background: transparent; color: var(--ink); font: 500 12px/1 var(--font-ui); text-overflow: ellipsis; cursor: pointer; outline: none; }
+.librarianSelect:first-child { border-radius: var(--radius-pill); }
 .librarianMode select:disabled { color: var(--ink-quiet); cursor: default; }
 .librarianMode svg { position: absolute; right: 10px; color: var(--ink-quiet); pointer-events: none; }
 
@@ -2834,7 +2835,7 @@
 .voiceAllow { border: 1px solid var(--workflow-ink); background: var(--workflow-ink); color: var(--on-workflow); }
 .voiceDismiss { border: 1px solid var(--chrome-rule); background: transparent; color: var(--ink); }
 .voiceAllow:focus-visible, .voiceDismiss:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.librarianActions { display: inline-flex; align-items: center; gap: 8px; }
+.librarianActions { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
 
 /* Answers the Librarian suggests to its own questions. */
 .answers { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }

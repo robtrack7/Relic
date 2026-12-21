@@ -4,15 +4,17 @@ import type {LibrarianEvent,LibrarianProvider,LibrarianTool,Turn} from "./model"
 // example, that a ready session is live). Report what the tools confirmed.
 // Keep ordinary questions and creative writing on the normal streaming path.
 export async function* taskResponse(provider:LibrarianProvider,turn:Turn,tools:readonly LibrarianTool[]):AsyncIterable<LibrarianEvent>{
-  const receipts:{text:string;of:string;failed?:boolean}[]=[];
+  const receipts:{text:string;of:string[];failed?:boolean}[]=[];
   let proposals=0;
   const checked=tools.map((tool):LibrarianTool=>!tool.writes?tool:{
     ...tool,
     async run(input,callId){
       // The same work, tried again: only how it ended is worth the GM's time.
-      const of=tool.name+"·"+String(input.name??input.subject??"").toLowerCase();
+      // A retry may name the record where the first try cited it, so either one matching is enough.
+      const of=[input.name,input.subject].filter(v=>v!==undefined).map(v=>tool.name+"·"+String(v).toLowerCase());
+      if(!of.length)of.push(tool.name+"·");
       const note=(text:string,failed?:boolean)=>{
-        for(let i=receipts.length-1;i>=0;i--)if(receipts[i]!.failed&&receipts[i]!.of===of)receipts.splice(i,1);
+        for(let i=receipts.length-1;i>=0;i--)if(receipts[i]!.failed&&receipts[i]!.of.some(o=>of.includes(o)))receipts.splice(i,1);
         receipts.push({text,of,failed});
       };
       try{

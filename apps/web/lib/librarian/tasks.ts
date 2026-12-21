@@ -52,7 +52,41 @@ export async function cancelTask(world:WorldId,owner:string,id:string){
   });
 }
 
+/** Tools whose changed records are restored whole by one Undo. Others carry their own reversal. */
+const RESTORED=["build_character","capture","rewrite","compose_story","sketch_story","shape_story","attach_artwork"];
+/** Tools that change what a record says, rather than where it sits. */
+const WRITES_RECORD=new Set(["rewrite","assert","deepen","build_character","attach_artwork"]);
+const PICTURE=["image","imageAlt","imagePosition"] as const;
+const plainCopy=<T,>(value:T):T=>JSON.parse(JSON.stringify(value));
+function pictureOf(fields:Record<string,unknown>){return Object.fromEntries(PICTURE.filter(key=>key in fields).map(key=>[key,fields[key]]));}
+/** A record with a picture also shows an Images section. It holds no words of its own. */
+function wordBlocks(entity:EntitySnapshot){return entity.document.blocks.filter(b=>b.id!==entity.objectId+":media");}
+function unpictured(entity:EntitySnapshot):EntitySnapshot{
+  const rep=entity.representation;
+  if(!rep)return entity;
+  return {...entity,document:{...entity.document,blocks:wordBlocks(entity)},representation:{...rep,version:0,fields:Object.fromEntries(Object.entries(rep.fields).filter(([key])=>!(PICTURE as readonly string[]).includes(key)))}};
+}
+
+/**
+ * The part of a record a step is about to write. Only a change to this part
+ * makes a proposal out of date. A picture that arrived, or a sibling step in the
+ * same request that wrote something else, leaves it standing.
+ */
+function writes(operation:string,input:Record<string,unknown>,entity:EntitySnapshot):unknown{
+  const {lifecycle,maturity,representation:rep}=entity,base={lifecycle,maturity};
+  if(operation==="rewrite")return {...base,body:entity.body,blocks:wordBlocks(entity).filter(b=>b.kind==="text"&&b.role==="narrative")};
+  if(operation==="assert")return {...base,claims:entity.claims.filter(c=>c.claimKind.toLowerCase()===String(input.attribute).trim().toLowerCase())};
+  if(operation==="deepen")return {...base,kind:rep?.kind,label:rep?.label};
+  if(operation==="build_character")return {...base,kind:rep?.kind,label:rep?.label,
+    mechanics:["template","fields","features","resources","equipment","shared"].some(key=>input[key]!==undefined)?rep?.mechanics:null,
+    blocks:wordBlocks(entity).filter(b=>b.kind==="text"&&input[b.role]!==undefined)};
+  if(operation==="attach_artwork")return {...base,picture:rep?pictureOf(rep.fields):null};
+  return unpictured(entity);
+}
+
 function needsReview(mode:Task["mode"],name:string,{input,before}:Proposal){
+  // Ink is the GM's settled word. Changing it is always theirs to accept, however freely the Librarian works.
+  if(WRITES_RECORD.has(name)&&input.subject!==undefined&&before[0]?.maturity==="ink")return true;
   if(name==="attach_artwork"&&(before[0]?.representation?.fields.image||before[0]?.maturity==="ink"))return true;
   if(mode==="collaborative"||name==="clear") return true;
   if(mode==="autonomous") return false;
@@ -61,8 +95,10 @@ function needsReview(mode:Task["mode"],name:string,{input,before}:Proposal){
   if(name==="compose_story"&&input.action==="revise")return true;
   if(["rewrite","assert","deepen"].includes(name)) return true;
   if(name!=="build_character"||!before.length) return false;
+  // A fact about someone already in the world is asked about first, as assert asks.
+  if(Array.isArray(input.facts)&&input.facts.length) return true;
   const entity=before[0]!;
-  if(entity.maturity==="ink" || input.template && entity.representation?.mechanics) return true;
+  if(input.template && entity.representation?.mechanics) return true;
   if(entity.document.blocks.some(b=>b.kind==="text"&&input[b.role]!==undefined&&b.content.content?.some(n=>n.content?.length))) return true;
   const profile=entity.representation?.mechanics;
   if(!profile) return false;
@@ -198,16 +234,22 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
         await tx`update librarian_steps set payload=${tx.json(step.payload as never)} where id=${id}`;
       }
       const {input,refs,here,prepId,before}=step.payload;
+      // Without the running request's own sources, this is the GM's Accept. That may ink the
+      // record, and the next change to it that they accept is still theirs to make.
+      const accepted=sources===undefined;
+      const part=(entity:EntitySnapshot)=>plainCopy(writes(step.operation,input,accepted?{...entity,maturity:"pencil"}:entity));
       const local=catalogue();
       refs.forEach(ref=>local.cite(ref));
-      // Only the record this step writes must be exactly as proposed. Records it
+      // Only what this step writes must be exactly as proposed. Records it
       // merely refers to (a place a monster belongs to, a reused cast member) may
       // have been improved since, often by a sibling proposal the GM accepted.
       const written=typeof input.subject==="number"?local.resolve(input.subject)?.objectId:undefined;
+      const found:EntitySnapshot[]=[];
       for(const previous of before){
         const now=await repository.loadEntity(world,previous.objectId);
+        if(now)found.push(plainCopy(now));
         const changed=!now||now.lifecycle!=="active"||
-          (previous.objectId===written&&!isDeepStrictEqual(JSON.parse(JSON.stringify(now)),previous));
+          (previous.objectId===written&&!isDeepStrictEqual(part(now),part(previous)));
         if(changed){
           const label=refs.find(ref=>ref.objectId===previous.objectId)?.label??"A record";
           const told=label+" changed after this was proposed. Nothing was saved. Ask the Librarian again to work from the latest version.";
@@ -215,7 +257,12 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
           return {told};
         }
       }
-      const hands={repository,compositionId:step.composition_id,catalogue:local,here,prep:prepId?await repository.openPrep(prepId):null};
+      // Undo returns a record to how it stood when this was applied, not when it was proposed.
+      if(!isDeepStrictEqual(found,before)){
+        step.payload={...step.payload,before:found};
+        await tx`update librarian_steps set payload=${tx.json(step.payload as never)} where id=${id}`;
+      }
+      const hands={repository,compositionId:step.composition_id,catalogue:local,here,accepted,prep:prepId?await repository.openPrep(prepId):null};
       const shared:SharedReceipt[]=[];
       const tool=allTools(hands,world,tx as unknown as Sql,shared,tx).find(t=>t.name===step.operation&&t.writes);
       if(!tool)throw Error("Tool unavailable");
@@ -252,7 +299,7 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
       const preparation=result.effect?.kind==="session"&&!result.effect.live
         ?await preparationReceipt(tx,world,result.effect):undefined;
       if(preparation===null)throw Error("Missing preparation");
-      const changes={after,effect,shared,preparation,reversal:result.reversal};
+      const changes={at:Date.now(),after,effect,shared,preparation,reversal:result.reversal};
       signal?.throwIfAborted();
       await tx`update librarian_steps set status=${effect?"saved":"skipped"},receipt=${effect!==result.effect?result.told.replace(/\bPencil\b/g,"Ink"):result.told},
         changes=${tx.json(changes as never)} where id=${id}`;
@@ -272,7 +319,9 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
       return applyStep(world,owner,id,sources,signal,draft,attempt+1,ink);
     }
     console.error("Librarian step failed",id,error instanceof Error?error.message:error);
-    const said="Could not save this change. Review the latest record before retrying.";
+    const [tried]=await db()<{name:string|null;known:boolean}[]>`select s.payload->'input'->>'subject' is not null as known,coalesce(s.payload->'refs'->((s.payload->'input'->>'subject')::int-1)->>'label',s.payload->'input'->>'name',s.payload->'input'->>'title') as name
+      from librarian_steps s where s.id=${id} and coalesce(s.payload->'input'->>'subject','1')~'^[0-9]{1,6}$'`.catch(()=>[]);
+    const said=`Couldn’t save ${tried?.name?(tried.known?"the changes to ":"")+tried.name:"this change"}. Nothing was altered. Ask again to retry.`;
     // The model hears what was wrong, so it can put it right. Database errors stay in the log.
     const why=error instanceof Error&&!("code" in error)?error.message.replace(/\.$/,""):"";
     const told=why?`Could not save this change: ${why}. Correct it and try once more.`:said;
@@ -282,7 +331,7 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
   }
 }
 
-type SavedStep={payload:Proposal;operation:string;changes:{after:EntitySnapshot[];effect:{cards?:DeskCard[];createdCards?:DeskCard[];sessionId?:string;boardId?:string;arcId?:string;storyId?:string;revision?:number;sketch?:Built;shaped?:Shaped};preparation?:PreparationReceipt;shared?:SharedReceipt[];reversal?:Reversal}};
+type SavedStep={payload:Proposal;operation:string;changes:{/** When it was applied. Proposals can be accepted in any order. */at?:number;after:EntitySnapshot[];effect:{cards?:DeskCard[];createdCards?:DeskCard[];sessionId?:string;boardId?:string;arcId?:string;storyId?:string;revision?:number;sketch?:Built;shaped?:Shaped};preparation?:PreparationReceipt;shared?:SharedReceipt[];reversal?:Reversal}};
 type Undone={told:string;reload?:boolean;removedCompositions?:string[]};
 export async function undoTask(world:WorldId,owner:string,id:string,attempt=0):Promise<Undone>{
   try{
@@ -307,7 +356,8 @@ async function undoIn(tx:TransactionSql,world:WorldId,owner:string,id:string):Pr
     where t.id=${id} and t.world_id=${world} and a.owner_digest=${owner} and t.status in ('finished','cancelled') for update of t`;
   if(!task)return {told:"Task unavailable or still running."};
   const steps=await tx<SavedStep[]>`select payload,operation,changes from librarian_steps where task_id=${id} and status='saved' order by seq for update`;
-  if(!steps.length||steps.some(s=>(s.payload.input.shared!==undefined&&!s.changes.shared)||(!["build_character","capture","compose_story","sketch_story","shape_story","attach_artwork"].includes(s.operation)&&!s.changes.reversal&&!(["prepare_session","build_saga"].includes(s.operation)&&s.changes.preparation)))) return {told:"This task includes work that cannot yet be undone together."};
+  steps.sort((a,b)=>(a.changes.at??0)-(b.changes.at??0));
+  if(!steps.length||steps.some(s=>(s.payload.input.shared!==undefined&&!s.changes.shared)||(!RESTORED.includes(s.operation)&&!s.changes.reversal&&!(["prepare_session","build_saga"].includes(s.operation)&&s.changes.preparation)))) return {told:"This task includes work that cannot yet be undone together."};
   const preparations:PreparationReceipt[]=[];
   for(const {payload,changes:{effect,preparation}} of steps){
     if(!preparation||!effect.sessionId)continue;
@@ -340,7 +390,9 @@ async function undoIn(tx:TransactionSql,world:WorldId,owner:string,id:string):Pr
     for(const last of changes.after){
       const previous=edits.get(last.objectId);
       const before=payload.before.find(e=>e.objectId===last.objectId);
-      if(previous&&!isDeepStrictEqual(previous.last,before))throw Error("Interleaved edits");
+      // A picture this undo has just taken off may have arrived between two steps.
+      const same=(a?:EntitySnapshot,b?:EntitySnapshot)=>isDeepStrictEqual(a,b)||Boolean(a&&b&&moved.pictures.has(last.objectId)&&isDeepStrictEqual(unpictured(a),unpictured(b)));
+      if(previous&&!same(previous.last,before))return {told:(last.representation?.label??"A record")+" was edited while this request ran. Your changes were preserved."};
       edits.set(last.objectId,{first:previous?previous.first:before,last,created:previous?.created??(!before?(changes.effect.cards??changes.effect.createdCards??[]).find(c=>c.objectId===last.objectId):undefined)});
     }
   }
@@ -349,9 +401,8 @@ async function undoIn(tx:TransactionSql,world:WorldId,owner:string,id:string):Pr
     const current=await repo.loadEntity(world,last.objectId);
     const now=JSON.parse(JSON.stringify(current)) as EntitySnapshot|null;
     // Taking a painted picture off again moved the sheet on without changing it.
-    if(now?.representation&&now.representation.version===moved.pictures.get(last.objectId))
-      (now.representation as {version:number}).version=last.representation!.version;
-    if(!isDeepStrictEqual(now,last)){
+    const painted=now?.representation&&now.representation.version===moved.pictures.get(last.objectId);
+    if(!isDeepStrictEqual(painted?unpictured(now!):now,painted?unpictured(last):last)){
       return {told:"Later edits preserved. Saved document revision "+last.document.version+", current revision "+(current?.document.version??"unavailable")+". Saved sheet revision "+last.representation?.version+", current revision "+current?.representation?.version+"."};
     }
     if(!first){
@@ -426,14 +477,23 @@ async function undoIn(tx:TransactionSql,world:WorldId,owner:string,id:string):Pr
       const result=await repo.removeCards({compositionId:view.compositionId,cardIds:[created.cardId]});
       if(result.state!=="ok"||result.data.length!==1)throw Error("Card changed");
     }else if(first){
+      // Facts this request recorded. Nothing changed them since, or the check above would have stopped.
+      const added=last.claims.filter(c=>!first.claims.some(was=>was.id===c.id)).map(c=>c.id);
+      if(added.length)await tx`update claims set lifecycle='archived',version=version+1
+        where id=any(${added as string[]}::uuid[]) and subject_id=${last.objectId} and lifecycle='active'`;
       if(first.document.version!==last.document.version){
         const result=await repo.saveEntityDocument({worldId:world,objectId:last.objectId,observedVersion:last.document.version,document:first.document});
         if(result.state!=="ok")throw Error("Document changed");
       }
+      // The words exactly as they were. A record without its own document keeps them only here.
+      if(first.body!==last.body)await tx`update fragments set body=${first.body},version=version+1,edited_by=null,edited_at=null,superseded_body=null where object_id=${last.objectId}`;
       const rep=first.representation;
       if(rep&&rep.version!==last.representation?.version){
         // Restore both projections. Profile merging would retain newly introduced field keys.
-        const restored=await tx`update representations set fields=${tx.json(rep.fields as never)},
+        // A picture that came from somewhere else since stays where it is.
+        const attached=steps.some(s=>s.operation==="attach_artwork"&&s.payload.before.some(e=>e.objectId===last.objectId));
+        const fields=attached||moved.pictures.has(last.objectId)?rep.fields:{...unpictured(first).representation!.fields,...pictureOf(last.representation!.fields)};
+        const restored=await tx`update representations set fields=${tx.json(fields as never)},
           mechanics=${rep.mechanics?tx.json(rep.mechanics as never):null},version=version+1
           where id=${rep.id} and object_id=${last.objectId} and version=${moved.pictures.get(last.objectId)??last.representation!.version} returning id`;
         if(!restored.length)throw Error("Sheet changed");
@@ -511,8 +571,8 @@ export async function recentSteps(world:WorldId){
   return db()`with recent as (
       select x.id from librarian_steps x join librarian_tasks task on task.id=x.task_id
       where task.world_id=${world} and x.status<>'pending' order by x.seq desc limit 30
-    ) select s.id,t.id as task,t.goal,s.operation,s.status,s.receipt, (s.status='saved' and t.status in ('finished','cancelled') and not exists (select 1 from librarian_steps other where other.task_id=t.id and other.status='saved' and ((other.operation not in ('capture','build_character','compose_story','sketch_story','shape_story','attach_artwork') and not coalesce(other.changes ? 'reversal',false) and not (other.operation in ('build_saga','prepare_session') and other.changes ? 'preparation')) or (other.payload->'input'->'shared' is not null and other.changes->'shared' is null)))) as reversible,s.payload->'input' as proposal,s.payload->'conflict' as conflict,
-      case when s.operation='prepare_session' then jsonb_path_query_array(s.payload,'$.refs[*].label') end as source_labels,
+    ) select s.id,t.id as task,t.goal,s.operation,s.status,s.receipt, (s.status='saved' and t.status in ('finished','cancelled') and not exists (select 1 from librarian_steps other where other.task_id=t.id and other.status='saved' and ((not (other.operation=any(${RESTORED}::text[])) and not coalesce(other.changes ? 'reversal',false) and not (other.operation in ('build_saga','prepare_session') and other.changes ? 'preparation')) or (other.payload->'input'->'shared' is not null and other.changes->'shared' is null)))) as reversible,s.payload->'input' as proposal,s.payload->'conflict' as conflict,
+      jsonb_path_query_array(s.payload,'$.refs[*].label') as source_labels,
       (select jsonb_agg(jsonb_build_object('session',coalesce(p.payload->'input'->>'session',p.payload->'input'->>'title'),
         'board',case when p.operation='build_saga' then p.payload->'input'->>'title' end) order by p.seq)
         from librarian_steps p where p.task_id=t.id and p.status='saved' and p.changes ? 'preparation') as plans,

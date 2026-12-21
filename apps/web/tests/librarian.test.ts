@@ -648,7 +648,7 @@ describe("what the Librarian costs", () => {
   it("counts tokens for a model it cannot price, and refuses to invent the money", () => {
     const priced = reckon({
       turns: 1,
-      byModel: [{ ...opus({ input: 5_000 }), provider: "openai", model: "gpt-5.6-luna" }]
+      byModel: [{ ...opus({ input: 5_000 }), provider: "openai", model: "unpriced-model" }]
     });
 
     expect(priced.tokens).toBe(5_000);
@@ -665,7 +665,7 @@ describe("what the Librarian costs", () => {
       turns: 2,
       byModel: [
         opus({ input: 1_000_000 }),
-        { ...opus({ input: 1_000 }), provider: "openai", model: "gpt-5.6-luna" }
+        { ...opus({ input: 1_000 }), provider: "openai", model: "unpriced-model" }
       ]
     });
 
@@ -695,7 +695,7 @@ describe("what the Librarian costs", () => {
         output: 4
       });
       // And it reaches the models Relic has no published price for at all.
-      expect(ratesFor("gpt-5.6-luna")).not.toBeNull();
+      expect(ratesFor("unpriced-model")).not.toBeNull();
     } finally {
       delete process.env.LIBRARIAN_RATES;
     }
@@ -708,7 +708,7 @@ describe("what the Librarian costs", () => {
   it("ignores a rate it cannot read", () => {
     for (const bad of ["5/25", "5//1/2", "1e3/2/3/4", "a/b/c/d", "5/6.25/0.5/25/9", "-1/0/0/0", ""]) {
       process.env.LIBRARIAN_RATES = bad;
-      expect(ratesFor("gpt-5.6-luna")).toBeNull();
+      expect(ratesFor("unpriced-model")).toBeNull();
       if(bad)expect(ratesFor("claude-opus-5")).toBeNull();
     }
     delete process.env.LIBRARIAN_RATES;

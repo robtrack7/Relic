@@ -12,11 +12,12 @@ export type Decide=(ink:boolean)=>Promise<void>;
  * Accept / Accept as Ink / Reject for one pending Librarian proposal.
  * The GM's Accept is the deliberate act; the Librarian never inks by itself.
  */
-export function ProposalActions({operation,inkByDefault,accept,reject,disabled}:{
-  operation:string;inkByDefault:boolean;accept:Decide;reject:()=>Promise<void>;disabled?:boolean;
+export function ProposalActions({operation,updates=false,inkByDefault,accept,reject,disabled}:{
+  /** A change to a record that already exists keeps that record's ink or pencil. */
+  updates?:boolean;operation:string;inkByDefault:boolean;accept:Decide;reject:()=>Promise<void>;disabled?:boolean;
 }){
   const [busy,setBusy]=useState<null|"accept"|"ink"|"reject">(null);
-  const inks=CREATES_OBJECTS.has(operation);
+  const inks=!updates&&CREATES_OBJECTS.has(operation);
   const run=async(which:"accept"|"ink"|"reject",act:()=>Promise<void>)=>{
     setBusy(which);
     try{await act()}finally{setBusy(null)}

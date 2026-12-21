@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Point } from "@/lib/desk/viewport";
 import type { Effect, LibrarianMessage, Source, WireEvent } from "@/lib/librarian/model";
+import { EFFORTS, type ModelChoice } from "@/lib/librarian/models";
 import { sayMoney, saySize, type Reckoning } from "@/lib/librarian/spend";
 import type { CardId, CompositionId, ObjectRef, SessionId } from "@/lib/world/model";
 import { CarriageFooter, CarriageHeader, CarriageLauncher, CarriageSection, CarriageShell } from "@/components/carriage/carriage";
@@ -110,6 +111,15 @@ export function Librarian({
   const [loaded, setLoaded] = useState(false);
   const [ready, setReady] = useState(true);
   const [mode,setMode]=useState("auto");
+  const [models,setModels]=useState<readonly ModelChoice[]>([]);
+  const [usual,setUsual]=useState("");
+  const [picked,setPicked]=useState<{model?:string;effort?:string}>({});
+  useEffect(()=>{try{setPicked(JSON.parse(localStorage.getItem(PICKED)??"{}"));}catch{/* A choice that cannot be read is no choice. */}},[]);
+  const pick=(change:{model?:string;effort?:string})=>setPicked(was=>{
+    const next={...was,...change};
+    try{localStorage.setItem(PICKED,JSON.stringify(next));}catch{/* Kept for this visit only. */}
+    return next;
+  });
   const abort=useRef<AbortController|null>(null);
   const activeTask=useRef<string|null>(null);
   function stop(){
@@ -208,8 +218,12 @@ export function Librarian({
             steps?:typeof steps;
             acceptInk?:boolean;
             spent?: Reckoning;
+            models?: readonly ModelChoice[];
+            model?: string;
           };
           if (!live) return;
+          setModels(body.models??[]);
+          setUsual(body.model??"");
           setSteps(body.steps??[]);
           setAcceptInk(body.acceptInk!==false);
           setMessages(body.messages);
@@ -287,7 +301,7 @@ export function Librarian({
             // Where the GM is looking, so what the Librarian brings arrives in
             // front of them rather than wherever the world happens to be empty.
             here: here(),
-            mode,taskId:activeTask.current,
+            mode,taskId:activeTask.current,...picked,
             ask: said
           })
         });
@@ -366,7 +380,7 @@ export function Librarian({
         changed.current?.();
       }
     },
-    [speak,mode,story, compositionId, focusCardId, here, loaded, ready, request, scope, selectedCardIds, sessionId]
+    [speak,mode,picked,story, compositionId, focusCardId, here, loaded, ready, request, scope, selectedCardIds, sessionId]
   );
 
   if (!open && !carriage) {
@@ -395,20 +409,34 @@ export function Librarian({
         <div className={styles.librarianControls}>
           {/* How far the Librarian may go on its own. The option names say it in plain words. */}
           <label className={styles.librarianMode}>
-            <span className={styles.librarianModeLabel}>Mode</span>
-            <select aria-label="Working mode" value={mode} disabled={Boolean(turn&&!turn.failure)} onChange={e=>setMode(e.target.value)}>
-              <option value="auto">Auto · protect continuity</option>
-              <option value="autonomous">Autonomous · act on my request</option>
-              <option value="collaborative">Collaborative · review each edit</option>
+            {models.length?null:<span className={styles.librarianModeLabel}>Mode</span>}
+            <select className={styles.librarianSelect} aria-label="Working mode" title={MODES[mode]} value={mode} disabled={Boolean(turn&&!turn.failure)} onChange={e=>setMode(e.target.value)}>
+              <option value="auto">Auto</option>
+              <option value="autonomous">Autonomous</option>
+              <option value="collaborative">Collaborative</option>
             </select>
-            <svg aria-hidden="true" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="m3 4.5 3 3 3-3"/></svg>
+            <Chevron/>
           </label>
-          <span className={styles.librarianActions}>
-            {voiceSettings?<span className={styles.librarianVoice}>{voiceSettings}</span>:null}
-            {turn&&!turn.failure?<Button variant="secondary" density="compact" onClick={stop}>Stop</Button>:null}
-          </span>
+          {voiceSettings?<span className={styles.librarianActions}><span className={styles.librarianVoice}>{voiceSettings}</span></span>:null}
+          {/* For comparing models while Relic is built. The server decides whether it is offered. */}
+          {models.length?<>
+            <label className={styles.librarianMode}>
+              <select className={styles.librarianSelect} aria-label="Model" value={models.some(m=>m.id===picked.model)?picked.model:""} disabled={Boolean(turn&&!turn.failure)} onChange={e=>pick({model:e.target.value||undefined})}>
+                <option value="">{models.find(m=>m.id===usual)?.label??"Usual model"}</option>
+                {models.filter(m=>m.id!==usual).map(m=><option key={m.id} value={m.id}>{m.label}</option>)}
+              </select>
+              <Chevron/>
+            </label>
+            <label className={styles.librarianMode}>
+              <select className={styles.librarianSelect} aria-label="Thinking" value={picked.effort??""} disabled={Boolean(turn&&!turn.failure)} onChange={e=>pick({effort:e.target.value||undefined})}>
+                <option value="">Usual effort</option>
+                {EFFORTS.map(level=><option key={level} value={level}>{level[0]!.toUpperCase()+level.slice(1)} effort</option>)}
+              </select>
+              <Chevron/>
+            </label>
+          </>:null}
         </div>
-        <LibrarianComposer meta={<Meter spent={spent} />} accessory={open?<VoiceControls key={mode+compositionId+sessionId+String(staging)+(story?.id??"")+focusCardId+selectedCardIds.join()} disabled={!ready||!loaded||Boolean(turn&&!turn.failure)||Boolean(draft)} submit={text=>void ask(text)}/>:null} value={draft} onChange={setDraft} onSubmit={() => { void ask(draft); }} inputRef={field}
+        <LibrarianComposer onStop={stop} meta={<Meter spent={spent} />} accessory={open?<VoiceControls key={mode+compositionId+sessionId+String(staging)+(story?.id??"")+focusCardId+selectedCardIds.join()} disabled={!ready||!loaded||Boolean(turn&&!turn.failure)||Boolean(draft)} submit={text=>void ask(text)}/>:null} value={draft} onChange={setDraft} onSubmit={() => { void ask(draft); }} inputRef={field}
           status={!loaded ? "opening" : !ready ? "unavailable" : turn && !turn.failure ? "submitting" : "idle"}
           scope={session
             ? `${session}${focusLabel ? ` · ${focusLabel}` : selectedCardIds.length ? ` · ${selectedCardIds.length} selected` : ""}`
@@ -428,7 +456,8 @@ export function Librarian({
         ) : null}
 
         {messages.map((message, i) => (
-          <Said key={message.id} message={message} onFollowSource={onFollowSource} onAnswer={ready && !turn && i === messages.length - 1 ? answer => void ask(answer) : undefined} />
+          <Said key={message.id} message={message} onFollowSource={onFollowSource} onAnswer={ready && !turn && i === messages.length - 1 ? answer => void ask(answer) : undefined}
+ />
         ))}
 
         {turn ? (
@@ -479,6 +508,14 @@ export function Librarian({
 }
 
 /** A world that has never spoken to its Librarian. */
+const PICKED="relic:librarian-model";
+const MODES:Record<string,string>={
+  auto:"Builds new work in pencil, and asks before changing what is already written",
+  autonomous:"Acts on your request, and asks only before changing ink",
+  collaborative:"Asks before every change"
+};
+function Chevron(){return <svg aria-hidden="true" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="m3 4.5 3 3 3-3"/></svg>;}
+
 const NOTHING_YET: Reckoning = { turns: 0, tokens: 0, usd: null };
 
 /**

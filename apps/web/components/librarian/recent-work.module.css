@@ -17,7 +17,7 @@
 .fields { display: grid; gap: 6px; margin: 0; padding-top: 8px; border-top: 1px solid var(--rule); }
 .fields > div { display: grid; grid-template-columns: minmax(72px, 30%) minmax(0, 1fr); gap: 10px; }
 .fields dt { color: var(--ink-quiet); font-size: 12px; }
-.fields dd { margin: 0; font: 13px/1.45 var(--font-reading); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.fields dd { margin: 0; font: 13px/1.45 var(--font-reading); overflow-wrap: anywhere; white-space: pre-line; }
 
 .edit { border-top: 1px solid var(--rule); padding-top: 8px; }
 .edit > summary { min-height: 32px; display: flex; align-items: center; cursor: pointer; color: var(--ink-quiet); font-weight: 500; }

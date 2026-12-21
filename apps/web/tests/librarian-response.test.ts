@@ -25,6 +25,18 @@ describe("what the GM reads after the Librarian works", () => {
     expect(body).toBe("Made Bram.");
     expect(heard[0]).toContain("is not a die");
   });
+  it("knows a retry that cites the record is the same work as a first try that also named it", async () => {
+    const heard: string[] = [];
+    const outcomes = [refused, { told: "Saved [18] Fraiser", say: "Updated Fraiser." }] as ToolOutcome[];
+    const tool = { name: "build_character", writes: true, description: "", schema: {}, note: () => "", run: async () => outcomes.shift()! } as unknown as LibrarianTool;
+    const provider = { ready: true, async *converse(_turn: Turn, tools: readonly LibrarianTool[]): AsyncIterable<LibrarianEvent> {
+      await tools[0]!.run({ name: "Fraiser", subject: 18 });
+      await tools[0]!.run({ subject: 18 });
+      yield { type: "done", body: "" } as LibrarianEvent;
+    } } as unknown as LibrarianProvider;
+    for await (const event of taskResponse(provider, {} as Turn, [tool])) if (event.type === "done") heard.push(event.body);
+    expect(heard).toEqual(["Updated Fraiser."]);
+  });
   it("still says so when something else was never saved", async () => {
     expect((await reply([refused, { told: "Saved [1] Wick", say: "Made Wick." }], ["Bram", "Wick"])).body).toBe("Could not save this change.\n\nMade Wick.");
   });
