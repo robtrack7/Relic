@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import { closeDb } from "@/lib/world/db";
+import { sessionLine } from "@/lib/world/session";
 import {
   asBeatId,
   asCardId,
@@ -309,4 +310,8 @@ describe("Lifecycle (SES-001, STG-015)", () => {
     const refused = await repo.moveSession({ sessionId: second.session.id, move: "start", observedVersion: second.session.version });
     expect(refused).toMatchObject({ state: "refused" });
   });
+});
+
+it("keeps the session number once in a manually named heading", () => {
+  expect(sessionLine({ number: 2, title: "Session 2 · The Lower Tide", state: "planned" })).toBe("Session 2 · The Lower Tide · Planned");
 });

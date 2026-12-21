@@ -86,7 +86,7 @@ export type Layout = Readonly<{ at: Readonly<Record<string, Point>>; shelf: read
 export type StoryDoc = Readonly<{ story: Story; layout: Layout }>;
 
 /** A session as the canvas needs it: which scenes were prepared for it, and whether it has been played. */
-export type StorySession = Readonly<{ id: string; number: number; title: string; state: "planned" | "ready" | "in_play" | "played"; scenes: readonly string[] }>;
+export type StorySession = Readonly<{ id: string; number: number; title: string; state: "planned" | "ready" | "in_play" | "played"; scenes: readonly string[]; /** Settlement has it, so nothing else asks how it went. */ reviewed?: boolean }>;
 
 export const CARD_WIDTH = 178;
 /** Used until a card has been measured on screen. */

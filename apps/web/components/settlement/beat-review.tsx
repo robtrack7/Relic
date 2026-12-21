@@ -1,16 +1,17 @@
 "use client";
 import {useState} from "react";
 import type {Beat,SessionSummary} from "@/lib/world/model";
-import type {SessionDraft} from "@/lib/librarian/session-draft";
+import type {BeatMatch} from "@/lib/narrative/story-change";
 import type {BeatReview,Resolution} from "@/lib/narrative/reconcile";
 import {Button} from "@/components/ui/control";
 import styles from "./settlement.module.css";
 
-export function BeatDecision({beat,initial,inked,proposal,evidence,targets,save}:{
+export function BeatDecision({beat,initial,inked,match,evidence,targets,save}:{
   beat:Beat;initial?:BeatReview;
   /** How its scene reads now, once the GM has set it in ink on the Story canvas. */
   inked?:string;
-  proposal:SessionDraft|null;evidence:{id:string;label:string;current:boolean}[];
+  /** What the Librarian thinks came of it. */
+  match?:BeatMatch;evidence:{id:string;label:string;current:boolean}[];
   targets:readonly SessionSummary[];save:(input:Resolution)=>Promise<BeatReview|null>
 }){
   const [saved,setSaved]=useState(initial);
@@ -23,7 +24,6 @@ export function BeatDecision({beat,initial,inked,proposal,evidence,targets,save}
   const missing=selected.filter(id=>!evidence.some(c=>c.id===id));
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
-  const match=proposal?.matches?.find(m=>m.beat===beat.id);
   async function commit(){
     setBusy(true);setError("");
     try{

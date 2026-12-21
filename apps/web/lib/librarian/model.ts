@@ -156,6 +156,8 @@ export type Effect =
   | Readonly<{ kind: "gone"; cardIds: readonly CardId[] }>
   | Readonly<{ kind: "attend"; cardIds: readonly CardId[] }>
   | Readonly<{ kind: "beats"; beats: readonly Beat[] }>
+  /** Earlier work was taken back. The page reads everything again. */
+  | Readonly<{ kind: "undone"; removed: readonly string[] }>
   /** A board the Librarian made. The GM opens it from Boards. */
   | Readonly<{ kind: "board"; boardId: string; name: string }>
   /** Stage moved on: a scene, a turn, an encounter. The surface reads it again. */

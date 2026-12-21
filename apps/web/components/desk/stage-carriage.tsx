@@ -198,6 +198,7 @@ function Now({ prep, scene, layout, onLayout }: { prep: PrepStore; scene: Scene 
         <Button density="compact" variant="quiet" aria-label="Next scene" disabled={index === prep.scenes.length - 1}
           onClick={() => choose(prep.scenes[index + 1]!)}><Glyph name="chevron-right" size={14} /></Button>
       </div> : null}
+      {scene?.purpose && !choosing ? <p className={styles.purpose}>{scene.purpose}</p> : null}
       {choosing ? <ul className={styles.sceneChoices} aria-label="Scenes">
         <li><button type="button" onClick={()=>{setChoosing(false);prep.setPosition(null,null);}}>Unscripted play</button></li>
         {prep.beats.filter(beat=>!beat.sceneId).map(beat=><li key={beat.id}><button type="button" onClick={()=>{setChoosing(false);prep.setPosition(null,beat.id);}}>Loose beat · {beat.body}</button></li>)}
@@ -215,7 +216,7 @@ function Now({ prep, scene, layout, onLayout }: { prep: PrepStore; scene: Scene 
         <span className={styles.beatLine}>{at >= 0 ? `Beat ${at + 1} of ${beats.length}` : `${beats.length} ${beats.length === 1 ? "beat" : "beats"} prepared`}</span>
       </div> : null}
       {at >= 0 ? <div className={styles.beatDetail}>
-        <p>{beats[at]!.body}</p>
+        {beats[at]!.body === scene?.title ? null : <p>{beats[at]!.body}</p>}
         {current&&change!==undefined&&<aside className={styles.sourceNotice}>
           <strong>Playing saved version {current.storyRevision}</strong>
           {change===null?"This source is no longer planned.":<a href={"/narrative?source="+encodeURIComponent(current.storySource!)}>

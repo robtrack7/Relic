@@ -8,7 +8,7 @@ import { loops, readBeats, readEntityLinks, readWays, UUID, type Incoming } from
 import { CARD_WIDTH, linkId, type Link, type Scene, type StoryDoc } from "./model";
 
 export type SketchScene = Readonly<{ scene: Scene; into: readonly Incoming[]; /** Scenes already in the story that this leads on to. */ onto: readonly string[] }>;
-export type SketchPlan = Readonly<{ title: string; scenes: readonly SketchScene[] }>;
+export type SketchPlan = Readonly<{ title: string; scenes: readonly SketchScene[]; /** The storyline they all belong to, by name. Made when the story has none called that. */ thread?: string }>;
 export const MAX_SKETCH = 8;
 const STEP = CARD_WIDTH + GAP_X;
 
@@ -34,7 +34,7 @@ export function readSketch(v: unknown): SketchPlan | null {
       onto: Array.isArray(onto) ? onto.filter(isRef) : []
     };
   });
-  return scenes.every(s => s !== null) ? { title: words(plan.title, 120), scenes } : null;
+  return scenes.every(s => s !== null) ? { title: words(plan.title, 120), scenes, ...(words(plan.thread, 80) ? { thread: words(plan.thread, 80) } : {}) } : null;
 }
 
 export type Sketched = Readonly<{ doc: StoryDoc; added: readonly string[]; /** Open gaps these scenes fill. */ closed: readonly string[]; /** Direct lines these scenes now run between. */ cut: readonly Link[] }>;

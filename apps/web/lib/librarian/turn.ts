@@ -4,7 +4,7 @@ import { buildBrief, catalogue, searchTool } from "./context";
 import {storyContext} from "./story";
 import {runJob,type Job} from "./job";
 import {taskResponse} from "./task-response";
-import {taskTools,type Task} from "./tasks";
+import {saysUndo,taskTools,undoLast,type Task} from "./tasks";
 import {transcriptTool} from "./transcripts";
 import {meter} from "./budget";
 import {db} from "@/lib/world/db";
@@ -15,6 +15,7 @@ import type { Pace } from "./models";
 import {
   citedSources,
   SOUL,
+  type LibrarianEvent,
   type LibrarianProvider,
   type Vantage,
   type WireEvent
@@ -113,7 +114,10 @@ export async function runTurn({
     : allowEdits ? SOUL : SOUL + "\nRead-only request. Only retrieve and explain. For edits, offer a draft and tell the GM to enable Allow edits for this request.";
   const turn={worldId:view.worldId,soul,brief,history,ask,...(pace?{pace}:{})};
   const metered={...turn,...(task?{meter:meter(db(),view.worldId,"assistant",task.id),signal:task.signal}:{})};
-  const conversation=task
+  const conversation=task&&!resume&&saysUndo(ask)
+    // Relic can do this itself, exactly, so no model is asked.
+    ?takeBack(task)
+    :task
     // Collaborative work waits for the GM piece by piece, so there is nothing to run ahead with.
     ?resume||task.mode!=="collaborative"&&takesJobs(screen)
       ?runJob({provider,turn:metered,tools,task,sources,resume,untouched:async spots=>{
@@ -177,6 +181,12 @@ export async function runTurn({
       };
     }
   })();
+}
+
+async function* takeBack(task:Task):AsyncIterable<LibrarianEvent>{
+  const undone=await undoLast(task);
+  if(undone.reload)yield {type:"acted",note:undone.told,effect:{kind:"undone",removed:undone.removedCompositions??[]}};
+  yield {type:"done",body:undone.told};
 }
 
 /**

@@ -350,7 +350,11 @@ export function usePrep(initial: Prep) {
     return change(
       prep => prep,
       () => moveSessionAction({ sessionId: session.id, move: to, observedVersion: confirmed.current.session.version }),
-      (prep, saved) => ({ ...prep, session: saved }),
+      (prep, saved) => {
+        // The store opens play on the first prepared scene. Show the same.
+        const first = to === "start" && !prep.stage.sceneId && !prep.stage.beatId ? prep.scenes[0] : undefined;
+        return { ...prep, session: saved, ...(first ? { stage: { ...prep.stage, sceneId: first.id, beatId: prep.beats.find(beat => beat.sceneId === first.id)?.id ?? null } } : {}) };
+      },
       to === "start" ? "Relic could not start the session." : "Relic could not change the session."
     );
   }, [change]);

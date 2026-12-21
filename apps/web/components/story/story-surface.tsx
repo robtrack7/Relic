@@ -55,7 +55,7 @@ export function StorySurface({ workspace, open, world, focus, records = [], prep
   const [added, setAdded] = useState<{ ids: readonly string[]; changed?: boolean } | null>(null);
   const refresh = useCallback(() => startRefresh(() => router.refresh()), [router]);
   const waiting = sketches?.waiting, offered = waiting ?? building;
-  const taken = added && sketches?.built && (added.changed ? sketches.built.changed : !sketches.built.changed && sketches.built.ids.some(i => added.ids.includes(i))) ? sketches.built : null;
+  const taken = added && sketches?.built && (added.changed && sketches.built.changed || sketches.built.ids.some(i => added.ids.includes(i))) ? sketches.built : null;
   const talk = (text: string) => { setAsking(true); setOpener({ text }); };
   const answer = async (action: "apply" | "skip" | "undo", target: string): Promise<{ told?: string; effect?: Effect; reload?: boolean } | null> => {
     setWorking(true);

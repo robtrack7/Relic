@@ -1,10 +1,12 @@
-import { suggestRecap, settleEvents } from "./actions";
+import { settleEvents } from "./actions";
 import {beatReviews,inkedBeats} from "@/lib/narrative/reconcile";
 import {reviewBeat} from "./actions";
 import { notFound, redirect } from "next/navigation";
 import { SessionReview } from "@/components/settlement/session-review";
 import { passageEvidence, readReviews, reviewHistory, reviewSubjects } from "@/lib/narrative/review-store";
 import { reviewEntries, reviewedSaga } from "@/lib/narrative/session-review";
+import { afterPlay } from "@/lib/narrative/after-play-store";
+import { librarian } from "@/lib/librarian/store";
 import { projectWorldSaga } from "@/lib/narrative/project-world";
 import { db } from "@/lib/world/db";
 import { undoRemaining } from "@/lib/world/session";
@@ -27,6 +29,7 @@ export default async function SettlementPage({ searchParams }: { searchParams: P
   const saga = reviewedSaga(workspace, projectWorldSaga(workspace, desk.cards), reviews);
   const captures = prep.stage.captures;
   const passages=await passageEvidence(db(),world,summary.sessionId,[...decisions.flatMap(d=>d.evidence),...history.flatMap(r=>r.entries.flatMap(e=>e.evidence??[]))]);
-  return <SessionReview subjects={[...subjects].sort((a,b) => a.name.localeCompare(b.name))} history={history} suggest={suggestRecap} initialRecap={previous?.recap} save={settleEvents} key={summary.sessionId} workspace={workspace} session={summary} captures={captures}
+  const read = await afterPlay(db(), world, summary.sessionId, librarian().ready);
+  return <SessionReview afterPlay={read} subjects={[...subjects].sort((a,b) => a.name.localeCompare(b.name))} history={history} initialRecap={previous?.recap} save={settleEvents} key={summary.sessionId} workspace={workspace} session={summary} captures={captures}
     reviewBeat={reviewBeat} beats={prep.beats} decisions={[...decisions]} inked={inked} passages={[...passages]} initial={reviewEntries(captures, previous?.entries ?? [], saga?.now.order ?? 0)} revision={previous?.revision ?? 0} />;
 }

@@ -50,6 +50,10 @@ Prep implications can:
 - Dismiss;
 - become a Thread/other Story Change when the GM decides it is persistent narrative state.
 
+## Possible paths
+
+A reading also offers two to four ways the story could go next, the players' own stated plan first. Each can be added to the next Session's preparation, put on the Story canvas as a possibility, or dismissed. A path is never story truth.
+
 ## Thread distinction
 
 If the Session clearly established a persistent unresolved narrative Thread, create/update Thread as a Story Change.

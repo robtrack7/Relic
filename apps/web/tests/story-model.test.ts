@@ -141,6 +141,7 @@ describe("what happened", () => {
     expect(toSettle(doc, [session])!.scenes.map(s => s.id)).toEqual(["a", "b"]);
     expect(toSettle(settleScene(doc, "a", 2), [session])!.scenes.map(s => s.id)).toEqual(["b"]);
     expect(toSettle({ ...doc, layout: { ...doc.layout, asked: 2 } }, [session])).toBeNull();
+    expect(toSettle(doc, [{ ...session, reviewed: true }])).toBeNull();
   });
   it("folds the past into one stack for each session", () => {
     let n = 0;

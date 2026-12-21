@@ -60,7 +60,7 @@ export const sessionAt = (scenes: readonly Scene[], places: ReadonlyMap<string, 
 /** The last session played that still has scenes nobody has said anything about. */
 export function toSettle(doc: StoryDoc, sessions: readonly StorySession[]): { session: StorySession; scenes: readonly Scene[] } | null {
   const session = sessions.filter(s => s.state === "played").at(-1);
-  if (!session || (doc.layout.asked ?? 0) >= session.number) return null;
+  if (!session || session.reviewed || (doc.layout.asked ?? 0) >= session.number) return null;
   const used = new Set(session.scenes), scenes = doc.story.scenes.filter(s => used.has(s.id) && s.state !== "happened" && !s.sheet && !s.record);
   return scenes.length ? { session, scenes } : null;
 }

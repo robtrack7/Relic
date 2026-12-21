@@ -27,6 +27,8 @@ export type DiceResult = Readonly<{
 
 /** Preserve the breakdown in the same searchable Stage capture as its total. */
 export function rollReceipt(result: DiceResult) {
+  // One plain die already says everything.
+  if (result.terms.length===1 && result.terms[0]!.kind!=="flat" && result.terms[0]!.rolls.length===1) return result.text;
   const details=result.terms.map(term=>term.kind==="flat"
     ? term.source+" "+(term.sign>0?"+":"−")+term.value
     : term.rolls.map(d=>d.id+"="+d.value+(d.kept?"":" (discarded)")).join(", "));

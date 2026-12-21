@@ -64,6 +64,9 @@ export function PrepareCarriage({
   const { session } = prep;
   useImperativeHandle(controls, () => ({ absorb: prep.absorb }), [prep.absorb]);
 
+  // What the story has planned that this session doesn't hold yet.
+  const waiting = (initial.plans ?? []).filter(plan => !prep.beats.some(b => b.storySource === plan.id));
+
   const objects = useMemo(() => contextObjects(prep.prep), [prep.prep]);
   const ids = useMemo(() => objects.map(ref => ref.objectId).join("|"), [objects]);
   useEffect(() => {
@@ -86,18 +89,13 @@ export function PrepareCarriage({
           <a className={styles.prompt} href={"/settlement?session=" + initial.previous.sessionId}>Review session</a>
         </details>}
         <Brief prep={prep} />
-        {initial.plans?.length ? <details className={styles.section}>
-          <summary>From the story ({initial.plans.length})</summary>
-          {initial.plans.map(plan => {
-            const included = prep.beats.some(b => b.storySource===plan.id);
-            return <div key={plan.id}>
-              <p className={styles.meta}>{plan.refs.map(r=>r.label).join(" · ")||"Story"} · revision {plan.revision}</p>
-              <p className={styles.brief}>{plan.title}</p>
-              <Button density="compact" disabled={included} onClick={() => prep.add(plan.title,plan.refs,null,plan)}>
-                {included ? "Added to beats" : "Add to beats"}
-              </Button>
-            </div>;
-          })}
+        {waiting.length ? <details className={styles.section}>
+          <summary>From the story ({waiting.length})</summary>
+          {waiting.map(plan => <div key={plan.id} className={styles.plan}>
+            <p className={styles.brief}>{plan.title}</p>
+            {plan.refs.length ? <p className={styles.meta}>{plan.refs.map(r=>r.label).join(" · ")}</p> : null}
+            <Button density="compact" onClick={() => prep.add(plan.title,plan.refs,null,plan)}>Add to beats</Button>
+          </div>)}
         </details> : null}
         <Scenes prep={prep} selected={selected} />
         <InContext prep={prep} objects={objects} selected={selected} onReveal={onReveal} />
@@ -188,6 +186,7 @@ function SceneRow({ scene, beats, open, onToggle, prep, selected }: {
         <span className={styles.meta}>{beats.length} {beats.length === 1 ? "beat" : "beats"}</span>
       </button>}
     {open ? <div className={styles.sceneBody}>
+      {scene?.purpose ? <p className={styles.purpose}>{scene.purpose}</p> : null}
       {beats.length ? <ol className={styles.beats}>{beats.map((beat, index) => <BeatLine key={beat.id} beat={beat} first={index === 0} last={index === beats.length - 1} prep={prep} />)}</ol> : null}
       {adding ? <LineInput label="New beat" placeholder="What happens?" multiline onDone={value => { setAdding(false); if (value) prep.add(value, selected, sceneId); }} /> : null}
       <div className={styles.sceneActions}>

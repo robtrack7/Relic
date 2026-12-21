@@ -70,13 +70,17 @@ export async function buildSketch(tx: TransactionSql, world: WorldId, plan: Sket
   return { items: made, closed, lines };
 }
 
+/** Scenes this undo has already put back once: the revision they had then, and the number they carry now. */
+export type Stood = Map<string, Readonly<{ was: number; now: number }>>;
+export const stands = (stood: Stood, id: string, wanted: number, now: number) => now === wanted || (stood.get(id)?.was === wanted && stood.get(id)?.now === now);
+
 /** Takes a whole sketch out again, or says what the GM has since built on it and leaves everything alone. Run in a savepoint: a message means roll back. */
-export async function removeSketch(tx: TransactionSql, world: WorldId, built: Built): Promise<string | null> {
+export async function removeSketch(tx: TransactionSql, world: WorldId, built: Built, stood: Stood = new Map()): Promise<string | null> {
   if (!(await tx`select id from worlds where id=${world} for update`).length) return "This world is no longer here.";
   const scoped = tx as unknown as Sql, items = new Map((await readStoryItems(scoped, world)).map(i => [i.id, i])), ours = new Set(built.items.map(i => i.id));
   for (const { id, revision } of built.items) {
     const now = items.get(id);
-    if (!now || now.revision !== revision || now.state === "established" || now.state === "retired") return `${now && now.state !== "retired" ? `“${now.title}” has changed` : "One of these scenes has gone"} since it was built, so nothing was undone.`;
+    if (!now || !stands(stood, id, revision, now.revision) || now.state === "established" || now.state === "retired") return `${now && now.state !== "retired" ? `“${now.title}” has changed` : "One of these scenes has gone"} since it was built, so nothing was undone.`;
     const [used] = await tx`select 1 from session_beats b join sessions s on s.id=b.session_id where s.world_id=${world} and b.story_source=${id} and b.lifecycle='active' limit 1`;
     if (used) return `“${now.title}” is in a session, so nothing was undone.`;
   }
@@ -85,7 +89,7 @@ export async function removeSketch(tx: TransactionSql, world: WorldId, built: Bu
   if (newer) return `“${newer.title}” follows on from these scenes, so nothing was undone.`;
 
   await tx`delete from story_links where world_id=${world} and (from_item_id=any(${[...ours]}::uuid[]) or to_item_id=any(${[...ours]}::uuid[]))`;
-  for (const { id, revision } of built.items) { const old = items.get(id)!; if (!await updateStoryItem(scoped, world, id, revision, { ...old, state: "retired", metadata: { ...old.metadata, follows: [] } })) return "These scenes changed, so nothing was undone."; }
+  for (const { id } of built.items) { const old = items.get(id)!; if (!await updateStoryItem(scoped, world, id, old.revision, { ...old, state: "retired", metadata: { ...old.metadata, follows: [] } })) return "These scenes changed, so nothing was undone."; }
   for (const { id, revision, state } of built.closed) { const gap = items.get(id); if (gap?.revision === revision && gap.state === "retired") items.set(id, (await updateStoryItem(scoped, world, id, revision, { ...gap, state }))!); }
   const live = (id: string) => { const i = items.get(id); return !!i && i.state !== "retired" && !ours.has(id); };
   for (const { from, to, metadata } of built.lines) if (live(from) && live(to)) {

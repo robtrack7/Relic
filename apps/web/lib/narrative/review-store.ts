@@ -1,4 +1,4 @@
-import type { Sql } from "postgres";
+import type { Sql, TransactionSql } from "postgres";
 import type { WorldId } from "@/lib/world/model";
 import { validateReview, type Review } from "./session-review";
 
@@ -46,8 +46,9 @@ export async function subjectEvents(sql: Sql, world: WorldId, id: string) {
 export async function passageEvidence(sql:Sql,world:WorldId,sessionId:string,previous:string[]=[]){
   return sql<{id:string;label:string;current:boolean}[]>`
     select 'voice:'||t.id||':'||(p.n-1)||':'||v.revision as id,
-      to_char(r.started_at + (t.position_ms/1000.0+(p.line->>'start')::numeric)*interval '1 second','HH24:MI:SS')
-        ||' UTC · '||(p.line->>'speaker')||' · '||(p.line->>'text') as label,
+      case when not r.timed then '' when r.imported is not null then to_char((t.position_ms/1000.0+(p.line->>'start')::numeric)*interval '1 second','HH24:MI:SS')||' · '
+        else to_char(r.started_at + (t.position_ms/1000.0+(p.line->>'start')::numeric)*interval '1 second','HH24:MI:SS')||' UTC · ' end
+        ||(p.line->>'speaker')||' · '||(p.line->>'text') as label,
       v.revision=t.revision as current
     from transcript_segments t join session_recordings r on r.id=t.recording_id
     join sessions s on s.id=r.session_id
@@ -60,30 +61,33 @@ export async function passageEvidence(sql:Sql,world:WorldId,sessionId:string,pre
 }
 
 export async function saveReview(sql: Sql, world: WorldId, sessionId: string, revision: number, input: unknown, recap = "", checkImpact?:(tx:Sql)=>Promise<boolean>) {
+  return sql.begin(tx => saveReviewIn(tx, world, sessionId, revision, input, recap, checkImpact));
+}
+
+/** The same save, inside a transaction the caller holds. */
+export async function saveReviewIn(tx: TransactionSql, world: WorldId, sessionId: string, revision: number, input: unknown, recap = "", checkImpact?:(tx:Sql)=>Promise<boolean>): Promise<{revision:number}|{error:string}> {
   if (typeof recap !== "string" || recap.length > 4000) return {error: "Keep the recap under 4,001 characters."};
-  return sql.begin(async tx => {
-    const [session] = await tx`
-      select id from sessions where id = ${sessionId} and world_id = ${world}
-      and state = 'played' and ended_at <= now() - interval '60 seconds' for update`;
-    if (!session) return { error: "Wait until the session’s undo period ends, then try again." };
-    const [latest] = await tx`select coalesce(max(revision), 0) as revision from session_reviews where session_id = ${sessionId}`;
-    if (revision !== latest?.revision) return { error: "This review changed in another tab. Copy your edits before reloading." };
-    const captures = await tx<{ id: string;kind:string }[]>`select id,kind from session_captures where session_id = ${sessionId}`;
-    const refs=Array.isArray(input)?input.flatMap(e=>Array.isArray(e?.evidence)?e.evidence.filter((id:unknown)=>typeof id==="string"&&id.startsWith("voice:")):[]):[];
-    const passages=refs.length?await passageEvidence(tx as unknown as Sql,world,sessionId,refs):[];
-    const entries = validateReview(input, captures.filter(c=>c.kind==="fragment").map(row => row.id),
-      [...captures,...passages].map(row=>row.id));
-    if (!entries) return { error: "Check each event’s wording and whole-number story position." };
-    const subjects = [...new Set(entries.flatMap(e => e.subjectId ? [e.subjectId] : []))];
-    if (subjects.length) {
-      const found = await tx`select id from world_objects where world_id=${world}
-        and id in ${tx(subjects)} and lifecycle='active' for share`;
-      if (found.length !== subjects.length) return { error: "An event links to an unavailable object. Clear the link or choose another." };
-    }
-    if(checkImpact&&!await checkImpact(tx as unknown as Sql))
-      return {error:"Links changed after your preview. Review the impact again before saving."};
-    await tx`insert into session_reviews (session_id, revision, entries, recap)
-      values (${sessionId}, ${revision + 1}, ${tx.json(entries)}, ${recap})`;
-    return { revision: revision + 1 };
-  });
+  const [session] = await tx`
+    select id from sessions where id = ${sessionId} and world_id = ${world}
+    and state = 'played' and ended_at <= now() - interval '60 seconds' for update`;
+  if (!session) return { error: "Wait until the session’s undo period ends, then try again." };
+  const [latest] = await tx`select coalesce(max(revision), 0) as revision from session_reviews where session_id = ${sessionId}`;
+  if (revision !== latest?.revision) return { error: "This review changed in another tab. Copy your edits before reloading." };
+  const captures = await tx<{ id: string;kind:string }[]>`select id,kind from session_captures where session_id = ${sessionId}`;
+  const refs=Array.isArray(input)?input.flatMap(e=>Array.isArray(e?.evidence)?e.evidence.filter((id:unknown)=>typeof id==="string"&&id.startsWith("voice:")):[]):[];
+  const passages=refs.length?await passageEvidence(tx as unknown as Sql,world,sessionId,refs):[];
+  const entries = validateReview(input, captures.filter(c=>c.kind==="fragment").map(row => row.id),
+    [...captures,...passages].map(row=>row.id));
+  if (!entries) return { error: "Check each event’s wording and whole-number story position." };
+  const subjects = [...new Set(entries.flatMap(e => e.subjectId ? [e.subjectId] : []))];
+  if (subjects.length) {
+    const found = await tx`select id from world_objects where world_id=${world}
+      and id in ${tx(subjects)} and lifecycle='active' for share`;
+    if (found.length !== subjects.length) return { error: "An event links to an unavailable object. Clear the link or choose another." };
+  }
+  if(checkImpact&&!await checkImpact(tx as unknown as Sql))
+    return {error:"Links changed after your preview. Review the impact again before saving."};
+  await tx`insert into session_reviews (session_id, revision, entries, recap)
+    values (${sessionId}, ${revision + 1}, ${tx.json(entries)}, ${recap})`;
+  return { revision: revision + 1 };
 }

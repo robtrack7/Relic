@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {BeatDecision} from "./beat-review";
 import {Transcripts} from "@/components/desk/transcripts";
@@ -9,12 +9,24 @@ import { createSessionAction } from "@/app/actions";
 import { Button } from "@/components/ui/control";
 import type { Review, ReviewEntry } from "@/lib/narrative/session-review";
 import type { Capture, SessionSummary, Workspace } from "@/lib/world/model";
-import type { SessionDraft } from "@/lib/librarian/session-draft";
-import type { settleEvents, suggestRecap } from "@/app/settlement/actions";
+import type { settleEvents } from "@/app/settlement/actions";
+import type { AfterPlay } from "@/lib/narrative/story-change";
 import { SettlementShell } from "./settlement-surface";
+import { overWire, useAfterPlay, type AfterPlayPort } from "./use-after-play";
+import { NextPaths, WorldUpdates } from "./world-updates";
 import styles from "./settlement.module.css";
 
-export function SessionReview({ beats=[],decisions=[],inked={},reviewBeat,passages=[], subjects = [], workspace, session, captures, initial, revision, save, suggest, initialRecap = "", history = [] }: {
+const NOTHING_READ: AfterPlay = { state: "none", parts: { total: 0, done: 0, failed: 0 }, recap: "", beats: [], changes: [], paths: [], quotes: {}, transcripts: [], unread: 0, able: false };
+
+/** The review moved on elsewhere on this page. What the GM is still writing here stays as they left it. */
+function catchUp(was: readonly ReviewEntry[], mine: readonly ReviewEntry[], now: readonly ReviewEntry[]): ReviewEntry[] {
+  const before = new Map(was.map(e => [e.id, e])), edited = new Map(mine.filter(e => before.has(e.id) && JSON.stringify(before.get(e.id)) !== JSON.stringify(e)).map(e => [e.id, e])), here = new Set(now.map(e => e.id));
+  return [...now.map(e => edited.get(e.id) ?? e), ...mine.filter(e => !here.has(e.id) && !before.has(e.id))];
+}
+
+export function SessionReview({ beats=[],decisions=[],inked={},reviewBeat,passages=[], subjects = [], workspace, session, captures, initial, revision, save, afterPlay = NOTHING_READ, port, initialRecap = "", history = [] }: {
+  /** What the Librarian made of the session, and how to ask for more. */
+  afterPlay?: AfterPlay; port?: AfterPlayPort;
   beats?:readonly import("@/lib/world/model").Beat[];
   /** Titles of scenes already set in ink on the Story canvas, by the beat prepared from them. */
   inked?:Readonly<Record<string,string>>;
@@ -23,28 +35,28 @@ export function SessionReview({ beats=[],decisions=[],inked={},reviewBeat,passag
   passages?:{id:string;label:string;current:boolean}[];
   subjects?: {id: string; name: string}[];
   workspace: Workspace; session: SessionSummary; captures: readonly Capture[];
-  history?: Review[]; initial: ReviewEntry[]; revision: number; save: typeof settleEvents; suggest?: typeof suggestRecap; initialRecap?: string;
+  history?: Review[]; initial: ReviewEntry[]; revision: number; save: typeof settleEvents; initialRecap?: string;
 }) {
   const router = useRouter();
   const [saved, setSaved] = useState({ entries: initial, revision, recap: initialRecap });
   const [versions, setVersions] = useState(history);
   const [recap, setRecap] = useState(initialRecap);
-  const [proposal, setProposal] = useState<SessionDraft | null>(null);
-  const [generating, setGenerating] = useState(false);
-  async function generate() {
-    if (!suggest) return;
-    setGenerating(true);
-    setError("");
-    try {
-      const response = await suggest(session.sessionId);
-      if (!response) setError("No draft available. Check the provider or write the recap here.");
-      setProposal(response);
-    } catch { setError("Couldn’t draft the recap. Your notes are unchanged."); }
-    finally { setGenerating(false); }
-  }
   const [draft, setDraft] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [wire] = useState(() => port ?? overWire(session.sessionId));
+  const updates = useAfterPlay(wire, afterPlay, review => {
+    if (review.revision === saved.revision) return;
+    setDraft(rows => catchUp(saved.entries, rows, review.entries));
+    setSaved({ entries: review.entries, revision: review.revision, recap: review.recap ?? "" });
+    setVersions(list => [review, ...list]);
+  });
+  const { view } = updates, answered = new Set(view.changes.flatMap(c => c.wrote ?? []));
+  // A planned scene that was played stands on the Story canvas itself, not in this review. It happened all the same.
+  const settled = view.changes.filter(c => c.status === "settled"), played = settled.filter(c => c.mutations.some(m => m.do === "scene"));
+  // Passages to cite, and the session a path went into, are read by the page itself.
+  const outside = view.transcripts.map(t => t.id).join() + "|" + view.paths.filter(p => p.session).length, had = useRef(outside);
+  useEffect(() => { if (had.current !== outside) { had.current = outside; router.refresh(); } }, [outside, router]);
   const dirty = recap !== saved.recap || JSON.stringify(saved.entries) !== JSON.stringify(draft);
   useEffect(() => {
     if (!dirty) return;
@@ -54,6 +66,7 @@ export function SessionReview({ beats=[],decisions=[],inked={},reviewBeat,passag
   }, [dirty]);
   const accepted = draft.filter(e => e.decision === "accepted").sort((a,b) => a.order - b.order);
   const pending = draft.filter(e => e.decision === "pending").length;
+  const byHand = draft.filter(e => !answered.has(e.id));
   const edit = (id: string, change: Partial<ReviewEntry>) => {
     setDraft(rows => rows.map(row => row.id === id ? { ...row, ...change } : row));
     setError("");
@@ -64,10 +77,10 @@ export function SessionReview({ beats=[],decisions=[],inked={},reviewBeat,passag
   })));
   const links=(entry:ReviewEntry)=>Array.from(new Set([...(entry.id.startsWith("gm-")?[]:[entry.id]),...entry.evidence??[]]));
   const [filter,setFilter]=useState("");
-  function add(source?:ReviewEntry,title=""){
+  function add(source?:ReviewEntry){
     const id="gm-"+crypto.randomUUID();
     const order=source?.order??Math.max(0,...draft.map(e=>Number.isFinite(e.order)?e.order:0))+1;
-    setDraft(rows=>[...rows,{id,title,decision:"pending",order,...(source?{subjectId:source.subjectId,evidence:links(source)}:{})}]);
+    setDraft(rows=>[...rows,{id,title:"",decision:"pending",order,...(source?{subjectId:source.subjectId,evidence:links(source)}:{})}]);
     requestAnimationFrame(()=>document.getElementById(id)?.focus());
   }
   async function commit() {
@@ -101,19 +114,14 @@ export function SessionReview({ beats=[],decisions=[],inked={},reviewBeat,passag
   const body = <div className={styles.carriageBody}>
     <section><h3>{session.title}</h3>
       <p className={styles.told}>Only accepted events become part of the story. Your original notes stay here.</p>
-      <p className={styles.meta}>{accepted.length} accepted · {pending} pending · {draft.filter(e=>e.decision==="unknown").length} unknown · {draft.filter(e=>e.decision==="declined").length} excluded</p>
+      <p className={styles.meta}>{accepted.length + played.length} accepted · {pending} pending · {draft.filter(e=>e.decision==="unknown").length} unknown · {draft.filter(e=>e.decision==="declined").length} excluded</p>
     </section>
     <section><h3><label htmlFor="recap">GM recap</label></h3>
       <textarea id="recap" className={styles.recap} rows={5} maxLength={4000} disabled={busy}
         placeholder="What changed? What still needs attention?" value={recap} onChange={e => setRecap(e.target.value)} />
       <p className={styles.meta}>Saved with the review for your next Prepare session. This text doesn’t establish events.</p>
-      {suggest && (captures.length>0||passages.length>0) && <details><summary>Draft with the Librarian</summary>
-        <p className={styles.told}>Send this session’s fragments, transcript text and prepared beats to the configured model provider. Audio stays on this device.</p>
-        <Button variant="secondary" disabled={generating || busy} onClick={generate}>{generating ? "Drafting…" : "Send notes & draft"}</Button>
-      </details>}
-      {proposal && <><h3>Proposed recap</h3><p className={styles.told}>{proposal.recap}</p>
-        <Button variant="secondary" disabled={busy} onClick={() => setRecap(proposal.recap)}>Use this recap</Button>
-        <Button variant="quiet" onClick={() => setProposal(null)}>Dismiss suggestions</Button></>}
+      {view.recap && view.recap !== recap && <details open={!recap.trim()}><summary>The Librarian’s recap</summary><p className={styles.told}>{view.recap}</p>
+        <Button variant="secondary" disabled={busy} onClick={() => setRecap(view.recap)}>{recap.trim() ? "Replace yours with this" : "Use this recap"}</Button></details>}
     </section>
     {versions.length > 1 && <details><summary>Previous reviews</summary>
       <p className={styles.meta}>Load an earlier review as a draft. Save to apply it.</p>
@@ -138,17 +146,15 @@ export function SessionReview({ beats=[],decisions=[],inked={},reviewBeat,passag
     </div>
   </div>;
   return <SettlementShell workspace={workspace} session={{ ...session, ended: "Played" }} carriageBody={body} carriageActions={actions}>
-    <section className={styles.changeSet} aria-label="Review events">
-      <header className={styles.changeSetHeader}><h2>What happened?</h2>
-        <p className={styles.told}>Edit each account and set its place in story time. Events can share a position.</p>
+    <div className={styles.changeSet}>
+    <WorldUpdates state={updates} />
+    <section className={styles.byHand} aria-label="Review events">
+      <header className={styles.changeSetHeader}><h3>In your own words</h3>
+        <p className={styles.told}>{answered.size ? "Notes the changes above already cover aren’t repeated here. " : ""}Edit each account and set its place in story time. Events can share a position.</p>
         <div><Button variant="secondary" disabled={busy} onClick={()=>add()}>Add event</Button></div>
       </header>
-      {!draft.length && <p className={styles.told}>Add what happened, then accept it when you’re ready to add it to the story.</p>}
-      {proposal?.suggestions.filter(s=>s.id.startsWith("voice:")).map((s,i)=><div key={i}>
-        <p>{s.title}</p><p>{evidence.find(c=>c.id===s.id)?.label}</p>
-        <Button variant="secondary" disabled={busy} onClick={()=>add({id:s.id,title:s.title,order:Math.max(0,...draft.map(e=>e.order))+1,decision:"pending"},s.title)}>Review as event</Button>
-      </div>)}
-      {draft.map((entry, index) => <fieldset disabled={busy} className={styles.review} key={entry.id}>
+      {!byHand.length && <p className={styles.told}>Add what happened, then accept it when you’re ready to add it to the story.</p>}
+      {byHand.map((entry, index) => <fieldset disabled={busy} className={styles.review} key={entry.id}>
         <legend>Event {index + 1}</legend>
         <textarea id={entry.id} aria-label={"Event " + (index + 1)} value={entry.title} maxLength={12000}
           onChange={e => edit(entry.id, { title: e.target.value })} />
@@ -169,11 +175,6 @@ export function SessionReview({ beats=[],decisions=[],inked={},reviewBeat,passag
               onChange={e=>edit(entry.id,{evidence:e.target.checked?[...entry.evidence??[],c.id]:(entry.evidence??[]).filter(id=>id!==c.id)})}/>
               {!c.current?"Earlier version · ":""}{c.label}</label>)}</div>
         </details>
-        {proposal?.suggestions.filter(s => s.id === entry.id).map((s,i) => <div key={i}>
-          <p className={styles.told}>Suggested wording · {s.title}</p>
-          <Button variant="secondary" onClick={() => edit(entry.id, { title: s.title, decision: "pending" })}>Use wording for review</Button>
-          <Button variant="quiet" onClick={()=>add(entry,s.title)}>Add separate outcome</Button>
-        </div>)}
         {(subjects.length > 0 || entry.subjectId) && <div><label>Affected object <select value={entry.subjectId ?? ""}
           onChange={e => edit(entry.id, { subjectId: e.target.value || undefined })}>
           <option value="">No link</option>
@@ -190,15 +191,18 @@ export function SessionReview({ beats=[],decisions=[],inked={},reviewBeat,passag
         </div>
       </fieldset>)}
     </section>
+    </div>
     <aside className={styles.after}>
       <header className={styles.afterHeader}><h2>{dirty ? "How it will read" : "In the story"}</h2>
-        <p>Session {session.number} · {accepted.length} {accepted.length === 1 ? "event" : "events"}</p></header>
-      {accepted.map(entry => <p className={styles.told} key={entry.id}>{entry.order} · {entry.title}</p>)}
-      {!accepted.length && <p className={styles.told}>No events accepted for this session.</p>}
+        <p>Session {session.number} · {accepted.length + played.length} {accepted.length + played.length === 1 ? "event" : "events"}</p></header>
+      {settled.map(c => <p className={styles.told} key={c.id}>{c.title}</p>)}
+      {accepted.filter(entry => !answered.has(entry.id)).map(entry => <p className={styles.told} key={entry.id}>{entry.title}</p>)}
+      {!accepted.length && !played.length && <p className={styles.told}>No events accepted for this session.</p>}
+      <NextPaths state={updates} />
       {reviewBeat&&beats.length>0&&<>
         <h3>Prepared beats</h3>
         <p className={styles.told}>Save each decision separately. Only accepted events change the story.</p>
-        {beats.map(beat=><BeatDecision key={beat.id} beat={beat} inked={inked[beat.id]} initial={decisions.find(d=>d.beat===beat.id)} proposal={proposal} evidence={[...accounts,...evidence]} targets={workspace.sessions.filter(s=>s.state==="planned"||s.state==="ready")} save={reviewBeat}/>)}
+        {beats.map(beat=><BeatDecision key={beat.id} beat={beat} inked={inked[beat.id]} initial={decisions.find(d=>d.beat===beat.id)} match={view.beats.find(m=>m.beat===beat.id)} evidence={[...accounts,...evidence]} targets={workspace.sessions.filter(s=>s.state==="planned"||s.state==="ready")} save={reviewBeat}/>)}
       </>}
       {!dirty && <Button variant="secondary" disabled={busy} onClick={prepareNext}>{next ? "Prepare " + next.title : "Prepare next session"}</Button>}
     </aside>

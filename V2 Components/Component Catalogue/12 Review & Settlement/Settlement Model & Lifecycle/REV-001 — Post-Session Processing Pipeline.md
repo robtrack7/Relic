@@ -40,7 +40,9 @@ Potential inputs:
 - settlement-relevant Session Mechanics State;
 - current settled Saga/World state.
 
-Recording is optional. Notes/captures alone can produce a Review Set.
+Recording is optional. Notes/captures alone can produce a Review Set. So can a transcript the GM pastes or uploads (`.txt`, `.md`, `.vtt`, `.srt`); speakers and times are read when present.
+
+A GM may also start or repeat the reading from Settlement. A long transcript is read in parts, and a part that fails can be read again on its own.
 
 ## Pipeline stages
 
@@ -76,7 +78,7 @@ A re-run creates a new interpretation/change-set version.
 
 Pending material from the prior run becomes superseded where appropriate.
 
-Already settled canon is never silently rolled back by reprocessing.
+Already settled canon is never silently rolled back by reprocessing, and what is already settled is not proposed again.
 
 ## Relationships
 

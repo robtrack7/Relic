@@ -233,7 +233,7 @@ export const SceneCard = memo(function SceneCard({ scene, x, y, entities, hands,
     : kind === "anchor" ? <><FlagGlyph /><span><span className={styles.title} aria-hidden="true">{name}</span><span className={styles.role} aria-hidden="true">{role}</span></span></>
     : kind === "choice" ? <>
       <span className={styles.title} aria-hidden="true">{name}</span>
-      {scene.ways?.map(way => <span key={way.id} className={styles.way} aria-hidden="true">{way.title}<span className={styles.wayPort} data-port="after" data-way={way.id} aria-hidden="true" /></span>)}
+      {scene.ways?.map(way => <span key={way.id} className={styles.way} title={way.title} aria-hidden="true"><span>{way.title}</span><span className={styles.wayPort} data-port="after" data-way={way.id} aria-hidden="true" /></span>)}
     </>
     : <>
       {picture ? <Picture src={picture} width={356} height={186} className={styles.picture} /> : null}

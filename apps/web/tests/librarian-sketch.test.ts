@@ -4,7 +4,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { catalogue } from "@/lib/librarian/context";
 import { readSketches, saysGoAhead, saysJustDoIt } from "@/lib/librarian/sketch";
 import { storyContext } from "@/lib/librarian/story";
-import { applyStep, beginTask, recentSteps, taskTools, undoTask, type Task } from "@/lib/librarian/tasks";
+import { applyStep, beginTask, recentSteps, saysUndo, taskTools, undoLast, undoTask, type Task } from "@/lib/librarian/tasks";
 import { addPiece, connect, editWords } from "@/lib/story/actions";
 import { diff, readPatch } from "@/lib/story/canvas";
 import type { StoryDoc } from "@/lib/story/model";
@@ -23,6 +23,11 @@ it("only takes plain agreement as agreement", () => {
   for (const no of ["Go ahead and change the ending", "don't build it", "what would it do if I build it?", "make it darker"]) expect(saysGoAhead(no)).toBe(false);
   expect(saysJustDoIt("Fill the middle, just do it")).toBe(true);
   expect(saysJustDoIt("Fill the middle")).toBe(false);
+});
+
+it("knows a plain undo from a request that mentions one", () => {
+  for (const yes of ["Undo that", "undo", "No, undo it please.", "take that back", "Please undo your last change", "oops, undo", "undo the last thing you did"]) expect(saysUndo(yes)).toBe(true);
+  for (const no of ["Undo the curse on Mara", "undo that and add a ghost instead", "How do I undo that?", "take back the mill", "Mara wants to undo it"]) expect(saysUndo(no)).toBe(false);
 });
 
 describe.skipIf(MEMORY_REPOSITORY)("a sketch on the Story canvas", () => {
@@ -53,6 +58,57 @@ describe.skipIf(MEMORY_REPOSITORY)("a sketch on the Story canvas", () => {
     { title: "A cost to waiting", text: "The tide is early.", possible: true, after: [{ scene: "A bell rings", condition: "If they wait" }] },
     { title: "A way down", text: "Steps, under the quay.", after: [{ scene: "Someone who knows" }, { scene: "A cost to waiting" }], leads_to: ["The town learns why"] }
   ] };
+
+  it("takes back its last work when asked in words, and gives every way of a choice somewhere to go", async () => {
+    const s = await scenario(), before = (await s.read()).doc.story, first = await s.ask("Add a choice");
+    const choice = { title: "Climb or wait", text: "The rope is wet.", kind: "choice", ways: ["Climb", "Wait"], after: [{ scene: "A bell rings" }] };
+    const lost = await first.tool("sketch_story").run({ title: "A branch", scenes: [choice, { title: "The top", text: "Wind.", after: [{ scene: "Climb or wait", way: "Climb" }] }] });
+    expect(lost.effect).toBeUndefined();
+    expect(lost.told).toContain("“Wait”");
+    expect((await first.tool("sketch_story").run({ title: "A branch", scenes: [choice, { title: "The top", text: "Wind.", after: [{ scene: "Climb or wait", way: "Climb" }] }, { title: "The tide", text: "Water.", after: [{ scene: "Climb or wait", way: "Wait" }] }] })).effect).toMatchObject({ kind: "story" });
+    await first.finish();
+    const again = await s.ask("Undo that");
+    expect(await undoLast(again.task)).toMatchObject({ reload: true, told: "Undone: “Add a choice”. Everything it changed is back as it was." });
+    expect((await s.read()).doc.story.scenes.map(x => x.title)).toEqual(before.scenes.map(x => x.title));
+    expect(await undoLast(again.task)).toEqual({ told: "There’s nothing of mine left to undo." });
+  });
+
+  it("takes back scenes it added and then shaped in the same request, but never later edits", async () => {
+    const s = await scenario(), first = await s.ask("Fill in the middle on a thread"), titles = (await s.read()).doc.story.scenes.map(x => x.title).sort();
+    await first.tool("sketch_story").run(middle);
+    for (const shape of [{ scenes: [{ scene: "Someone who knows", thread: "The tide", text: "Mara knows." }] }, { scenes: [{ scene: "Someone who knows", text: "Mara won’t say." }, { scene: "A way down", thread: "The tide" }] }])
+      expect((await first.tool("shape_story").run(shape)).effect).toMatchObject({ kind: "story" });
+    await first.finish();
+    const down = (await s.read()).doc.story.scenes.find(x => x.title === "A way down")!.id;
+    await s.save(doc => editWords(doc, down, { title: "A way down", text: "The GM’s own words." }));
+    expect((await undoTask(s.world, s.owner, first.task.id)).reload).toBeUndefined();
+    expect((await s.read()).doc.story.scenes.find(x => x.id === down)!.text).toBe("The GM’s own words.");
+
+    const next = await scenario(), again = await next.ask("Fill in the middle on a thread");
+    await again.tool("sketch_story").run(middle);
+    await again.tool("shape_story").run({ scenes: [{ scene: "Someone who knows", thread: "The tide", text: "Mara knows." }] });
+    await again.tool("shape_story").run({ scenes: [{ scene: "Someone who knows", text: "Mara won’t say." }] });
+    await again.finish();
+    // The GM reworded a scene that request never touched.
+    await next.save(doc => editWords(doc, next.bell, { title: "A bell rings", text: "Twice." }));
+    expect(await undoTask(next.world, next.owner, again.task.id)).toMatchObject({ reload: true });
+    const left = (await next.read()).doc.story.scenes;
+    expect(left.map(x => x.title).sort()).toEqual(titles);
+    expect(left.find(x => x.id === next.bell)!.text).toBe("Twice.");
+  });
+
+  it("puts new scenes on the thread the GM named, and one undo takes both back", async () => {
+    const s = await scenario(), first = await s.ask("Fill in the middle on The tide"), titles = (await s.read()).doc.story.scenes.map(x => x.title).sort();
+    expect((await first.tool("sketch_story").run({ ...middle, thread: "The tide" })).told).toMatch(/on The tide\.$/);
+    const { doc } = await s.read(), tide = doc.story.threads.find(t => t.name === "The tide")!;
+    expect(doc.story.scenes.filter(x => x.thread === tide.id).map(x => x.title).sort()).toEqual(expect.arrayContaining(["A cost to waiting", "A way down", "Someone who knows"]));
+    await first.finish();
+    expect((await readSketches(db(), s.world)).built).toMatchObject({ task: first.task.id });
+    expect(await undoTask(s.world, s.owner, first.task.id)).toMatchObject({ reload: true });
+    const left = (await s.read()).doc.story;
+    expect(left.scenes.map(x => x.title).sort()).toEqual(titles);
+    expect(left.threads.map(t => t.name)).not.toContain("The tide");
+  });
 
   it("builds in pencil straight away when the GM asks for the thing itself", async () => {
     const s = await scenario(), { tool } = await s.ask("Fill in the middle");

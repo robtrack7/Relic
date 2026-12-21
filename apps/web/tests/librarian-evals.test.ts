@@ -14,7 +14,10 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { meter } from "@/lib/librarian/budget";
 import { beginTask } from "@/lib/librarian/tasks";
+import { acceptAll, afterPlay, beginReading, read } from "@/lib/narrative/after-play-store";
+import { addTranscript } from "@/lib/narrative/transcript-store";
 import type { LibrarianProvider, Vantage } from "@/lib/librarian/model";
 import { librarian } from "@/lib/librarian/store";
 import { runTurn } from "@/lib/librarian/turn";
@@ -131,6 +134,18 @@ const CASES: Record<Screen, [ask: string, check: (ran: Ran) => unknown][]> = {
     ["Create Captain Rell of the Fleet, a gunner. Keep it short.", async r => { expect(await db()`select 1 from claims c join world_objects o on o.id=c.subject_id where o.world_id=${r.world.world} and lower(c.claim_kind)='allegiance' and c.object_value=${r.world.ids["The Fleet"]!}`).toHaveLength(1); }],
     ["I need a portrait of Mara", async r => { expect(steps(r, "make_artwork").some(c => c.told.startsWith("Painting Mara"))).toBe(true); expect(await people(r)).toHaveLength(4); }],
     ["What do we know about Admiral Vey?", async r => { expect(r.said).toMatch(/Fleet/); expect((await db()`select 1 from librarian_steps s join librarian_tasks t on t.id=s.task_id where t.world_id=${r.world.world}`)).toHaveLength(0); }],
+    ["Build the old customs house, with three rooms worth exploring", async r => {
+      const places = await db()<{ id: string; inside: string | null; words: number }[]>`select o.id,(select c.object_value from claims c where c.subject_id=o.id and c.claim_kind='location' and c.lifecycle='active' limit 1) as inside,length(d.document::text) as words
+        from world_objects o join representations r on r.object_id=o.id join entity_documents d on d.object_id=o.id where o.world_id=${r.world.world} and o.lifecycle='active' and r.kind='place' and r.label not in ('The quay','The lighthouse')`;
+      expect(places.length).toBeGreaterThanOrEqual(4);
+      expect(places.find(p => places.filter(q => q.inside === p.id).length >= 3)).toBeTruthy();
+      expect(places.every(p => p.words > 900)).toBe(true);
+    }],
+    ["Connect the four people here to each other however makes sense", async r => {
+      expect(r.used).toContain("connect");
+      expect((await db()`select 1 from claims c join world_objects o on o.id=c.subject_id where o.world_id=${r.world.world} and c.object_value is not null and c.lifecycle='active'`).length).toBeGreaterThanOrEqual(3);
+      expect(await people(r)).toHaveLength(4);
+    }],
     ["Jot down that the tide tables are missing from the harbour office", async r => { expect(steps(r, "capture")).toHaveLength(1); }]
   ],
   prepare: [
@@ -151,7 +166,120 @@ const CASES: Record<Screen, [ask: string, check: (ran: Ran) => unknown][]> = {
   ]
 };
 
+/** Everything the players said, in and out of the story, with answers a careful reader would agree on. */
+const TABLE = `GM: Fog on the quay. The strikers are huddled round a brazier when you arrive. Mara waves you over.
+Ana: Before we start, does anyone want the last slice?
+Rob: Mine. Okay. I ask Mara what happened to the well.
+GM: "Vey poisoned it," she says. She has no proof, and she knows it.
+Rob: We could just sink the flagship.
+Ana: Ha. Next campaign.
+GM: Boots on the boards. Bosun Tal comes out of the fog with six marines.
+Ana: I step between them. "Tal, these are your neighbours. You buy bread from that man."
+GM: Give me a roll.
+Ana: Nineteen.
+GM: Tal looks at the brazier for a long time. Then he takes off his Fleet coat and drops it in the fire. He tells the marines to go home. He's with the strikers now.
+Rob: Wait, I thought he was loyal to the end?
+GM: So did I. Not any more.
+GM: One of the marines panics and fires. Old Jun is hit in the throat. He's dead before you reach him.
+Ana: No! I close his eyes.
+GM: A lamplighter called Pell saw it all from the ladder. She says she'll swear to it before any magistrate, but she wants to sleep somewhere the Fleet can't find her.
+Rob: She can stay with us. We take her to the lighthouse.
+GM: Fine. Pell is hidden at the lighthouse by midnight.
+Rob: Next time I want to go after the admiral.
+GM: Good place to stop. Next week, same time?`;
+
+/** The Greenmarch charter, as it stood before its first session. */
+async function theMill() {
+  const world = await createWorld(db(), randomBytes(32).toString("hex"), "The Greenmarch Charter"), repository = PostgresDeskRepository.open(db()), ids: Record<string, WorldObjectId> = {}, claims: Record<string, string> = {};
+  for (const [label, kind] of [["Warden Osric Tarn", "character"], ["Jorek Vane", "character"], ["Selka Rusk", "character"], ["Mara Venn, the Tallywoman", "character"], ["The Siltback Eel", "character"], ["The River-Knife Bandits", "faction"], ["The Drowned Watermill", "place"], ["The Flooded Cellar", "place"], ["The Miller’s Loft", "place"], ["The Mill", "thread"]] as const) {
+    ids[label] = asWorldObjectId(randomUUID());
+    must(await repository.createEntity({ worldId: world, objectId: ids[label]!, kind, label }), label);
+  }
+  for (const [from, kind, to] of [["Jorek Vane", "leads", "The River-Knife Bandits"], ["Jorek Vane", "location", "The Drowned Watermill"], ["Jorek Vane", "hates", "Selka Rusk"], ["Selka Rusk", "member-of", "The River-Knife Bandits"], ["Selka Rusk", "location", "The Drowned Watermill"], ["Mara Venn, the Tallywoman", "member-of", "The River-Knife Bandits"], ["Mara Venn, the Tallywoman", "location", "The Drowned Watermill"], ["The River-Knife Bandits", "opposed-to", "Warden Osric Tarn"], ["The Siltback Eel", "location", "The Flooded Cellar"], ["The Flooded Cellar", "location", "The Drowned Watermill"]] as const) {
+    const claimId = asClaimId(randomUUID()); claims[`${from} ${kind}`] = claimId;
+    must(await repository.setClaim({ subjectId: ids[from]!, claimId, claimKind: kind, value: to, objectValue: ids[to]!, author: "gm" }), `${from} ${kind}`);
+  }
+  const was = await readStory(db(), world, ""), fight = randomUUID();
+  let doc = was.doc;
+  for (const [i, [id, title, text]] of ([[randomUUID(), "Charter at the Toll Bridge", "The party shows the charter to Osric and hears who holds the mill."], [randomUUID(), "Mara’s Tally", "Mara’s ledgers show where Jorek is."], [randomUUID(), "Jorek’s Line", "Jorek asks what gives them the right. Fight him or talk him round."], [fight, "Jorek’s Last Stand", "Jorek fights to the end on the Mill Floor."], [randomUUID(), "The Eel Below", "The Siltback Eel attacks in the Flooded Cellar."]] as const).entries())
+    doc = setThread(addPiece(doc, { id, title, text, state: "planned" }, { x: i * 320, y: 0 }), [id], { id: ids["The Mill"]!, name: "The Mill", colour: "blue" });
+  expect(await saveStory(db(), world, readPatch(JSON.parse(JSON.stringify(diff(was.doc, doc, was.revisions, was.canvasRevision))))!)).toHaveProperty("saved");
+  return { world, repository, ids, claims, fight };
+}
+
+const afterTheQuay = async () => afterPlaying(await setting("settlement"), TABLE);
+async function afterPlaying<At extends Pick<Awaited<ReturnType<typeof setting>>, "world" | "repository">>(at: At, said: string) {
+  const sql = db(), session = asSessionId(randomUUID());
+  const made = must(await at.repository.createSession({ worldId: at.world, sessionId: session, compositionId: asCompositionId(randomUUID()), title: "The fog meeting" }), "session");
+  const live = must(await at.repository.moveSession({ sessionId: session, move: "start", observedVersion: made.session.version }), "start");
+  must(await at.repository.moveSession({ sessionId: session, move: "end", observedVersion: live.version }), "end");
+  await sql`update sessions set started_at=now()-interval '3 hours',ended_at=now()-interval '5 minutes' where id=${session}`;
+  expect(await addTranscript(sql, at.world, session, said, "table.txt")).toHaveProperty("added");
+  const begun = await beginReading(sql, at.world, session, false);
+  if ("problem" in begun) throw new Error(begun.problem);
+  try { await read(sql, at.world, begun.run, { provider: librarian(), world: at.world, meter: meter(sql, at.world, "recap", begun.run) }); }
+  finally {
+    const [row] = await sql<{ cost: string }[]>`select coalesce(sum(coalesce(cost,reserved)),0) as cost from ai_usage where world_id=${at.world}`;
+    writeFileSync(LEDGER, JSON.stringify({ spent: spent() + Number(row!.cost) }));
+    appendFileSync(LEDGER + ".log", `\n## after play  ($${(Number(row!.cost) / 1e6).toFixed(3)})\n${JSON.stringify(await afterPlay(sql, at.world, session, true), null, 1)}\n`);
+  }
+  return { ...at, session, view: await afterPlay(sql, at.world, session, true) };
+}
+
 afterAll(closeDb);
+describe.skipIf(!ON)("reading a played session", () => {
+  it("finds what happened, and only that", async () => {
+    if (CAP - spent() < 700_000) throw new Error("Stopping: the budget is spent.");
+    const { world, session, view, ids, scenes, repository, read: story } = await afterTheQuay();
+    const all = view.changes.flatMap(c => c.mutations), about = (id: string) => all.filter(m => (m.do === "fact" && m.of.id === id) || (m.do === "tie" && (m.from.id === id || m.to.id === id)));
+    expect(view).toMatchObject({ state: "ready" });
+    expect(view.message).toBeUndefined();
+    expect(view.changes.length).toBeGreaterThanOrEqual(3);
+    expect(view.changes.length).toBeLessThanOrEqual(8);
+    expect(JSON.stringify(about(ids["Bosun Tal"]!))).toMatch(/striker|Mara/i);
+    expect(JSON.stringify(about(ids["Old Jun"]!))).toMatch(/dead|died|killed/i);
+    expect(all.some(m => m.do === "new" && /Pell/.test(m.name))).toBe(true);
+    expect(JSON.stringify(all.filter(m => m.do === "tie"))).toContain(ids["The lighthouse"]);
+    expect(all).toContainEqual(expect.objectContaining({ do: "scene", scene: scenes.quay }));
+    // A joke, a plan and an accusation are not events.
+    expect(view.changes.map(c => c.title).join("\n")).not.toMatch(/sink|sank|sunk|slice|next week/i);
+    expect(JSON.stringify(about(ids["Admiral Vey"]!))).not.toMatch(/poisoned the/i);
+    expect(view.recap.split(/\s+/).length).toBeGreaterThan(50);
+    expect(view.paths.length).toBeGreaterThanOrEqual(2);
+    expect(await acceptAll(db(), world, session, true)).toMatchObject({ saved: view.changes.length, left: 0 });
+    expect((await story()).story.scenes.find(s => s.id === scenes.quay)).toMatchObject({ state: "happened" });
+    expect(JSON.stringify((await repository.loadEntity(world, ids["Old Jun"]!))?.claims)).toMatch(/dead|died|killed/i);
+  }, 180_000);
+
+  // Players off plan, an enemy befriended, a joke, and a way forward they named themselves. RELIC_EVAL_TIMES reads it more than once.
+  it("follows a session that left the plan behind", async () => {
+    if (CAP - spent() < 700_000) throw new Error("Stopping: the budget is spent.");
+    const said = readFileSync(path.join(import.meta.dirname, "fixtures/greenmarch-session-one.txt"), "utf8"), times = Number(process.env.RELIC_EVAL_TIMES ?? 1);
+    const missed = await Promise.all(Array.from({ length: times }, async () => {
+      const { view, ids, claims, fight } = await afterPlaying(await theMill(), said), all = view.changes.flatMap(c => c.mutations), titles = view.changes.map(c => c.title).join("\n");
+      const on = (name: string) => JSON.stringify(all.filter(m => (m.do === "fact" && m.of.id === ids[name]) || (m.do === "tie" && (m.from.id === ids[name] || m.to.id === ids[name])))), ended = (tie: string) => all.some(m => m.do === "end" && m.claim === claims[tie]);
+      return Object.entries({
+        "Mara left the River-Knives": ended("Mara Venn, the Tallywoman member-of"),
+        "Jorek no longer leads them": ended("Jorek Vane leads"),
+        "Jorek is not at the mill": ended("Jorek Vane location"),
+        "the Knives and Osric are quits": ended("The River-Knife Bandits opposed-to"),
+        "Selka is still one of the Knives": !ended("Selka Rusk member-of"),
+        "Selka leads them": all.some(m => m.do === "tie" && m.from.id === ids["Selka Rusk"] && /lead/.test(m.kind)),
+        "Selka is a friend now": /friend|ally|allied|blood|oath|swor/i.test(on("Selka Rusk")),
+        "Hobb Arrick is new": all.some(m => m.do === "new" && /Hobb/.test(m.name)),
+        "the Green Chapel is new": all.some(m => m.do === "new" && /Chapel/.test(m.name)),
+        "the Reed Court is new": all.some(m => m.do === "new" && /Reed Court/.test(m.name)),
+        "the eel lives": !/dead|killed|slain/i.test(on("The Siltback Eel")),
+        "a joke is not a fact": !/bandit king/i.test(JSON.stringify(view.changes)),
+        "the fight never happened": !all.some(m => m.do === "scene" && m.scene === fight),
+        "nothing is told twice": view.changes.length <= 12 && new Set(view.changes.map(c => c.title)).size === view.changes.length,
+        "their own plan comes first": /boat/i.test(`${view.paths[0]?.title} ${view.paths[0]?.text}`),
+        "a cellar flooded in talk only": !/flooded the/i.test(titles)
+      }).flatMap(([what, right]) => right ? [] : [what]);
+    }));
+    expect(missed).toEqual(Array.from({ length: times }, () => []));
+  }, 180_000);
+});
 describe.skipIf(!ON)("the Librarian's judgment", () => {
   it("runs only in the test database", () => { expect(process.env.DATABASE_URL).toMatch(/relic_test/); });
   for (const [screen, cases] of Object.entries(CASES)) for (const [ask, check] of cases)

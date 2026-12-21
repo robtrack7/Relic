@@ -57,6 +57,7 @@
 .card[data-kind="choice"] { border: 1px solid var(--ink); background: var(--ink); color: var(--paper); }
 .card[data-kind="choice"] .title { margin-bottom: 4px; }
 .way { position: relative; display: block; height: 22px; font: 400 12px/22px var(--font-ui); text-align: right; white-space: nowrap; color: inherit; }
+.way > span:first-child { display: block; overflow: hidden; text-overflow: ellipsis; }
 .editor input.way { text-align: right; font: 400 12px/22px var(--font-ui); color: inherit; }
 .card[data-kind="gap"] { min-height: 84px; border: 1px dashed color-mix(in srgb, var(--ink) 62%, var(--paper)); background: var(--paper); box-shadow: none; }
 .card[data-kind="gap"] .title { font: italic 400 14px/18px var(--font-reading); color: var(--ink-quiet); text-wrap: pretty; }

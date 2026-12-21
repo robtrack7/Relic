@@ -13,6 +13,7 @@ import {diff} from "@/lib/story/canvas";
 import {addBeat,connect,editBeat,editWords,foldScenes,gatherThread,linkEntity,moveBeat,nameThread,removeBeat,sagaOf,sceneOf,setCondition,setThread,threadOf,unfold,unlinkEntity} from "@/lib/story/actions";
 import {isColour,THREAD_COLOURS,type Scene,type StoryDoc} from "@/lib/story/model";
 import {readStory,saveStoryIn,StoryRefused} from "@/lib/story/store";
+import {stands,type Stood} from "@/lib/story/sketch-store";
 import type {Hands} from "./hands";
 import type {LibrarianTool,ToolOutcome} from "./model";
 
@@ -22,7 +23,7 @@ const words=(v:unknown,max:number)=>typeof v==="string"?v.trim().slice(0,max):""
 const list=(v:unknown,max:number):Record<string,unknown>[]=>Array.isArray(v)?v.slice(0,max).filter(x=>x&&typeof x==="object"):[];
 const same=(a:string,b:string)=>a.trim().toLowerCase()===b.trim().toLowerCase();
 
-export type Shaped=Readonly<{before:StoryDoc;revisions:Readonly<Record<string,number>>;canvasRevision:number}>;
+export type Shaped=Readonly<{before:StoryDoc;revisions:Readonly<Record<string,number>>;canvasRevision:number;/** What it was before. The same when only scenes changed. */canvasBefore?:number}>;
 
 /** Apply the requested changes to a copy of the story. A string is a refusal to pass back to the model. */
 export function shapeStory(input:Record<string,unknown>,doc:StoryDoc,cite:Hands["catalogue"]):{doc:StoryDoc;did:string[]}|string{
@@ -152,16 +153,40 @@ export function shapeStory(input:Record<string,unknown>,doc:StoryDoc,cite:Hands[
   return did.length?{doc:next,did}:"Nothing to change. Name a scene and what to do with it.";
 }
 
-/** Put the story back as it was, if nothing has touched it since. */
-export async function unshape(tx:TransactionSql,world:WorldId,shaped:Shaped):Promise<string|null>{
-  const now=await readStory(tx as unknown as Sql,world,"");
-  const changed=Object.entries(shaped.revisions).some(([id,revision])=>now.revisions[id]!==undefined&&now.revisions[id]!==revision)||now.canvasRevision!==shaped.canvasRevision;
-  if(changed)return "The story changed after this. Later edits preserved.";
-  const patch=diff(now.doc,shaped.before,now.revisions,now.canvasRevision);
+/** Put scenes that were just added on a thread by name. */
+export async function putOnThread(tx:TransactionSql,world:WorldId,ids:readonly string[],name:string):Promise<Shaped|null>{
+  const {doc,revisions,canvasRevision}=await readStory(tx as unknown as Sql,world,""),used=new Set(doc.story.threads.map(t=>t.colour));
+  const thread=doc.story.threads.find(t=>same(t.name,name))??{id:randomUUID(),name,colour:THREAD_COLOURS.find(c=>!used.has(c))??"slate"};
+  const patch=diff(doc,setThread(doc,ids,thread),revisions,canvasRevision);
   if(!patch)return null;
+  const saved=await saveStoryIn(tx,world,patch);
+  if(!("saved" in saved))throw new Error("The scenes couldn’t be put on their thread");
+  return {before:doc,revisions:saved.revisions,canvasRevision:saved.canvasRevision,canvasBefore:canvasRevision};
+}
+
+/** Put the story back as it was, if nothing has touched it since. Undoing later work of the same request first is not a touch. */
+export async function unshape(tx:TransactionSql,world:WorldId,shaped:Shaped,stood:Stood=new Map()):Promise<string|null>{
+  const now=await readStory(tx as unknown as Sql,world,"");
+  const changed=Object.entries(shaped.revisions).some(([id,revision])=>now.revisions[id]!==undefined&&!stands(stood,id,revision,now.revisions[id]!))||!stands(stood,"canvas",shaped.canvasRevision,now.canvasRevision);
+  if(changed)return "The story changed after this. Later edits preserved.";
+  const all=diff(now.doc,shaped.before,now.revisions,now.canvasRevision),mine=(id:string)=>shaped.revisions[id]!==undefined;
+  if(!all)return null;
+  // Only what this changed goes back. Another scene edited since keeps its edit.
+  const before=shaped.canvasBefore??shaped.canvasRevision-(all.canvas?1:0);
+  const patch={...all,canvas:before===shaped.canvasRevision?undefined:all.canvas,scenes:all.scenes.filter(s=>mine(s.scene.id)),removed:all.removed.filter(mine)};
   try{
     const saved=await tx.savepoint(sp=>saveStoryIn(sp,world,patch));
-    return "saved" in saved?null:"The story changed after this. Later edits preserved.";
+    if(!("saved" in saved))return "The story changed after this. Later edits preserved.";
+    // A thread made here goes too, unless something else has come to hold it.
+    const had=new Set(shaped.before.story.threads.map(t=>t.id)),made=now.doc.story.threads.filter(t=>!had.has(t.id)).map(t=>t.id);
+    if(made.length)await tx`update world_objects o set lifecycle='archived',version=version+1 where o.world_id=${world} and o.id=any(${made}::uuid[]) and o.lifecycle='active'
+      and not exists(select 1 from claims c where (c.subject_id=o.id or c.object_value=o.id) and c.lifecycle='active')
+      and not exists(select 1 from thread_plans p where p.thread_id=o.id)
+      and not exists(select 1 from story_items i where i.world_id=${world} and i.state<>'retired' and i.thread_ids ? o.id::text)`;
+    // Each scene is as it was one revision before, under a new number.
+    for(const [id,revision] of Object.entries(shaped.revisions))stood.set(id,{was:revision-1,now:saved.revisions[id]??now.revisions[id]??revision});
+    stood.set("canvas",{was:before,now:saved.canvasRevision});
+    return null;
   }catch(error){
     if(error instanceof StoryRefused)return error.message;
     throw error;
@@ -204,6 +229,6 @@ export function shapeTool(world:WorldId,hands:Hands,sql:Sql):LibrarianTool{
       if(!("saved" in saved))return {told:"stale" in saved?"The story changed meanwhile. Read it again before shaping.":saved.refused};
       const first=patch.scenes[0]?.scene.id??open.doc.story.scenes[0]?.id??"";
       return {told:"Shaped the story in pencil: "+shaped.did.join("; ")+".",
-        effect:{kind:"story",storyId:first,revision:saved.revisions[first]??0,shaped:{before:open.doc,revisions:saved.revisions,canvasRevision:saved.canvasRevision}}};
+        effect:{kind:"story",storyId:first,revision:saved.revisions[first]??0,shaped:{before:open.doc,revisions:saved.revisions,canvasRevision:saved.canvasRevision,canvasBefore:open.canvasRevision}}};
     }};
 }

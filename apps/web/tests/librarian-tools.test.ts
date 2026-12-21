@@ -88,23 +88,27 @@ describe.skipIf(MEMORY_REPOSITORY)("the Librarian's new hands", () => {
     expect(back.entities).toHaveLength(0);
   });
 
-  it("prepares planned scenes from the story into the next session, in order, and refuses a possibility", async () => {
+  it("prepares planned scenes from the story into the next session, in order, with both sides of a branch", async () => {
     const s = await scenario(), [a, b, c] = [randomUUID(), randomUUID(), randomUUID()];
     const was = await readStory(db(), s.world, "");
     let doc = addPiece(was.doc, { id: a, title: "The tide turns", state: "planned", beats: [{ id: "one", title: "A lantern", text: "" }] }, { x: 0, y: 0 });
     doc = addPiece(addPiece(doc, { id: b, title: "The ferry", state: "planned" }, { x: 300, y: 0 }), { id: c, title: "Maybe", state: "possible" }, { x: 600, y: 0 });
+    doc = connect(addPiece(doc, { id: randomUUID(), title: "Something is missing", kind: "gap" }, { x: 900, y: 0 }), b, c, { condition: "If they pay" }).doc!;
     expect(await saveStory(db(), s.world, readPatch(JSON.parse(JSON.stringify(diff(was.doc, doc, was.revisions, was.canvasRevision))))!)).toMatchObject({ saved: true });
     const { tool, task, finish } = await s.ask("Prepare the next session from the story");
     expect((await tool("prepare_from_story").run({ scenes: ["The tide turns", "Nope"] })).told).toMatch(/“Nope” isn’t a scene/);
     // One that can't be prepared leaves nothing half done.
-    expect((await tool("prepare_from_story").run({ scenes: ["The tide turns", "Maybe"] })).told).toMatch(/Nothing was prepared/);
+    expect((await tool("prepare_from_story").run({ scenes: ["The tide turns", "Something is missing"] })).told).toMatch(/Nothing was prepared/);
     expect(await db()`select id from sessions where world_id=${s.world}`).toHaveLength(0);
-    expect((await tool("prepare_from_story").run({ scenes: ["the tide turns", "The ferry"] })).told).toMatch(/Put “The tide turns”, “The ferry” into Session 1/);
+    expect((await tool("prepare_from_story").run({ title: "Low water", scenes: ["the tide turns", "The ferry"] })).told).toMatch(/Put “The tide turns”, “The ferry” into Low water/);
     const [row] = await db()<{ composition_id: string }[]>`select composition_id from sessions where world_id=${s.world}`;
     const prep = await s.repository.openPrep(asCompositionId(row!.composition_id));
     expect(prep!.scenes.map(x => x.title)).toEqual(["The tide turns", "The ferry"]);
-    expect((await tool("prepare_from_story").run({ scenes: ["Maybe"] })).told).toMatch(/Plan this scene first/);
-    expect((await tool("prepare_from_story").run({ scenes: ["The ferry"] })).told).toMatch(/already in Session 1/);
+    expect((await tool("prepare_from_story").run({ scenes: ["The ferry"] })).told).toMatch(/already in Low water/);
+    // It is ready to run, and still only a possibility.
+    expect((await tool("prepare_from_story").run({ scenes: ["Maybe"] })).told).toMatch(/Put “Maybe” into Low water/);
+    expect((await s.repository.openPrep(asCompositionId(row!.composition_id)))!.scenes[2]).toMatchObject({ title: "Maybe", purpose: "Only if they pay." });
+    expect((await readStory(db(), s.world, "")).doc.story.scenes.find(x => x.id === c)).toMatchObject({ state: "possible" });
     await finish();
     expect((await undoTask(s.world, s.owner, task.id)).told).toContain("undone");
     expect(await db()`select id from sessions where world_id=${s.world}`).toHaveLength(0);
@@ -235,7 +239,8 @@ describe.skipIf(MEMORY_REPOSITORY)("the Librarian's new hands", () => {
     const stage = async (goal: string) => (await s.ask(goal, cites, await prep())).tool;
 
     expect((await (await s.ask("Next scene", cites, null)).tool("next_scene").run({})).told).toMatch(/session in play/);
-    expect((await (await stage("Move on"))("next_scene").run({})).told).toBe("Now on “The docks”.");
+    // Play opens on the first scene.
+    expect((await prep()).scenes.find(x => x.title === "The docks")!.id).toBe((await prep()).stage.sceneId);
     expect((await (await stage("Move on"))("next_scene").run({})).told).toBe("Now on “The chase”.");
     expect((await (await stage("Move on"))("next_scene").run({})).told).toMatch(/last prepared scene/);
 

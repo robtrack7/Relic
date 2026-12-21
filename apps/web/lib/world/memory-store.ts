@@ -1735,7 +1735,12 @@ export class MemoryDeskRepository implements DeskRepository {
       if (state === "in_play" && [...this.#t.sessions.values()].some(other => other.worldId === row.worldId && other.id !== row.id && other.state === "in_play")) {
         return refused<Session>("another session is already live");
       }
-      const after: SessionRow = { ...row, ...moveStamps(row, input.move, now()), state, version: row.version + 1 };
+      // Play opens on the first prepared scene. The GM can move anywhere from there.
+      const byPosition = (a: { position: number }, b: { position: number }) => a.position - b.position;
+      const first = input.move === "start" && !row.currentSceneId && !row.currentBeatId
+        ? [...this.#t.scenes.values()].filter(scene => scene.sessionId === row.id && scene.lifecycle === "active").sort(byPosition)[0] : undefined;
+      const opening = first ? { currentSceneId: first.id, currentBeatId: [...this.#t.beats.values()].filter(beat => beat.sceneId === first.id && beat.lifecycle === "active").sort(byPosition)[0]?.id ?? null } : {};
+      const after: SessionRow = { ...row, ...moveStamps(row, input.move, now()), ...opening, state, version: row.version + 1 };
       this.#t.sessions.set(row.id, after);
       // Ending finalizes recording (STG-015). Undo does not start it again.
       if (input.move === "end") {

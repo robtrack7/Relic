@@ -179,13 +179,14 @@ describe.skipIf(MEMORY_REPOSITORY)("preparing a scene", () => {
     const beats = prep!.beats.filter(x => x.sceneId === prep!.scenes[0]!.id);
     expect(beats.map(x => x.body)).toEqual(["The tide turns", "A lantern. It gutters."]);
     expect(beats[0]!.storySource).toBe(a);
+    expect(prep!.context.map(x => x.target.kind === "object" && x.target.object.label).sort()).toEqual(["Mara", "The quay"]);
     expect((await open(world)).sessions.at(-1)?.scenes).toEqual(expect.arrayContaining([a, b]));
   });
 
   it("says why when it can't, and leaves nothing half made", async () => {
     const world = await createWorld(db(), randomBytes(32).toString("hex"), "The watch"), [maybe, done] = [id(), id()];
     const start = await open(world);
-    await save(world, start, settleScene(addPiece(addPiece(start.doc, { id: maybe, title: "Maybe", state: "possible" }, { x: 0, y: 0 }), { id: done, title: "Done" }, { x: 300, y: 0 }), done, 1));
+    await save(world, start, settleScene(addPiece(addPiece(start.doc, { id: maybe, title: "Maybe", kind: "gap" }, { x: 0, y: 0 }), { id: done, title: "Done" }, { x: 300, y: 0 }), done, 1));
     for (const s of [maybe, done, id()]) expect(await prepareScene(db(), world, s)).toHaveProperty("problem");
     expect(await db()`select 1 from sessions where world_id=${world}`).toHaveLength(0);
   });

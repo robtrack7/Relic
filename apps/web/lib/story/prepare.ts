@@ -20,7 +20,7 @@ export async function prepareScene(sql: Sql, world: WorldId, sceneId: string): P
 }
 
 /** The same, inside a transaction the caller holds. A problem is returned, and the caller's savepoint takes back anything half done. */
-export async function prepareSceneIn(tx: TransactionSql, world: WorldId, sceneId: string): Promise<Prepared> {
+export async function prepareSceneIn(tx: TransactionSql, world: WorldId, sceneId: string, /** What to call the session, when this starts one. */ called?: string): Promise<Prepared> {
   try {
     return await tx.savepoint(async sp => {
       const tx = sp;
@@ -32,20 +32,23 @@ export async function prepareSceneIn(tx: TransactionSql, world: WorldId, sceneId
       if (!scene || scene.state === "happened" || scene.sheet) throw new Problem("Only a scene still to come can be prepared.");
       const [source] = await tx<{ source: string; revision: number }[]>`
         select source,revision from current_story_sources where world_id=${world} and (source=${sceneId} or source like ${`%/${sceneId}`})`;
-      if (!source) throw new Problem(scene.state === "possible" ? "Plan this scene first, then prepare it." : "This one can’t be prepared. Give it a scene of its own first.");
+      if (!source) throw new Problem("This one can’t be prepared. Give it a scene of its own first.");
 
       let next = sessions.find(s => s.state === "planned" || s.state === "ready"), sessionId = next && asSessionId(next.id);
       if (next?.scenes.includes(sceneId)) return { sessionId: sessionId!, started: false };
       const started = !sessionId;
       if (!sessionId) {
         sessionId = asSessionId(randomUUID());
-        const made = await repository.createSession({ worldId: world, sessionId, compositionId: asCompositionId(randomUUID()), title: `Session ${Math.max(0, ...sessions.map(s => s.number)) + 1}` });
+        const made = await repository.createSession({ worldId: world, sessionId, compositionId: asCompositionId(randomUUID()), title: called?.trim().slice(0, 120) || `Session ${Math.max(0, ...sessions.map(s => s.number)) + 1}` });
         if (made.state !== "ok") throw new Problem("Couldn’t start the next session.");
       }
       const kinds = new Map(entities.map(e => [e.id, e.kind])), here = scene.entities.filter(e => kinds.has(e.entityId));
       const place = here.find(e => kinds.get(e.entityId) === "place"), named = scene.thread && (await tx`select id from world_objects where id=${scene.thread} and world_id=${world} and lifecycle='active'`).length ? [scene.thread] : [];
       const id = asSceneId(randomUUID());
-      const set = await repository.setScene({ sessionId, sceneId: id, title: scene.title || "Untitled scene", purpose: scene.text.trim().slice(0, 500) || null, placeId: place ? asWorldObjectId(place.entityId) : null });
+      // A side of a branch says when it is the one to run.
+      const only = doc.story.links.filter(l => l.to === sceneId).flatMap(l => { const way = l.way && doc.story.scenes.find(s => s.id === l.from)?.ways?.find(w => w.id === l.way)?.title; return way ? [`they choose “${way.replace(/[.!]+$/, "")}”`] : l.condition ? [l.condition.replace(/^(only )?if /i, "").replace(/[.!]+$/, "")] : []; });
+      const purpose = [only.length ? `Only if ${only.join(", or if ")}.` : "", scene.text.trim()].filter(Boolean).join(" ");
+      const set = await repository.setScene({ sessionId, sceneId: id, title: scene.title || "Untitled scene", purpose: (purpose.length > 500 ? `${purpose.slice(0, 499).replace(/\s+\S*$/, "")}…` : purpose) || null, placeId: place ? asWorldObjectId(place.entityId) : null });
       if (set.state !== "ok") throw new Problem("Couldn’t add this scene to the session.");
       const beat = async (body: string, refs: readonly string[], from?: { source: string; revision: number }) => {
         const written = await repository.setBeat({
@@ -57,6 +60,11 @@ export async function prepareSceneIn(tx: TransactionSql, world: WorldId, sceneId
       await beat(scene.title || "Untitled scene", [...named, ...here.map(e => e.entityId)], source);
       for (const b of scene.beats) await beat(b.text ? `${b.title}. ${b.text}` : b.title, (b.entities ?? []).map(e => e.entityId).filter(e => kinds.has(e)));
       for (const way of scene.ways ?? []) await beat(`If they choose: ${way.title}`, []);
+      // Everyone the scene names is in tonight's context, unless the GM already has them there.
+      const cast = [...new Set([...named, ...here.map(e => e.entityId), ...scene.beats.flatMap(b => b.entities?.map(e => e.entityId) ?? []).filter(e => kinds.has(e))])];
+      if (cast.length) await tx`insert into session_context(id,session_id,object_id,position)
+        select gen_random_uuid(),${sessionId},c.id,(select coalesce(max(position),0) from session_context where session_id=${sessionId})+c.n
+        from unnest(${cast}::uuid[]) with ordinality c(id,n) where not exists(select 1 from session_context x where x.session_id=${sessionId} and x.object_id=c.id)`;
       return { sessionId, started };
     }) as Prepared;
   } catch (error) {

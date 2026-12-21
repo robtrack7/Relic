@@ -34,6 +34,9 @@
 .group > header span { color: var(--ink-quiet); font: 400 11px/1.45 var(--font-ui); }
 .group ul { margin: 0; padding: 0; list-style: none; }
 
+.byHand { display: flex; flex-direction: column; gap: 14px; margin-top: 10px; }
+.byHand h3 { margin: 0; color: var(--ink); font: 600 23px/1.12 var(--font-editorial); letter-spacing: -0.01em; }
+
 .row { display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 10px 16px; border-bottom: 1px solid var(--rule); }
 .row:last-child { border-bottom: 0; }
 .row::before { flex: none; align-self: center; width: 3px; height: 34px; border-radius: 1.5px; content: ""; }
@@ -113,6 +116,8 @@
   .layout { grid-template-columns: minmax(0, 1fr); align-content: start; overflow-y: auto; }
   .changeSet, .after { min-height: auto; overflow: visible; }
   .after { max-width: 560px; }
+  /* The closed Librarian floats over this corner. */
+  [data-right-mode="closed"] .changeSetHeader { padding-right: 150px; }
 }
 .changeSet:focus-visible, .after:focus-visible { outline: 2px solid var(--focus-ring, var(--workflow-accent)); outline-offset: 2px; }
 .review { flex:none; min-width: 0; margin: 0; padding: 14px; border: 1px solid var(--rule); border-radius: var(--radius-inset); background: var(--card); color: var(--ink); font: 500 13px/1.5 var(--font-ui); }

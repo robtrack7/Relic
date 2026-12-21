@@ -343,15 +343,15 @@ export const setCards = (doc: StoryDoc, cards: StoryDoc["layout"]["cards"]): Sto
 export const sceneRect = (doc: StoryDoc, id: string, heights: Heights = {}): Rect => ({ ...placeOf(doc, id), width: CARD_WIDTH, height: heights[id] ?? CARD_HEIGHT });
 
 /** The next clear space after (or before) a scene, stepping down past whatever is already there. */
-export function placeBeside(doc: StoryDoc, sceneId: string, side: "after" | "before", heights: Heights = {}): Point {
+export function placeBeside(doc: StoryDoc, sceneId: string, side: "after" | "before", heights: Heights = {}, own = CARD_HEIGHT): Point {
   const from = placeOf(doc, sceneId);
-  return clearBelow(doc, { x: from.x + (side === "after" ? 1 : -1) * (CARD_WIDTH + GAP_X), y: from.y }, heights);
+  return clearBelow(doc, { x: from.x + (side === "after" ? 1 : -1) * (CARD_WIDTH + GAP_X), y: from.y }, heights, own);
 }
-export function clearBelow(doc: StoryDoc, at: Point, heights: Heights = {}): Point {
+export function clearBelow(doc: StoryDoc, at: Point, heights: Heights = {}, own = CARD_HEIGHT): Point {
   let y = at.y;
   const shelf = new Set(doc.layout.shelf);
   const rects = doc.story.scenes.filter(s => !shelf.has(s.id) && doc.layout.at[s.id]).map(s => sceneRect(doc, s.id, heights));
-  const blocking = () => rects.find(r => r.x < at.x + CARD_WIDTH && at.x < r.x + r.width && r.y < y + CARD_HEIGHT + GAP_Y / 2 && y < r.y + r.height + GAP_Y / 2);
+  const blocking = () => rects.find(r => r.x < at.x + CARD_WIDTH && at.x < r.x + r.width && r.y < y + own + GAP_Y / 2 && y < r.y + r.height + GAP_Y / 2);
   for (let hit = blocking(); hit; hit = blocking()) y = hit.y + hit.height + GAP_Y;
   return { x: at.x, y };
 }

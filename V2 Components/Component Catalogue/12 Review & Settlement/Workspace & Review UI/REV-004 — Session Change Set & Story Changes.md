@@ -81,6 +81,8 @@ If validation/conflict prevents one required mutation, do not silently half-sett
 
 Session-level settlement may commit multiple reviewed Story Changes while excluding Needs Attention/protected items.
 
+Settled in any order, Story Changes stand in the order they happened at the table.
+
 ## Relationships
 
 - [[REV-001 — Post-Session Processing Pipeline]]

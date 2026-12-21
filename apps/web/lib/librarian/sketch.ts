@@ -4,6 +4,7 @@ import type {WorldId} from "@/lib/world/model";
 import type {Scene,StoryDoc} from "@/lib/story/model";
 import {MAX_SKETCH,readSketch,sayScenes,sketchInto,type SketchPlan} from "@/lib/story/sketch";
 import {buildSketch} from "@/lib/story/sketch-store";
+import {putOnThread} from "./story-shape";
 import type {Hands} from "./hands";
 import type {LibrarianTool} from "./model";
 
@@ -57,7 +58,12 @@ export function planSketch(input:Record<string,unknown>,doc:StoryDoc,cite:Hands[
     }
     scenes.push({scene:made[i]!,into,onto});
   }
-  const plan=readSketch({title:line(input.title,120),scenes});
+  // A choice that something follows is a real one only when every way goes somewhere of its own.
+  for(const {scene} of scenes)if(scene.ways?.length){
+    const on=scenes.flatMap(s=>s.into.filter(l=>l.from===scene.id)),idle=scene.ways.filter(w=>!on.some(l=>l.way===w.id));
+    if(on.length&&idle.length)return {refused:`“${scene.title}” has ways that lead nowhere: ${idle.map(w=>`“${w.title}”`).join(", ")}. Give each way its own next scene, with after naming the choice and the way. The branches can meet again in a later scene that comes after both.`};
+  }
+  const plan=readSketch({title:line(input.title,120),scenes,thread:line(input.thread,80)});
   if(!plan)return {refused:"That sketch couldn’t be read. Try fewer, simpler scenes."};
   const drawn=sketchInto(doc,plan);
   return "refused" in drawn?drawn:plan;
@@ -72,6 +78,7 @@ export function sketchTool(world:WorldId,tx?:TransactionSql):LibrarianTool{
     description:"Sketch one to eight connected scenes on the Story canvas, for the GM to build or turn down. One scene holds one place, one open question and one change. A fight is a beat unless the story turns on it. If the GM’s own scenes run larger or smaller, follow theirs. Join scenes with after, using exact titles from this sketch or the story. To fill a gap between two scenes, put the first scene after the earlier one and let the last lead to the later one. Nothing here is ever established.",
     schema:{type:"object",additionalProperties:false,properties:{
       title:text(120,"What this piece of story is, in a few words"),
+      thread:text(80,"The storyline these scenes belong to: the name the GM gave, or an existing thread’s exact name. Leave it out when neither applies"),
       scenes:many({type:"object",additionalProperties:false,properties:{
         title:text(90,"Something the GM would say in one breath"),text:text(600,"Two or three plain sentences: what is here, what is at stake, what could change"),
         kind:{type:"string",enum:["scene","choice","checkpoint","ending"]},
@@ -79,7 +86,7 @@ export function sketchTool(world:WorldId,tx?:TransactionSql):LibrarianTool{
         after:many({type:"object",additionalProperties:false,properties:{scene:text(180),way:text(120,"Which way out of a choice leads here"),condition:text(200,"What has to be true")},required:["scene"]},6,"The scenes it follows"),
         leads_to:many(text(180),6,"Exact titles of scenes already in the story that come after it"),
         beats:many(text(180),8,"Moments within the scene, only when they matter"),
-        ways:many(text(120),5,"For a choice: each way it can go"),
+        ways:many(text(120),5,"For a choice: each way it can go, in two to four words. Each needs its own next scene"),
         cast:many({type:"object",additionalProperties:false,properties:{record:{type:"integer",description:"Citation number of someone or something in the world"},why:text(200,"What they are doing here")},required:["record"]},12)
       },required:["title","text"]},MAX_SKETCH)
     },required:["title","scenes"]},
@@ -89,7 +96,8 @@ export function sketchTool(world:WorldId,tx?:TransactionSql):LibrarianTool{
       const built=await buildSketch(tx,world,plan);
       if("refused" in built)return {told:built.refused};
       const first=built.items[0]!;
-      return {told:`Added ${sayScenes(plan)} to the story in pencil.`,effect:{kind:"story",storyId:first.id,revision:first.revision,sketch:built}};
+      const shaped=plan.thread?await putOnThread(tx,world,built.items.map(i=>i.id),plan.thread):null;
+      return {told:`Added ${sayScenes(plan)} to the story in pencil${shaped?`, on ${plan.thread}`:""}.`,effect:{kind:"story",storyId:first.id,revision:first.revision,sketch:built,...(shaped?{shaped}:{})}};
     }};
 }
 

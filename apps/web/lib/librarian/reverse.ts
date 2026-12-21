@@ -17,7 +17,7 @@ export type Reversal=
   /** Only ties were added. They are taken away with every other tie the request made. */
   | Readonly<{kind:"tied"}>
   | Readonly<{kind:"noted";capture:string;object:string}>
-  | Readonly<{kind:"prepared";session:string;started:boolean;scenes:readonly string[];hash:string}>;
+  | Readonly<{kind:"prepared";session:string;started:boolean;scenes:readonly string[];hash:string;/** Context entries that came with the scenes. */brought?:readonly string[]}>;
 
 /** Something changed since. The message is for the GM, and the whole undo rolls back. */
 export class Kept extends Error {}
@@ -101,6 +101,7 @@ export async function reverse(tx:TransactionSql,world:WorldId,step:Reversal,move
     if(await preparedHash(tx,step.scenes)!==step.hash)throw new Kept("The prepared scenes changed after this. They were preserved.");
     await tx`update session_scenes set lifecycle='archived',version=version+1 where id=any(${step.scenes as string[]}::uuid[])`;
     await tx`update session_beats set lifecycle='archived',version=version+1 where scene_id=any(${step.scenes as string[]}::uuid[]) and lifecycle='active'`;
+    if(step.brought?.length)await tx`delete from session_context where session_id=${step.session} and id=any(${step.brought as string[]}::uuid[])`;
     if(!step.started)return;
     // The session exists only because of this request. Anything else in it now is the GM's, so it stays.
     const [used]=await tx`select 1 from session_scenes where session_id=${step.session} and lifecycle='active'

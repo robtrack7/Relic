@@ -4,7 +4,7 @@ import {authorStoryIn} from "@/lib/narrative/author";
 import {storyTool} from "./story";
 import {planSketch,readSketches,saysGoAhead,saysJustDoIt,saysSuggest} from "./sketch";
 import {sayScenes} from "@/lib/story/sketch";
-import {removeSketch,type Built} from "@/lib/story/sketch-store";
+import {removeSketch,type Built,type Stood} from "@/lib/story/sketch-store";
 import {readStory} from "@/lib/story/store";
 import type {Sql,TransactionSql} from "postgres";
 import {db} from "@/lib/world/db";
@@ -373,6 +373,16 @@ export async function undoTask(world:WorldId,owner:string,id:string,attempt=0):P
     throw error;
   }
 }
+/** A message that asks for nothing but the last work back. Anything more is the Librarian's to read. */
+export const saysUndo=(goal:string)=>/^(?:(?:no|wait|actually|oops|sorry)[,.!]*\s+)*(?:(?:please|can you|could you)\s+)?(?:undo|revert|reverse|take back|take (?:that|it|this|them|those|all of (?:that|it)) back)(?:\s+(?:that|it|this|them|those|everything you just did|(?:all )?(?:of )?(?:that|it)|(?:the|your) last (?:thing|change|changes|request|one|job|work)(?: you did)?|what you (?:just )?did))?(?:[, ]+please)?[.!?]*$/i.test(goal.trim());
+/** Take back the newest request that changed something, and say which one it was. */
+export async function undoLast(task:Task):Promise<Undone>{
+  const [last]=await db()<{id:string;goal:string}[]>`select t.id,t.goal from librarian_tasks t join world_access a using(world_id) where t.world_id=${task.world} and a.owner_digest=${task.owner} and t.id<>${task.id}
+    and t.status<>'undone' and exists(select 1 from librarian_steps s where s.task_id=t.id and s.status='saved') order by t.created_at desc,t.id desc limit 1`;
+  if(!last)return {told:"There’s nothing of mine left to undo."};
+  const goal=last.goal.replace(/\s+/g," ").trim().replace(/[.\s]+$/,""),named=`“${goal.length>90?goal.slice(0,88).trimEnd()+"…":goal}”`,undone=await undoTask(task.world,task.owner,last.id);
+  return undone.reload?{...undone,told:`Undone: ${named}. Everything it changed is back as it was.`}:{told:`I couldn’t undo ${named}. ${undone.told}`};
+}
 async function undoIn(tx:TransactionSql,world:WorldId,owner:string,id:string):Promise<Undone>{
   const [task]=await tx<{composition_id:CompositionId}[]>`select composition_id from librarian_tasks t join world_access a using(world_id)
     where t.id=${id} and t.world_id=${world} and a.owner_digest=${owner} and t.status in ('finished','cancelled') for update of t`;
@@ -470,14 +480,15 @@ async function undoIn(tx:TransactionSql,world:WorldId,owner:string,id:string):Pr
     class StoryConflict extends Error {}
     try {
       await tx.savepoint(async scoped=>{
+        const stood:Stood=new Map();
         for(const {changes:{effect}} of storySteps){
           if(effect.shaped){
-            const kept=await unshape(scoped,world,effect.shaped);
+            const kept=await unshape(scoped,world,effect.shaped,stood);
             if(kept)throw new StoryConflict(kept);
-            continue;
+            if(!effect.sketch)continue;
           }
           if(effect.sketch){
-            const kept=await removeSketch(scoped,world,effect.sketch);
+            const kept=await removeSketch(scoped,world,effect.sketch,stood);
             if(kept)throw new StoryConflict(kept);
             continue;
           }

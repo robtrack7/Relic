@@ -25,7 +25,7 @@ export async function GET(req:Request){
   if(uuid.test(segment)){
     const revision=Number(params.get("revision"));
     if(!Number.isSafeInteger(revision)||revision<1)return error("Invalid revision.");
-    const [row]=await db()`select s.title,r.started_at,t.position_ms,case when t.revision=${revision} then t.passages else v.passages end as passages
+    const [row]=await db()`select s.title,r.started_at,r.timed,t.position_ms,case when t.revision=${revision} then t.passages else v.passages end as passages
       from transcript_segments t join session_recordings r on r.id=t.recording_id join sessions s on s.id=r.session_id
       left join transcript_versions v on v.segment_id=t.id and v.revision=${revision}
       where s.world_id=${world} and t.id=${segment}`;
@@ -35,7 +35,7 @@ export async function GET(req:Request){
   if(!uuid.test(session))return error("Invalid session.");
   const sql=db();
   const q=params.get("q")?.trim().slice(0,200);
-  const rows=await sql`select t.id,t.recording_id,t.position_ms,t.passages,t.revision,r.started_at
+  const rows=await sql`select t.id,t.recording_id,t.position_ms,t.passages,t.revision,r.started_at,r.timed,r.imported
     from transcript_segments t join session_recordings r on r.id=t.recording_id
     join sessions s on s.id=r.session_id where s.world_id=${world} and s.id=${session}
     ${q?sql`and to_tsvector('simple',t.passages::text) @@ plainto_tsquery('simple',${q})`:sql``}

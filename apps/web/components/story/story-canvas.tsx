@@ -267,11 +267,12 @@ export function StoryCanvas({ open, world, focus, viewKey, onPrepare, onOpenEnti
 
   /* ——— Where the GM is standing ——— */
   const inset = () => { const css = stage.current && getComputedStyle(stage.current), px = (name: string) => parseFloat(css?.getPropertyValue(name) || "") || 0; return { left: px("--workspace-left-inset") + 92, right: px("--workspace-right-inset") + 24, top: 168, bottom: sketch || built ? 168 : 96 }; };
+  const gutter = () => Math.min(260, Math.max(96, ...doc.story.threads.map(t => t.name.length * 6.6))) + (doc.layout.sagas?.length ? 150 + doc.layout.sagas.length * 8 : 0);
   const frame = (rects: readonly Rect[]) => {
     const room = inset(), bounds = boundsOf(rects);
     // Far enough out, a thread's name stands to its left. Once scenes are only dots, the last one's name stands to its right.
     const reaches = () => bounds ? levelOf(Math.min((size.width - room.left - room.right) / bounds.width, (size.height - room.top - room.bottom) / bounds.height)) : "cards";
-    if (reaches() !== "cards") { room.left += Math.min(260, Math.max(96, ...doc.story.threads.map(t => t.name.length * 6.6))) + (doc.layout.sagas?.length ? 150 + doc.layout.sagas.length * 8 : 0); if (reaches() === "points") room.right += 176; }
+    if (reaches() !== "cards") { room.left += gutter(); if (reaches() === "points") room.right += 176; }
     const clear = { width: Math.max(200, size.width - room.left - room.right), height: Math.max(160, size.height - room.top - room.bottom) };
     const v = fitToBounds(bounds, clear, 16);
     return { ...v, x: v.x + room.left, y: v.y + room.top };
@@ -322,6 +323,8 @@ export function StoryCanvas({ open, world, focus, viewKey, onPrepare, onOpenEnti
     const room = inset(), whole = boundsOf(rects);
     if (!whole) return;
     const a = worldToScreen(view.current, whole), b = worldToScreen(view.current, { x: whole.x + whole.width, y: whole.y + whole.height });
+    // From far out, names stand to the left of their thread. They need to clear the buttons too.
+    if (levelOf(view.current.scale) !== "cards") room.left += gutter();
     if (view.current.scale < 0.5 || a.x < room.left || a.y < room.top - 40 || b.x > size.width - room.right || b.y > size.height - room.bottom) navigate(frame(rects));
   };
   /** So does what the Librarian has just built or changed. */
@@ -1055,7 +1058,7 @@ export function StoryCanvas({ open, world, focus, viewKey, onPrepare, onOpenEnti
           <StoryHeading name={doc.story.name} pressures={doc.story.pressures} onRename={name => apply(d => renameStory(d, name))} onPressure={p => apply(d => putPressure(d, p))} onEditPressure={(id, at) => setOverlay({ kind: "pressure", id, point: beneath(at) })} />
           {followed ? <Following entity={followed} here={trail.length} all={[...scenes, ...points].filter(s => s.kind !== "idea" && s.kind !== "gap").length} onOpen={onOpenEntity ? () => onOpenEntity(followed.id) : undefined} onClose={() => setFollowing(null)} onTake={event => take({ kind: "carry", entity: followed }, event)} /> : null}
           {unsettled && !followed && !isBack && !sketched && !built ? <AfterSession {...unsettled} answers={answers} onLater={() => { setLater(true); setAnswers({}); }}
-            onAll={() => { setAnswers(Object.fromEntries(unsettled.scenes.filter(s => s.kind !== "choice").map(s => [s.id, { how: "planned" as const }]))); fit(unsettled.scenes.map(s => s.id)); }}
+            onAll={() => { setAnswers(Object.fromEntries(unsettled.scenes.filter(s => s.kind !== "choice" && s.state !== "possible").map(s => [s.id, { how: "planned" as const }]))); fit(unsettled.scenes.map(s => s.id)); }}
             onInk={() => { const given = answers; apply(d => answered(unsettled.scenes.reduce((to, s) => { const a = given[s.id]; return !a || a.how === "not yet" ? to : a.how === "way" ? takeWay(settleScene(to, s.id, unsettled.session.number), s.id, a.way!) : settleScene(to, s.id, unsettled.session.number, a.words); }, d), unsettled.session.number)); setAnswers({}); setEditing(null); say("Set in ink. Ctrl+Z takes it back."); }} /> : null}
           <Shelf ref={shelf} kept={shelfScenes} open={shelfOpen} ready={live.shelf} arriving={live.shelf ? [...selection].flatMap(id => byId.get(id)?.title ?? []) : undefined} onToggle={() => setShelfOpen(!shelfOpen)} onTake={(id, event) => take({ kind: "unshelve", id }, event)}
             onPlace={id => { const m = middle(); apply(d => fromShelf(d, id, clearBelow(d, { x: Math.round(m.x - CARD_WIDTH / 2), y: Math.round(m.y - 40) }, heights.current))); pick([id]); focusCard(id); }}

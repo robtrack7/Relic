@@ -151,6 +151,17 @@ Baseline before any change: typecheck clean, 702 app tests and 207 Storybook tes
 - Tried in Greenmarch in ink and wash with one casual sentence: a portrait, a creature, an emblem and a battle map. All four matched and used the right framing.
 - Checks: typecheck clean, 745 app tests, 212 Storybook tests.
 
+### 2026-12-21 · Increment 5, after play
+
+- Settlement takes a transcript, pasted or uploaded. The Librarian reads it with the GM's notes and proposes what happened, each change with the lines it came from. The GM accepts, edits or sets aside each one, or accepts all. A change saves whole or not at all, and can be reverted.
+- It also offers two to four paths onward, the players' own plan first. Each can go into the next session or onto the Story canvas.
+- Preparing a session can take both sides of a branch. Prepare and Stage show what a scene is for, and play opens on the first prepared scene.
+- The Story canvas: scenes can be added to a thread as they are made, and one Undo takes back new scenes and changed ones together.
+- Tried in Greenmarch, from preparation to session two, with a written transcript of 57 lines in which the players left the plan. Ten changes accepted, two reverted and read again, one path into session two and one onto the Story canvas.
+- Found while trying it and fixed: an oath and a promised boat missed, two events joined into one, ties left standing after someone left a group or a place, settled changes proposed again, late finds listed last instead of when they happened, paths drawn over other scenes and hung off the past, the Story canvas asking again about a settled session, imported lines shown with a clock time, and the Librarian tab covering the introduction at 1024.
+- The transcript is now a judgment test with 16 known answers. Read four times by Luna, all 64 were right.
+- Checks: typecheck clean, 773 app tests, 215 Storybook tests.
+
 ## Spending log
 
 The limit is $10 for new test runs. They are measured from Relic's own ledger for the Greenmarch world.
@@ -160,3 +171,4 @@ The limit is $10 for new test runs. They are measured from Relic's own ledger fo
 | 2026-12-21 | Increment 1: three live requests and one picture | $0.045 |
 | 2026-12-21 | Increment 3: three jobs, 13 automatic pictures | $0.215 |
 | 2026-12-21 | Increment 4: four pictures and one request | $0.060 |
+| 2026-12-21 | Increment 5: Story canvas, preparation and four readings, with $0.058 of judgment tests | $0.110 |

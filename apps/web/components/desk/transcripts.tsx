@@ -50,7 +50,7 @@ export function Recovery({id}:{id:string}){
   </div>;
 }
 
-type Segment={id:string;position_ms:number;started_at:string;revision:number;passages:{start:number;end:number;speaker:string;text:string}[]};
+type Segment={id:string;position_ms:number;started_at:string;/** False when a pasted transcript gave no times. */timed:boolean;/** The file it came from. Null for a recording. */imported:string|null;revision:number;passages:{start:number;end:number;speaker:string;text:string}[]};
 export function Transcripts({sessionId}:{sessionId:string}){
   const [rows,setRows]=useState<Segment[]>([]);
   const [q,setQ]=useState("");
@@ -69,15 +69,17 @@ export function Transcripts({sessionId}:{sessionId:string}){
   },[sessionId,q,version]);
   if(!rows.length&&!q)return null;
   return <details><summary>Session transcript</summary>
-    <p>Speaker labels restart with each clip. Review before using as evidence.</p>
+    <p>{rows.some(r=>r.imported===null)?"Speaker labels restart with each recorded clip. ":""}Review before using as evidence.</p>
     <input aria-label="Search transcript" placeholder="Search transcript" value={q} onChange={e=>setQ(e.target.value)}/>
     {error?<p role="alert">{error}</p>:null}
     {rows.map(row=><div key={row.id}>
       {row.passages.map((p,index)=>{
         const anchor="passage-"+row.id+"-"+index;
-        const time=new Date(Date.parse(row.started_at)+row.position_ms+p.start*1000);
+        const into=Math.floor(row.position_ms/1000+p.start),two=(n:number)=>String(n).padStart(2,"0");
+        // A file's times count from its own start. A recording's are the clock on the wall.
+        const time=!row.timed?"Link":row.imported!==null?[Math.floor(into/3600),Math.floor(into/60)%60,into%60].map(two).join(":"):new Date(Date.parse(row.started_at)+row.position_ms+p.start*1000).toLocaleTimeString();
         return <div key={anchor+row.revision} id={anchor} style={{overflowWrap:"anywhere",paddingBlock:6}}>
-          <a href={"#"+anchor}>{time.toLocaleTimeString()}</a> <b>{p.speaker}</b> {p.text}
+          <a href={"#"+anchor}>{time}</a> <b>{p.speaker}</b> {p.text}
           <details><summary>Correct passage</summary>
           <form onSubmit={async e=>{
             e.preventDefault();

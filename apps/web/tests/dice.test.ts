@@ -38,6 +38,7 @@ describe("dice engine (STG-008)", () => {
   it("records a stable breakdown and rejects incomplete or unsafe expressions",()=>{
     const result=roll("d20 + 4 adv",faces(20,6,15),"Sheet");
     expect(rollReceipt(result)).toBe("2d20kh1 + 4 = 19 · d1=6 (discarded), d2=15 · Sheet +4");
+    expect(rollReceipt(roll("d20", () => 0.6))).toBe("d20 = 13");
     for(const expression of ["d20+","d20--1","d6++4","1 1d6","d6+100000000000","d6+2>=4"])
       expect(()=>roll(expression)).toThrow(DiceError);
   });

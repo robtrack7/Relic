@@ -1959,6 +1959,13 @@ export class PostgresDeskRepository implements DeskRepository {
       `) as unknown as SessionRow[];
       const after = updated[0];
       if (!after) throw new Error("moveSession: session vanished inside its own transaction");
+      // Play opens on the first prepared scene. The GM can move anywhere from there.
+      if (input.move === "start") await tx`
+        update sessions s set current_scene_id = first.id,
+               current_beat_id = (select id from session_beats where scene_id = first.id and lifecycle = 'active' order by position, seq limit 1)
+          from (select id from session_scenes where session_id = ${input.sessionId} and lifecycle = 'active' order by position, seq limit 1) first
+         where s.id = ${input.sessionId} and s.current_scene_id is null and s.current_beat_id is null
+      `;
       // Ending finalizes recording (STG-015). Undo does not start it again:
       // recording is something the GM turns on, never something Relic resumes.
       if (input.move === "end") {

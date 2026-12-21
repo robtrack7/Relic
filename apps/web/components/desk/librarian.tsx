@@ -317,7 +317,7 @@ export function Librarian({
       followLatest.current = true;
       setDraft("");
       setTurn({ ask: said, scope, said: "", consulting: null, did: [], failure: null });
-      let launched:string|undefined;
+      let launched:string|undefined,undone:readonly string[]|undefined;
       let completed = false;
       let failed = false;
       let working = false;
@@ -383,6 +383,7 @@ export function Librarian({
                * rather than something a panel claims afterwards.
                */
               if(event.effect.kind==="session"&&event.effect.live)launched=event.effect.sessionId;
+              if(event.effect.kind==="undone")undone=event.effect.removed;
               if (working) acted.current(event.effect, true);
               else acted.current(event.effect);
               if (working && event.effect.kind === "cards") for (const card of event.effect.cards) arrived.add(card.cardId);
@@ -427,6 +428,8 @@ export function Librarian({
         abort.current=null;
         activeTask.current=null;
         if(launched&&request===fetch)window.location.assign("/session/"+launched);
+        // The board holds its own copy of every card, so work taken back is shown by reading the page again.
+        else if(undone&&!story&&request===fetch){ if(undone.includes(compositionId))window.location.assign("/"); else window.location.reload(); }
         else if(request===fetch) setLoaded(false);
         changed.current?.();
       }

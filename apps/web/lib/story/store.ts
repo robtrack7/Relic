@@ -53,7 +53,8 @@ export async function readStory(sql: Sql, world: WorldId, name: string, { placed
       from world_objects o join representations r on r.object_id=o.id
       where o.world_id=${world} and o.lifecycle='active' and r.lifecycle='active' and r.kind not in ('thread','event') order by o.id,r.seq`,
     sql<(Omit<StorySession, "scenes"> & { scenes: string[] })[]>`
-      select s.id,s.number,s.title,s.state,coalesce(array_agg(b.story_source) filter (where b.story_source is not null),'{}') as scenes
+      select s.id,s.number,s.title,s.state,coalesce(array_agg(b.story_source) filter (where b.story_source is not null),'{}') as scenes,
+        exists(select 1 from session_reviews v where v.session_id=s.id) as reviewed
       from sessions s left join session_beats b on b.session_id=s.id and b.lifecycle='active'
       where s.world_id=${world} group by s.id order by s.number`
   ]);
@@ -187,7 +188,7 @@ export async function saveStoryIn(tx: TransactionSql, world: WorldId, patch: Pat
       }))
     };
     keep(old ? await updateStoryItem(scoped, world, scene.id, old.revision, next) : await createStoryItem(scoped, world, next));
-    if (old?.state === "planned" && next.state === "planned") await refreshPlannedLinks(tx, world, scene.id, { thread_ids: old.threadIds, metadata: old.metadata }, next);
+    if (old && [old, next].every(i => i.state === "planned" || i.state === "possible")) await refreshPlannedLinks(tx, world, scene.id, { thread_ids: old.threadIds, metadata: old.metadata }, next);
   }
   for (const id of going) {
     const old = items.get(id);
