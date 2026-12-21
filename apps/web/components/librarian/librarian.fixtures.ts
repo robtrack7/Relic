@@ -1,4 +1,5 @@
 import { asLibrarianMessageId, type LibrarianMessage, type WireEvent } from "@/lib/librarian/model";
+import type { JobView } from "@/lib/librarian/job";
 import { asCompositionId, asWorldObjectId } from "@/lib/world/model";
 
 /** Authored Storybook data only. Production always uses /api/librarian. */
@@ -9,7 +10,15 @@ export const LIBRARIAN_HISTORY: readonly LibrarianMessage[] = [
   { id: asLibrarianMessageId("fixture-answer"), speaker: "librarian", body: "The tide ledger places all three crews at the western quay before they disappeared. Each entry records the same knock pattern. [1]\n\nThe ledger does not establish who was knocking, or why the crews followed it.", sources: LIBRARIAN_SOURCES, compositionId: LIBRARIAN_COMPOSITION, spend: null, saidAt: "2026-11-05T18:00:01Z" }
 ];
 
-export type LibrarianFixtureState = "ready" | "empty" | "overflow" | "unavailable" | "interrupted" | "submitting" | "conflict";
+export type LibrarianFixtureState = "ready" | "empty" | "overflow" | "unavailable" | "interrupted" | "submitting" | "conflict" | "job" | "paused";
+const made = (id: string, label: string) => [{ objectId: asWorldObjectId(`00000000-0000-4000-8000-0000000000${id}`), kind: "place" as const, label }];
+export const LIBRARIAN_JOB: JobView = { task: "00000000-0000-4000-8000-000000000020", goal: "Build the Drowned Mill with its rooms, what lives there and a picture", running: true, items: [
+  { title: "The Drowned Mill, a watermill sunk to its eaves", status: "done", made: made("21", "The Drowned Mill") },
+  { title: "The Wheel Pit, where the current turns backwards", status: "done", made: made("22", "The Wheel Pit") },
+  { title: "The Grain Loft, dry and lived in", status: "review", made: [] },
+  { title: "The Miller’s Widow", status: "open", now: true, made: [] },
+  { title: "Join the rooms and the people", status: "open", made: [] }
+] };
 
 /** A local transport seam: no model calls or world mutations in these stories. */
 export function librarianFixtureRequest(state: LibrarianFixtureState = "ready"): typeof fetch {
@@ -31,7 +40,8 @@ export function librarianFixtureRequest(state: LibrarianFixtureState = "ready"):
       const messages = state === "empty" ? [] : state === "overflow"
         ? Array.from({ length: 10 }, (_, index) => LIBRARIAN_HISTORY.map(message => ({ ...message, id: asLibrarianMessageId(`${message.id}-${index}`) }))).flat()
         : LIBRARIAN_HISTORY;
-      return Response.json({ ready: state !== "unavailable", messages });
+      const job = state === "job" ? LIBRARIAN_JOB : state === "paused" ? { ...LIBRARIAN_JOB, running: false, paused: "Paused after 20 minutes.", items: LIBRARIAN_JOB.items.map(({ now: _now, ...item }) => item) } : null;
+      return Response.json({ ready: state !== "unavailable", messages, job, cards: [] });
     }
     if (state === "interrupted") return Response.json({ error: "The connection was interrupted. Your question is kept below." }, { status: 503 });
     const encoder = new TextEncoder();

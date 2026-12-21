@@ -16,19 +16,19 @@ const KIND:Record<string,string>={
   start_session:"Start Stage",compose_story:"Story element",sketch_story:"Scenes",roll_dice:"Dice roll",attach_artwork:"Artwork",
   assert:"Detail",rewrite:"Rewrite",deepen:"Detail",place:"Placement",arrange:"Arrangement",plan:"Plan",clear:"Removal",attend:"Attention",
   shape_story:"Story changes",prepare_from_story:"Scenes prepared",make_board:"New board",make_artwork:"Picture",
-  note_play:"Note from play",next_scene:"Scene change",encounter:"Encounter"
+  build_place:"New place",connect:"Connections",note_play:"Note from play",next_scene:"Scene change",encounter:"Encounter"
 };
 const STATUS:Record<string,string>={saved:"Accepted",skipped:"Not applied",failed:"Failed",undone:"Undone",pending:"Awaiting review"};
 // Identifiers and bookkeeping a GM never needs to read.
 const PROSE=new Set(["text","narrative","body","premise","intent","description","purpose"]);
-const HIDDEN=/^(subject|launchId|launchVersion|reuse|shared|.*Id|.*_id)$/;
+const HIDDEN=/^(subject|within|exits|here|launchId|launchVersion|reuse|shared|.*Id|.*_id)$/;
 
 /** The record a change is about. The Librarian cites it by number, which means nothing to a GM. */
 function subjectOf(step:Step){
   const n=step.proposal.subject;
   return typeof n==="number"?step.source_labels?.[n-1]:undefined;
 }
-function kindOf(step:Step){return step.operation==="build_character"&&step.proposal.subject!==undefined?"Character update":KIND[step.operation]??step.operation.replaceAll("_"," ")}
+function kindOf(step:Step){if(step.operation==="build_place"&&step.proposal.subject!==undefined)return "Place update";return step.operation==="build_character"&&step.proposal.subject!==undefined?"Character update":KIND[step.operation]??step.operation.replaceAll("_"," ")}
 function titleOf(step:Step){
   const p=step.proposal;
   const named=subjectOf(step)??p.name??p.title??p.session??p.label;
@@ -58,6 +58,10 @@ function Summary({step}:{step:Step}){
   if(step.operation==="sketch_story"&&Array.isArray(step.proposal.scenes))return <dl className={styles.fields}>
     {(step.proposal.scenes as {scene?:{id?:string;title?:string;text?:string}}[]).map(({scene},i)=><div key={scene?.id??i}><dt>{scene?.title}</dt><dd>{scene?.text||"No words yet"}</dd></div>)}
   </dl>;
+  if(step.operation==="connect"&&Array.isArray(step.proposal.ties)){
+    const label=(n:unknown)=>typeof n==="number"?step.source_labels?.[n-1]??"Something":"Something";
+    return <ul className={styles.ties}>{(step.proposal.ties as {from?:unknown;kind?:unknown;to?:unknown}[]).map((tie,i)=><li key={i}><strong>{label(tie.from)}</strong> {String(tie.kind??"")} <strong>{label(tie.to)}</strong></li>)}</ul>;
+  }
   const shown=new Set(["name","title","label"]);
   const rows=Object.entries(step.proposal)
     .filter(([key])=>!shown.has(key)&&!HIDDEN.test(key))
@@ -95,7 +99,7 @@ function Proposal({step,review,inkByDefault}:{step:Step;review:Review;inkByDefau
   </li>;
 }
 
-function Earlier({step,review,onFollowSource}:{step:Step;review:Review;onFollowSource:(ref:ObjectRef)=>void}){
+function Earlier({step,review,onFollowSource,together}:{/** Changes the same request saved. Undo takes back all of them. */together:number;step:Step;review:Review;onFollowSource:(ref:ObjectRef)=>void}){
   const saved=step.status==="saved";
   return <li className={styles.earlier}>
     <details>
@@ -113,7 +117,7 @@ function Earlier({step,review,onFollowSource}:{step:Step;review:Review;onFollowS
         </div>
         {step.reversible?(step.plans?.length
           ?<UndoPreparation plans={step.plans} undo={show=>review(step.task,"undo",undefined,show)}/>
-          :<button type="button" className={styles.undo} onClick={()=>void review(step.task,"undo")}>Undo this task</button>):null}
+          :<button type="button" className={styles.undo} onClick={()=>void review(step.task,"undo")}>{together>1?`Undo all ${together} changes from this request`:"Undo this task"}</button>):null}
       </div>
     </details>
   </li>;
@@ -139,7 +143,7 @@ export function RecentWork({steps,review,inkByDefault,onFollowSource,error}:{
     </section>
     {earlier.length?<section aria-labelledby="review-earlier">
       <h2 id="review-earlier" className={styles.heading}>Earlier</h2>
-      <ul className={styles.earlierList}>{earlier.map(s=><Earlier key={s.id} step={s} review={review} onFollowSource={onFollowSource}/>)}</ul>
+      <ul className={styles.earlierList}>{earlier.map(s=><Earlier key={s.id} step={s} review={review} onFollowSource={onFollowSource} together={earlier.filter(other=>other.task===s.task&&other.status==="saved").length}/>)}</ul>
     </section>:null}
   </div>;
 }

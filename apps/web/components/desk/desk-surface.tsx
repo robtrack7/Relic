@@ -393,7 +393,7 @@ export function DeskSurface({
     setSelection(add(EMPTY_SELECTION, cardIds));
     requestAnimationFrame(() => controls.current?.show(cardIds));
   };
-  const librarianActed = (effect: Effect) => {
+  const librarianActed = (effect: Effect, quiet = false) => {
     if (effect.kind === "attend") {
       point(effect.cardIds);
       return;
@@ -413,7 +413,7 @@ export function DeskSurface({
       return;
     }
     store.absorbExternal(effect);
-    if (effect.kind === "cards") point(effect.cards.map((card) => card.cardId));
+    if (effect.kind === "cards" && !quiet) point(effect.cards.map((card) => card.cardId));
   };
 
   /**

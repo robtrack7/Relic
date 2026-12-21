@@ -14,6 +14,8 @@ export type Reversal=
   | Readonly<{kind:"placed";cards:readonly CardMark[]}>
   | Readonly<{kind:"board";id:string;cards:readonly CardMark[]}>
   | Readonly<{kind:"art";object:string}>
+  /** Only ties were added. They are taken away with every other tie the request made. */
+  | Readonly<{kind:"tied"}>
   | Readonly<{kind:"noted";capture:string;object:string}>
   | Readonly<{kind:"prepared";session:string;started:boolean;scenes:readonly string[];hash:string}>;
 
@@ -54,6 +56,7 @@ export async function takeBackPicture(tx:TransactionSql,world:WorldId,object:str
 
 export async function reverse(tx:TransactionSql,world:WorldId,step:Reversal,moved:Moved){
   const expected=(card:CardMark)=>moved.cards.get(card.id)??card.version;
+  if(step.kind==="tied")return;
   if(step.kind==="moved"){
     for(const card of step.cards){
       const [row]=await tx<{version:number}[]>`update composition_items i set x=${card.x},y=${card.y},version=i.version+1

@@ -24,9 +24,9 @@ Defines product-semantic capabilities the Librarian can invoke without exposing 
 
 **Navigation** — open/Focus object, locate on Canvas, open Source/page, open Session.
 
-**Canvas** — create/move/group/arrange Placements, create Board Section, show semantic Relationship, switch Board.
+**Canvas** — create/move/group/arrange Placements, around one card or by their Relationships, create Board Section, show semantic Relationship, switch Board.
 
-**World** — create/edit/archive allowed World Objects, create/end/edit Relationships.
+**World** — create/edit/archive allowed World Objects, create/end/edit Relationships. Build a place in full, inside its parent and joined to its neighbours. Join many Records at once in Pencil; a fact already recorded is only replaced through review.
 
 **Story** — sketch new Scenes; on planned Scenes, reword, add and reorder Beats, link cast, set conditions, Threads, Sagas and stacks. Established history is never changed.
 

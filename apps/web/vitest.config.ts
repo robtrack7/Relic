@@ -19,6 +19,8 @@ export default defineConfig({
       extends: true,
       test: {
         name: 'app',
+        // Many suites share one database, and undo waits its turn there.
+        testTimeout: 15_000,
         globals: true,
         environment: "jsdom",
         setupFiles: ["./tests/setup.ts"],

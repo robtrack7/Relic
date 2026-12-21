@@ -7,7 +7,8 @@ import {statLabel,trainingChoices} from "@/lib/world/mechanics-presentation";
 import {calculateMechanicsProfile} from "@/lib/mechanics/calculations";
 import {BLOCK_CHOICES, legacyMechanics, richText, type EntitySnapshot} from "@/lib/world/entity-document";
 import {roll} from "@/lib/mechanics/dice";
-import {asClaimId,cardRef,type WorldId} from "@/lib/world/model";
+import {asClaimId,cardRef,type ObjectRef,type WorldId} from "@/lib/world/model";
+import {drawTies,type Tie} from "./ties";
 import {handTools, type Hands} from "./hands";
 import type {LibrarianTool} from "./model";
 
@@ -26,11 +27,14 @@ export const characterFields = {
   features:rows({name:string,description:string}),
   shared:rows({kind:{type:"string",enum:["spell","ability","equipment"]},name:string,description:string,expression:{type:"string",maxLength:128,description:"Dice to roll, like d20 + 3, with numbers rather than stat names. Empty when there is nothing to roll."}}),
   equipment:{type:"array",items:string,maxItems:50},
-  facts:{type:"array",maxItems:6,description:"What the GM said about them that ties them to the world: allegiance, occupation, location, leads. Recorded in pencil. Never replaces a fact already recorded.",
-    items:{type:"object",additionalProperties:false,required:["attribute","value"],properties:{attribute:{...string,maxLength:60},value:{...string,maxLength:200},about:{type:"integer",description:"Citation number, when the value is a record in the world"}}}}
+  facts:factsSchema("What the GM said about them that ties them to the world: allegiance, occupation, location, leads.")
 };
+export function factsSchema(description:string){
+  return {type:"array",maxItems:6,description:description+" Recorded in pencil. Never replaces a fact already recorded.",
+    items:{type:"object",additionalProperties:false,required:["attribute","value"],properties:{attribute:{...string,maxLength:60},value:{...string,maxLength:200},about:{type:"integer",description:"Citation number, when the value is a record in the world"}}}};
+}
 
-function clean(value:unknown) {
+export function clean(value:unknown) {
   if(typeof value!=="string" || !value.trim() || value.length>8000) throw Error("Invalid Builder text");
   return value.trim();
 }
@@ -43,7 +47,31 @@ function record(row:unknown){
   if(!row||typeof row!=="object"||Array.isArray(row)) throw Error("Invalid Builder row");
   return row as Record<string,unknown>;
 }
-const key=(label:string)=>label.toLowerCase().trim();
+export const key=(label:string)=>label.toLowerCase().trim();
+export type Fact={kind:string;value:string;other:ObjectRef|null};
+/** What is already recorded about something stands. Replacing it is what assert is for, and that asks first. */
+export function wantedFacts(entity:EntitySnapshot,value:unknown,catalogue:Hands["catalogue"]){
+  const known=new Map(entity.claims.map(c=>[c.claimKind.toLowerCase(),c.value]));
+  const kept:string[]=[];
+  const facts=list(value).slice(0,6).map((entry):Fact=>{const row=record(entry);
+    const far=row.about===undefined?null:catalogue.resolve(row.about);
+    return {kind:clean(row.attribute).toLowerCase().slice(0,60),value:clean(row.value).slice(0,200),other:far};})
+    .filter(fact=>{const was=known.get(fact.kind);if(was===undefined)return true;if(key(was)!==key(fact.value))kept.push(`${fact.kind}: ${was}`);return false;});
+  return {facts,kept};
+}
+/** Facts that name something in the world are ties, drawn between the cards like any other. Returns what was tied. */
+export async function recordFacts(hands:Hands,worldId:WorldId,ref:ObjectRef,facts:readonly Fact[]){
+  const {repository}=hands,{objectId}=ref,ties:Tie[]=[];
+  for(const fact of facts){
+    // “The Fleet” is the Fleet, when the world has exactly one.
+    const named=fact.other?[]:(await repository.searchWorld({worldId,query:fact.value,include:"active",limit:10})).filter(m=>key(m.ref.label)===key(fact.value)&&m.ref.objectId!==objectId);
+    const other=fact.other??(named.length===1?named[0]!.ref:null);
+    if(other&&other.objectId!==objectId){ties.push({from:ref,to:other,kind:fact.kind});continue;}
+    const recorded=await repository.setClaim({subjectId:objectId,claimId:asClaimId(randomUUID()),claimKind:fact.kind,value:fact.value,objectValue:null,author:"librarian"});
+    if(recorded.state!=="ok") throw Error("Fact not saved");
+  }
+  return drawTies(hands,worldId,ties);
+}
 export function patchSheet(entity:EntitySnapshot,input:Record<string,unknown>,own:readonly MechanicsTemplate[]=[]){
   let profile=entity.representation?.mechanics??legacyMechanics(entity);
   if(input.template!==undefined){
@@ -118,13 +146,7 @@ export function builderTool(hands:Hands,worldId:WorldId,sql:Sql,receipts?:Shared
       const blocks=[...entity.document.blocks];
       const sections=roles.filter(role=>input[role]!==undefined);
       const sheet=["template","fields","resources","features","equipment","shared"].some(k=>input[k]!==undefined);
-      // What is already recorded about someone stands. Replacing it is what assert is for, and that asks first.
-      const known=new Map(entity.claims.map(c=>[c.claimKind.toLowerCase(),c.value]));
-      const kept:string[]=[];
-      const facts=list(input.facts).slice(0,6).map(entry=>{const row=record(entry);
-        const far=row.about===undefined?null:catalogue.resolve(row.about);
-        return {kind:clean(row.attribute).toLowerCase().slice(0,60),value:clean(row.value).slice(0,200),other:far?.objectId??null};})
-        .filter(fact=>{const was=known.get(fact.kind);if(was===undefined)return true;if(key(was)!==key(fact.value))kept.push(`${fact.kind}: ${was}`);return false;});
+      const {facts,kept}=wantedFacts(entity,input.facts,catalogue);
       if(!sections.length&&!sheet&&!facts.length) throw Error(kept.length?`Already recorded (${kept.join("; ")}). Use assert to propose a change`:"No changes requested");
       // A shared mechanic whose name is taken by one that says something else, with the same
       // dice, stays this character's own. Different dice is a real conflict, refused below.
@@ -171,16 +193,11 @@ export function builderTool(hands:Hands,worldId:WorldId,sql:Sql,receipts?:Shared
           receipts.push({definition,version:saved.version,use:saved.id,created:!match});
         }
       }
-      for(const fact of facts){
-        // “The Fleet” is the Fleet, when the world has exactly one.
-        const named=fact.other?[]:(await repository.searchWorld({worldId,query:fact.value,include:"active",limit:10})).filter(m=>key(m.ref.label)===key(fact.value)&&m.ref.objectId!==objectId);
-        const other=fact.other??(named.length===1?named[0]!.ref.objectId:null);
-        const recorded=await repository.setClaim({subjectId:objectId,claimId:asClaimId(randomUUID()),claimKind:fact.kind,value:fact.value,objectValue:other,author:"librarian"});
-        if(recorded.state!=="ok") throw Error("Fact not saved");
-      }
-      const cards=(await repository.openComposition(compositionId))!.cards.filter(c=>c.objectId===objectId);
+      const drawn=await recordFacts(hands,worldId,ref,facts);
+      const touched=new Set([objectId,...drawn.made.map(tie=>tie.to.objectId)]);
+      const cards=(await repository.openComposition(compositionId))!.cards.filter(c=>touched.has(c.objectId));
       return {told:"Saved ["+catalogue.cite(ref)+"] "+ref.label+" · "+[...sections,...(sheet?["mechanics"]:[])].join(", ")+(facts.length?" · "+facts.map(f=>f.kind+": "+f.value).join(", "):"")+(kept.length?". Left as recorded: "+kept.join("; ")+". Use assert to propose a change":""),
-        say:(input.subject===undefined?"Made "+ref.label+" in pencil":"Updated "+ref.label)+", with "+listed([...sections.map(r=>SAID[r]),...(sheet?["a sheet to play from"]:[]),...(!sections.length&&!sheet?["new facts"]:[])])+"."+(facts.length?" Noted "+facts.map(f=>f.kind+": "+f.value).join("; ")+".":""),effect:{kind:"cards",cards}};
+        say:(input.subject===undefined?"Made "+ref.label+" in pencil":"Updated "+ref.label)+", with "+listed([...sections.map(r=>SAID[r]),...(sheet?["a sheet to play from"]:[]),...(!sections.length&&!sheet?["new facts"]:[])])+"."+(facts.length?" Noted "+facts.map(f=>f.kind+": "+f.value).join("; ")+".":""),effect:{kind:"cards",cards},ties:drawn.ties};
     }
   };
 }

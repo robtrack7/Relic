@@ -159,6 +159,8 @@ export type Effect =
   /** A board the Librarian made. The GM opens it from Boards. */
   | Readonly<{ kind: "board"; boardId: string; name: string }>
   /** Stage moved on: a scene, a turn, an encounter. The surface reads it again. */
+  /** The checklist of a request with several parts, once it has one. */
+  | Readonly<{ kind: "job"; job: import("./job").JobView }>
   | Readonly<{ kind: "stage" }>
   /** A picture was asked for. It arrives on the card when it is painted. */
   | Readonly<{ kind: "art"; objectId: string }>;
@@ -186,6 +188,8 @@ export type LibrarianEvent =
   | Readonly<{ type: "consulting"; note: string }>
   | Readonly<{ type: "acted"; note: string; effect: Effect }>
   | Readonly<{ type: "spent"; spend: Spend }>
+  /** Where a job has got to. Sent whole each time, so the last one is always the truth. */
+  | Readonly<{ type: "job"; job: import("./job").JobView }>
   | Readonly<{ type: "done"; body: string }>
   | Readonly<{ type: "failed"; message: string }>;
 
@@ -215,6 +219,10 @@ export type ToolOutcome = Readonly<{
   effect?: Effect;
   /** What Undo needs to take this back, when the work is not a record, a story or a session. */
   reversal?: import("./reverse").Reversal;
+  /** What was recorded between things, so Undo can take away exactly that. */
+  ties?: import("./ties").Ties;
+  /** Nothing needed doing: what was asked for is there. */
+  already?: boolean;
   /** Nothing was saved. A later success at the same work replaces this in what the GM reads. */
   failed?: boolean;
 }>;
@@ -241,6 +249,7 @@ export type WireEvent =
   | Readonly<{ type: "text"; text: string }>
   | Readonly<{ type: "consulting"; note: string }>
   | Readonly<{ type: "acted"; note: string; effect: Effect }>
+  | Readonly<{ type: "job"; job: import("./job").JobView }>
   | Readonly<{
       type: "done";
       body: string;

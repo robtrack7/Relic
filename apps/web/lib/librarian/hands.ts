@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { beside, clusterAt, columnsAt, DEFAULT_SIZE, middleOf } from "@/lib/desk/arrange";
+import { beside, clusterAt, columnsAt, DEFAULT_SIZE, middleOf, ringAt, webAt } from "@/lib/desk/arrange";
 import type { Point, Rect } from "@/lib/desk/viewport";
 import {
   asBeatId,
@@ -236,14 +236,18 @@ function arrangeTool(hands: Hands): LibrarianTool {
     name: "arrange",
     writes: true,
     description:
-      "Move things on this composition into a group, beside another thing, or into columns by kind or by an attribute. Changes only where cards sit — never what anything is or what is true about it. Use it when the GM asks you to gather, group, tidy, or put things next to each other.",
+      "Move things on this composition into a group, beside another thing, in a ring around one, laid out by how they are joined, or into columns by kind or by an attribute. Changes only where cards sit — never what anything is or what is true about it. Use it when the GM asks you to gather, group, tidy, or put things next to each other.",
     schema: {
       type: "object",
       properties: {
         subjects: {
           type: "array",
           items: { type: "integer" },
-          description: "Citation numbers of the things to move. They must already be here."
+          description: "Citation numbers of the things to move. They must already be here. Omit to arrange everything here."
+        },
+        around: {
+          type: "integer",
+          description: "Optional. A citation number that stays where it is, with the subjects in a ring around it. Without subjects, whatever is joined to it."
         },
         beside: {
           type: "integer",
@@ -253,10 +257,9 @@ function arrangeTool(hands: Hands): LibrarianTool {
         by: {
           type: "string",
           description:
-            "Optional. Lay the subjects out in one column per value: \"kind\" (characters, places, factions…) or an attribute they carry, such as allegiance, location or occupation."
+            "Optional. \"ties\" puts joined things next to each other, like a web. Anything else lays the subjects out in one column per value: \"kind\" (characters, places, factions…) or an attribute they carry, such as allegiance, location or occupation."
         }
       },
-      required: ["subjects"],
       additionalProperties: false
     },
     note: (input) => {
@@ -264,12 +267,19 @@ function arrangeTool(hands: Hands): LibrarianTool {
       return refs.length > 0 ? `Arranging ${names(refs)}` : "Arranging the Desk";
     },
     run: async (input) => {
-      const { refs, unknown } = subjects(hands, input.subjects);
+      const { refs: chosen, unknown } = subjects(hands, input.subjects);
       if (unknown.length > 0) return told(outOfRange(unknown));
-      if (refs.length === 0) return told("Name at least one thing to move.");
-
       const view = await look(hands);
       if (!view) return told("That composition is no longer there.");
+
+      const hubRef = input.around === undefined ? null : hands.catalogue.resolve(input.around);
+      if (input.around !== undefined && !hubRef) return told(outOfRange([input.around as number]));
+      const hub = hubRef && cardFor(view, hubRef.objectId);
+      if (hubRef && !hub) return told(`${hubRef.label} is not on this composition to arrange around.`);
+      // Nobody lists thirty cards to have a board tidied.
+      const refs = (chosen.length ? chosen : view.cards.filter((card) => !hub || hub.links.some((link) => link.other.objectId === card.objectId)).map(cardRef))
+        .filter((ref) => ref.objectId !== hub?.objectId);
+      if (refs.length === 0) return told(hub ? `Nothing here is joined to ${hubRef!.label} yet.` : "There is nothing here to arrange.");
 
       const moving = refs.map((ref) => cardFor(view, ref.objectId)).filter((c): c is DeskCard => c !== null);
       const absent = refs.filter((ref) => !cardFor(view, ref.objectId));
@@ -310,6 +320,16 @@ function arrangeTool(hands: Hands): LibrarianTool {
         }
         spots = chosen;
         where = `beside ${anchorRef.label}`;
+      } else if (hub) {
+        spots = ringAt(moving.length, hub.layout, obstacles.filter((rect) => rect !== hub.layout));
+        where = `around ${hubRef!.label}`;
+      } else if (typeof input.by === "string" && /^(ties|connections|relationships|links)$/i.test(input.by.trim())) {
+        const at = new Map<string, number>(moving.map((card, i) => [card.objectId, i]));
+        spots = webAt(moving.length, moving.flatMap((card, i) => card.links.flatMap((link) => {
+          const other = at.get(link.other.objectId);
+          return other === undefined || other <= i ? [] : [[i, other] as const];
+        })), middleOf(moving.map((c) => c.layout)), obstacles);
+        where = "by how they are joined";
       } else if (typeof input.by === "string" && input.by.trim()) {
         const by = input.by.trim().toLowerCase();
         const ordered = columnsBy(moving, by);
@@ -676,6 +696,9 @@ function assertTool(hands: Hands): LibrarianTool {
         other = far.objectId;
       }
 
+      const view = await look(hands);
+      const recorded = async () => (view ? (await hands.repository.loadEntity(view.worldId, ref.objectId))?.claims : null) ?? [];
+      const was = await recorded();
       const result = await hands.repository.setClaim({
         subjectId: ref.objectId,
         claimId: asClaimId(randomUUID()),
@@ -686,6 +709,7 @@ function assertTool(hands: Hands): LibrarianTool {
       });
       if (result.state !== "ok") return told(refusal(result.state, "record that"));
 
+      const now = await recorded();
       const after = await look(hands);
       // Both ends of a relationship change, so both are sent back. A card
       // showing only one side of an edge would be showing a half-truth.
@@ -697,7 +721,10 @@ function assertTool(hands: Hands): LibrarianTool {
 
       return {
         told: `Recorded: ${ref.label}, ${attribute} — ${value}. Pencil, attributed to you.`,
-        ...(touched.length > 0 ? { effect: { kind: "cards" as const, cards: touched } } : {})
+        // Saved even when neither end is on this board, so there is always an effect to say so.
+        effect: { kind: "cards" as const, cards: touched },
+        ties: { claims: [result.data.id], replaced: was.filter((claim) => !now.some((c) => c.id === claim.id)).map((claim) => claim.id), cards: [] },
+        reversal: { kind: "tied" as const }
       };
     }
   };

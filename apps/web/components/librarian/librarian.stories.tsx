@@ -102,6 +102,26 @@ export const ResumeCampaign: Story = {
     await expect(ui.getByText("Juno",{selector:"summary"})).toBeVisible();
   }
 };
+export const JobRunning: Story = { render: () => <ConversationStudy state="job" />,
+  play: async ({ canvasElement }) => {
+    const ui = within(canvasElement);
+    const list = await ui.findByRole("region", { name: "Checklist" });
+    await expect(within(list).getByRole("status")).toHaveTextContent("3 of 5");
+    await expect(within(list).queryByRole("button", { name: "Continue" })).toBeNull();
+    await expect(ui.getByRole("button", { name: /Stop/ })).toBeEnabled();
+    await userEvent.click(within(list).getByRole("button", { name: /Wheel Pit/ }));
+    await expect(ui.getByText("Source opened: The Wheel Pit")).toBeVisible();
+  }
+};
+export const JobPaused: Story = { render: () => <ConversationStudy state="paused" narrow />,
+  play: async ({ canvasElement }) => {
+    const ui = within(canvasElement);
+    await expect(await ui.findByText("Paused after 20 minutes.")).toBeVisible();
+    await expect(ui.getByRole("button", { name: "Continue" })).toBeEnabled();
+    await userEvent.click(ui.getByRole("button", { name: "Leave the rest" }));
+    await expect(ui.queryByRole("region", { name: "Checklist" })).toBeNull();
+  }
+};
 export const EmptyConversation: Story = { render: () => <ConversationStudy state="empty" /> };
 export const ScrollableHistory: Story = { render: () => <ConversationStudy state="overflow" /> };
 export const Unavailable: Story = { render: () => <ConversationStudy state="unavailable" /> };

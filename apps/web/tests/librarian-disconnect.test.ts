@@ -1,6 +1,6 @@
 // @vitest-environment node
 import {expect,it,vi} from "vitest";
-import {POST} from "@/app/api/librarian/route";
+import {PATCH,POST} from "@/app/api/librarian/route";
 
 const stubs=vi.hoisted(()=>({cancel:vi.fn(async()=>true),turn:vi.fn()}));
 vi.mock("next/headers",()=>({cookies:async()=>({get:()=>({value:"test"})})}));
@@ -36,4 +36,29 @@ it("closes the server task when conversation setup throws",async()=>{
   stubs.turn.mockRejectedValueOnce(new Error("setup failed"));
   await expect(send(id)).rejects.toThrow("setup failed");
   expect(stubs.cancel).toHaveBeenCalledWith("world","owner",id);
+});
+
+it("lets a job carry on when the page goes, and stops it when told to",async()=>{
+  const id=crypto.randomUUID();
+  let signal:AbortSignal|undefined,carriedOn=false,release=()=>{};
+  const held=new Promise<void>(resolve=>{release=resolve});
+  stubs.cancel.mockClear();
+  stubs.turn.mockImplementationOnce(async function*({task}){
+    signal=task.signal;
+    yield {type:"job",job:{task:id,goal:"",running:true,items:[]}};
+    await held;
+    carriedOn=true;
+    await new Promise<void>(resolve=>task.signal.aborted?resolve():task.signal.addEventListener("abort",()=>resolve()));
+  });
+  const reader=(await send(id)).body!.getReader();
+  await reader.read();
+  await reader.cancel();
+  release();
+  await vi.waitFor(()=>expect(carriedOn).toBe(true));
+  expect(signal!.aborted).toBe(false);
+  expect(stubs.cancel).not.toHaveBeenCalled();
+  const response=await PATCH(new Request("http://localhost/api/librarian",{method:"PATCH",
+    headers:{host:"localhost",origin:"http://localhost"},body:JSON.stringify({action:"cancel",id})}));
+  expect(await response.json()).toEqual({cancelled:true});
+  expect(signal!.aborted).toBe(true);
 });

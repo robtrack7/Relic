@@ -79,6 +79,15 @@ Agentic tasks may continue automatically after human/workflow initiation but mus
 - retries;
 - protected-action interruptions.
 
+## Requests with several parts
+
+A request for three or more things becomes a job with a saved checklist. The model writes the list; Relic keeps it.
+- An item is finished when its work is saved or waiting in Review, never because the model says so.
+- Relic hands over a few items at a time until none are left, the GM presses Stop, or a time or cost limit is reached.
+- A job goes on when the GM leaves the page. An interrupted one offers Continue and stays the same request, so one Undo covers all of it.
+- An item that cannot be finished is left out with a plain reason. The rest still completes.
+- Stage and Settlement never start jobs.
+
 ## Semantic writes
 
 World-truth-changing tools route through [[PLT-004 — Temporal State & Change-Set Transaction Engine]].

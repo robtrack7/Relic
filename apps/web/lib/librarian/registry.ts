@@ -25,6 +25,8 @@ import {shapeTool} from "./story-shape";
 import {boardTool} from "./board";
 import {storyPrepTool} from "./story-prep";
 import {stageTools} from "./stage";
+import {placeTool} from "./place";
+import {connectTool} from "./ties";
 import type {LibrarianTool,Vantage} from "./model";
 
 export type Screen="desk"|"prepare"|"stage"|"story"|"settlement";
@@ -49,6 +51,8 @@ export function allTools(hands:Hands,world:WorldId,sql:Sql,shared?:SharedReceipt
     preparationTool(hands,world),
     storyPrepTool(hands,world,sql),
     launchTool(hands,world),
+    placeTool(hands,world,sql),
+    connectTool(hands,world),
     boardTool(hands,world),
     ...artTools(hands,world,sql),
     sagaTool(hands,world,sql,shared),
@@ -57,14 +61,17 @@ export function allTools(hands:Hands,world:WorldId,sql:Sql,shared?:SharedReceipt
 }
 
 const pictures=["find_artwork","attach_artwork","make_artwork"];
-const making=["capture","build_character",...pictures];
+const making=["capture","build_character","build_place","connect",...pictures];
 const OFFERED:Record<Screen,readonly string[]>={
   desk:["place","arrange","clear","attend","deepen","assert","rewrite","make_board","build_saga","prepare_session","start_session","compose_story",...making],
   prepare:["place","arrange","clear","attend","deepen","assert","rewrite","plan","make_board","prepare_session","start_session",...making],
   stage:["attend","place","note_play","capture","build_character","roll_dice","cue","next_scene","encounter",...pictures],
-  story:["sketch_story","build_sketch","shape_story","compose_story","prepare_from_story","build_character",...pictures],
+  story:["sketch_story","build_sketch","shape_story","compose_story","prepare_from_story","build_character","build_place","connect",...pictures],
   settlement:["compose_story","find_artwork"]
 };
+
+/** Where a request may become a checklist. On Stage the GM needs one answer now, and Settlement is theirs to decide. */
+export const takesJobs=(screen:Screen)=>screen==="desk"||screen==="prepare"||screen==="story";
 
 /** The tools a screen offers. Searching and reading transcripts are offered everywhere by the turn itself. */
 export function offered(screen:Screen,tools:readonly LibrarianTool[]):LibrarianTool[]{

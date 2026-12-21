@@ -6,9 +6,11 @@ import type { Point } from "@/lib/desk/viewport";
 import type { Effect, LibrarianMessage, Source, WireEvent } from "@/lib/librarian/model";
 import { EFFORTS, type ModelChoice } from "@/lib/librarian/models";
 import { sayMoney, saySize, type Reckoning } from "@/lib/librarian/spend";
-import type { CardId, CompositionId, ObjectRef, SessionId } from "@/lib/world/model";
+import type { CardId, CompositionId, DeskCard, ObjectRef, SessionId } from "@/lib/world/model";
 import { CarriageFooter, CarriageHeader, CarriageLauncher, CarriageSection, CarriageShell } from "@/components/carriage/carriage";
 import { Button } from "@/components/ui/control";
+import {JobProgress} from "@/components/librarian/job-progress";
+import type {JobView} from "@/lib/librarian/job";
 import {RecentWork,type Step} from "@/components/librarian/recent-work";
 import {VoiceControls,useReplies} from "./voice-controls";
 import { LibrarianComposer } from "@/components/librarian/librarian-composer";
@@ -94,7 +96,7 @@ export function Librarian({
   selectedCardIds: readonly CardId[];
   onFollowSource: (ref: ObjectRef) => void;
   /** Something the Librarian changed, already committed, for the Desk to adopt. */
-  onActed: (effect: Effect) => void;
+  onActed: (effect: Effect, /** One of many. Take it in without moving the GM's view. */ quiet?: boolean) => void;
   /** A request finished or a proposal was decided, whether or not the world changed. */
   onChanged?: () => void;
   /** Words to begin the next request with, put there by something outside the carriage. */
@@ -122,9 +124,14 @@ export function Librarian({
   });
   const abort=useRef<AbortController|null>(null);
   const activeTask=useRef<string|null>(null);
+  const requestPending = useRef(false);
+  // A job outlives the page that asked for it, so it may be running with no request open here.
+  const [job,setJob]=useState<JobView|null>(null);
+  const away=Boolean(job?.running)&&!requestPending.current;
   function stop(){
-    const id=activeTask.current;
+    const id=activeTask.current??(job?.running?job.task:null);
     if(!id)return;
+    setJob(was=>was?{...was,running:false}:was);
     activeTask.current=null;
     abort.current?.abort();
     void request("/api/librarian",{method:"PATCH",headers:{"content-type":"application/json"},
@@ -161,6 +168,11 @@ export function Librarian({
       changed.current?.();
     }catch{(showConflict??setReviewError)("Could not confirm this change. Check recent work before retrying.")}
   }
+  function closeJob(){
+    if(!job)return;
+    setJob(null);
+    void request("/api/librarian",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({action:"close-job",id:job.task})}).catch(()=>{});
+  }
   const [draft, setDraft] = useState("");
   const [turn, setTurn] = useState<Streaming | null>(IDLE);
   /*
@@ -173,7 +185,6 @@ export function Librarian({
 
   const field = useRef<HTMLTextAreaElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const requestPending = useRef(false);
   const followLatest = useRef(true);
   // While a Session is being prepared, it is the scope the GM is working in —
   // the Desk is only where that work is laid out.
@@ -216,6 +227,7 @@ export function Librarian({
             ready: boolean;
             messages: readonly LibrarianMessage[];
             steps?:typeof steps;
+            job?:JobView|null;
             acceptInk?:boolean;
             spent?: Reckoning;
             models?: readonly ModelChoice[];
@@ -225,6 +237,7 @@ export function Librarian({
           setModels(body.models??[]);
           setUsual(body.model??"");
           setSteps(body.steps??[]);
+          setJob(body.job??null);
           setAcceptInk(body.acceptInk!==false);
           setMessages(body.messages);
           setReady(body.ready);
@@ -247,6 +260,32 @@ export function Librarian({
     };
   }, [open, loaded, compositionId, request]);
 
+  // Keep up with a job this page is not streaming: tick items off, and show each card as it arrives.
+  useEffect(() => {
+    if (!away || !loaded) return;
+    let live = true, known: Map<string, number> | null = null;
+    const arrived = new Set<CardId>();
+    const look = async () => {
+      try {
+        const response = await request(`/api/librarian?job=1&composition=${encodeURIComponent(compositionId)}`);
+        if (!response.ok || !live) return;
+        const body = (await response.json()) as { job: JobView | null; cards: readonly DeskCard[] };
+        if (!live) return;
+        // The first look also catches up on cards made since this page was drawn.
+        const made = new Set<string>(body.job?.items.flatMap(item => item.made.map(ref => ref.objectId)) ?? []);
+        const fresh = body.cards.filter(card => known ? known.get(card.cardId) !== card.cardVersion : made.has(card.objectId));
+        known = new Map(body.cards.map(card => [card.cardId, card.cardVersion]));
+        if (fresh.length) acted.current({ kind: "cards", cards: fresh }, true);
+        for (const card of fresh) arrived.add(card.cardId);
+        if (body.job?.running) setJob(body.job);
+        else { if (arrived.size) acted.current({ kind: "attend", cardIds: [...arrived] }); setLoaded(false); changed.current?.(); }
+      } catch { /* The next look may get through. */ }
+    };
+    void look();
+    const timer = setInterval(() => void look(), 3000);
+    return () => { live = false; clearInterval(timer); };
+  }, [away, loaded, compositionId, request]);
+
   useEffect(() => {
     if (open) field.current?.focus({ preventScroll: true });
   }, [open]);
@@ -263,23 +302,26 @@ export function Librarian({
   useEffect(() => {
     const node = scroller.current;
     if (node && followLatest.current && open) node.scrollTop = node.scrollHeight;
-  }, [messages, turn, open]);
+  }, [messages, turn, job, open]);
 
   const {speak,controls:voiceSettings}=useReplies(staging);
   const ask = useCallback(
-    async (question: string) => {
+    async (question: string, resume?: string) => {
       const said = question.trim();
       if (!said || said.length > 4000 || !loaded || !ready || requestPending.current) return;
 
       requestPending.current = true;
       abort.current=new AbortController();
-      activeTask.current=crypto.randomUUID();
+      activeTask.current=resume??crypto.randomUUID();
+      if(!resume)setJob(null);
       followLatest.current = true;
       setDraft("");
       setTurn({ ask: said, scope, said: "", consulting: null, did: [], failure: null });
       let launched:string|undefined;
       let completed = false;
       let failed = false;
+      let working = false;
+      const arrived = new Set<CardId>();
       const fail = (message: string) => {
         failed = true;
         setTurn(was => was ? { ...was, failure: message } : was);
@@ -302,7 +344,7 @@ export function Librarian({
             // front of them rather than wherever the world happens to be empty.
             here: here(),
             mode,taskId:activeTask.current,...picked,
-            ask: said
+            ask: said,...(resume?{resume:true}:{})
           })
         });
 
@@ -327,6 +369,11 @@ export function Librarian({
               setTurn((was) => (was ? { ...was, said: was.said + event.text } : was));
             } else if (event.type === "consulting") {
               setTurn((was) => (was ? { ...was, consulting: event.note } : was));
+            } else if (event.type === "job") {
+              working = event.job.running;
+              setJob(event.job);
+              // The view stays where the GM left it while the work arrives. Then all of it is shown.
+              if (!working && arrived.size) acted.current({ kind: "attend", cardIds: [...arrived] });
             } else if (event.type === "acted") {
               /*
                * The world has already changed — this is the browser catching up,
@@ -336,7 +383,9 @@ export function Librarian({
                * rather than something a panel claims afterwards.
                */
               if(event.effect.kind==="session"&&event.effect.live)launched=event.effect.sessionId;
-              acted.current(event.effect);
+              if (working) acted.current(event.effect, true);
+              else acted.current(event.effect);
+              if (working && event.effect.kind === "cards") for (const card of event.effect.cards) arrived.add(card.cardId);
               setTurn((was) =>
                 was ? { ...was, consulting: null, did: [...was.did, event.note] } : was
               );
@@ -369,6 +418,8 @@ export function Librarian({
           reader.releaseLock();
         }
       } catch {
+        // The connection went, or the GM pressed Stop. The checklist says how far it got.
+        if (working) { completed = true; setTurn(IDLE); }
         if (!completed && !failed) fail(abort.current?.signal.aborted?"Request stopped. Check Review for saved changes.":"The conversation was interrupted. Your question is kept below.");
       } finally {
         if (!completed && !failed) fail("The conversation ended before the answer was complete. Your question is kept below.");
@@ -391,7 +442,7 @@ export function Librarian({
 
   return (
     <CarriageShell {...carriage} side="right" id="carriage-librarian" variant="librarian" ariaLabel="Librarian"
-      header={<CarriageHeader side="right" title="Librarian" variant="librarian" status={turn && !turn.failure ? "Working" : !loaded ? "Opening" : ready ? "Ready" : "Offline"} statusTone={!loaded || !ready || (turn && !turn.failure) ? "quiet" : "ready"} onCollapse={carriage?.onCollapse ?? (() => onOpenChange(false))} />}
+      header={<CarriageHeader side="right" title="Librarian" variant="librarian" status={turn && !turn.failure || away ? "Working" : !loaded ? "Opening" : ready ? "Ready" : "Offline"} statusTone={!loaded || !ready || away || (turn && !turn.failure) ? "quiet" : "ready"} onCollapse={carriage?.onCollapse ?? (() => onOpenChange(false))} />}
       context={<CarriageSection density="compact">
           {/* Conversation and Review are two views of one Librarian. What it can
               read is shown on the composer, so it is not repeated here. */}
@@ -437,7 +488,7 @@ export function Librarian({
           </>:null}
         </div>
         <LibrarianComposer onStop={stop} meta={<Meter spent={spent} />} accessory={open?<VoiceControls key={mode+compositionId+sessionId+String(staging)+(story?.id??"")+focusCardId+selectedCardIds.join()} disabled={!ready||!loaded||Boolean(turn&&!turn.failure)||Boolean(draft)} submit={text=>void ask(text)}/>:null} value={draft} onChange={setDraft} onSubmit={() => { void ask(draft); }} inputRef={field}
-          status={!loaded ? "opening" : !ready ? "unavailable" : turn && !turn.failure ? "submitting" : "idle"}
+          status={!loaded ? "opening" : !ready ? "unavailable" : turn && !turn.failure || away ? "submitting" : "idle"}
           scope={session
             ? `${session}${focusLabel ? ` · ${focusLabel}` : selectedCardIds.length ? ` · ${selectedCardIds.length} selected` : ""}`
             : focusLabel ? `Focus · ${focusLabel}` : `${compositionName}${selectedCardIds.length ? ` · ${selectedCardIds.length} selected` : ""}`} />
@@ -470,11 +521,12 @@ export function Librarian({
               {/* What was done, kept visible above whatever is being said about
                   it. The Desk has already changed; this is the account of why,
                   and it must not disappear behind the answer. */}
-              {turn.did.map((act, i) => (
+              {job ? null : turn.did.map((act, i) => (
                 <p key={i} className={styles.acted}>
                   {act}
                 </p>
               ))}
+              {job && !settled ? <JobProgress job={job} onFollow={onFollowSource} /> : null}
               {turn.consulting && !turn.said ? (
                 <p className={styles.consulting}>{turn.consulting}…</p>
               ) : null}
@@ -491,6 +543,8 @@ export function Librarian({
             </article>
           </>
         ) : null}
+        {job && (!turn || turn.failure) ? <JobProgress job={job} onFollow={onFollowSource} onClose={closeJob}
+          onContinue={() => { setTurn(IDLE); void ask("Continue", job.task); }} /> : null}
         {pendingCount>0&&!sketchOnly&&!(turn&&!turn.failure)?<div className={styles.librarianPending} role="status">
           <span>{pendingCount===1?"1 proposal is":pendingCount+" proposals are"} waiting for your decision.</span>
           <Button variant="secondary" density="compact" onClick={()=>setView("review")}>Review</Button>

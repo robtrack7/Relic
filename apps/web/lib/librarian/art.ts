@@ -21,7 +21,7 @@ export function artTools(hands:Hands,world:WorldId,sql:Sql):LibrarianTool[]{
       const entity=await hands.repository.loadEntity(world,ref.objectId);
       const rep=entity?.representation;
       if(!rep||entity.lifecycle!=="active")return {told:"Give it a kind first: a picture needs a person, place, faction or thing."};
-      if(rep.fields.image)return {told:`${ref.label} already has a picture. The GM can change it from its card.`};
+      if(rep.fields.image)return {told:`${ref.label} already has a picture. The GM can change it from its card.`,already:true};
       if(entity.maturity==="ink")return {told:`${ref.label} is in ink. The GM chooses its picture.`};
       const show=typeof input.show==="string"?input.show.trim().slice(0,400):"";
       const [job]=await sql`insert into art_jobs(world_id,object_id,version,description,priority)
@@ -30,7 +30,7 @@ export function artTools(hands:Hands,world:WorldId,sql:Sql):LibrarianTool[]{
         -- A picture queued in the background takes the Librarian's brief, until it starts.
         do update set description=excluded.description,priority=true where art_jobs.status='queued'
         returning id`;
-      if(!job)return {told:`A picture of ${ref.label} is already on its way.`};
+      if(!job)return {told:`A picture of ${ref.label} is already on its way.`,already:true};
       return {told:`Painting ${ref.label}. It will appear on the card in a minute or two.`,effect:{kind:"art",objectId:ref.objectId},reversal:{kind:"art",object:ref.objectId}};
     }
   },{

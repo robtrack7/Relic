@@ -2,6 +2,7 @@ import type { DeskRepository } from "@/lib/world/repository";
 
 import { buildBrief, catalogue, searchTool } from "./context";
 import {storyContext} from "./story";
+import {runJob,type Job} from "./job";
 import {taskResponse} from "./task-response";
 import {taskTools,type Task} from "./tasks";
 import {transcriptTool} from "./transcripts";
@@ -9,7 +10,7 @@ import {meter} from "./budget";
 import {db} from "@/lib/world/db";
 import { handTools } from "./hands";
 import { ART, PLAYBOOKS, WORK } from "./playbooks";
-import { offered, screenOf } from "./registry";
+import { offered, screenOf, takesJobs } from "./registry";
 import type { Pace } from "./models";
 import {
   citedSources,
@@ -44,9 +45,12 @@ export async function runTurn({
   task,
   allowEdits = false,
   settledEvents = [],
-  pace
+  pace,
+  resume
 }: {
   pace?: Pace;
+  /** A job to carry on with, rather than a new request. */
+  resume?: { goal: string; job: Job } | null;
   repository: DeskRepository;
   provider: LibrarianProvider;
   vantage: Vantage;
@@ -108,8 +112,15 @@ export async function runTurn({
     ? SOUL + `\nMode ${task.mode}.` + WORK + PLAYBOOKS[screen] + (tools.some(t => t.name === "make_artwork") ? ART : "")
     : allowEdits ? SOUL : SOUL + "\nRead-only request. Only retrieve and explain. For edits, offer a draft and tell the GM to enable Allow edits for this request.";
   const turn={worldId:view.worldId,soul,brief,history,ask,...(pace?{pace}:{})};
+  const metered={...turn,...(task?{meter:meter(db(),view.worldId,"assistant",task.id),signal:task.signal}:{})};
   const conversation=task
-    ?taskResponse(provider,{...turn,meter:meter(db(),view.worldId,"assistant",task.id),signal:task.signal},tools)
+    // Collaborative work waits for the GM piece by piece, so there is nothing to run ahead with.
+    ?resume||task.mode!=="collaborative"&&takesJobs(screen)
+      ?runJob({provider,turn:metered,tools,task,sources,resume,untouched:async spots=>{
+        const now=(await repository.openComposition(view.compositionId))?.cards??[];
+        return [...spots].every(([id,at])=>now.some(card=>card.objectId===id&&card.layout.x===at.x&&card.layout.y===at.y));
+      }})
+      :taskResponse(provider,metered,tools)
     :provider.converse(turn,allowEdits?tools:tools.filter(tool=>!tool.writes));
 
   return (async function* stream(): AsyncIterable<WireEvent> {

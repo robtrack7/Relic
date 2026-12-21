@@ -9,6 +9,8 @@ import {settings} from "@/lib/librarian/budget";
 import { readReviews } from "@/lib/narrative/review-store";
 import {cookies} from "next/headers";
 import {ownerDigest} from "@/lib/world/world-access";
+import {closeJob,currentJob,resumeJob} from "@/lib/librarian/job";
+import {running} from "@/lib/librarian/running";
 import {resolveSagaName,applyStep,beginTask,cancelTask,recentSteps,undoTask} from "@/lib/librarian/tasks";
 import { currentWorld, deskRepository, OWNER_COOKIE } from "@/lib/world/store";
 
@@ -57,6 +59,8 @@ export async function GET(request: Request) {
   const repository = deskRepository();
   const view = await repository.openComposition(asCompositionId(compositionId));
   if (!view) return bad("That composition does not exist.", 404);
+  // Asked every few seconds while a job runs that this page is not the one streaming.
+  if (new URL(request.url).searchParams.has("job")) return Response.json({ job: await currentJob(view.worldId, view.compositionId), cards: view.cards });
 
   /*
    * The transcript and the bill are two different windows onto the same rows.
@@ -82,6 +86,7 @@ export async function GET(request: Request) {
     model: provider.model,
     messages,
     steps:await recentSteps(view.worldId),
+    job:await currentJob(view.worldId,view.compositionId),
     acceptInk:(await settings(db(),view.worldId))?.acceptInk!==false,
     spent: reckon(tally)
   });
@@ -98,7 +103,15 @@ export async function PATCH(request:Request){
   const owner=ownerDigest((await cookies()).get(OWNER_COOKIE)?.value);
   const payload=await request.json().catch(()=>null);
   if(!owner||!identifier(payload?.id))return bad("Invalid operation.");
-  if(payload.action==="cancel")return Response.json({cancelled:await cancelTask(world,owner,payload.id)});
+  if(payload.action==="cancel"){
+    const cancelled=await cancelTask(world,owner,payload.id);
+    const work=running.get(payload.id);
+    work?.stop.abort();
+    // The conversation is read again next, so let the work finish its last sentence first.
+    if(work)await Promise.race([work.ended,new Promise(resolve=>setTimeout(resolve,3000))]);
+    return Response.json({cancelled});
+  }
+  if(payload.action==="close-job")return Response.json({closed:await closeJob(world,owner,payload.id)});
   if(payload.action==="undo")return Response.json(await undoTask(world,owner,payload.id));
   if(payload.action==="resolve-name")return Response.json(await resolveSagaName(world,owner,payload.id,payload.draft));
   if(payload.action==="apply"){
@@ -133,11 +146,13 @@ export async function POST(request: Request) {
     ask: string;
     mode:"auto"|"autonomous"|"collaborative";
     taskId:string;
+    /** Carry on with the unfinished job named by taskId. Nothing new is asked. */
+    resume:boolean;
     model:string;
     effort:string;
   }>;
 
-  const ask = typeof input.ask === "string" ? input.ask.trim() : "";
+  const ask = input.resume === true ? "Continue" : typeof input.ask === "string" ? input.ask.trim() : "";
   if (!ask) return bad("Nothing was asked.");
   if (ask.length > ASK_LIMIT) return bad("That is too long to ask at once.");
   if (!identifier(input.compositionId)) return bad("No composition named.");
@@ -163,22 +178,27 @@ export async function POST(request: Request) {
   const world=await currentWorld();
   const owner=ownerDigest((await cookies()).get(OWNER_COOKIE)?.value);
   if(!owner) return bad("Use a private workspace to run the Librarian.",403);
-  const mode=input.mode??"auto";
-  if(!["auto","autonomous","collaborative"].includes(mode)||!identifier(input.taskId)) return bad("Invalid request mode or ID.");
-  const disconnect=new AbortController();
-  const task={world,owner,id:input.taskId,mode,signal:AbortSignal.any([request.signal,disconnect.signal])};
-  if(!await beginTask(task,vantage.compositionId,ask))return bad("Request already received or workspace unavailable. Check recent work.",409);
+  if(!["auto","autonomous","collaborative"].includes(input.mode??"auto")||!identifier(input.taskId)) return bad("Invalid request mode or ID.");
+  const resume=input.resume===true?await resumeJob(world,owner,input.taskId,vantage.compositionId):null;
+  if(input.resume===true&&!resume)return bad("There is nothing left to continue.",409);
+  const stop=new AbortController();
+  const task={world,owner,id:input.taskId,mode:resume?.mode??input.mode??"auto",signal:stop.signal};
+  // A job goes on when the GM closes the page or moves to another. Anything smaller stops with them.
+  let job=Boolean(resume),gone=false;
+  const leave=()=>{gone=true;if(!job)stop.abort();};
+  request.signal.addEventListener("abort",leave);
+  if(!resume&&!await beginTask(task,vantage.compositionId,ask))return bad("Request already received or workspace unavailable. Check recent work.",409);
   const conversation = await (async()=>{
     const reviews = await readReviews(db(), world);
     const settledEvents = reviews.flatMap(r => r.entries.filter(e => e.decision === "accepted")
       .map(e => ({ session: r.number, order: e.order, title: e.title }))).sort((a,b) => a.order - b.order);
     const provider = librarian();
-    return runTurn({ settledEvents, task, repository: deskRepository(), provider, vantage, ask, pace: chosenPace(provider.name, input.model, input.effort) });
+    return runTurn({ settledEvents, task, repository: deskRepository(), provider, vantage, ask, resume, pace: chosenPace(provider.name, input.model, input.effort) });
   })().catch(async error=>{
     await cancelTask(world,owner,task.id);
     throw error;
   });
-  if (!conversation || request.signal.aborted) {
+  if (!conversation || stop.signal.aborted) {
     await cancelTask(world,owner,task.id);
     return bad("Conversation unavailable.", conversation ? 409 : 404);
   }
@@ -186,23 +206,29 @@ export async function POST(request: Request) {
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     cancel() {
-      disconnect.abort();
-      return cancelTask(world,owner,task.id).then(()=>undefined);
+      leave();
+      if(!job)return cancelTask(world,owner,task.id).then(()=>undefined);
     },
     start(controller) {
       const send = (event: WireEvent) => {
-        if(!task.signal.aborted)controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+        if(event.type==="job")job=true;
+        if(!gone&&!task.signal.aborted)controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
       };
       // Let stream cancellation reach the provider while it is still responding.
+      let ended=()=>{};
+      running.set(task.id,{stop,ended:new Promise(resolve=>{ended=resolve;})});
       void (async () => {
         try {
           for await (const event of conversation) send(event);
         } catch {
           send({ type: "failed", message: "The conversation was interrupted." });
         } finally {
+          running.delete(task.id);
+          ended();
+          request.signal.removeEventListener("abort",leave);
           if (task.signal.aborted) await cancelTask(world, owner, task.id);
           else await db()`update librarian_tasks set status='finished' where id=${task.id} and status='running'`;
-          if (!disconnect.signal.aborted) controller.close();
+          if (!gone) controller.close();
         }
       })().catch(error => controller.error(error));
     }

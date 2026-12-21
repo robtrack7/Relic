@@ -130,6 +130,17 @@ Baseline before any change: typecheck clean, 702 app tests and 207 Storybook tes
 - Larger gaps, not started: spell slots, and separate rows for each strike or skill.
 - Checks: typecheck clean, app and Storybook tests passing. Compared in light and dark, at 1024 and wide.
 
+### 2026-12-21 · Increment 3, big jobs
+
+- A request with several parts becomes a checklist that Relic keeps and works through. It ticks off as cards appear, carries on if the page is closed, and can be stopped and continued.
+- One Undo takes back a whole job, with its ties and pictures. Work the GM changed since stops it, and nothing is lost.
+- New tools: build a place in full, join many cards at once, arrange around a card or by ties. When a job ends, its new cards are laid out by how they are joined.
+- Tried in Greenmarch with one casual sentence: a mill with rooms, a monster with a sheet and someone to talk to, in 72 seconds for about $0.03 of writing. Each automatic picture costs about $0.014, so pictures are most of the bill.
+- Found while trying it and fixed: rooms dropped after two shared tries, plain location notes blocking the real link, two kinds of "located at", cards overlapping once pictures arrived, Stop putting the request back in the box, and facts saved but logged as "Not applied".
+- Records had no index by world, so searches read every world and unrelated worlds could block each other's saves. Added.
+- Still open for increment 4: a picture asked for by name should win over the automatic one painted first.
+- Checks: typecheck clean, 743 app tests, 209 Storybook tests.
+
 ## Spending log
 
 The limit is $10 for new test runs. They are measured from Relic's own ledger for the Greenmarch world.
@@ -137,3 +148,4 @@ The limit is $10 for new test runs. They are measured from Relic's own ledger fo
 | Date | Work | Cost |
 |---|---|---|
 | 2026-12-21 | Increment 1: three live requests and one picture | $0.045 |
+| 2026-12-21 | Increment 3: three jobs, 13 automatic pictures | $0.215 |
