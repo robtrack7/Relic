@@ -176,8 +176,8 @@ describe.skipIf(MEMORY_REPOSITORY)("the Librarian's new hands", () => {
       await finish();
       const image = await sharp({ create: { width: 64, height: 64, channels: 3, background: "#444" } }).png().toBuffer(), asked: string[] = [];
       expect(await processArt(db(), s.world, async description => { asked.push(description); return image; })).toBe(true);
-      expect(asked[0]).toMatch(/^Wick · character · Sooty hands/);
-      expect(asked[0]!.length).toBeLessThanOrEqual(500);
+      expect(asked[0]).toMatch(/Subject: "Wick\. Sooty hands/);
+      expect(asked[0]!.length).toBeLessThanOrEqual(1500);
       expect((await s.repository.loadEntity(s.world, id))?.representation?.fields.image).toMatch(/^\/api\/art/);
       expect((await undoTask(s.world, s.owner, task.id)).told).toContain("undone");
       expect((await s.repository.loadEntity(s.world, id))?.lifecycle).not.toBe("active");

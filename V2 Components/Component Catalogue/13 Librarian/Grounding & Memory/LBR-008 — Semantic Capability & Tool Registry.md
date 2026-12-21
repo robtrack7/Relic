@@ -30,7 +30,7 @@ Defines product-semantic capabilities the Librarian can invoke without exposing 
 
 **Story** — sketch new Scenes; on planned Scenes, reword, add and reorder Beats, link cast, set conditions, Threads, Sagas and stacks. Established history is never changed.
 
-**Artwork** — reuse a picture from the world, or request a generated one for a Record without one. Never from the web, and never replacing a picture the GM chose.
+**Artwork** — reuse a picture from the world, or request a generated one. Every generated picture goes through the world's picture style and a framing for its kind (portrait, creature, place, item, emblem, top-down map); the GM can edit the style or turn it off, and the exact words sent are kept with the picture. A requested picture replaces one Relic painted unasked. Replacing one the GM chose, or painting for a Record in Ink, waits for review. Never from the web.
 
 **Session** — prepare planned Scenes from the story, advance to the next Scene, run an Encounter as the GM directs, write live notes into the Session's captures; add/remove prepared references, create/reorder Scene/Beat, create Session Instance, add/remove Encounter Participant, change Encounter Flow, capture Fragment.
 

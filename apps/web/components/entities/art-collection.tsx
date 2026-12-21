@@ -29,6 +29,20 @@ export function ArtWorker(){
   return null;
 }
 
+/** Where the picture on a card came from, and the exact words that were sent for it. */
+export function PaintedFrom({src}:{src:string}){
+  const id=/^\/api\/art\?id=([\da-f-]{36})/.exec(src)?.[1];
+  const [prompt,setPrompt]=useState<string|null>(null);
+  useEffect(()=>{
+    setPrompt(null);
+    if(!id)return;
+    const controller=new AbortController();
+    void fetch("/api/art?about="+id,{signal:controller.signal}).then(async r=>{if(r.ok)setPrompt((await r.json()).prompt??null);}).catch(()=>{});
+    return ()=>controller.abort();
+  },[id]);
+  return prompt?<details><summary>How this was painted</summary><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{prompt}</p><p><a href="/settings">Change the picture style</a></p></details>:null;
+}
+
 type Job={id:string;description:string;status:string;message?:string;asset_id?:string};
 export function ArtCollection({attach,existing}:{attach:(fields:Record<string,string>)=>void;existing:boolean}){
   const [assets,setAssets]=useState<Asset[]>([]);

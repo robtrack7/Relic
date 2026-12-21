@@ -22,7 +22,7 @@ export function ProposalActions({operation,updates=false,inkByDefault,accept,rej
     setBusy(which);
     try{await act()}finally{setBusy(null)}
   };
-  const label=operation==="start_session"?"Start Stage":operation==="roll_dice"?"Roll":"Accept";
+  const label=operation==="start_session"?"Start Stage":operation==="roll_dice"?"Roll":operation==="make_artwork"?"Paint it":"Accept";
   const off=disabled||busy!==null;
   return <div className={styles.actions}>
     <div className={styles.actionRow}>

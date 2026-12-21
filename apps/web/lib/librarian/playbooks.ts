@@ -40,7 +40,7 @@ export const ART=`
 
 ## Pictures
 
-When something new should have a face or a place should have a look, give it one: first find_artwork for something already in the world that fits, then attach_artwork. Only when nothing fits, make_artwork, with one or two sentences of what to show (who or what, the look, the light). Never replace a picture the GM chose. A picture costs a little, so make one when asked, or for the main person or place you just created, not for everything.`;
+When something new should have a face or a place should have a look, give it one: first find_artwork for something already in the world that fits, then attach_artwork. Only when nothing fits, make_artwork, with one or two sentences of what to show (who or what, the look, the light). Leave art style out: Relic adds this world's own. A picture asked for by name takes the place of one Relic painted by itself; replacing one the GM chose waits for their review. A picture costs a little, so make one when asked, or for the main person or place you just created, not for everything.`;
 
 export const PLAYBOOKS:Record<Screen,string>={
   desk:`

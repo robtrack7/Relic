@@ -141,6 +141,16 @@ Baseline before any change: typecheck clean, 702 app tests and 207 Storybook tes
 - Still open for increment 4: a picture asked for by name should win over the automatic one painted first.
 - Checks: typecheck clean, 743 app tests, 209 Storybook tests.
 
+### 2026-12-21 · Increment 4, consistent pictures
+
+- Each world has a picture style in Settings: five presets with editable look, colours and things to leave out. "See what is sent" shows the exact words. "Use the picture template" turns it off.
+- Every picture uses one template and a framing for its kind: portrait, creature, place, item, faction emblem or top-down map. The Librarian can pick another framing.
+- The words a picture was painted from are kept, and shown under "How this was painted" when changing an image.
+- A picture you ask for replaces one Relic painted by itself, even if Relic is still painting. Replacing your own choice, or a picture for an inked record, waits in Review. Undo brings the earlier picture back.
+- Three pictures are painted at once instead of one.
+- Tried in Greenmarch in ink and wash with one casual sentence: a portrait, a creature, an emblem and a battle map. All four matched and used the right framing.
+- Checks: typecheck clean, 745 app tests, 212 Storybook tests.
+
 ## Spending log
 
 The limit is $10 for new test runs. They are measured from Relic's own ledger for the Greenmarch world.
@@ -149,3 +159,4 @@ The limit is $10 for new test runs. They are measured from Relic's own ledger fo
 |---|---|---|
 | 2026-12-21 | Increment 1: three live requests and one picture | $0.045 |
 | 2026-12-21 | Increment 3: three jobs, 13 automatic pictures | $0.215 |
+| 2026-12-21 | Increment 4: four pictures and one request | $0.060 |

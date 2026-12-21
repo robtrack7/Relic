@@ -38,19 +38,22 @@ export async function preparedHash(tx:TransactionSql,scenes:readonly string[]){
 /**
  * A picture painted for a record since a step saved it. A waiting one is
  * cancelled; one that arrived is taken off the card and stays in the artwork
- * library. Says which version the record is at now, when it moved.
+ * library, and the one it replaced comes back. Says which version the record is at now, when it moved.
  */
 export async function takeBackPicture(tx:TransactionSql,world:WorldId,object:string,moved:Moved){
-  const [job]=await tx<{id:string;status:string;asset_id:string|null;version:number}[]>`
-    select id,status,asset_id,version from art_jobs where world_id=${world} and object_id=${object} order by created_at desc limit 1 for update`;
+  const [job]=await tx<{id:string;status:string;asset_id:string|null;version:number;replaces:Record<string,string>|null}[]>`
+    select id,status,asset_id,version,replaces from art_jobs where world_id=${world} and object_id=${object}
+      and status in ('queued','working','paused','attached') order by created_at desc limit 1 for update`;
   if(!job)return;
   if(job.status==="working")throw new Kept("A picture is still being painted. Try again in a minute.");
   if(job.status==="queued"||job.status==="paused"){await tx`delete from art_jobs where id=${job.id}`;return;}
   if(job.status!=="attached"||!job.asset_id)return;
-  const [rep]=await tx<{version:number}[]>`update representations set fields=fields-'image'-'imageAlt'-'imagePosition',version=version+1
+  const [rep]=await tx<{version:number}[]>`update representations set fields=(fields-'image'-'imageAlt'-'imagePosition')||${tx.json(job.replaces??{})}::jsonb,version=version+1
     where object_id=${object} and lifecycle='active' and version=${job.version+1} and fields->>'image'=${"/api/art?id="+job.asset_id} returning version`;
   if(!rep)return;
   await tx`update art_jobs set status='candidate' where id=${job.id}`;
+  // The picture it had taken the place of is back, and can be taken back in turn.
+  if(job.replaces?.image)await tx`update art_jobs set version=${rep.version-1} where object_id=${object} and status='attached' and '/api/art?id='||asset_id=${job.replaces.image}`;
   moved.pictures.set(object,rep.version);
 }
 

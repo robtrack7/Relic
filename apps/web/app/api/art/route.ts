@@ -3,7 +3,7 @@ import {cookies} from "next/headers";
 import {db} from "@/lib/world/db";
 import {ownerDigest} from "@/lib/world/world-access";
 import {currentWorld,OWNER_COOKIE} from "@/lib/world/store";
-import {getArt,listArt,storeImage} from "@/lib/art/store";
+import {aboutArt,getArt,listArt,storeImage} from "@/lib/art/store";
 import {configured,cleanArt,processArt} from "@/lib/art/jobs";
 
 const uuid=/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
@@ -25,6 +25,11 @@ export async function GET(req:Request){
     const bytes=await getArt(db(),world,id,params.get("size")==="card");
     return bytes?new Response(new Uint8Array(bytes),{headers:{"Content-Type":"image/webp","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Cross-Origin-Resource-Policy":"same-origin"}}):unavailable();
   }
+  const about=params.get("about");
+  if(about){
+    const found=uuid.test(about)?await aboutArt(db(),world,about):undefined;
+    return found?Response.json(found):unavailable();
+  }
   const jobs=await db()`select id,description,status,message,asset_id from art_jobs where world_id=${world}
     and status not in ('attached','expired') order by created_at desc limit 30`;
   return Response.json({assets:await listArt(db(),world,params.get("q")??""),jobs,enabled:configured()});
@@ -36,12 +41,14 @@ export async function POST(req:Request){
   const sql=db();
   if(params.has("work")){
     if(params.has("clean"))await cleanArt(sql,world);
-    return Response.json({processed:await processArt(sql,world)});
+    // Three at a time: a batch asked for together arrives together.
+    const painted=await Promise.all(Array.from({length:3},()=>processArt(sql,world)));
+    return Response.json({processed:painted.some(Boolean)});
   }
   const retry=params.get("retry");
   if(retry&&uuid.test(retry)){
-    const [job]=await sql`with prior as (update art_jobs set status='expired' where world_id=${world} and id=${retry} and status in ('paused','failed') returning world_id,object_id,version,description,priority)
-      insert into art_jobs(world_id,object_id,version,description,priority) select * from prior on conflict do nothing returning id`;
+    const [job]=await sql`with prior as (update art_jobs set status='expired' where world_id=${world} and id=${retry} and status in ('paused','failed') returning world_id,object_id,version,description,priority,framing,asked,approved,replaces)
+      insert into art_jobs(world_id,object_id,version,description,priority,framing,asked,approved,replaces) select * from prior on conflict do nothing returning id`;
     if(!job)return unavailable();
     return Response.json({ok:true});
   }

@@ -17,7 +17,8 @@ import {catalogue} from "./context";
 import {handTools,type Hands} from "./hands";
 import {preparationReceipt,revertPreparation,type PreparationReceipt} from "./preparation-undo";
 import {sagaTool} from "./saga";
-import {artTools} from "./art";
+import {artTools,cannotPaint} from "./art";
+import {paintedUnasked} from "@/lib/art/jobs";
 import {rollTool} from "./roll";
 import {launchTool,explicitStart} from "./launch";
 import {preparationTool} from "./prepare";
@@ -57,7 +58,7 @@ export async function cancelTask(world:WorldId,owner:string,id:string){
 /** Tools whose changed records are restored whole by one Undo. Others carry their own reversal. */
 const RESTORED=["build_character","build_place","capture","rewrite","compose_story","sketch_story","shape_story","attach_artwork"];
 /** Tools that change what a record says, rather than where it sits. */
-const WRITES_RECORD=new Set(["rewrite","assert","deepen","build_character","build_place","attach_artwork"]);
+const WRITES_RECORD=new Set(["rewrite","assert","deepen","build_character","build_place","attach_artwork","make_artwork"]);
 const PICTURE=["image","imageAlt","imagePosition"] as const;
 const plainCopy=<T,>(value:T):T=>JSON.parse(JSON.stringify(value));
 function pictureOf(fields:Record<string,unknown>){return Object.fromEntries(PICTURE.filter(key=>key in fields).map(key=>[key,fields[key]]));}
@@ -84,7 +85,7 @@ function writes(operation:string,input:Record<string,unknown>,entity:EntitySnaps
     mechanics:["template","fields","features","resources","equipment","shared"].some(key=>input[key]!==undefined)?rep?.mechanics:null,
     blocks:wordBlocks(entity).filter(b=>b.kind==="text"&&input[b.role]!==undefined)};
   if(operation==="build_place")return {...base,kind:rep?.kind,label:rep?.label,blocks:wordBlocks(entity).filter(b=>b.kind==="text")};
-  if(operation==="attach_artwork")return {...base,picture:rep?pictureOf(rep.fields):null};
+  if(operation==="attach_artwork"||operation==="make_artwork")return {...base,picture:rep?pictureOf(rep.fields):null};
   return unpictured(entity);
 }
 
@@ -175,6 +176,14 @@ export function taskTools(hands:Hands,task:Task){
         const entity=await hands.repository.loadEntity(task.world,ref.objectId);
         if(!entity) return {told:"That record is unavailable."};
         before.push(entity);
+      }
+      if(tool.name==="make_artwork"&&before[0]){
+        // A proposal the GM accepts must be able to go ahead.
+        const no=await cannotPaint(db(),task.world),rep=before[0].representation;
+        if(no)return {told:no};
+        if(!rep)return {told:"Give it a kind first: a picture needs a person, place, faction or thing."};
+        requireReview=Boolean(rep.fields.image)&&!await paintedUnasked(db(),before[0].objectId,rep.fields.image);
+        if(requireReview)input={...input,replaces:"The picture it has now"};
       }
       const payload:Proposal={input,refs:hands.catalogue.sources(),here:hands.here,prepId:hands.prep?.session.compositionId??null,before};
       // Provider retries race on the existing primary key, including during review.

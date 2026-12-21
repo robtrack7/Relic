@@ -3,6 +3,8 @@ import type {Sql} from "postgres";
 import {currentWorld} from "@/lib/world/store";
 import {db} from "@/lib/world/db";
 import {dollars,parseLimit,categories, type Limits, settings, ledger, totals} from "@/lib/librarian/budget";
+import {PictureStyleFields} from "@/components/settings/picture-style";
+import {styleOf} from "@/lib/art/template";
 import styles from "../worlds/worlds.module.css";
 
 const labels={total:"All AI work",assistant:"Librarian",art:"Artwork",speech:"Voice commands",recap:"Settlement",transcript:"Transcription"};
@@ -22,13 +24,15 @@ async function update(form:FormData){
   const world=await currentWorld();
   const days=Number(form.get("days")), art=String(form.get("art")), acceptInk=form.get("acceptInk")==="on";
   if(world!==form.get("world")||!Number.isInteger(days)||days<1||days>3650||!["selective","all","off"].includes(art)) redirect("/settings?status=invalid");
+  const said=(key:string)=>{const value=form.get("picture."+key);return typeof value==="string"?value:undefined;};
+  const picture=styleOf({on:form.get("picture.on")==="on",preset:said("preset"),look:said("look"),palette:said("palette"),avoid:said("avoid")});
   const global=limits(form,"global"), campaign=limits(form,"campaign");
   const changed=await db().begin(async tx=>{
     const row=await settings(tx as unknown as Sql,world,true);
     if(!row||row.version!==Number(form.get("version"))) return false;
     await tx`update ai_workspaces set limits=${tx.json(global)},version=version+1 where id=${row.id}`;
-    await tx`insert into ai_world_settings(world_id,limits,art,retention_days,accept_ink) values(${world},${tx.json(campaign)},${art},${days},${acceptInk})
-      on conflict(world_id) do update set limits=excluded.limits,art=excluded.art,retention_days=excluded.retention_days,accept_ink=excluded.accept_ink`;
+    await tx`insert into ai_world_settings(world_id,limits,art,retention_days,accept_ink,picture) values(${world},${tx.json(campaign)},${art},${days},${acceptInk},${tx.json(picture)})
+      on conflict(world_id) do update set limits=excluded.limits,art=excluded.art,retention_days=excluded.retention_days,accept_ink=excluded.accept_ink,picture=excluded.picture`;
     return true;
   });
   redirect("/settings?status="+(changed?"saved":"stale"));
@@ -59,7 +63,8 @@ export default async function Page({searchParams}:{searchParams:Promise<{status?
  <p>Turn this off to accept Librarian work in Pencil. Review then also offers Accept as Ink.</p>
  <label>Automatic artwork <select name="art" defaultValue={row.art}>
  <option value="selective">Prioritize important objects</option><option value="all">Every eligible new object</option><option value="off">Off</option></select></label>
- <p>When enabled on the server, automatic artwork sends the name and type of a new record to OpenAI. Selective covers characters and places. All also includes artifacts and factions. Unused generated candidates expire after 30 days. Choose Off to stop new requests.</p>
+ <p>When enabled on the server, automatic artwork sends the name, type and description of a new record to OpenAI, never your notes. Selective covers characters and places. All also includes artifacts and factions. Unused generated candidates expire after 30 days. Choose Off to stop new requests.</p>
+ <PictureStyleFields saved={styleOf(row.picture)}/>
  <div><label>Delete audio after transcription (days) <input name="days" type="number" min={1} max={3650} required defaultValue={row.days}/></label></div>
  <p>Pending and preserved recordings are exempt. Transcripts remain searchable.</p>
  <button type="submit">Save settings</button></form></main>;

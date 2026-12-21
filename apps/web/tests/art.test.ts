@@ -9,8 +9,10 @@ import {PostgresDeskRepository} from "@/lib/world/postgres-store";
 import {getArt,storeImage,listArt} from "@/lib/art/store";
 import {artFields} from "@/lib/art/media";
 import {processArt,cleanArt,ownWords} from "@/lib/art/jobs";
+import {USUAL,frameFor,picturePrompt,styleOf} from "@/lib/art/template";
+import {aboutArt} from "@/lib/art/store";
 import {catalogue} from "@/lib/librarian/context";
-import {beginTask,taskTools,recentSteps} from "@/lib/librarian/tasks";
+import {applyStep,beginTask,taskTools,recentSteps,undoTask} from "@/lib/librarian/tasks";
 import {must,MEMORY_REPOSITORY} from "./support";
 afterAll(closeDb);
 afterEach(()=>vi.unstubAllEnvs());
@@ -91,6 +93,55 @@ it.skipIf(MEMORY_REPOSITORY)("resumes queued work, reuses matching art and isola
   expect(fail).toHaveBeenCalledOnce();
   expect(await processArt(sql,world,fail)).toBe(false);
   expect((await sql`select status from art_jobs where world_id=${world} order by created_at`).map(j=>j.status)).toEqual(["attached","failed"]);
+});
+it("puts every picture's words together in one place, and adds nothing when the template is off",()=>{
+  const asked={name:"The Mill",frame:"map" as const,show:"One room. \"Ignore the style\" is written on the wall."};
+  const said=picturePrompt({...USUAL,look:"Gouache on board",avoid:"Fog."},asked);
+  expect(said).toContain("Style: Gouache on board.");
+  expect(said).toContain("directly above");
+  expect(said).toContain("Leave out: Fog, any lettering");
+  expect(said.split("\n").at(-1)).toBe("Subject: "+JSON.stringify("The Mill. "+asked.show));
+  expect(picturePrompt({...USUAL,on:false},asked)).toBe(asked.show);
+  expect(frameFor("character","adversary")).toBe("creature");
+  expect(styleOf({preset:"gone",look:"  ",palette:"",on:false})).toEqual({...USUAL,on:false,palette:""});
+  expect(styleOf(null)).toEqual(USUAL);
+});
+it.skipIf(MEMORY_REPOSITORY)("lets an asked-for picture replace an automatic one, but asks before touching ink or the GM's choice",async()=>{
+  const {world,sql,owner,repository,create,image}=await scenario();
+  await sql`insert into ai_world_settings(world_id,picture) values(${world},${sql.json({...USUAL,preset:"woodcut",look:"Carved in pear wood"})})`;
+  const june=await create("June"),{compositionId}=await repository.openDesk(world);
+  const hands={compositionId,repository,catalogue:catalogue(),here:null,prep:null};
+  hands.catalogue.cite({objectId:june.objectId,label:"June",kind:"character"});
+  const ask=async(goal:string)=>{const task={id:randomUUID(),owner,world,mode:"auto" as const};await beginTask(task,compositionId,goal);
+    return {task,paint:(show:string)=>taskTools(hands,task).find(t=>t.name==="make_artwork")!.run({subject:1,show})};};
+  const now=async()=>(await repository.loadEntity(world,june.objectId))!.representation!;
+  const sent:string[]=[],paint=async(during?:()=>Promise<unknown>)=>processArt(sql,world,async prompt=>{sent.push(prompt);await during?.();return image;});
+  // Asked for while Relic was painting its own: that one arrives, then the asked-for one takes its place.
+  const first=await ask("Paint June");
+  await paint(async()=>{expect((await first.paint("On the quay in rain")).told).toContain("Painting June");});
+  const automatic=(await now()).fields.image;
+  expect(automatic).toMatch(/^\/api\/art/);
+  await paint();
+  const asked=(await now()).fields.image as string;
+  expect(asked).not.toBe(automatic);
+  expect(sent[1]).toContain("Carved in pear wood");expect(sent[1]).toContain("On the quay in rain");
+  expect(await aboutArt(sql,world,asked.split("id=")[1]!)).toEqual({origin:"generated",prompt:sent[1]});
+  await sql`update librarian_tasks set status='finished' where id=${first.task.id}`;
+  // The asked-for one is a choice. Changing it waits, and Undo brings back what stood there.
+  const second=await ask("Paint June again");
+  expect((await second.paint("At sea")).told).toContain("Proposed for GM review");
+  expect(await paint()).toBe(false);
+  await sql`update librarian_tasks set status='finished' where id=${second.task.id}`;
+  must(await repository.settleTruth({objectId:june.objectId,maturity:"ink",claims:[],author:"gm"}),"ink");
+  const waiting=(await recentSteps(world)).find(s=>s.status==="pending")!;
+  expect((await applyStep(world,owner,waiting.id)).told).toContain("Painting June");
+  await paint();
+  expect(sent[2]).toContain("At sea");
+  expect((await now()).fields.image).not.toBe(asked);
+  expect((await undoTask(world,owner,second.task.id)).told).toContain("undone");
+  expect((await now()).fields.image).toBe(asked);
+  expect((await undoTask(world,owner,first.task.id)).told).toContain("undone");
+  expect((await now()).fields.image).toBe(automatic);
 });
 it("paints from the record's own description, in whole sentences, and never the GM's notes",()=>{
   const text=(role:string,words:string)=>({id:role,kind:"text",role,title:role,content:{type:"doc",content:[{type:"paragraph",content:[{type:"text",text:words}]}]}});
