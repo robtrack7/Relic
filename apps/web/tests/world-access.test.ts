@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, expect, it } from "vitest";
+import { notesFor, readNotes, saveNotes } from "@/lib/librarian/notes";
 import { closeDb, db } from "@/lib/world/db";
 import { asCompositionId, asSessionId } from "@/lib/world/model";
 import { createWorld, ownedWorlds, ownerDigest, replaceRecoveryKey, recoverWorkspace } from "@/lib/world/world-access";
@@ -52,4 +53,21 @@ it.skipIf(MEMORY_REPOSITORY)("rotates recovery keys and transfers browser access
   expect(attempts.sort()).toEqual([false,true]);
   expect(await ownedWorlds(sql,token)).toHaveLength(0);
   expect((await ownedWorlds(sql,next))[0]?.id).toBe(world);
+});
+
+it.skipIf(MEMORY_REPOSITORY)("brings the GM's notes for the Librarian along with their worlds, and nobody else's", async () => {
+  const sql = db();
+  const [token, other, key, next] = Array.from({length:4}, () => randomBytes(32).toString("hex")) as [string,string,string,string];
+  const world = await createWorld(sql,token,"Salt Coast"), foreign = await createWorld(sql,other,"North Marsh");
+  const mine = {world:"No undead here.",everywhere:"We play three hours."}, theirs = {world:"",everywhere:"Keep it short."};
+  await saveNotes(world,ownerDigest(token)!,mine);
+  await saveNotes(foreign,ownerDigest(other)!,theirs);
+  await replaceRecoveryKey(sql,token,key);
+  expect(await recoverWorkspace(sql,key,next)).toBe(true);
+  expect(await readNotes(world)).toEqual(mine);
+  expect(await notesFor(world)).toContain("We play three hours.");
+  // They can still be changed, and a new world gets the ones for every world.
+  expect(await saveNotes(world,ownerDigest(next)!,{world:"Undead are fine."})).toEqual({...mine,world:"Undead are fine."});
+  expect((await readNotes(await createWorld(sql,next,"Lantern Bay"))).everywhere).toBe(mine.everywhere);
+  expect(await readNotes(foreign)).toEqual(theirs);
 });
