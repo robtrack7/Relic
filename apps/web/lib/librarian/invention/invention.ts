@@ -32,7 +32,12 @@ export async function alreadyNamed(sql:Sql,world:WorldId):Promise<Known>{
 /** The shape of a new world: one card from each deck. */
 export type Ground=Readonly<{living:string;scarce:string;power:string;problem:string;wonder:string;mood:string}>;
 export const ground=(roll:Chance):Ground=>({living:pick(LIVING,roll),scarce:pick(SCARCE,roll),power:pick(POWER,roll),problem:pick(PROBLEM,roll),wonder:pick(WONDER,roll),mood:pick(MOOD,roll)});
-export const sayGround=(g:Ground)=>`People live ${g.living}. What is short: ${g.scarce}. What rules: ${g.power}. The trouble: ${g.problem}. Wonder ${g.wonder}. The mood: ${g.mood}.`;
+export const sayGround=(g:Ground)=>`People live ${g.living}. What is short: ${g.scarce}. What rules: ${g.power}. The trouble: ${g.problem}. Magic, if there is any, ${g.wonder}. The mood: ${g.mood}.`;
+/** Enough to start one idea from and no more: a trouble, and one thing about where it happens. Any more and an idea is only its ingredients. */
+export function startOf(roll:Chance){
+  const g=ground(roll);
+  return `The trouble: ${g.problem}. ${pick([`People live ${g.living}.`,`What rules: ${g.power}.`,`What is short: ${g.scarce}.`,`Magic, if there is any, ${g.wonder}.`],roll)} The mood: ${g.mood}.`;
+}
 
 export type Hand=Readonly<{names:readonly NameList[];everyday:readonly string[];wants:readonly string[];habits:readonly string[];finds:readonly string[];/** For a world that is still nearly empty. */opening?:Ground}>;
 export function hand(world:string,request:string,known:Known=NOTHING_KNOWN,many=6):Hand{
@@ -45,7 +50,7 @@ export const sayHand=(h:Hand)=>[
   ...h.names.map((n,i)=>`${i?"Names of outsiders and neighbours":"Names of most people here"}, ${n.sound}: ${n.people.join(", ")}. Places: ${n.places.join(", ")}.`),
   `Only when the world is our own, or close to it, use these names instead: ${h.everyday.join(", ")}.`,
   `Someone might want: ${h.wants.join("; ")}.`,
-  `Someone's habit: ${h.habits.join("; ")}.`,
+  `Habits, each for one person at most: ${h.habits.join("; ")}.`,
   `Something to find in a place: ${h.finds.join("; ")}.`,
   ...(h.opening?[`For a world or a campaign the GM has said little about: ${sayGround(h.opening)}`]:[])
 ].join("\n");

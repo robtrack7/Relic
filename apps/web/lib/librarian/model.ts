@@ -164,6 +164,8 @@ export type Effect =
   /** The checklist of a request with several parts, once it has one. */
   | Readonly<{ kind: "job"; job: import("./job").JobView }>
   | Readonly<{ kind: "stage" }>
+  /** The campaign plan changed. */
+  | Readonly<{ kind: "plan" }>
   /** A picture was asked for. It arrives on the card when it is painted. */
   | Readonly<{ kind: "art"; objectId: string }>;
 

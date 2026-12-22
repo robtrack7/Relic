@@ -30,7 +30,7 @@ Preserve distinctions among **GM-authored**, **Source-derived**, and **Librarian
 
 ## State
 
-Assisted generated material remains proposed until settlement. The GM can edit, remove, rearrange, create additional material manually, or ask Librarian to revise without rebuilding from scratch.
+Choosing an idea is the go-ahead to build it. Everything arrives in Pencil and never as Ink, and one Undo takes all of it back. The GM can edit, remove, rearrange, create additional material manually, or ask Librarian to revise without rebuilding from scratch.
 
 ## Relationships
 

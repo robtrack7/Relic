@@ -17,12 +17,13 @@ import type { BuiltStory, PendingSketch } from "@/lib/librarian/sketch";
 import type { Scene } from "@/lib/story/model";
 import type { OpenStory } from "@/lib/story/store";
 import type { Workspace } from "@/lib/world/model";
+import { CampaignPlan, type OpenPlan, type SavePlan } from "./campaign-plan";
 import { StoryCanvas } from "./story-canvas";
 import type { StoryWorld } from "./use-story";
 import styles from "./story.module.css";
 
 /** The Story destination: one world's whole story on one canvas, with the Librarian beside it. */
-export function StorySurface({ workspace, open, world, focus, records = [], prepareScene, inspectEvent, reviseEvent, sketches }: {
+export function StorySurface({ workspace, open, world, focus, records = [], prepareScene, inspectEvent, reviseEvent, sketches, campaign, savePlan }: {
   workspace: Workspace;
   open: OpenStory;
   world?: StoryWorld;
@@ -34,12 +35,16 @@ export function StorySurface({ workspace, open, world, focus, records = [], prep
   reviseEvent?: typeof Revise;
   /** What the Librarian has offered and not yet been answered on, and the last thing it built. */
   sketches?: { waiting: PendingSketch | null; built: BuiltStory | null };
+  /** What is behind the story being played, when a campaign was made for it. */
+  campaign?: OpenPlan | null;
+  savePlan?: SavePlan;
 }) {
   const router = useRouter();
   const [navigation, setNavigation] = useState<WorldNavigationRequest | null>(null);
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [correcting, setCorrecting] = useState<StoryBeat | null>(null);
+  const [planning, setPlanning] = useState(false);
   const [about, setAbout] = useState<{ sceneId?: string; threadId?: string }>({});
   const desk = workspace.compositions.find(c => c.kind === "desk");
   const labels = useMemo(() => new Map([...open.doc.story.scenes.map(s => [s.id, s.title] as const), ...open.doc.story.threads.map(t => [t.id, t.name] as const)]), [open.doc.story]);
@@ -94,10 +99,13 @@ export function StorySurface({ workspace, open, world, focus, records = [], prep
   return (
     <div className={deskStyles.liveShell}>
       <WorkspaceShell ariaLabel="Relic story" minCenterWidth={720} rightOpen={asking} onRightOpenChange={setAsking} rightCarriage={world ? librarian : undefined}
-        {...visits.shell} leftOpen={!!correcting} onLeftOpenChange={on => { if (!on) setCorrecting(null); }}
+        {...visits.shell} leftOpen={!!correcting || planning && !!campaign} onLeftOpenChange={on => { if (!on) { setCorrecting(null); setPlanning(false); } }}
         leftCarriage={correcting && inspectEvent && reviseEvent ? {
           id: "record", label: "Record", title: "Correct the record", variant: "neutral", defaultWidth: 320, footer: false,
           content: <HistoryEditor key={correcting.id} event={correcting} close={() => setCorrecting(null)} inspectEvent={inspectEvent} reviseEvent={reviseEvent} />
+        } : planning && campaign && savePlan ? {
+          id: "plan", label: "Campaign plan", title: "Campaign plan", variant: "neutral", defaultWidth: 380, footer: false,
+          content: <CampaignPlan key={campaign.id} open={campaign} save={savePlan} onSaved={refresh} />
         } : undefined}
         navigation={() => <WorkspaceNavigation active={navigation?.destination ?? "narrative"} expanded={navigation?.destination}
           onNavigate={(destination, trigger) => {
@@ -116,7 +124,7 @@ export function StorySurface({ workspace, open, world, focus, records = [], prep
             </SearchField>
           </form>}
           actions={<ProfileControl label="GM" />} />}>
-        <StoryCanvas open={open} world={world} focus={focus} viewKey={world ? workspace.worldId : undefined} onAttend={setAbout} onAsk={world ? talk : undefined}
+        <StoryCanvas plan={campaign && savePlan ? { open: planning && !correcting, toggle: () => { setCorrecting(null); setPlanning(on => !!correcting || !on); } } : undefined} open={open} world={world} focus={focus} viewKey={world ? workspace.worldId : undefined} onAttend={setAbout} onAsk={world ? talk : undefined}
           onPrepare={prepareScene} onOpenEntity={visits.open} onCorrect={inspectEvent && reviseEvent ? correct : undefined} message={message}
           sketch={offered ? { id: offered.id, plan: offered.plan, busy: working || refreshing || !waiting, onBuild: () => void build(offered), onChange: () => talk("Change the plan: "), onDrop: () => void answer("skip", offered.id) } : undefined}
           built={taken ? { ids: taken.ids, changed: taken.changed, busy: working || refreshing, onUndo: () => void takeBack(taken.task), onAgain: () => void takeBack(taken.task, () => talk("Try it another way: ")), onKeep: () => { setAdded(null); setBuilding(null); } } : undefined} />

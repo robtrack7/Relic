@@ -1,0 +1,28 @@
+.plan { display: grid; gap: 14px; padding: 4px 20px 24px; color: var(--ink); font: 14px/1.55 var(--font-ui); overflow-wrap: anywhere; }
+.plan h3, .plan h4, .plan h5, .plan p, .plan ul, .plan ol { margin: 0; padding: 0; }
+.note { color: var(--ink-quiet); font-size: 13px; }
+.title { font: 600 26px/1.2 var(--font-editorial); text-wrap: balance; }
+.plan section { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--chrome-rule); }
+.plan h4 { font: 600 14px/1.4 var(--font-ui); }
+.plan h5 { flex: 1; min-width: 0; font: 600 18px/1.3 var(--font-editorial); }
+.plan article { display: grid; gap: 6px; padding-bottom: 6px; }
+.plan header { display: flex; align-items: center; gap: 4px; }
+.label, .words label { display: block; color: var(--ink-quiet); font: 500 12px/1.5 var(--font-ui); }
+.words { min-width: 0; }
+.words textarea { display: block; box-sizing: border-box; width: calc(100% + 16px); min-height: 0; margin: 0 -8px; padding: 3px 8px; field-sizing: content; resize: none; border: 1px solid transparent; border-radius: 8px; background: transparent; box-shadow: none; color: var(--ink); font: inherit; }
+.words textarea:hover { background: var(--chrome-hover); }
+.words textarea:focus { outline: 2px solid var(--focus-ring); outline-offset: -1px; background: var(--card-raised); }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ticks { display: grid; gap: 6px; list-style: none; }
+.ticks li { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: start; gap: 8px; }
+.ticks input[type="checkbox"] { width: 18px; height: 18px; min-height: 0; margin: 6px 3px 0; accent-color: var(--ink); }
+.ways { display: grid; gap: 2px; list-style: none; }
+.plan select { max-width: 100%; min-height: 28px; margin-left: -4px; padding: 0 4px; border: 1px solid transparent; border-radius: 8px; background: transparent; box-shadow: none; color: var(--ink-quiet); font: 500 12px/1.4 var(--font-ui); text-overflow: ellipsis; cursor: pointer; }
+.plan select option { background: var(--card-raised); color: var(--ink); }
+.plan select:hover { background: var(--chrome-hover); color: var(--ink); }
+.plan select:focus-visible, .remove:focus-visible, .adding:focus-visible { outline: 2px solid var(--focus-ring); }
+.remove { display: grid; flex: none; place-items: center; width: 32px; height: 32px; min-height: 0; padding: 0; border: 0; border-radius: 8px; background: none; box-shadow: none; color: var(--ink-quiet); cursor: pointer; }
+.remove:hover { background: var(--chrome-hover); color: var(--ink); }
+.add { justify-self: start; margin-left: -8px; }
+.adding { width: 100%; min-height: 36px; padding: 0 10px; border: 1px solid var(--chrome-rule); border-radius: var(--radius-control); background: var(--card-raised); color: var(--ink); font: 14px/1.4 var(--font-ui); }
+.saved { min-height: 20px; color: var(--ink-quiet); font-size: 13px; }

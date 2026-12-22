@@ -155,3 +155,15 @@ History is saved as pencil events, tied to where it left its mark and gathered i
 - **Before and after, on Luna:** "Make me a small town with three people in it who don't get on", four times each. Before, Mara Venn was in all four, and three towns were called Brackenford. After, there were no repeats. The cost was 0.9 and 1.1 cents a town.
 - Picking the three least alike of six pitches is written and tested, and is used by the campaign method.
 - 827 app tests and 225 Storybook tests pass. The microphone story needs the machine to itself, so it runs alone.
+
+### 5. The campaign method (done)
+- **Where it lives:** `lib/librarian/campaign/`: `plan` (the private plan and what is missing from it), `steps` (what the model is told at each step), `store`, `lay` (putting it in the world) and `run`. One row in `campaigns` holds the brief, the ideas and the plan.
+- **Asking:** up to three questions with clickable answers, then three ideas of the six Luna wrote. "Just build it" skips both. A size nobody mentioned is asked about, and one evening is the default.
+- **Checking:** Relic asks again only for what the plan lacks: history that left something behind, three clues in different places, a real choice of ways. Something renamed takes the old one's place everywhere.
+- **Building:** the checklist writes up only cards the campaign made itself. Anything already in the world stays as it was. One Undo takes it all back, and the ideas are still there to choose from.
+- **In the app:** the ideas are cards in the conversation. History is a "Before the story" stack, chapters ahead are open questions, and "Campaign plan" opens beside the story to read and edit. The session is prepared with a brief.
+- **Luna, eleven campaigns:** one evening costs 2 to 3 cents and takes about two minutes. A full campaign costs 4 to 6 cents and takes three to five. New places and people also get a picture each, about 1.4 cents.
+- **Found by reading them:** contracts, ledgers and debts had become the new bell, in five of the first seven. A dozen dealt cards pointed that way, and so did asking for clues that are "read". Those are changed, most clues are now things noticed by being there, and leaning on paperwork is sent back. The next three mentioned it 1 to 3 times in a thousand words, down from 13 to 31 in the worst ones.
+- **Also found:** writing up a place counted as a change to the people in it, which left some of them waiting in Review.
+- `build_saga` is no longer offered. Old ones can still be read and undone.
+- 849 app tests and 228 Storybook tests pass.

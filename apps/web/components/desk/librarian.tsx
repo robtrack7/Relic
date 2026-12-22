@@ -14,6 +14,8 @@ import type {JobView} from "@/lib/librarian/job";
 import {CarriedOver,ChatBar,NotesPage,SuggestedNote,type ChatAct} from "@/components/librarian/chats";
 import type {Chat} from "@/lib/librarian/chats";
 import type {Suggestion} from "@/lib/librarian/notes";
+import {Pitches} from "@/components/librarian/pitches";
+import type {PitchView} from "@/lib/librarian/campaign/store";
 import {RecentWork,type Step} from "@/components/librarian/recent-work";
 import {VoiceControls,useReplies} from "./voice-controls";
 import { LibrarianComposer } from "@/components/librarian/librarian-composer";
@@ -161,6 +163,8 @@ export function Librarian({
   /** Said while a chat is being opened or summed up. */
   const [moving,setMoving]=useState<string|null>(null);
   const [suggestions,setSuggestions]=useState<readonly Suggestion[]>([]);
+  /** Ideas offered in this chat, until one is chosen. */
+  const [campaign,setCampaign]=useState<PitchView|null>(null);
   const pendingCount=steps.filter(s=>s.status==="pending").length;
   // A sketch is decided on the canvas it is drawn on.
   const sketchOnly=story?.view==="story"&&steps.every(s=>s.status!=="pending"||s.operation==="sketch_story");
@@ -195,7 +199,7 @@ export function Librarian({
       // Another chat put away leaves the GM where they are.
       if(!next||action==="archive"&&id!==chatId)return true;
       setChat(next);
-      if(next.id!==chatId){setMessages([]);setPrepared(null);followLatest.current=true;setLoaded(false);}
+      if(next.id!==chatId){setMessages([]);setCampaign(null);setPrepared(null);followLatest.current=true;setLoaded(false);}
       setView("conversation");
       requestAnimationFrame(()=>field.current?.focus({preventScroll:true}));
       return true;
@@ -271,6 +275,7 @@ export function Librarian({
             messages: readonly LibrarianMessage[];
             chat?: Chat;
             suggestions?: readonly Suggestion[];
+            campaign?: PitchView | null;
             steps?:typeof steps;
             job?:JobView|null;
             acceptInk?:boolean;
@@ -287,6 +292,7 @@ export function Librarian({
           setMessages(body.messages);
           setChat(body.chat ?? null);
           setSuggestions(body.suggestions ?? []);
+          setCampaign(body.campaign ?? null);
           setReady(body.ready);
           // Optional, and defaulted rather than trusted. A meter is the least
           // important thing in this panel and must never be the reason a
@@ -348,8 +354,11 @@ export function Librarian({
   // Follow new words unless the GM has scrolled back to read an earlier answer.
   useEffect(() => {
     const node = scroller.current;
-    if (node && followLatest.current && open) node.scrollTop = node.scrollHeight;
-  }, [messages, turn, job, open]);
+    if (!node || !followLatest.current || !open) return;
+    // Ideas are read from the first one down, with the words that introduce them above.
+    const offer = turn ? null : node.querySelector<HTMLElement>("[data-offer]");
+    node.scrollTop = offer ? node.scrollTop + offer.getBoundingClientRect().top - node.getBoundingClientRect().top - 96 : node.scrollHeight;
+  }, [messages, turn, job, open, campaign]);
 
   // What waits for a decision is at the top of Review, and the newest words are at the end of the conversation.
   useEffect(() => {
@@ -614,6 +623,7 @@ export function Librarian({
         </div> : null}
         {job && (!asked || asked.failure) ? <JobProgress job={job} onFollow={onFollowSource} onClose={closeJob}
           onContinue={() => { setTurn(IDLE); void ask("Continue", job.task); }} /> : null}
+        {campaign&&loaded&&ready&&!(turn&&!turn.failure)&&!job?.running?<Pitches campaign={campaign} onSay={words=>void ask(words)}/>:null}
         {prepared&&prepared.id!==sessionId&&!(turn&&!turn.failure)?<div className={styles.librarianPending} role="status">
           <span>{prepared.title} is ready.</span>
           <Button variant="secondary" density="compact" onClick={()=>window.location.assign("/session/"+prepared.id)}>Open in Prepare</Button>

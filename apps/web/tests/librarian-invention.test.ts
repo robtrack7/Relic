@@ -5,7 +5,7 @@ import * as afterPlay from "@/lib/librarian/after-play";
 import {SHORTEN} from "@/lib/librarian/chats";
 import {catalogue} from "@/lib/librarian/context";
 import * as decks from "@/lib/librarian/invention/decks";
-import {commonplaceName,firstName,IMAGES} from "@/lib/librarian/invention/habits";
+import {commonplaceName,firstName,IMAGES,leansOn} from "@/lib/librarian/invention/habits";
 import {alreadyNamed,hand,leastAlike,NOTHING_KNOWN,objections,reading,sayHand,writtenIn,type Known} from "@/lib/librarian/invention/invention";
 import {namesFor,PEOPLES} from "@/lib/librarian/invention/names";
 import {outlineTool} from "@/lib/librarian/job";
@@ -133,4 +133,17 @@ it.skipIf(MEMORY_REPOSITORY)("knows what the GM's other worlds hold, and nobody 
   expect([...found.here]).toEqual(["homely"]);
   expect(sayHand(hand(here,"r",found))).toMatch(/said little about: People live/);
   expect(sayHand(hand(here,"r",{...found,size:40}))).not.toMatch(/said little about/);
+});
+
+describe("paperwork",()=>{
+  const papers="The clerk hid the contract behind the ledger.",walk=Array.from({length:600},()=>"walking").join(" ");
+  const heavy=(body:string)=>leansOn({names:[],people:[],body}).some(i=>i.what==="paperwork");
+  it("is fine as one clue among many, and too much when a piece is built on it",()=>{
+    expect(heavy(papers)).toBe(true);
+    expect(heavy(`${papers} ${walk}`)).toBe(false);
+    expect(heavy(`${papers} ${papers} ${walk}`)).toBe(true);
+  });
+  it("is left alone when the GM asked for it",()=>{
+    expect(objections({names:[],people:[],body:papers},"a heist in an archive",NOTHING_KNOWN)).toEqual([]);
+  });
 });

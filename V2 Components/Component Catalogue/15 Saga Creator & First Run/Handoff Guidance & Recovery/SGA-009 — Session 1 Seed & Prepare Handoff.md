@@ -33,3 +33,4 @@ The same action from a manually built/empty Saga creates a sparse planned Sessio
 ## Implementation note (2026-11-21)
 
 - Prepare Session 1 creates a sparse Session and opens `/session/[id]` with no AI generation.
+- A built campaign prepares its opening scenes as a real Session and offers `Open in Prepare`. A one-evening story has all its scenes ready.

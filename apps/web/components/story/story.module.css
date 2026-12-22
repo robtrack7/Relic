@@ -256,13 +256,18 @@
 /* Around the canvas */
 /* Scenes slip away beneath the story's name instead of running into it. */
 .fade { position: absolute; z-index: 5; inset: 0 0 auto; height: calc(var(--workspace-top) + 72px); background: linear-gradient(var(--paper) 72%, transparent); pointer-events: none; }
-.heading { position: absolute; z-index: 6; left: calc(var(--workspace-left-inset, 0px) + 104px); right: calc(var(--story-right, 0px) + 180px); top: calc(var(--workspace-top) + 4px); display: flex; align-items: flex-start; justify-content: space-between; gap: 40px; pointer-events: none; transition: left 240ms var(--ease-standard), right 240ms var(--ease-standard); }
+.heading { position: absolute; z-index: 6; left: calc(var(--workspace-left-inset, 0px) + 104px); right: calc(var(--story-right, 0px) + 180px); top: calc(var(--workspace-top) + 4px); display: flex; align-items: flex-start; justify-content: space-between; gap: 40px; container-type: inline-size; pointer-events: none; transition: left 240ms var(--ease-standard), right 240ms var(--ease-standard); }
 .heading > * { pointer-events: auto; }
 .name { position: relative; display: inline-grid; flex: none; min-width: 60px; max-width: 46%; margin-left: -8px; font: 600 31px/38px var(--font-editorial); }
 .name::after { content: attr(data-value) " "; grid-area: 1 / 1; visibility: hidden; overflow: hidden; padding: 0 8px; white-space: pre; }
 .name input { grid-area: 1 / 1; width: 100%; min-width: 0; min-height: 0; padding: 0 8px; border: 0; border-radius: 8px; outline: none; background: transparent; box-shadow: none; color: var(--ink); font: inherit; text-overflow: ellipsis; caret-color: var(--orange); }
 .name input:hover { background: color-mix(in srgb, var(--chrome-hover) 60%, transparent); }
 .name input:focus { background: var(--canvas-surface); box-shadow: inset 0 0 0 1px var(--orange); }
+.planned { flex: none; min-height: 32px; margin: 4px auto 0 0; padding: 0 12px; border: 1px solid var(--chrome-rule); border-radius: var(--radius-pill); background: var(--chrome-surface); box-shadow: none; color: var(--ink); font: 500 13px/1 var(--font-ui); cursor: pointer; }
+.planned:hover, .planned[aria-pressed="true"] { background: var(--card-raised); border-color: var(--ink-quiet); }
+/* With no room for both, the plan has every pressure in it. */
+@container (max-width: 560px) { .planned ~ .pressures { display: none; } }
+.planned:focus-visible { outline: 2px solid var(--focus-ring); }
 .pressures { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px 34px; min-width: 0; }
 .pressure { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; width: 290px; }
 .pressure > button { max-width: calc(100% - 90px); min-height: 0; margin-left: -6px; padding: 1px 6px; border: 0; border-radius: 6px; background: none; box-shadow: none; color: var(--ink); font: 600 17px/22px var(--font-editorial); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -278,7 +283,8 @@
 .dots button:focus-visible { border-radius: 4px; outline: 2px solid var(--focus-ring); }
 .dock { position: absolute; z-index: 6; bottom: var(--workspace-edge); left: calc((var(--workspace-left-inset, 0px) + 100% - var(--story-right, 0px)) / 2); translate: -50% 0; transition: left 240ms var(--ease-standard); }
 .corner { position: absolute; z-index: 6; right: calc(var(--story-right, 0px) + var(--workspace-edge)); bottom: var(--workspace-edge); display: grid; justify-items: end; gap: 12px; transition: right 240ms var(--ease-standard); }
-.map { width: 284px; overflow: hidden; border: 1px solid var(--chrome-rule); border-radius: 18px; background: var(--chrome-surface); box-shadow: var(--chrome-lift); }
+/* A panel on the left can push the shelf up beside it, and then the map stands above the shelf. */
+.map { width: 284px; margin-bottom: clamp(0px, (690px - 100cqi + var(--workspace-left-inset, 0px)) * 999, 72px); overflow: hidden; border: 1px solid var(--chrome-rule); border-radius: 18px; background: var(--chrome-surface); box-shadow: var(--chrome-lift); }
 .map svg { display: block; width: 100%; height: 68px; cursor: grab; touch-action: none; }
 .map svg:active { cursor: grabbing; }
 .map svg:focus-visible { border-radius: 17px; outline: 2px solid var(--focus-ring); outline-offset: -3px; }

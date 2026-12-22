@@ -56,7 +56,7 @@ export async function cancelTask(world:WorldId,owner:string,id:string){
 }
 
 /** Tools whose changed records are restored whole by one Undo. Others carry their own reversal. */
-const RESTORED=["build_character","build_place","capture","rewrite","compose_story","sketch_story","shape_story","attach_artwork"];
+const RESTORED=["build_character","build_place","capture","rewrite","compose_story","sketch_story","shape_story","lay_story","attach_artwork"];
 /** Tools that change what a record says, rather than where it sits. */
 const WRITES_RECORD=new Set(["rewrite","assert","deepen","build_character","build_place","attach_artwork","make_artwork"]);
 const PICTURE=["image","imageAlt","imagePosition"] as const;
@@ -89,12 +89,12 @@ function writes(operation:string,input:Record<string,unknown>,entity:EntitySnaps
   return unpictured(entity);
 }
 
-function needsReview(mode:Task["mode"],name:string,{input,before}:Proposal){
+function needsReview(mode:Task["mode"],name:string,{input,before}:Proposal,/** A campaign's own short card, being written up. */own=false){
   // Ink is the GM's settled word. Changing it is always theirs to accept, however freely the Librarian works.
   if(WRITES_RECORD.has(name)&&input.subject!==undefined&&before[0]?.maturity==="ink")return true;
   if(name==="attach_artwork"&&(before[0]?.representation?.fields.image||before[0]?.maturity==="ink"))return true;
   if(mode==="collaborative"||name==="clear") return true;
-  if(mode==="autonomous") return false;
+  if(mode==="autonomous"||own&&WRITES_RECORD.has(name)) return false;
   // On the canvas the Librarian builds in pencil, and one undo takes it all back. A request for ideas keeps the sketch.
   if(name==="sketch_story")return false;
   if(name==="compose_story"&&input.action==="revise")return true;
@@ -115,6 +115,17 @@ function needsReview(mode:Task["mode"],name:string,{input,before}:Proposal){
     return [...profile.fields,...profile.resources,...profile.features].some(f=>
       f.id.toLowerCase()===label||("name" in f?f.name:f.label).toLowerCase()===label);
   }));
+}
+
+/** A campaign lays down short cards and then writes them up. The first writing-up is part of the same work, unless the GM has touched the card since. */
+async function campaignCard(task:string,name:string,{input,before}:Proposal){
+  const subject=before[0];
+  if(!["build_place","build_character"].includes(name)||input.subject===undefined||subject?.maturity!=="pencil")return false;
+  // Compared with the card as it was laid down. Writing up a place names the people in it without changing them.
+  const [laid]=await db()<{after:EntitySnapshot}[]>`select a as after from campaigns c join librarian_steps s on s.task_id=c.task_id,jsonb_array_elements(s.changes->'after') a
+    where c.task_id=${task} and s.status='saved' and s.operation='capture' and a->>'objectId'=${subject.objectId}
+    order by s.seq desc limit 1`;
+  return laid?.after.document.version===subject.document.version&&isDeepStrictEqual(laid.after.representation?.mechanics??null,plainCopy(subject.representation?.mechanics??null));
 }
 
 /** The GM said to roll exactly these dice, alone or among other things. */
@@ -212,7 +223,7 @@ export function taskTools(hands:Hands,task:Task){
           const plan=input as unknown as Parameters<typeof sayScenes>[0],n=plan.scenes.length;
           return {told:"Proposed for GM review. No change has been saved. Do not retry.",say:`I’d add ${sayScenes(plan)}. ${n===1?"Its place is":"Their places are"} marked on the canvas. Nothing is added until you build ${n===1?"it":"them"}.`};
         }
-      }else if(requireReview||needsReview(task.mode,tool.name,payload)) return {told:"Proposed for GM review. No change has been saved. Do not retry."};
+      }else if(requireReview||needsReview(task.mode,tool.name,payload,await campaignCard(task.id,tool.name,payload)))return {told:"Proposed for GM review. No change has been saved. Do not retry."};
       return applyStep(task.world,task.owner,step!.id,hands.catalogue,task.signal);
     }
   }));
@@ -517,7 +528,7 @@ async function undoIn(tx:TransactionSql,world:WorldId,owner:string,id:string):Pr
   }
   // Undo dependent story items newest first. If any later link blocks retirement,
   // roll back the entire group before returning a comparison to the GM.
-  const storySteps=steps.filter(step=>["compose_story","sketch_story","shape_story"].includes(step.operation)).reverse();
+  const storySteps=steps.filter(step=>["compose_story","sketch_story","shape_story","lay_story"].includes(step.operation)).reverse();
   if(storySteps.length){
     class StoryConflict extends Error {}
     try {
@@ -587,6 +598,8 @@ async function undoIn(tx:TransactionSql,world:WorldId,owner:string,id:string):Pr
   }
   await tx`update librarian_steps set status=case when status='saved' then 'undone' else 'skipped' end where task_id=${id} and status in ('pending','saved')`;
   await tx`update librarian_tasks set status='undone' where id=${id}`;
+  // The campaign it built goes back to being ideas to choose from.
+  await tx`update campaigns set stage=case when jsonb_array_length(pitches)>0 then 'pitching' else 'dropped' end,task_id=null,made='{}',revision=revision+1 where task_id=${id} and world_id=${world}`;
   return {told:"Task undone. Provider charges are unchanged.",reload:true,
     removedCompositions:[...preparations.flatMap(p=>p.compositions),...steps.flatMap(s=>s.changes.reversal?.kind==="board"?[s.changes.reversal.id]:[])]};
 }

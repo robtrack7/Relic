@@ -1,5 +1,6 @@
 import { asLibrarianMessageId, type LibrarianMessage, type WireEvent } from "@/lib/librarian/model";
 import type { Chat } from "@/lib/librarian/chats";
+import { IDEAS } from "@/lib/librarian/campaign/samples";
 import type { JobView } from "@/lib/librarian/job";
 import { asCompositionId, asWorldObjectId } from "@/lib/world/model";
 
@@ -11,7 +12,7 @@ export const LIBRARIAN_HISTORY: readonly LibrarianMessage[] = [
   { id: asLibrarianMessageId("fixture-answer"), speaker: "librarian", body: "The tide ledger places all three crews at the western quay before they disappeared. Each entry records the same knock pattern. [1]\n\nThe ledger does not establish who was knocking, or why the crews followed it.", sources: LIBRARIAN_SOURCES, compositionId: LIBRARIAN_COMPOSITION, spend: null, saidAt: "2026-11-05T18:00:01Z" }
 ];
 
-export type LibrarianFixtureState = "ready" | "empty" | "overflow" | "unavailable" | "interrupted" | "submitting" | "conflict" | "job" | "paused" | "chats";
+export type LibrarianFixtureState = "ready" | "empty" | "overflow" | "unavailable" | "interrupted" | "submitting" | "conflict" | "job" | "paused" | "chats" | "pitches";
 const made = (id: string, label: string) => [{ objectId: asWorldObjectId(`00000000-0000-4000-8000-0000000000${id}`), kind: "place" as const, label }];
 export const LIBRARIAN_JOB: JobView = { task: "00000000-0000-4000-8000-000000000020", goal: "Build the Drowned Mill with its rooms, what lives there and a picture", running: true, items: [
   { title: "The Drowned Mill, a watermill sunk to its eaves", status: "done", made: made("21", "The Drowned Mill") },
@@ -88,7 +89,8 @@ export function librarianFixtureRequest(state: LibrarianFixtureState = "ready"):
         ? Array.from({ length: 10 }, (_, index) => LIBRARIAN_HISTORY.map(message => ({ ...message, id: asLibrarianMessageId(`${message.id}-${index}`) }))).flat()
         : LIBRARIAN_HISTORY;
       const job = state === "job" ? LIBRARIAN_JOB : state === "paused" ? { ...LIBRARIAN_JOB, running: false, paused: "Paused after 20 minutes.", items: LIBRARIAN_JOB.items.map(({ now: _now, ...item }) => item) } : null;
-      return Response.json({ ready: state !== "unavailable", messages, job, cards: [] });
+      const campaign = state === "pitches" ? { id: "campaign", size: "evening", pitches: IDEAS.map((idea, i) => ({ ...idea, round: i < 3 ? 1 : 2 })) } : null;
+      return Response.json({ ready: state !== "unavailable", messages, job, campaign, cards: [] });
     }
     if (state === "interrupted") return Response.json({ error: "The connection was interrupted. Your question is kept below." }, { status: 503 });
     const encoder = new TextEncoder();

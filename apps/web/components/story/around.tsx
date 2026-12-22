@@ -15,7 +15,9 @@ export function Pin({ point, children }: { point: Point; children: (anchor: Reac
 }
 export const beneath = (at: Element): Point => { const r = at.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.bottom }; };
 
-export const StoryHeading = memo(function StoryHeading({ name, pressures, onRename, onPressure, onEditPressure }: {
+export const StoryHeading = memo(function StoryHeading({ name, pressures, plan, onRename, onPressure, onEditPressure }: {
+  /** Opens the plan behind the story, when there is one. */
+  plan?: { open: boolean; toggle: () => void };
   name: string; pressures: readonly Pressure[]; onRename: (name: string) => void; onPressure: (pressure: Pressure) => void; onEditPressure: (id: string, at: Element) => void;
 }) {
   const [text, setText] = useState<string | null>(null);
@@ -27,6 +29,7 @@ export const StoryHeading = memo(function StoryHeading({ name, pressures, onRena
           onBlur={() => { if (text !== null) onRename(text); setText(null); }}
           onKeyDown={event => { event.stopPropagation(); if (event.key === "Enter") event.currentTarget.blur(); else if (event.key === "Escape") { setText(null); const node = event.currentTarget; requestAnimationFrame(() => node.blur()); } }} />
       </label>
+      {plan ? <button type="button" className={styles.planned} aria-pressed={plan.open} onClick={plan.toggle}>Campaign plan</button> : null}
       {pressures.length ? (
         <div className={styles.pressures} role="group" aria-label="Pressures">
           {pressures.map(p => (

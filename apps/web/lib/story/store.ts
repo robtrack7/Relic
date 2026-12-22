@@ -9,6 +9,7 @@ import { asWorldObjectId, type WorldId } from "@/lib/world/model";
 import { safeMediaUrl } from "@/lib/world/object-presentation";
 import { PostgresDeskRepository } from "@/lib/world/postgres-store";
 import { arrange } from "./arrange";
+import { worldEvents } from "./events";
 import { loops, readBeats, readCanvas, readEntityLinks, readImage, readPiece, readWas, readWays, withIds, UUID, type Canvas, type Patch } from "./canvas";
 import { holds, THREAD_COLOURS, type Entity, type EntityKind, type Link, type Scene, type StoryDoc, type StorySession, type Thread } from "./model";
 
@@ -39,10 +40,11 @@ export function nameAccount(account: string): { title: string; text: string } {
 
 /** Events the world already holds. `placed` ones have a place in story time. `loose` ones wait on the shelf until the GM finds them one. */
 export type WorldEvents = Readonly<{ placed: readonly StoryBeat[]; loose: readonly LooseEvent[] }>;
-export type LooseEvent = Readonly<{ id: string; title: string; settled: boolean; threadIds: readonly string[]; with: readonly string[] }>;
-const NO_EVENTS: WorldEvents = { placed: [], loose: [] };
+export type LooseEvent = Readonly<{ id: string; title: string; settled: boolean; threadIds: readonly string[]; with: readonly string[]; /** What happened, when the event has a name of its own. */ text?: string }>;
 
-export async function readStory(sql: Sql, world: WorldId, name: string, { placed, loose }: WorldEvents = NO_EVENTS): Promise<OpenStory> {
+/** Events left out of `events` would lose their places at the next save, so without any the world's own are read. */
+export async function readStory(sql: Sql, world: WorldId, name: string, events?: WorldEvents): Promise<OpenStory> {
+  const { placed, loose } = events ?? await worldEvents(sql, world);
   const [items, named, reviews, rows, lines, things, sessions] = await Promise.all([
     readStoryItems(sql, world), readThreads(sql, world), readReviews(sql, world),
     sql<{ revision: number; canvas: unknown }[]>`select revision,canvas from story_canvas where world_id=${world}`,
@@ -74,7 +76,7 @@ export async function readStory(sql: Sql, world: WorldId, name: string, { placed
     scenes.push({ id: beat.id, kind: "scene", ...nameAccount(beat.title), state: beat.state === "established" ? "happened" : "planned", beats: [], entities: [], record: "object", order: beat.order, ...on(beat.id, canvas.on[beat.id] ?? beat.threadIds.find(t => threadIds.has(t))) });
   }
   // Putting one on the canvas says where it sits, not when it happened, so nothing about the event itself changes.
-  for (const event of loose) scenes.push({ id: event.id, kind: "scene", ...nameAccount(event.title), state: event.settled ? "happened" : "planned", beats: [], entities: event.with.map(entityId => ({ entityId })), record: "object", ...on(event.id, canvas.on[event.id] ?? event.threadIds.find(t => threadIds.has(t))) });
+  for (const event of loose) scenes.push({ id: event.id, kind: "scene", ...(event.text ? { title: event.title, text: event.text } : nameAccount(event.title)), state: event.settled ? "happened" : "planned", beats: [], entities: event.with.map(entityId => ({ entityId })), record: "object", ...on(event.id, canvas.on[event.id] ?? event.threadIds.find(t => threadIds.has(t))) });
   const revisions: Record<string, number> = {};
   for (const item of items) {
     revisions[item.id] = item.revision;

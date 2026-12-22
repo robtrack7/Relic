@@ -17,10 +17,11 @@ export const firstName=(name:string)=>parts(name)[0]??"";
 /** The word of a name that a model would have chosen. */
 export const commonplaceName=(name:string)=>parts(name).find(w=>NAMES.has(w)||SOUNDS.test(w));
 
-type Image=Readonly<{what:string;is:RegExp}>;
-const image=(what:string,words:string):Image=>({what,is:new RegExp(`\\b(?:${words})\\b`,"gi")});
+/** An `ordinary` thing is only too much when it comes up about once in every hundred and fifty words. */
+type Image=Readonly<{what:string;is:RegExp;ordinary?:boolean}>;
+const image=(what:string,words:string,ordinary=false):Image=>({what,ordinary,is:new RegExp(`\\b(?:${words})\\b`,"gi")});
 export const IMAGES:readonly Image[]=[
-  image("bells","bells?|bell-?\\w+|belfry|belfries|chimes?|toll(?:s|ing)?"),
+  image("bells","bell(?!ow|y|ies|ig|e\\b|es\\b)-?\\w*|belfry|belfries|chimes?|tolling"),
   image("drowned or flooded places","drown(?:ed|ing)?|sunken|flood(?:s|ed|ing|waters?)?|submerged|waterlogged"),
   image("lighthouses and lanterns","lighthouses?|lanterns?|lamplight|lamplighters?"),
   image("tides and salt","tides?|tidal|salt-\\w+|brine|silt\\w*"),
@@ -35,7 +36,8 @@ export const IMAGES:readonly Image[]=[
   image("clocks and clockmakers","clock(?:s|maker|makers|work|tower)?|pocket ?watch"),
   image("thorns and briars","thorns?|briars?|brambles?"),
   image("masks and mirrors","mirrors?|masks?"),
-  image("ledgers of names","ledgers?")
+  // One paper is a clue. A dozen, and every mystery is solved in an office.
+  image("paperwork","ledgers?|contracts?|registr(?:y|ies|ars?)|archiv(?:es?|ists?)|clerks?|inventor(?:y|ies)|audit(?:s|ors?)?|amendments?|invoices?|paperwork",true)
 ];
 /** Text that names something carries far more weight than a word in passing. */
 export type Written=Readonly<{names:readonly string[];people:readonly string[];body:string}>;
@@ -45,9 +47,10 @@ const OFTEN=3;
 const count=(text:string,is:RegExp)=>text.match(is)?.length??0;
 /** The images a piece leans on. */
 export function leansOn({names,body}:Written):{what:string;is:RegExp;in?:string}[]{
-  return IMAGES.flatMap(({what,is})=>{
-    const named=names.find(name=>count(name,is));
-    return named?[{what,is,in:named}]:count(body,is)>=OFTEN?[{what,is}]:[];
+  const length=body.split(/\s+/).length;
+  return IMAGES.flatMap(({what,is,ordinary})=>{
+    const often=ordinary?Math.max(OFTEN,length/150):OFTEN,named=ordinary?undefined:names.find(name=>count(name,is));
+    return named?[{what,is,in:named}]:count(body,is)>=often?[{what,is}]:[];
   });
 }
 /** Whether a text already uses an image, so more of it is no surprise. */

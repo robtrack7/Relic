@@ -51,7 +51,7 @@ const save=(task:Task,job:Job)=>db()`update librarian_tasks set job=${db().json(
 
 export function outlineTool(task:Task,started:(job:Job)=>void):LibrarianTool{
   return {name:"outline",writes:false,note:()=>"Planning the work",
-    description:"Use this first, by itself, when the request needs three or more separate things made: a location with its rooms, a faction with its people, a region to explore. A whole new campaign is not a checklist: one build_saga call makes its people, places, threads, story and first session. Post the checklist and start; do not ask permission. Relic then hands you the items a few at a time until all are done. Each item is one thing to make or do, named as the GM would name it. Bigger things come before what belongs to them. Finish with connecting them and, if pictures would help, one item for each picture that matters. Not for one or two things.",
+    description:"Use this first, by itself, when the request needs three or more separate things made: a location with its rooms, a faction with its people, a region to explore. A whole new campaign or one-shot is not a checklist: start_campaign makes all of it. Post the checklist and start; do not ask permission. Relic then hands you the items a few at a time until all are done. Each item is one thing to make or do, named as the GM would name it. Bigger things come before what belongs to them. Finish with connecting them and, if pictures would help, one item for each picture that matters. Not for one or two things.",
     schema:{type:"object",additionalProperties:false,required:["brief","items"],properties:{brief:{type:"string",maxLength:2000,description:"Everything the pieces need that was settled in this conversation: what the GM asked for, in their own terms, and every choice, limit and preference that applies. Whoever makes the pieces sees this and not the conversation."},items:{type:"array",minItems:2,maxItems:MOST_ITEMS,items:{type:"string",minLength:2,maxLength:120},description:"A name for each and a few words on what it is, at most a dozen words in all"}}},
     async run(input){
       const titles=[...new Set((Array.isArray(input.items)?input.items:[]).filter((t):t is string=>typeof t==="string").map(t=>t.trim().slice(0,120)).filter(Boolean))].slice(0,MOST_ITEMS);
@@ -87,12 +87,12 @@ function handover(goal:string,job:Job,now:readonly number[],cite:Catalogue["cite
 type Reads=(tools:readonly LibrarianTool[])=>readonly LibrarianTool[];
 /** Whether every card is still where it landed. */
 type Untouched=(spots:ReadonlyMap<string,{x:number;y:number}>)=>Promise<boolean>;
-type Running={reads?:Reads;/** The world as the model is shown it, with new names and ideas dealt for each round. */dealt?:(round:number)=>string;untouched?:Untouched;provider:LibrarianProvider;turn:Turn;tools:readonly LibrarianTool[];task:Task;sources:Catalogue;resume?:{goal:string;job:Job}|null};
+type Running={/** What to say at the end, when there is more to say than the checklist. */closing?:(job:Job)=>string|undefined;reads?:Reads;/** The world as the model is shown it, with new names and ideas dealt for each round. */dealt?:(round:number)=>string;untouched?:Untouched;provider:LibrarianProvider;turn:Turn;tools:readonly LibrarianTool[];task:Task;sources:Catalogue;resume?:{goal:string;job:Job}|null};
 export async function* runJob(work:Running):AsyncIterable<LibrarianEvent>{
   const beat=setInterval(()=>{void db()`update librarian_tasks set moved_at=now() where id=${work.task.id} and status='running' and job is not null`.catch(()=>{});},30_000);
   try{yield* working(work);}finally{clearInterval(beat);}
 }
-async function* working({reads=same=>same,dealt,untouched,provider,turn,tools,task,sources,resume}:Running):AsyncIterable<LibrarianEvent>{
+async function* working({closing,reads=same=>same,dealt,untouched,provider,turn,tools,task,sources,resume}:Running):AsyncIterable<LibrarianEvent>{
   let job:Job|null=resume?{...resume.job,paused:undefined,items:resume.job.items.map(item=>({...item,tries:0}))}:null;
   const goal=resume?.goal??turn.ask;
   if(!job){
@@ -121,7 +121,9 @@ async function* working({reads=same=>same,dealt,untouched,provider,turn,tools,ta
       const waiting=outcome.told.startsWith("Proposed for GM review.");
       if(tool.name==="arrange"&&outcome.effect)laidOut=true;
       if(outcome.failed||!outcome.effect&&!waiting&&!outcome.already){refused.push(outcome.told.slice(0,300));return outcome;}
-      const at=finishedBy(state,finishes,input.name??input.title);
+      // Adding to something the checklist already holds finishes the item it belongs to.
+      const subject=sources.resolve(input.subject)?.objectId,own=subject?open(state).filter(i=>state.items[i]!.made?.some(m=>m.ref.objectId===subject)):[];
+      const named=finishedBy(state,finishes,input.name??input.title),at=named.length||finishes!==undefined?named:own;
       // Made here, whatever else the call cited: a room is sometimes given with its parent as the subject.
       const card=outcome.effect?.kind==="cards"&&typeof input.name==="string"
         ?outcome.effect.cards.find(c=>!known.has(c.objectId)&&plain(c.representation?.label??"")===plain(String(input.name))):undefined;
@@ -201,7 +203,8 @@ async function* working({reads=same=>same,dealt,untouched,provider,turn,tools,ta
   await update({items:state.items,...(state.brief?{brief:state.brief}:{}),...(paused?{paused}:{})});
   yield {type:"job",job:viewOf(task.id,goal,false,state)};
   // Said even when the GM pressed Stop, so the conversation remembers what was asked and how far it got.
-  yield {type:"done",body:account(state.paused||!stopped()?state:{...state,paused:"Stopped."},sources.cite)};
+  const ended=state.paused||!stopped()?state:{...state,paused:"Stopped."};
+  yield {type:"done",body:closing?.(ended)??account(ended,sources.cite)};
 }
 
 /** What the job came to, from the checklist rather than from the model. */

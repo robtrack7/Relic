@@ -13,6 +13,7 @@ import {closeJob,currentJob,resumeJob} from "@/lib/librarian/job";
 import {running} from "@/lib/librarian/running";
 import {openChat,readChat} from "@/lib/librarian/chats";
 import {readSuggestions} from "@/lib/librarian/notes";
+import {openCampaign,pitchView} from "@/lib/librarian/campaign/store";
 import {resolveSagaName,applyStep,beginTask,cancelTask,recentSteps,undoTask} from "@/lib/librarian/tasks";
 import { currentWorld, deskRepository, OWNER_COOKIE } from "@/lib/world/store";
 
@@ -78,10 +79,11 @@ export async function GET(request: Request) {
    */
   const named = new URL(request.url).searchParams.get("chat");
   const chat = (identifier(named) ? await readChat(view.worldId, named) : null) ?? await openChat(view.worldId);
-  const [messages, tally, suggestions] = await Promise.all([
+  const [messages, tally, suggestions, campaign] = await Promise.all([
     repository.librarianHistory(view.worldId, 1000, { chat: chat.id }),
     repository.librarianSpend(view.worldId),
-    readSuggestions(view.worldId)
+    readSuggestions(view.worldId),
+    openCampaign(db(), view.worldId, chat.id)
   ]);
 
   const provider = librarian();
@@ -92,6 +94,7 @@ export async function GET(request: Request) {
     messages,
     chat,
     suggestions,
+    campaign: pitchView(campaign),
     steps:await recentSteps(view.worldId),
     job:await currentJob(view.worldId,view.compositionId),
     acceptInk:(await settings(db(),view.worldId))?.acceptInk!==false,

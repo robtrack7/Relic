@@ -20,6 +20,8 @@ Supplies first-run context to the ordinary Librarian while preserving authority,
 
 May include Saga shell, World, Mechanics Profile, GM-authored premise, imported Sources, current Starting World Change Set, selected proposed object, First Desk, unresolved identity questions and Session 1 seed.
 
+The campaign plan is given with every request, marked as the GM's alone and as not having happened. The conversation around it is not sent while the campaign is being written.
+
 ## Origin labels
 
 Maintain explicit **GM-authored / Source-derived / Librarian-generated** distinctions through proposals and settlement.

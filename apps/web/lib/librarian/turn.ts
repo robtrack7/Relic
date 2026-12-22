@@ -10,6 +10,9 @@ import {condense,nameFrom,remembered} from "./chats";
 import {noteTool,notesFor} from "./notes";
 import {meter} from "./budget";
 import {alreadyNamed,hand,reading,sayHand} from "./invention/invention";
+import {campaignTools,plainAct,runCampaign,sayOpen,type Act,type Work} from "./campaign/run";
+import {campaignBrief,campaignOf,openCampaign} from "./campaign/store";
+import {saysJustDoIt} from "./sketch";
 import {db} from "@/lib/world/db";
 import { handTools } from "./hands";
 import { ART, PLAYBOOKS, WORK } from "./playbooks";
@@ -71,11 +74,14 @@ export async function runTurn({
 
   // A chat is its recent words and a summary of the older ones. Nothing said in another chat comes with it.
   const before = chat ? await remembered(view.worldId, chat) : null;
-  const [workspace, history, notes, known] = await Promise.all([
+  const [workspace, history, notes, known, campaign, plan] = await Promise.all([
+
     repository.openWorld(view.worldId),
     repository.librarianHistory(view.worldId, 40, chat && before ? { chat, after: before.after } : undefined),
     task ? notesFor(view.worldId) : "",
-    task ? alreadyNamed(db(), task.world) : null
+    task ? alreadyNamed(db(), task.world) : null,
+    task ? resume ? campaignOf(db(), task.world, { task: task.id }) : openCampaign(db(), task.world, chat) : null,
+    task ? campaignBrief(db(), task.world) : ""
   ]);
 
   /*
@@ -107,7 +113,7 @@ export async function runTurn({
     (story?"\n"+story.brief:task?await pressureBrief(db(),task.world):"") +
     (settledEvents.length ? "\nSettled events in story order (recent selection, GM only)\n" +
       JSON.stringify(settledEvents.slice(-24).map(e => ({ ...e, title: e.title.slice(0, 500) }))) : "") +
-    (before?.told ?? "");
+    plan + (before?.told ?? "");
 
   const screen = screenOf(vantage, prep);
   const all = task ? offered(screen, [
@@ -115,7 +121,7 @@ export async function runTurn({
     transcriptTool(view.worldId, named?.sessionId),
     noteTool(view.worldId),
     ...taskTools({repository,compositionId:view.compositionId,catalogue:sources,here:vantage.here,prep},{...task,storyTarget:story?.target,storyThread:story?.thread})
-  ]) : [
+  ]).filter(tool => tool.name !== "change_plan" || plan) : [
     searchTool(repository, view.worldId, sources.cite),
     ...handTools({ repository, compositionId: view.compositionId, catalogue: sources, here: vantage.here, prep })
   ];
@@ -131,20 +137,32 @@ export async function runTurn({
   const soul = task
     ? SOUL + `\nMode ${task.mode}.` + WORK + PLAYBOOKS[screen] + (tools.some(t => t.name === "make_artwork") ? ART : "") + notes
     : allowEdits ? SOUL : SOUL + "\nRead-only request. Only retrieve and explain. For edits, offer a draft and tell the GM to enable Allow edits for this request.";
-  const turn={worldId:view.worldId,soul,brief:deals?.(0)??brief,history,ask,...(pace?{pace}:{})};
+  // A campaign is made by Relic, step by step. The Librarian only hears that one is wanted, and which idea was chosen.
+  const makes = Boolean(task && takesJobs(screen));
+  let act = makes && !resume ? plainAct(campaign, ask, saysJustDoIt(ask)) : null as Act | null;
+  const talk = makes && !resume ? campaignTools(campaign, { ask, spoken: history.some(m => m.speaker === "gm") || Boolean(before?.told) }, chosen => { act = chosen; }) : [];
+  const turn={worldId:view.worldId,soul,brief:(deals?.(0)??brief)+(makes?sayOpen(campaign):""),history,ask,...(pace?{pace}:{})};
   const metered={...turn,...(task?{meter:meter(db(),view.worldId,"assistant",task.id),signal:task.signal}:{})};
-  const conversation=task&&!resume&&saysUndo(ask)
+  const campaigning=(): Work => {
+    const own=taskTools({repository,compositionId:view.compositionId,catalogue:sources,here:vantage.here,prep},{...task!,mode:task!.mode==="collaborative"?"auto":task!.mode}),offers=[searchTool(repository,view.worldId,sources.cite),...offered(screen,own)];
+    return {provider,turn:metered,world:view.worldId,composition:view.compositionId,task:task!,chat,campaign,tools:reads?reads(offers):offers,own,sources,known:known!,notes,brief,settled:said,goal:resume?.goal??ask,job:resume?.job,dealt:deals,reads:reads||undefined};
+  };
+  const usual=task&&!resume&&saysUndo(ask)
     // Relic can do this itself, exactly, so no model is asked.
     ?takeBack(task)
     :task
     // Collaborative work waits for the GM piece by piece, so there is nothing to run ahead with.
     ?resume||task.mode!=="collaborative"&&takesJobs(screen)
-      ?runJob({dealt:deals,reads,provider,turn:metered,tools,task,sources,resume,untouched:async spots=>{
+      ?runJob({dealt:deals,reads,provider,turn:metered,tools:[...tools,...talk],task,sources,resume,untouched:async spots=>{
         const now=(await repository.openComposition(view.compositionId))?.cards??[];
         return [...spots].every(([id,at])=>now.some(card=>card.objectId===id&&card.layout.x===at.x&&card.layout.y===at.y));
       }})
-      :taskResponse(provider,metered,tools)
+      :taskResponse(provider,metered,[...tools,...talk])
     :provider.converse(turn,allowEdits?tools:tools.filter(tool=>!tool.writes));
+  const conversation=resume&&campaign?runCampaign(campaigning(),{do:"resume"}):(async function*(){
+    if(!act)for await(const event of usual){if(act)break;yield event;}
+    if(act)yield* runCampaign(campaigning(),act);
+  })();
 
   return (async function* stream(): AsyncIterable<WireEvent> {
     // What was done, kept so that a turn which acted without speaking still

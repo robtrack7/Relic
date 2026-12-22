@@ -84,6 +84,8 @@ export type StoryCanvasProps = {
   onOpenEntity?: (id: string) => void;
   /** A settled record is corrected with its consequences shown. */
   onCorrect?: (scene: Scene) => void;
+  /** The plan behind the story, opened beside it. */
+  plan?: { open: boolean; toggle: () => void };
   onAttend?: (about: { sceneId?: string; threadId?: string }) => void;
   /** Opens the Librarian with these words begun. */
   onAsk?: (opening: string) => void;
@@ -123,7 +125,7 @@ function useCalm() {
   return [calm, useCallback((to: boolean) => { set(to); try { localStorage.setItem(CALM, to ? "1" : "0"); } catch { /* the same */ } }, [])] as const;
 }
 
-export function StoryCanvas({ open, world, focus, viewKey, onPrepare, onOpenEntity, onCorrect, onAttend, onAsk, sketch, built, message }: StoryCanvasProps) {
+export function StoryCanvas({ open, world, focus, viewKey, onPrepare, onOpenEntity, onCorrect, onAttend, onAsk, sketch, built, message, plan }: StoryCanvasProps) {
   const story = useStory(open, world);
   const { doc, entities, sessions, apply, current, say, notice } = story;
   const { viewport, setViewport, navigate } = useSpatialCamera();
@@ -1079,7 +1081,7 @@ export function StoryCanvas({ open, world, focus, viewKey, onPrepare, onOpenEnti
       ) : (
         <>
           <div className={styles.fade} aria-hidden="true" />
-          <StoryHeading name={doc.story.name} pressures={doc.story.pressures} onRename={name => apply(d => renameStory(d, name))} onPressure={p => apply(d => putPressure(d, p))} onEditPressure={(id, at) => setOverlay({ kind: "pressure", id, point: beneath(at) })} />
+          <StoryHeading plan={plan} name={doc.story.name} pressures={doc.story.pressures} onRename={name => apply(d => renameStory(d, name))} onPressure={p => apply(d => putPressure(d, p))} onEditPressure={(id, at) => setOverlay({ kind: "pressure", id, point: beneath(at) })} />
           {followed ? <Following entity={followed} here={trail.length} all={[...scenes, ...points].filter(s => s.kind !== "idea" && s.kind !== "gap").length} onOpen={onOpenEntity ? () => onOpenEntity(followed.id) : undefined} onClose={() => setFollowing(null)} onTake={event => take({ kind: "carry", entity: followed }, event)} /> : null}
           {unsettled && !followed && !isBack && !sketched && !built ? <AfterSession {...unsettled} answers={answers} onLater={() => { setLater(true); setAnswers({}); }}
             onAll={() => { setAnswers(Object.fromEntries(unsettled.scenes.filter(s => s.kind !== "choice" && s.state !== "possible").map(s => [s.id, { how: "planned" as const }]))); fit(unsettled.scenes.map(s => s.id)); }}

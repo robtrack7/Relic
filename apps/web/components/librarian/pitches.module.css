@@ -1,0 +1,11 @@
+.offer { display: grid; gap: 10px; }
+.pitches { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.pitch { padding: 14px 16px 12px; border: 1px solid var(--chrome-rule); border-radius: var(--radius-inset); background: var(--card-raised); color: var(--ink); font: 14px/1.55 var(--font-ui); overflow-wrap: anywhere; }
+.pitch h3 { margin: 0 0 4px; font: 600 20px/1.25 var(--font-editorial); text-wrap: balance; }
+.pitch p { margin: 0 0 8px; }
+.pitch strong { display: block; color: var(--ink-quiet); font: 500 12px/1.5 var(--font-ui); }
+.pitch button { margin-top: 2px; }
+.foot { display: flex; }
+.earlier summary { width: fit-content; padding: 4px 2px; color: var(--ink-quiet); font: 500 13px/1.5 var(--font-ui); cursor: pointer; }
+.earlier summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.earlier ul { margin-top: 8px; }

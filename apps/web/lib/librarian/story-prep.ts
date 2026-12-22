@@ -15,6 +15,7 @@ export function storyPrepTool(_hands:Hands,world:WorldId,sql:Sql):LibrarianTool{
     description:"Put scenes from the Story canvas into the next session, in order, with their place, people and beats, ready for Prepare. Name them by exact title. Usually the scenes that come straight after Now. Include every side of a branch, so the GM is ready whichever way it goes. If one can't be prepared, none are.",
     schema:{type:"object",additionalProperties:false,properties:{
       title:{type:"string",maxLength:120,description:"What to call the session, when the GM names it. Only for a session this starts"},
+      brief:{type:"string",maxLength:400,description:"What the session is for, in a sentence or two, when it has no brief yet"},
       scenes:{type:"array",items:{type:"string",maxLength:180},minItems:1,maxItems:8,description:"Exact titles, in the order they should run"}
     },required:["scenes"]},
     async run(input){
@@ -40,11 +41,14 @@ export function storyPrepTool(_hands:Hands,world:WorldId,sql:Sql):LibrarianTool{
         });
       }catch(error){if(error instanceof Refused)return {told:error.message};throw error;}
       const made=(await listed()).filter(id=>!had.has(id));
+      // The GM's own words for the evening stay.
+      const brief=typeof input.brief==="string"&&made.length?input.brief.replace(/\s+/g," ").trim().slice(0,400):"";
+      const [filled]=brief?await tx`update sessions set intent=${brief},version=version+1 where id=${session} and coalesce(btrim(intent),'')='' returning id`:[];
       const [row]=await tx<{title:string}[]>`select title from sessions where id=${session}`;
       const names=scenes.map(s=>`“${s!.title}”`).join(", "),where=row?.title??"the next session";
       if(!made.length)return {told:`${names} ${scenes.length===1?"is":"are"} already in ${where}.`};
       return {told:`Put ${names} into ${where}. Open it in Prepare to run through it.`,
         effect:{kind:"story",storyId:scenes[0]!.id,revision:0,prepared:{id:session,title:where}},
-        reversal:{kind:"prepared",session,started,scenes:made,hash:await preparedHash(tx,made),brought:(await context()).filter(id=>!held.has(id))}};
+        reversal:{kind:"prepared",session,started,scenes:made,...(filled?{brief}:{}),hash:await preparedHash(tx,made),brought:(await context()).filter(id=>!held.has(id))}};
     }};
 }

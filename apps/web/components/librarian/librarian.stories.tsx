@@ -163,6 +163,18 @@ export const JobPaused: Story = { render: () => <ConversationStudy state="paused
     await expect(ui.queryByRole("region", { name: "Checklist" })).toBeNull();
   }
 };
+/** Three ideas to choose from. Those offered before are still there to go back to. */
+export const CampaignIdeas: Story = { render: () => <ConversationStudy state="pitches" narrow />,
+  play: async ({ canvasElement }) => {
+    const ui = within(canvasElement), ideas = await ui.findByRole("list", { name: "Ideas" });
+    expect(within(ideas).getAllByRole("listitem")).toHaveLength(3);
+    await userEvent.click(ui.getByText("Earlier ideas (3)"));
+    await expect(ui.getByRole("button", { name: "Build “Nine Weddings”" })).toBeVisible();
+    await userEvent.click(within(ideas).getByRole("button", { name: "Build “Seed Debt”" }));
+    await expect(await ui.findByText("Build “Seed Debt”")).toBeVisible();
+    expect(ui.queryByRole("list", { name: "Ideas" })).toBeNull();
+  }
+};
 export const EmptyConversation: Story = { render: () => <ConversationStudy state="empty" /> };
 export const ScrollableHistory: Story = { render: () => <ConversationStudy state="overflow" /> };
 export const Unavailable: Story = { render: () => <ConversationStudy state="unavailable" /> };

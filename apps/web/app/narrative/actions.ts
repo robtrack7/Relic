@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { correctHistory, historicalImpact } from "@/lib/narrative/history";
+import { savePlanIn, wholePlan } from "@/lib/librarian/campaign/store";
 import { readPatch, UUID } from "@/lib/story/canvas";
 import type { EntityKind } from "@/lib/story/model";
 import { makeNewcomer, settleNewcomer, type Settling } from "@/lib/story/newcomer";
@@ -16,6 +17,14 @@ import { worldForStory } from "./read";
 export async function saveStoryPatch(raw: unknown): Promise<Saved> {
   const patch = readPatch(raw);
   return patch ? saveStory(db(), await currentWorld(), patch) : { refused: "That change couldn’t be read, so it wasn’t saved." };
+}
+
+/** The GM's own changes to the plan behind the campaign. */
+export async function saveCampaignPlan(id: string, revision: number, raw: unknown): Promise<{ revision: number } | { refused: string }> {
+  const plan = wholePlan(raw);
+  if (typeof id !== "string" || !UUID.test(id) || !Number.isInteger(revision) || !plan?.title || !plan.truth) return { refused: "That change couldn’t be read, so it wasn’t saved." };
+  const world = await currentWorld();
+  return db().begin(tx => savePlanIn(tx, world, id, revision, plan));
 }
 
 /** The story as the world holds it now, for a canvas that has fallen behind. */
