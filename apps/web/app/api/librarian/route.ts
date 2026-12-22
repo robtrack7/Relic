@@ -11,6 +11,8 @@ import {cookies} from "next/headers";
 import {ownerDigest} from "@/lib/world/world-access";
 import {closeJob,currentJob,resumeJob} from "@/lib/librarian/job";
 import {running} from "@/lib/librarian/running";
+import {openChat,readChat} from "@/lib/librarian/chats";
+import {readSuggestions} from "@/lib/librarian/notes";
 import {resolveSagaName,applyStep,beginTask,cancelTask,recentSteps,undoTask} from "@/lib/librarian/tasks";
 import { currentWorld, deskRepository, OWNER_COOKIE } from "@/lib/world/store";
 
@@ -64,8 +66,8 @@ export async function GET(request: Request) {
 
   /*
    * The transcript and the bill are two different windows onto the same rows.
-   * History is the most recent forty messages, because that is what a prompt
-   * needs; spend is every message this world ever paid for, because "what has
+   * The transcript is one chat, whole, however much of it the model is still
+   * sent word for word; spend is every message this world ever paid for, because "what has
    * this cost me" is a lifetime question and answering it from the visible tail
    * would answer it low.
    *
@@ -74,9 +76,12 @@ export async function GET(request: Request) {
    * multiply four numbers would put a cost model in the one place that cannot
    * be trusted to hold one.
    */
-  const [messages, tally] = await Promise.all([
-    repository.librarianHistory(view.worldId),
-    repository.librarianSpend(view.worldId)
+  const named = new URL(request.url).searchParams.get("chat");
+  const chat = (identifier(named) ? await readChat(view.worldId, named) : null) ?? await openChat(view.worldId);
+  const [messages, tally, suggestions] = await Promise.all([
+    repository.librarianHistory(view.worldId, 1000, { chat: chat.id }),
+    repository.librarianSpend(view.worldId),
+    readSuggestions(view.worldId)
   ]);
 
   const provider = librarian();
@@ -85,6 +90,8 @@ export async function GET(request: Request) {
     models: modelChoices(provider.ready ? provider.name : undefined),
     model: provider.model,
     messages,
+    chat,
+    suggestions,
     steps:await recentSteps(view.worldId),
     job:await currentJob(view.worldId,view.compositionId),
     acceptInk:(await settings(db(),view.worldId))?.acceptInk!==false,
@@ -146,6 +153,7 @@ export async function POST(request: Request) {
     ask: string;
     mode:"auto"|"autonomous"|"collaborative";
     taskId:string;
+    chatId:string;
     /** Carry on with the unfinished job named by taskId. Nothing new is asked. */
     resume:boolean;
     model:string;
@@ -181,6 +189,7 @@ export async function POST(request: Request) {
   if(!["auto","autonomous","collaborative"].includes(input.mode??"auto")||!identifier(input.taskId)) return bad("Invalid request mode or ID.");
   const resume=input.resume===true?await resumeJob(world,owner,input.taskId,vantage.compositionId):null;
   if(input.resume===true&&!resume)return bad("There is nothing left to continue.",409);
+  const chat=(identifier(input.chatId)?await readChat(world,input.chatId):null)??await openChat(world);
   const stop=new AbortController();
   const task={world,owner,id:input.taskId,mode:resume?.mode??input.mode??"auto",signal:stop.signal};
   // A job goes on when the GM closes the page or moves to another. Anything smaller stops with them.
@@ -193,7 +202,7 @@ export async function POST(request: Request) {
     const settledEvents = reviews.flatMap(r => r.entries.filter(e => e.decision === "accepted")
       .map(e => ({ session: r.number, order: e.order, title: e.title }))).sort((a,b) => a.order - b.order);
     const provider = librarian();
-    return runTurn({ settledEvents, task, repository: deskRepository(), provider, vantage, ask, resume, pace: chosenPace(provider.name, input.model, input.effort) });
+    return runTurn({ settledEvents, task, repository: deskRepository(), provider, vantage, ask, resume, chat: chat.id, pace: chosenPace(provider.name, input.model, input.effort) });
   })().catch(async error=>{
     await cancelTask(world,owner,task.id);
     throw error;

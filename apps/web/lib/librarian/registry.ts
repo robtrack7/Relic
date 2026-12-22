@@ -85,8 +85,8 @@ const OFFERED:Record<Screen,readonly string[]>={
 /** Where a request may become a checklist. On Stage the GM needs one answer now, and Settlement is theirs to decide. */
 export const takesJobs=(screen:Screen)=>screen==="desk"||screen==="prepare"||screen==="story";
 
-/** The tools a screen offers. Searching and reading transcripts are offered everywhere by the turn itself. */
+/** The tools a screen offers. Searching and reading transcripts are offered everywhere by the turn itself, and suggesting a note everywhere but at the table. */
 export function offered(screen:Screen,tools:readonly LibrarianTool[]):LibrarianTool[]{
   const names=new Set(OFFERED[screen]);
-  return tools.filter(tool=>names.has(tool.name)||tool.name==="search_world"||tool.name==="search_transcripts");
+  return tools.filter(tool=>names.has(tool.name)||tool.name==="search_world"||tool.name==="search_transcripts"||tool.name==="suggest_note"&&screen!=="stage");
 }

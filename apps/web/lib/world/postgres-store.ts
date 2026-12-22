@@ -3684,9 +3684,10 @@ export class PostgresDeskRepository implements DeskRepository {
    */
   async librarianHistory(
     worldId: WorldId,
-    limit = 40
+    limit = 40,
+    within?: { chat: string; after?: number }
   ): Promise<readonly LibrarianMessage[]> {
-    const window = Math.min(Math.max(Math.trunc(limit), 1), 200);
+    const window = Math.min(Math.max(Math.trunc(limit), 1), 1000);
 
     const rows = (await this.#sql`
       select id, composition_id, role, body, sources, said_at,
@@ -3694,6 +3695,7 @@ export class PostgresDeskRepository implements DeskRepository {
              tokens_input, tokens_cache_write, tokens_cache_read, tokens_output
         from public.librarian_messages
        where world_id = ${worldId}
+         ${within ? this.#sql`and chat_id = ${within.chat} and seq > ${within.after ?? 0}` : this.#sql``}
        order by seq desc
        limit ${window}
     `) as unknown as LibrarianMessageRow[];
@@ -3762,6 +3764,15 @@ export class PostgresDeskRepository implements DeskRepository {
     // transaction is what makes it one change set; the round trip is noise
     // beside the model call that just finished.
     return await this.#tx(async (tx) => {
+      const [open] = input.chat
+        ? await tx`select id from public.librarian_chats where id = ${input.chat.id} and world_id = ${input.worldId}`
+        : await tx`select id from public.librarian_chats where world_id = ${input.worldId} and archived_at is null order by opened_at desc limit 1`;
+      const chat = open ?? (await tx`insert into public.librarian_chats (world_id) values (${input.worldId}) returning id`)[0]!;
+      await tx`
+        update public.librarian_chats
+           set spoke_at = now(), title = case when title = '' then ${(input.chat?.name ?? "").slice(0, 120)} else title end
+         where id = ${chat.id}
+      `;
       const said = async (
         role: "gm" | "librarian",
         body: string,
@@ -3773,11 +3784,12 @@ export class PostgresDeskRepository implements DeskRepository {
         (
           (await tx`
             insert into public.librarian_messages
-              (world_id, composition_id, role, body, sources,
+              (world_id, chat_id, composition_id, role, body, sources,
                provider, model,
                tokens_input, tokens_cache_write, tokens_cache_read, tokens_output)
             values (
               ${input.worldId},
+              ${chat.id},
               ${input.compositionId},
               ${role},
               ${body},

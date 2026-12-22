@@ -9,6 +9,7 @@ vi.mock("@/lib/world/store",()=>({currentWorld:async()=>"world",deskRepository:(
 vi.mock("@/lib/world/db",()=>({db:()=>({})}));
 vi.mock("@/lib/narrative/review-store",()=>({readReviews:async()=>[]}));
 vi.mock("@/lib/librarian/store",()=>({librarian:()=>({})}));
+vi.mock("@/lib/librarian/chats",()=>({openChat:async()=>({id:"chat"}),readChat:async()=>null}));
 vi.mock("@/lib/librarian/turn",()=>({runTurn:stubs.turn}));
 vi.mock("@/lib/librarian/tasks",()=>({beginTask:async()=>true,cancelTask:stubs.cancel}));
 

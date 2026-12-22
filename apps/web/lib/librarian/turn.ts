@@ -6,6 +6,8 @@ import {runJob,type Job} from "./job";
 import {taskResponse} from "./task-response";
 import {saysUndo,taskTools,undoLast,type Task} from "./tasks";
 import {transcriptTool} from "./transcripts";
+import {condense,nameFrom,remembered} from "./chats";
+import {noteTool,notesFor} from "./notes";
 import {meter} from "./budget";
 import {db} from "@/lib/world/db";
 import { handTools } from "./hands";
@@ -47,8 +49,11 @@ export async function runTurn({
   allowEdits = false,
   settledEvents = [],
   pace,
-  resume
+  resume,
+  chat
 }: {
+  /** The chat this is said in. Without one, the conversation is the whole world's. */
+  chat?: string;
   pace?: Pace;
   /** A job to carry on with, rather than a new request. */
   resume?: { goal: string; job: Job } | null;
@@ -63,9 +68,12 @@ export async function runTurn({
   const view = await repository.openComposition(vantage.compositionId);
   if (!view) return null;
 
-  const [workspace, history] = await Promise.all([
+  // A chat is its recent words and a summary of the older ones. Nothing said in another chat comes with it.
+  const before = chat ? await remembered(view.worldId, chat) : null;
+  const [workspace, history, notes] = await Promise.all([
     repository.openWorld(view.worldId),
-    repository.librarianHistory(view.worldId)
+    repository.librarianHistory(view.worldId, 40, chat && before ? { chat, after: before.after } : undefined),
+    task ? notesFor(view.worldId) : ""
   ]);
 
   /*
@@ -96,12 +104,14 @@ export async function runTurn({
   const brief = buildBrief({ workspace, view, prep, vantage, cite: sources.cite }) +
     (story?"\n"+story.brief:task?await pressureBrief(db(),task.world):"") +
     (settledEvents.length ? "\nSettled events in story order (recent selection, GM only)\n" +
-      JSON.stringify(settledEvents.slice(-24).map(e => ({ ...e, title: e.title.slice(0, 500) }))) : "");
+      JSON.stringify(settledEvents.slice(-24).map(e => ({ ...e, title: e.title.slice(0, 500) }))) : "") +
+    (before?.told ?? "");
 
   const screen = screenOf(vantage, prep);
   const tools = task ? offered(screen, [
     searchTool(repository, view.worldId, sources.cite),
     transcriptTool(view.worldId, named?.sessionId),
+    noteTool(view.worldId),
     ...taskTools({repository,compositionId:view.compositionId,catalogue:sources,here:vantage.here,prep},{...task,storyTarget:story?.target,storyThread:story?.thread})
   ]) : [
     searchTool(repository, view.worldId, sources.cite),
@@ -110,7 +120,7 @@ export async function runTurn({
 
   // Who the Librarian is, how it works, and the one playbook for the screen the GM is on.
   const soul = task
-    ? SOUL + `\nMode ${task.mode}.` + WORK + PLAYBOOKS[screen] + (tools.some(t => t.name === "make_artwork") ? ART : "")
+    ? SOUL + `\nMode ${task.mode}.` + WORK + PLAYBOOKS[screen] + (tools.some(t => t.name === "make_artwork") ? ART : "") + notes
     : allowEdits ? SOUL : SOUL + "\nRead-only request. Only retrieve and explain. For edits, offer a draft and tell the GM to enable Allow edits for this request.";
   const turn={worldId:view.worldId,soul,brief,history,ask,...(pace?{pace}:{})};
   const metered={...turn,...(task?{meter:meter(db(),view.worldId,"assistant",task.id),signal:task.signal}:{})};
@@ -171,8 +181,11 @@ export async function runTurn({
         ask,
         answer: body,
         sources: cited,
-        spend
+        spend,
+        ...(chat ? { chat: { id: chat, name: nameFrom(resume?.goal ?? ask) } } : {})
       });
+      // Nobody waits for this. Until it is done, the older words are simply sent whole.
+      if (chat && task) void condense(provider, view.worldId, chat).catch(() => {});
       yield {
         type: "done",
         body,

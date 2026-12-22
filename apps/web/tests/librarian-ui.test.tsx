@@ -264,3 +264,28 @@ it("answers the Librarian's questions with one tap each", async () => {
   await waitFor(() => expect(screen.queryByRole("button", { name: "A chase" })).toBeNull());
   expect(document.body.textContent).not.toContain("[[");
 });
+
+it("leaves an answer in the chat it was asked in when the GM moves to another", async () => {
+  const chat = (id: string, title: string) => ({ id, title, spokeAt: title ? "2026-11-05T00:00:00.000Z" : null, archived: false, carried: "", from: null });
+  const first = chat("chat-1", "The missing crews"), second = chat("chat-2", ""), post = deferred<Response>();
+  const request = vi.fn<typeof fetch>(async (url, init) => {
+    const to = String(url);
+    if (to === "/api/librarian/chats") return Response.json({ chat: JSON.parse(String(init?.body)).action === "new" ? second : first });
+    if (init?.method === "POST") return post.promise;
+    return Response.json({ ready: true, messages: [], chat: to.includes("chat=chat-2") ? second : first });
+  });
+  render(<Librarian {...baseProps(request)} />);
+  await screen.findByRole("button", { name: "The missing crews" });
+  const input = screen.getByRole("textbox", { name: "Ask the Librarian" }) as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: "Who saw them last?" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await screen.findByText("Who saw them last?");
+  expect(request.mock.calls.flatMap(([url, init]) => url === "/api/librarian" && init?.method === "POST" ? [JSON.parse(String(init.body)).chatId] : [])).toEqual(["chat-1"]);
+  fireEvent.click(screen.getAllByRole("button", { name: "New chat" }).at(-1)!);
+  await screen.findByText("Still working in another chat.");
+  expect(screen.queryByText("Who saw them last?")).toBeNull();
+  await act(async () => { post.resolve(streamResponse([{ type: "done", body: "The ferryman.", sources: [], spent: { turns: 1, tokens: 1, usd: null } }])); });
+  await waitFor(() => expect(screen.queryByText("Still working in another chat.")).toBeNull());
+  expect(screen.queryByText("The ferryman.")).toBeNull();
+  expect(input.value).toBe("");
+});

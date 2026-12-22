@@ -137,3 +137,12 @@ History is saved as pencil events, tied to where it left its mark and gathered i
 - Found in the app: removing a record's last card archived it, even when a scene used it. The shelf and the story now count as places a record lives.
 - A note card with a title and no text used to look blank. It now shows its title.
 - 805 app tests and 222 Storybook tests pass.
+
+### 3. Librarian chats and memory (done)
+- **Chats:** `lib/librarian/chats.ts`, `api/librarian/chats`, and the menu in `components/librarian/chats.tsx`. The migration makes each world's conversation its first chat.
+- **Summaries:** once 12 messages (or 12,000 characters) are older than the last 8, Luna folds them into the chat's summary after the answer is sent. If that fails, the older messages are still sent whole.
+- **Continue in a new chat:** the summary is shown at the top of the new chat. Without the model, it falls back to the GM's last five requests.
+- **Notes:** `lib/librarian/notes.ts`. Every request and after-play reading follows them. `suggest_note` can only suggest.
+- **Big jobs:** the checklist now comes with a `brief` of what was settled. Pieces get that and no chat history.
+- **In the app with Luna:** told "I never want undead in any of my games", it suggested the note itself. The summary it wrote for the next chat was accurate.
+- 814 app tests and 225 Storybook tests pass.

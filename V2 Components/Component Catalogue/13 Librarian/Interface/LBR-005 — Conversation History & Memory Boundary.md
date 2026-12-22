@@ -21,7 +21,11 @@ Preserves useful Librarian conversation history while preventing chat from becom
 
 ## Conversation persistence
 
-Librarian threads persist, normally scoped to the active Saga. The GM can continue, start new, and reopen/search past threads. Workspace changes do not automatically create new conversations.
+Chats persist and belong to the world. One is open at a time, and it follows the GM between the Desk, Story and Prepare. The GM can start a new one, reopen, search, rename and archive. A chat names itself from its first request. Archiving never deletes.
+
+A new chat knows the world and the GM’s notes, and nothing said in other chats. **Continue in a new chat** takes a short summary with it, which the GM can read.
+
+A large request made in pieces gives each piece what was settled, not the conversation.
 
 ## Context provenance
 
@@ -29,11 +33,21 @@ Messages can retain references to the semantic context snapshot used for that tu
 
 ## Long-thread compaction
 
-Compaction may be used for model efficiency but must be derived, rebuildable, non-canonical, and unable to override settled world state.
+Recent messages are sent to the model word for word and older ones as a summary, made automatically. Every message stays readable. Compaction must be derived, rebuildable, non-canonical, and unable to override settled world state.
 
 ## Memory boundary
 
 Conversation is not canon. `Remember that Seraphine hates roses` becomes explicit world-write intent: update appropriate world material, create a Fragment, or propose according to authority.
+
+## Notes for the Librarian
+
+One short page about how the GM likes to work: one for this world and one for all of theirs. The Librarian reads both before every request. It may suggest a line, and only the GM adds it.
+
+| What | Where it is kept |
+|---|---|
+| Facts | The world |
+| What the story is heading for | The story plan |
+| How the GM likes to work | The notes |
 
 ## Relationships
 

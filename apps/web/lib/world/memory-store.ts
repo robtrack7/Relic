@@ -419,6 +419,7 @@ type MessageRow = Readonly<{
   spend: Spend | null;
   saidAt: string;
   seq: number;
+  chat: string | null;
 }>;
 
 type Tables = {
@@ -2840,12 +2841,12 @@ export class MemoryDeskRepository implements DeskRepository {
 
   // The Librarian -------------------------------------------------------------
 
-  async librarianHistory(worldId: WorldId, limit = 40): Promise<readonly LibrarianMessage[]> {
+  async librarianHistory(worldId: WorldId, limit = 40, within?: { chat: string; after?: number }): Promise<readonly LibrarianMessage[]> {
     uuid(worldId);
-    const window = Math.min(Math.max(Math.trunc(limit), 1), 200);
+    const window = Math.min(Math.max(Math.trunc(limit), 1), 1000);
     return this.#tx(() =>
       this.#t.messages
-        .filter(row => row.worldId === worldId)
+        .filter(row => row.worldId === worldId && (!within || (row.chat === within.chat && row.seq > (within.after ?? 0))))
         .sort(bySeq)
         .slice(-window)
         .map(toLibrarianMessage)
@@ -2904,7 +2905,8 @@ export class MemoryDeskRepository implements DeskRepository {
           sources: json(sources) ?? [],
           spend: spend ? { ...spend } : null,
           saidAt,
-          seq: this.#next()
+          seq: this.#next(),
+          chat: input.chat?.id ?? null
         };
         this.#t.messages.push(row);
         return row;

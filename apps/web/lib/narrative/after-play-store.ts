@@ -3,6 +3,7 @@
  * story changes it proposed, and what the GM did with each. Only the GM's own
  * actions reach `acceptChange`. A change is saved whole or not at all.
  */
+import { notesFor } from "@/lib/librarian/notes";
 import { randomUUID } from "node:crypto";
 import type { Sql, TransactionSql } from "postgres";
 import { finish, nameKey, partsOf, readPart, type Asking, type Evidence, type Found, type Known, type Met } from "@/lib/librarian/after-play";
@@ -147,6 +148,7 @@ export async function beginReading(sql: Sql, world: WorldId, session: string, ag
 const AT_ONCE = 3, ROOM = 1000;
 /** Read what is left of a run. Each part is kept as it finishes, so one that fails takes nothing else with it. */
 export async function read(sql: Sql, world: WorldId, run: string, asking: Asking): Promise<void> {
+  asking = { ...asking, notes: await notesFor(world) };
   const [row] = await sql<Run[]>`select ${runColumns(sql)} from settlement_runs where id=${run} and world_id=${world} and state='reading'`;
   if (!row) return;
   let trouble: string | null = null;

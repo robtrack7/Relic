@@ -394,7 +394,7 @@ export interface DeskRepository {
    *
    * Oldest first, most recent `limit` exchanges.
    */
-  librarianHistory(worldId: WorldId, limit?: number): Promise<readonly LibrarianMessage[]>;
+  librarianHistory(worldId: WorldId, limit?: number, within?: { /** One chat only. */ chat: string; /** Only what was said after this point. */ after?: number }): Promise<readonly LibrarianMessage[]>;
 
   /**
    * Records one exchange: the question and the answer, together.
@@ -446,6 +446,8 @@ export type RecordExchangeInput = Readonly<{
   sources: readonly Source[];
   /** What running the model cost. Absent when the provider reported no usage. */
   spend?: Spend | null;
+  /** The chat it was said in. Without one, the chat that is open. */
+  chat?: { id: string; /** What to call it, if it has no name yet. */ name: string };
 }>;
 
 export type ThreadTie = Readonly<{ threadId: WorldObjectId; objectId: WorldObjectId }>;
