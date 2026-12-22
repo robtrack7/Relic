@@ -34,8 +34,10 @@ export const RELATIONSHIP_TYPES: readonly RelationshipType[] = [
 ];
 
 export function relationshipTypeFor(label: string): RelationshipType | undefined {
-  const normalized = label.trim().toLocaleLowerCase();
-  return RELATIONSHIP_TYPES.find((type) => type.label === normalized || type.key === normalized);
+  // "opposed to", "is opposed to" and "opposed-to" are one tie, not three.
+  const plain = (words: string) => words.trim().toLocaleLowerCase().replace(/[-\s]+/g, " ").replace(/^(?:is|are) (?:an? )?/, "").replace(/^a (?=member)/, "");
+  const normalized = plain(label);
+  return RELATIONSHIP_TYPES.find((type) => plain(type.label) === normalized || plain(type.key) === normalized);
 }
 
 export function relationshipGroup(label: string): RelationshipType["group"] {

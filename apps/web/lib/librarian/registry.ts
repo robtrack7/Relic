@@ -28,6 +28,7 @@ import {stageTools} from "./stage";
 import {placeTool} from "./place";
 import {connectTool} from "./ties";
 import type {LibrarianTool,Vantage} from "./model";
+import {preparedHash} from "./reverse";
 
 export type Screen="desk"|"prepare"|"stage"|"story"|"settlement";
 
@@ -39,16 +40,27 @@ export function screenOf(vantage:Pick<Vantage,"story">,prep:Prep|null):Screen{
   return prep?"prepare":"desk";
 }
 
+/** A planned beat, with what undo needs to take it off the running order again. */
+function undoable(tool:LibrarianTool,sql:Sql):LibrarianTool{
+  if(tool.name!=="plan")return tool;
+  return {...tool,run:async input=>{
+    const outcome=await tool.run(input);
+    if(outcome.effect?.kind!=="beats"||outcome.effect.beats.length!==1)return outcome;
+    const {id,sessionId}=outcome.effect.beats[0]!;
+    return {...outcome,reversal:{kind:"prepared",session:sessionId,started:false,scenes:[],beats:[id],hash:await preparedHash(sql as unknown as TransactionSql,[],[id])}};
+  }};
+}
+
 /** Every tool, as it runs. Offering them to the model, and checking a proposal first, is the caller's job. */
 export function allTools(hands:Hands,world:WorldId,sql:Sql,shared?:SharedReceipt[],tx?:TransactionSql):LibrarianTool[]{
   return [
-    ...handTools(hands),
+    ...handTools(hands).map(tool=>undoable(tool,sql)),
     storyTool(world,tx),
     sketchTool(world,tx),
     shapeTool(world,hands,sql),
     rollTool(hands),
     builderTool(hands,world,sql,shared),
-    preparationTool(hands,world),
+    preparationTool(hands,world,[],sql),
     storyPrepTool(hands,world,sql),
     launchTool(hands,world),
     placeTool(hands,world,sql),

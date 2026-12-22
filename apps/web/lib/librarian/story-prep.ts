@@ -44,7 +44,7 @@ export function storyPrepTool(_hands:Hands,world:WorldId,sql:Sql):LibrarianTool{
       const names=scenes.map(s=>`“${s!.title}”`).join(", "),where=row?.title??"the next session";
       if(!made.length)return {told:`${names} ${scenes.length===1?"is":"are"} already in ${where}.`};
       return {told:`Put ${names} into ${where}. Open it in Prepare to run through it.`,
-        effect:{kind:"story",storyId:scenes[0]!.id,revision:0},
+        effect:{kind:"story",storyId:scenes[0]!.id,revision:0,prepared:{id:session,title:where}},
         reversal:{kind:"prepared",session,started,scenes:made,hash:await preparedHash(tx,made),brought:(await context()).filter(id=>!held.has(id))}};
     }};
 }

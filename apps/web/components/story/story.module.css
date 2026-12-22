@@ -263,11 +263,12 @@
 .name input:hover { background: color-mix(in srgb, var(--chrome-hover) 60%, transparent); }
 .name input:focus { background: var(--canvas-surface); box-shadow: inset 0 0 0 1px var(--orange); }
 .pressures { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px 34px; min-width: 0; }
-.pressure { display: grid; grid-template-columns: auto auto; justify-content: start; align-items: center; gap: 0 10px; max-width: 250px; }
-.pressure > button { min-height: 0; margin-left: -6px; padding: 1px 6px; border: 0; border-radius: 6px; background: none; box-shadow: none; color: var(--ink); font: 600 17px/22px var(--font-editorial); text-align: left; }
+.pressure { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; width: 290px; }
+.pressure > button { max-width: calc(100% - 90px); min-height: 0; margin-left: -6px; padding: 1px 6px; border: 0; border-radius: 6px; background: none; box-shadow: none; color: var(--ink); font: 600 17px/22px var(--font-editorial); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pressure > button:hover { background: var(--chrome-hover); }
 .pressure > button:focus-visible { outline: 2px solid var(--focus-ring); }
-.pressure small { grid-column: 1 / -1; font: 400 12px/17px var(--font-ui); color: var(--ink-quiet); }
+/* One line each, so they never reach down into the story. The whole of it is in the editor. */
+.pressure small { flex: 0 0 100%; overflow: hidden; font: 400 12px/17px var(--font-ui); color: var(--ink-quiet); text-overflow: ellipsis; white-space: nowrap; }
 .dots { display: flex; }
 .dots button { display: grid; place-items: center; width: 13px; height: 24px; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; }
 .dots button::before { content: ""; box-sizing: border-box; width: 8px; height: 8px; border: 1.2px solid var(--ink); border-radius: 50%; transition: scale 140ms var(--ease-standard); }
@@ -282,6 +283,8 @@
 .map svg:focus-visible { border-radius: 17px; outline: 2px solid var(--focus-ring); outline-offset: -3px; }
 .notice { position: absolute; z-index: 9; bottom: calc(var(--workspace-edge) + 78px); left: calc((var(--workspace-left-inset, 0px) + 100% - var(--workspace-right-inset, 0px)) / 2); width: max-content; max-width: min(460px, 80%); margin: 0; padding: 9px 16px; border: 1px solid var(--chrome-rule); border-radius: 18px; background: var(--chrome-surface); box-shadow: var(--lift-raised); color: var(--ink); font: 400 13px/18px var(--font-ui); opacity: 0; translate: -50% 0; transition: opacity 160ms ease-out; pointer-events: none; }
 .notice[data-shown] { opacity: 1; }
+/* Said above the bar it is about, never across its buttons. */
+.past ~ .notice { bottom: calc(var(--workspace-edge) + 134px); }
 .bar { position: absolute; left: 0; top: 0; z-index: 8; }
 .following { position: absolute; z-index: 7; left: calc((var(--workspace-left-inset, 0px) + 100% - var(--workspace-right-inset, 0px)) / 2); top: calc(var(--workspace-top) + 62px); display: flex; align-items: center; gap: 11px; padding: 5px 6px 5px 5px; border: 1px solid var(--chrome-rule); border-radius: 999px; background: var(--chrome-surface); box-shadow: var(--chrome-lift); color: var(--ink-quiet); font: 400 13px/18px var(--font-ui); translate: -50% 0; white-space: nowrap; }
 .following strong { color: var(--ink); font: 600 17px/20px var(--font-editorial); }
@@ -329,7 +332,7 @@
 :global(:root[data-relic-motion="reduced"]) :is(.card, .slot, .heading, .dock, .corner, .shelf) { transition-duration: 1ms; }
 :global(:root[data-relic-motion="reduced"]) :is(.card[data-pressed], .slot[data-dragging] .card) { scale: 1; rotate: none; }
 :global(:root[data-relic-motion="reduced"]) :is(.offer, .peek) { animation: none; }
-@media (max-width: 1180px) { .pressures { gap: 6px 20px; } .pressure small { display: none; } .heading { right: calc(var(--workspace-right-inset, 0px) + 160px); } }
+@media (max-width: 1180px) { .pressures { gap: 6px 20px; } .pressure { width: auto; max-width: 260px; } .pressure small { display: none; } .heading { right: calc(var(--workspace-right-inset, 0px) + 160px); } }
 .pin { position: fixed; width: 1px; height: 1px; pointer-events: none; }
 
 /* What the Librarian would add, standing where it would go */

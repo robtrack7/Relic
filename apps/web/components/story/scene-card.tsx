@@ -1,6 +1,6 @@
 "use client";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { CARD_HEIGHT, CARD_WIDTH, type CardFace, type Entity, type PieceKind, type Scene } from "@/lib/story/model";
+import { CARD_HEIGHT, CARD_WIDTH, textAfter, type CardFace, type Entity, type PieceKind, type Scene } from "@/lib/story/model";
 import { gather } from "@/lib/story/orbit";
 import { beatDots, TITLE_WIDTH, type Level } from "@/lib/story/view";
 import { Beats } from "./beats";
@@ -238,7 +238,7 @@ export const SceneCard = memo(function SceneCard({ scene, x, y, entities, hands,
     : <>
       {picture ? <Picture src={picture} width={356} height={186} className={styles.picture} /> : null}
       <span className={styles.title} aria-hidden="true">{name}</span>
-      {scene.text && face !== "picture" && !(picture && scene.image) ? <span className={styles.text} aria-hidden="true">{scene.text}</span> : null}
+      {scene.text && face !== "picture" && !(picture && scene.image) ? <span className={styles.text} aria-hidden="true">{textAfter(scene)}</span> : null}
       {place || people.length ? <span className={styles.foot} aria-hidden="true"><span>{place?.name}</span><Faces people={people} /></span> : null}
     </>;
 

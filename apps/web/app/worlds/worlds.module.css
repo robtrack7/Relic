@@ -1,4 +1,4 @@
-.library { width: min(580px, 88vw); margin: 0 auto; height: 100dvh; overflow: auto; padding: clamp(40px, 12vh, 140px) 4px 60px; box-sizing: border-box; color: var(--ink); font: 500 15px/1.5 var(--font-ui); }
+.library { width: 100%; height: 100dvh; overflow: auto; padding: clamp(40px, 12vh, 140px) max(6vw, calc(50% - 290px)) 60px; box-sizing: border-box; color: var(--ink); font: 500 15px/1.5 var(--font-ui); }
 .library header { font: 600 28px/1.1 var(--font-editorial); }
 .library small { font: 500 12px var(--font-ui); }
 .library h1 { margin: 36px 0 20px; font: 600 clamp(32px, 5vw, 46px)/1.06 var(--font-editorial); }

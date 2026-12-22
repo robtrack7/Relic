@@ -1,7 +1,7 @@
 import type { DeskRepository } from "@/lib/world/repository";
 
 import { buildBrief, catalogue, searchTool } from "./context";
-import {storyContext} from "./story";
+import {pressureBrief,storyContext} from "./story";
 import {runJob,type Job} from "./job";
 import {taskResponse} from "./task-response";
 import {saysUndo,taskTools,undoLast,type Task} from "./tasks";
@@ -94,7 +94,7 @@ export async function runTurn({
   if(task && task.world!==view.worldId) return null;
   const story=task&&vantage.story?await storyContext(db(),task.world,vantage.story):null;
   const brief = buildBrief({ workspace, view, prep, vantage, cite: sources.cite }) +
-    (story?"\n"+story.brief:"") +
+    (story?"\n"+story.brief:task?await pressureBrief(db(),task.world):"") +
     (settledEvents.length ? "\nSettled events in story order (recent selection, GM only)\n" +
       JSON.stringify(settledEvents.slice(-24).map(e => ({ ...e, title: e.title.slice(0, 500) }))) : "");
 

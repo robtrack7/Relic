@@ -37,7 +37,7 @@ export const StoryHeading = memo(function StoryHeading({ name, pressures, onRena
                   <button key={i} type="button" data-on={i < p.filled || undefined} aria-label={`Set to ${i + 1 === p.filled ? i : i + 1} of ${p.steps}`} onClick={() => onPressure({ ...p, filled: i + 1 === p.filled ? i : i + 1 })} />
                 ))}
               </span>
-              {p.next ? <small>{p.next}</small> : null}
+              {p.next ? <small title={p.next}>{p.next}</small> : null}
             </div>
           ))}
         </div>

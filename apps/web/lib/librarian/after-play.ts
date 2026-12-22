@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { NEW_KINDS, type BeatMatch, type Mutation, type Named, type NewKind, type Path } from "@/lib/narrative/story-change";
 import { relationshipTypeFor, RELATIONSHIP_TYPES } from "@/lib/world/relationship-types";
 import type { WorldId } from "@/lib/world/model";
-import type { Meter } from "./budget";
+import { BudgetError, type Meter } from "./budget";
 import type { LibrarianProvider } from "./model";
 import type { Pace } from "./models";
 
@@ -47,33 +47,38 @@ Tell apart what happened in the story from everything else said at the table: jo
 
 What was said at the table outranks what was planned or noted before. When the two disagree, follow the table and say so in "check".
 
-Leave out anything that would not matter in a later session. Never invent names, motives or results. Return only JSON.`;
+Leave out anything that would not matter in a later session. Never invent names, motives, results or anyone's gender. Return only JSON.`;
 
 const kinds = RELATIONSHIP_TYPES.filter(t => t.key !== "located-at").map(t => t.label).join(", ");
 const READ = `Read this part of the session and list what changed in the world, in the order it happened. One entry for each thing that happened, holding everything it changed. Usually 3 to 12 entries for a long part, and none if nothing happened.
 
-{"told":"What happened in this part, already recorded or not, in two to four sentences. If the players said what they will do next, end with that.",
+{"seen":[{"lines":[16,19],"what":"Mara has known all along where the mill's gold went"}],
+ "party":["Names of the characters the players play, when the evidence shows them"],
+ "told":"What happened in this part, already recorded or not, in two to four sentences. If the players said what they will do next, end with that.",
  "changes":[{
   "title":"One past-tense sentence saying what happened, naming who did it. It will be kept as history.",
   "sources":[12,15],
-  "about":"W3",
+  "about":"W3 Mara Venn",
   "check":"Only when the GM should look twice: the evidence is unclear, or it disagrees with a note or the record. Say what disagrees.",
   "new":[{"ref":"N1","kind":"character","name":"Their name, or a short description if nobody said it","summary":"One or two sentences: who or what they are, from the evidence only."}],
-  "begin":[{"from":"W3","kind":"is allied with","to":"N1"}],
+  "begin":[{"from":"W3 Mara Venn","kind":"is allied with","to":"N1 Hobb"}],
   "end":["T4"],
-  "facts":[{"of":"W3","name":"condition","value":"lost the use of his left hand"}],
+  "facts":[{"of":"W3 Mara Venn","name":"condition","value":"lost the use of his left hand"}],
   "scene":{"ref":"S2","instead":"Only if it went differently from the plan: how it went, in one or two sentences"},
   "thread":"H1",
   "pressure":{"ref":"P1","by":1}
  }]}
 
 Rules:
+- Write "seen" first. Go through the evidence from the first line to the last and note, in a few words each with its first and last line, every single thing that became true: a place founded or named, a secret told, something given, moved, broken or found, someone met, rescued, hurt or killed, a promise, a bargain, an omen. A quiet line counts as much as a fight. Then see that every one of them that would matter later is in an entry. Two that belong to the same moment can share one.
+- A line that starts "The GM's own note" is something the GM made sure to write down. What it says happened is always in an entry.
+- A place the players found, build or name is a new place, even when it stands somewhere already known. Tie what belongs to it to that place, not to the wider land.
 - What is under "alreadyRecorded" is in the story already. Leave those events out, however you would word them. Something else that came of one may still be listed.
-- Leave out every key that has nothing to say. Only title and sources are always needed. sources are evidence numbers: the lines that show it, at most 6.
-- W, T, S, H and P are the references listed under "world". N is for something new. Use new only for someone or something that has no W and will matter again. Kinds: character, place, faction, artifact. Use the same N everywhere in your answer.
-- begin is a tie that now holds. It reads as a sentence: from, kind, to. Prefer: ${kinds}. "location" means is now at. Otherwise two or three plain words. Both ends must be a W or an N. The players' characters count only if they have a W or are plainly named.
-- end is a listed T that stopped being true. Go through the ties of everyone in the entry: leaving a group ends their membership of it and their loyalty to it, and leaving a place ends being there. Someone who comes to lead a group still belongs to it. When someone changes sides, end the old tie and begin the new one in the same entry.
-- How someone now stands to the party always matters: a friend or an enemy made, an oath, a promise, a debt, a bargain. Give it its own entry, with a tie to the player's character who made it, or a fact named "standing with the party".
+- Leave out every key that has nothing to say. Only title and sources are always needed. sources are evidence numbers: the lines that show it, at most 6, the one that shows it best first.
+- W, T, S, H and P are the references listed under "world". N is for something new. After a W or an N in about, from, to and of, write its name, exactly as listed. Use new only for someone or something that has no W and will matter again. Kinds: character, place, faction, artifact. Use the same N everywhere in your answer.
+- begin is a tie that now holds. It reads as a sentence: from, kind, to. Prefer: ${kinds}. "location" means is now at. Otherwise two or three plain words. Both ends must be a W or an N. People side with people, groups and places, never with a document or a thing. The players' characters count only if they have a W or are plainly named.
+- end is a listed T that stopped being true. Go through the ties of everyone in the entry: leaving a group ends their membership of it and their loyalty to it, and leaving a place ends being there. Someone who comes to lead a group still belongs to it. When someone changes sides, end the old tie and begin the new one in the same entry. People who change sides along with their leader still follow that leader, so that tie stands.
+- How someone now stands to the party always matters: a friend or an enemy made, an oath, a promise, a debt, a bargain. Give it its own entry, with a tie to the player's character who made it, or a fact named "standing with the party". Say only how they stand when the session ends: someone who starts hostile and is won over is an ally, and gets one entry for that.
 - facts are lasting: a condition, a rank, a belief, who holds what. Death is {"name":"status","value":"dead"}. Use a name the thing already has when one fits.
 - scene is a listed S that was played, wholly or in another form. Give it to the one change that says best how the scene came out. Never use it because a scene was only mentioned.
 - thread is the storyline it moved. pressure is a listed P that built or eased, by 1 or -1, rarely 2.`;
@@ -84,12 +89,12 @@ const REST = `The parts of the session have been read. Finish the record.
  "same":[[2,7]],
  "over":[{"tie":"T4","change":3}],
  "beats":[{"beat":1,"outcome":"completed","changes":[1,3],"reason":"One short sentence."}],
- "paths":[{"title":"A short name for the scene","text":"Two or three sentences the GM could run from: where, who, what is at stake, what is about to go wrong.","because":"One sentence: the thing the players did or left undone that leads here.","with":["W3"],"thread":"H1"}]}
+ "paths":[{"title":"A short name for the scene","text":"Two or three sentences the GM could run from: where, who, what is at stake, what is about to go wrong.","because":"One sentence: the thing the players did or left undone that leads here.","with":["W3 Mara Venn"],"thread":"H1"}]}
 
 - same: groups of change numbers from different parts that are the same event read twice. Two events about the same person are not the same. Usually empty.
 - over: check every tie under "world" against the changes. List each T that a change made untrue and that the change does not already end, with the number of the change that did it. Someone who left a group is no longer a member of it or loyal to it. Someone who left a place is no longer there. Someone who now leads a group still belongs to it. Only what the changes say, never a guess.
 - beats: one entry for each prepared beat. outcome is completed, changed, unused or uncertain. changes are the change numbers that show it. With none, say uncertain, or unused if the session plainly went elsewhere.
-- paths: two to four directions for the next session. Each must grow from what the players did, chose, promised or left behind this time, and each must pull a different way. When the players said what they mean to do next, that is the first path. At least one should be trouble that comes to them. Do not repeat a scene already planned. after is the change number it follows from. with lists who and what is in it.`;
+- paths: two to four directions for the next session. "told" names the players' own characters: the players know who those are, so never make one of them the mystery. Each must grow from what the players did, chose, promised or left behind this time, and each must pull a different way. When the players said what they mean to do next, that is the first path. At least one should be trouble that comes to them. Do not repeat a scene already planned. after is the change number it follows from. with lists who and what is in it.`;
 
 type Raw = Record<string, unknown>;
 const obj = (v: unknown): Raw => v && typeof v === "object" && !Array.isArray(v) ? v as Raw : {};
@@ -97,6 +102,14 @@ const list = (v: unknown, max: number): unknown[] => Array.isArray(v) ? v.slice(
 const words = (v: unknown, max: number) => typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "";
 /** Names that differ only in case, an article or punctuation are one name. */
 export const nameKey = (s: string) => s.toLowerCase().replace(/^(the|a|an)\s+/, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/** Who a reference like "W3 Mara Venn" means. When its number and its name point at different things the name is right, and one that fits neither is nobody. */
+function named(ref: unknown, numbered: (ref: string) => Named | undefined, called: (key: string) => Named | undefined): Named | undefined {
+  if (typeof ref !== "string") return;
+  const [, number, name = ""] = /^\s*([WN]\d+)\b[\s:.,·(–-]*(.*?)\)?\s*$/.exec(ref) ?? [], of = number ? numbered(number) : undefined, key = nameKey(number ? name : ref);
+  const found = !key ? of : called(key) ?? (of && nameKey(of.name).split(" ").some(w => w.length > 2 && key.split(" ").includes(w)) ? of : undefined);
+  return found && { id: found.id, name: found.name };
+}
 
 /** The first whole object in a reply, whatever was written around it. */
 export function jsonIn(body: string): Raw | null {
@@ -139,9 +152,32 @@ export type Met = Map<string, { object: string; kind: NewKind; name: string; sum
 
 export async function readPart(asking: Asking, known: Known, evidence: readonly Evidence[], met: Met = new Map(), place = { part: 1, of: 1 }): Promise<{ told: string; changes: Found[] } | null> {
   const { refs, world } = describe(known);
-  const answer = await ask(asking, { part: `${place.part} of ${place.of}`, world, evidence: evidence.map((e, i) => `${i + 1}. ${e.said}`) }, READ);
-  return answer && Array.isArray(answer.changes) ? { told: words(answer.told, 1500), changes: checkChanges(answer.changes, refs, evidence, met) } : null;
+  const brief = { part: `${place.part} of ${place.of}`, world, evidence: evidence.map((e, i) => `${i + 1}. ${e.said}`) };
+  const answer = await ask(asking, brief, READ);
+  if (!answer || !Array.isArray(answer.changes)) return null;
+  // What it noticed and then left out is asked about once more. A reading is worth keeping even when this fails.
+  let rows: readonly unknown[] = answer.changes;
+  const missed = leftOut(answer.seen, rows);
+  if (missed.length) try {
+    const more = await ask(asking, { ...brief, seen: missed, entries: rows.map(row => ({ title: obj(row).title, sources: obj(row).sources, new: obj(row).new })) }, `${READ}\n\nThis part has been read once, and "entries" is what was written down. Everything under "seen" came true in it and is in none of them. Return only the entries that are missing, in the same form, for whatever there would matter in a later session: a secret, a promise, a place, a gift. Do not repeat an entry, and leave out what would not matter. Keep each N as it is in "entries", and number new ones after them. An empty list is a fine answer.`);
+    rows = inOrder([...rows, ...list(more?.changes, 20)], evidence);
+  } catch (error) { if (error instanceof BudgetError) throw error; }
+  const party = list(answer.party, 10).map(name => words(name, 60)).filter(Boolean);
+  return { told: words(answer.told, 1500) + (party.length ? ` (The players' own characters: ${party.join(", ")}.)` : ""), changes: checkChanges(rows, refs, evidence, met) };
 }
+const linesOf = (row: unknown) => list(obj(row).sources, 12).filter((n): n is number => Number.isInteger(n));
+/** What was noticed whose lines no entry rests on. */
+export function leftOut(seen: unknown, rows: readonly unknown[]): string[] {
+  const used = new Set(rows.flatMap(linesOf));
+  return list(seen, 60).flatMap(raw => {
+    const s = obj(raw), at = list(s.lines, 2).filter((n): n is number => Number.isInteger(n)), from = Math.min(...at), to = Math.max(...at), what = words(s.what, 300);
+    if (!at.length || !what || to - from > 40) return [];
+    for (let n = from; n <= to; n++) if (used.has(n)) return [];
+    return [`${from}-${to} ${what}`];
+  });
+}
+/** By the line where each began to be told. The GM's own notes come before the talk, so they don't say when. */
+const inOrder = (rows: readonly unknown[], evidence: readonly Evidence[]) => { const start = (row: unknown) => { const at = linesOf(row), said = at.filter(n => evidence[n - 1]?.id.startsWith("voice:")); return Math.min(...said.length ? said : at, 1e6); }; return rows.map((row, i) => ({ row, i })).sort((a, b) => start(a.row) - start(b.row) || a.i - b.i).map(r => r.row); };
 
 export function checkChanges(rows: readonly unknown[], refs: ReturnType<typeof refer>, evidence: readonly Evidence[], met: Met): Found[] {
   const byName = new Map([...refs.things.values()].map(t => [nameKey(t.name), t])), fresh = new Map<string, Named>();
@@ -155,11 +191,7 @@ export function checkChanges(rows: readonly unknown[], refs: ReturnType<typeof r
     met.set(nameKey(name), same);
     fresh.set(ref, { id: same.object, name: same.name });
   }
-  const thing = (ref: unknown): Named | undefined => {
-    if (typeof ref !== "string") return;
-    const found = refs.things.get(ref.trim()) ?? fresh.get(ref.trim()) ?? byName.get(nameKey(ref));
-    return found && { id: found.id, name: found.name };
-  };
+  const thing = (ref: unknown) => named(ref, r => refs.things.get(r) ?? fresh.get(r), key => byName.get(key) ?? [...fresh.values()].find(n => nameKey(n.name) === key));
   const news = new Map([...met.values()].map(m => [m.object, m]));
   return rows.slice(0, 60).flatMap((row): Found[] => {
     const r = obj(row), title = words(r.title, 1200), sources = [...new Set(list(r.sources, 12).filter((n): n is number => Number.isInteger(n)).flatMap(n => evidence[n - 1] ? [evidence[n - 1]!.id] : []))];
@@ -218,7 +250,7 @@ export async function finish(asking: Asking, known: Known, told: readonly string
   const paths = list(answer.paths, 4).flatMap((raw): Path[] => {
     const p = obj(raw), title = words(p.title, 160), text = words(p.text, 1500), thread = refs.threads.get(words(p.thread, 8))?.id;
     if (!title || !text) return [];
-    const cast = [...new Map(list(p.with, 12).flatMap(ref => { const t = typeof ref === "string" ? refs.things.get(ref.trim()) ?? byName.get(nameKey(ref)) : undefined; return t ? [[t.id, { id: t.id, name: t.name }] as const] : []; })).values()];
+    const cast = [...new Map(list(p.with, 12).flatMap(ref => { const t = named(ref, r => refs.things.get(r), key => byName.get(key)); return t ? [[t.id, { id: t.id, name: t.name }] as const] : []; })).values()];
     return [{ id: randomUUID(), title, text, because: words(p.because, 400), with: cast, ...(thread ? { thread } : {}) }];
   });
   const same = list(answer.same, 30).flatMap(group => { const ns = [...new Set(list(group, 6).filter((n): n is number => !!change(n)))].sort((a, b) => a - b); return ns.length > 1 ? [ns.map(n => n - 1)] : []; });

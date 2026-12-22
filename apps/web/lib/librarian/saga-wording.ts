@@ -9,8 +9,9 @@ export function wordingLimit(key:string,sessionOnly=false,root=false){
   switch(key){
     case "title": case "session": return 120;
     case "alternatives": return 180;
-    case "premise": case "narrative": case "purpose": case "question":
-    case "body": case "reminders": return 500;
+    case "narrative": return 4000;
+    case "body": return 1500;
+    case "premise": case "purpose": case "question": case "reminders": return 500;
     case "notes": case "roleplay": case "goals": case "description":
     case "equipment": return 8000;
     default: return 0;

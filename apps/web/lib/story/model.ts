@@ -65,6 +65,9 @@ export const linkId = (from: string, to: string) => `${from}>${to}`;
 /** Scenes that follow from one another. Unnamed until the GM names it. */
 export type Thread = Readonly<{ id: string; name: string; colour: string }>;
 /** Builds if nobody acts. */
+/** What a card shows beneath its name. A long account's name is cut from its own first words, so the rest carries on from there. */
+export const textAfter = ({ title, text }: Pick<Scene, "title" | "text">) => { const start = title.endsWith("…") ? title.slice(0, -1) : ""; return start && text.startsWith(start) ? `…${text.slice(start.length).trimStart()}` : text; };
+
 export type Pressure = Readonly<{ id: string; name: string; next: string; filled: number; steps: number }>;
 
 export type Story = Readonly<{ name: string; scenes: readonly Scene[]; links: readonly Link[]; threads: readonly Thread[]; pressures: readonly Pressure[] }>;

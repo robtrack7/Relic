@@ -1,6 +1,7 @@
 import {createHash} from "node:crypto";
 import type {TransactionSql} from "postgres";
 import type {DeskCard,WorldId} from "@/lib/world/model";
+import {uncounted} from "./reverse";
 
 type Creation={sessionId:string;boardId?:string;arcId?:string;createdCards?:readonly DeskCard[]};
 export type PreparationReceipt={
@@ -26,12 +27,14 @@ export async function preparationReceipt(tx:TransactionSql,world:WorldId,effect:
   const story=items.map(i=>String(i.id));
   const hashes:Record<string,string>={};
   function remember(section:string,rows:unknown){
-    hashes[section]=createHash("sha256").update(JSON.stringify(rows)).digest("hex");
+    hashes[section]=createHash("sha256").update(JSON.stringify(uncounted(rows))).digest("hex");
   }
   remember("Session",session);
   remember("Board",boards);
   remember("Story",items);
-  remember("Placements",await tx`select * from composition_items where composition_id=any(${compositions}::uuid[]) or object_id=any(${objects}::uuid[]) order by id for update`);
+  // An empty list of drawn ties is the same as none.
+  remember("Placements",await tx`select id,composition_id,object_id,x,y,width,height,lifecycle,
+    case when presentation->'semanticEdges'='[]'::jsonb then presentation-'semanticEdges' else presentation end as presentation from composition_items where composition_id=any(${compositions}::uuid[]) or object_id=any(${objects}::uuid[]) order by id for update`);
   remember("Scenes",await tx`select * from session_scenes where session_id=${sessionId} or place_id=any(${objects}::uuid[]) order by id for update`);
   remember("Beats",await tx`select * from session_beats where session_id=${sessionId} or story_source=any(${story}::text[])
     or split_part(story_source,'/',1)=any(${objects}::text[]) order by id for update`);
@@ -45,9 +48,9 @@ export async function preparationReceipt(tx:TransactionSql,world:WorldId,effect:
     where b.session_id=${sessionId} limit 1`).length)return null;
   if(objects.length){
     const mentions=objects.join("|");
-    remember("Linked records",await tx`select d.object_id,d.version from entity_documents d join world_objects o on o.id=d.object_id
+    remember("Linked records",await tx`select d.object_id,d.document from entity_documents d join world_objects o on o.id=d.object_id
       where o.world_id=${world} and not (o.id=any(${objects}::uuid[])) and d.document::text ~* ${mentions} order by d.object_id`);
-    remember("Linked sheets",await tx`select r.id,r.version from representations r join world_objects o on o.id=r.object_id
+    remember("Linked sheets",await tx`select r.id,r.fields,r.mechanics from representations r join world_objects o on o.id=r.object_id
       where o.world_id=${world} and not (o.id=any(${objects}::uuid[])) and (r.mechanics::text ~* ${mentions} or r.fields::text ~* ${mentions}) order by r.id`);
     remember("Evidence",await tx`select r.session_id,r.revision from session_reviews r join sessions s on s.id=r.session_id
       where s.world_id=${world} and r.entries::text ~* ${mentions} order by r.session_id,r.revision`);
@@ -60,11 +63,13 @@ export async function preparationReceipt(tx:TransactionSql,world:WorldId,effect:
     remember("Threads",await tx`select * from thread_plans where thread_id=any(${objects}::uuid[]) order by thread_id,revision`);
     remember("Dependencies",await tx`select * from story_links where world_id=${world} and
       (from_item_id=any(${story}::uuid[]) or to_item_id=any(${story}::uuid[])) order by from_item_id,to_item_id,kind`);
-    remember("Linked plans",await tx`select id,revision from story_items where world_id=${world}
+    remember("Linked plans",await tx`select * from story_items where world_id=${world}
       and (thread_ids ?| ${objects}::text[] or (metadata->'participants') ?| ${objects}::text[]) order by id`);
-    remember("Relationships",await tx`select * from claims where subject_id=any(${objects}::uuid[]) or object_value=any(${objects}::uuid[]) order by id`);
+    remember("Relationships",await tx`select * from claims where (subject_id=any(${objects}::uuid[]) or object_value=any(${objects}::uuid[])) and lifecycle<>'archived' order by id`);
     remember("Equipment and abilities",await tx`select * from mechanic_uses where object_id=any(${objects}::uuid[]) order by id`);
-    remember("Artwork",await tx`select id,status from art_jobs where object_id=any(${objects}::uuid[]) order by id`);
+    // Relic paints new cards by itself, and undo takes that back. Only a picture somebody asked for is later work.
+    remember("Artwork",await tx`select id,status from art_jobs where object_id=any(${objects}::uuid[]) and asked
+      and status in ('queued','working','paused','attached') order by id`);
   }
   return {session:sessionId,compositions,story,objects,hashes};
 }

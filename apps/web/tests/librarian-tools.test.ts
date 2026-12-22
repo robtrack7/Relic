@@ -109,6 +109,10 @@ describe.skipIf(MEMORY_REPOSITORY)("the Librarian's new hands", () => {
     expect((await tool("prepare_from_story").run({ scenes: ["Maybe"] })).told).toMatch(/Put “Maybe” into Low water/);
     expect((await s.repository.openPrep(asCompositionId(row!.composition_id)))!.scenes[2]).toMatchObject({ title: "Maybe", purpose: "Only if they pay." });
     expect((await readStory(db(), s.world, "")).doc.story.scenes.find(x => x.id === c)).toMatchObject({ state: "possible" });
+    // One added later stands after the scene it follows, not at the end of the evening.
+    await tool("sketch_story").run({ title: "On", scenes: [{ title: "The far bank", text: "Mud.", follows: [{ scene: "The tide turns" }] }] });
+    await tool("prepare_from_story").run({ scenes: ["The far bank"] });
+    expect((await s.repository.openPrep(asCompositionId(row!.composition_id)))!.scenes.map(x => x.title)).toEqual(["The tide turns", "The far bank", "The ferry", "Maybe"]);
     await finish();
     expect((await undoTask(s.world, s.owner, task.id)).told).toContain("undone");
     expect(await db()`select id from sessions where world_id=${s.world}`).toHaveLength(0);
@@ -191,6 +195,52 @@ describe.skipIf(MEMORY_REPOSITORY)("the Librarian's new hands", () => {
     }
   });
 
+  it("uses a plan already on the canvas instead of sketching it twice", async () => {
+    const s = await scenario(), { tool } = await s.ask("The bridge, then what?");
+    await tool("sketch_story").run({ title: "The road", scenes: [{ title: "The bridge", text: "It is out." }] });
+    expect((await tool("sketch_story").run({ title: "On", scenes: [{ title: "the bridge", text: "Again." }, { title: "The far bank", text: "Mud.", after: [{ scene: "the bridge" }] }] })).told).toContain("already on the canvas as a plan");
+    await tool("sketch_story").run({ title: "On", scenes: [{ title: "The far bank", text: "Mud.", after: [{ scene: "The bridge" }] }] });
+    const { doc } = await readStory(db(), s.world, "");
+    expect(doc.story.scenes.map(x => x.title)).toEqual(["The bridge", "The far bank"]);
+    expect(doc.story.links).toHaveLength(1);
+  });
+
+  it("tracks what the GM asked for as pressures beside new scenes, and takes both back together", async () => {
+    const s = await scenario(), read = () => readStory(db(), s.world, ""), before = await read();
+    const { tool, task, finish } = await s.ask("Two scenes, and track the bandits' grip");
+    await tool("sketch_story").run({ title: "The road", scenes: [{ title: "The toll", text: "A gate.", kind: "choice" }, { title: "The bridge", text: "It is out.", after: [{ scene: "The toll" }] }] });
+    expect((await tool("shape_story").run({ pressures: [{ name: "Grip on the road", next: "The road closes", steps: 40 }, { name: "The thaw" }] })).told).toContain("started tracking Grip on the road; started tracking The thaw");
+    expect((await tool("shape_story").run({ pressures: [{ name: "the thaw", filled: 2 }] })).told).toContain("changed the pressure The thaw");
+    const { doc } = await read();
+    expect(doc.story.pressures).toMatchObject([{ name: "Grip on the road", next: "The road closes", steps: 10, filled: 0 }, { name: "The thaw", steps: 6, filled: 2 }]);
+    // With nowhere to go, it was never really a choice.
+    expect(doc.story.scenes.map(x => [x.title, x.kind])).toEqual([["The toll", "scene"], ["The bridge", "scene"]]);
+    await finish();
+    expect((await undoTask(s.world, s.owner, task.id)).told).toContain("undone");
+    expect((await read()).doc.story).toMatchObject({ pressures: before.doc.story.pressures, scenes: [] });
+  });
+
+  it("leaves a place the GM made alone when someone tied to it is taken back", async () => {
+    const s = await scenario(), here = s.desk.compositionId;
+    const cards = async () => (await s.repository.openDesk(s.world)).cards;
+    const first = await s.ask("A weir, and who tends it");
+    // Made by an earlier request, so it was here before this one, with a tie of its own.
+    await first.tool("build_place").run({ name: "The Weir", narrative: "Slow water." });
+    await first.tool("build_character").run({ name: "Ansel", narrative: "Counts the gates.", facts: [{ attribute: "location", value: "The Weir" }] });
+    await first.finish();
+    const weir = (await cards()).find(c => c.representation?.label === "The Weir")!;
+    const second = await s.ask("Someone who lives there", [{ objectId: weir.objectId, label: "The Weir", kind: "place" }]);
+    await second.tool("build_character").run({ name: "Ors", narrative: "Lives below.", facts: [{ attribute: "location", value: "The Weir" }] });
+    await second.tool("build_character").run({ name: "Mire", narrative: "Swims below.", facts: [{ attribute: "location", value: "The Weir" }] });
+    await second.finish();
+    expect((await undoTask(s.world, s.owner, second.task.id)).told).toContain("undone");
+    expect((await cards()).map(c => c.representation?.label).sort()).toEqual(["Ansel", "The Weir"]);
+    expect((await s.repository.loadEntity(s.world, weir.objectId))!.links.map(l => l.other.label)).toEqual(["Ansel"]);
+    // And the earlier request, which made both, still takes both away.
+    expect((await undoTask(s.world, s.owner, first.task.id)).told).toContain("undone");
+    expect((await s.repository.openComposition(here))!.cards).toHaveLength(0);
+  });
+
   it("records what the GM said about someone new, linked to the world, and never about someone who exists", async () => {
     const s = await scenario(), fleet = await s.make("The Fleet", "faction"), vey = await s.make("Admiral Vey", "character");
     const { tool, task, finish } = await s.ask("Create Rell, a gunner of the Fleet", [{ objectId: vey, label: "Admiral Vey", kind: "character" }]);
@@ -249,6 +299,7 @@ describe.skipIf(MEMORY_REPOSITORY)("the Librarian's new hands", () => {
     expect((await (await stage("again"))("encounter").run({ action: "start", participants: [{ record: 1 }] })).told).toMatch(/already running/);
     expect((await (await stage("next"))("encounter").run({ action: "next" })).told).toMatch(/Bosun Tal’s turn/);
     expect((await (await stage("hurt"))("encounter").run({ action: "set", who: 1, hp: 21 })).told).toContain("21/30");
+    expect((await (await stage("hurt again"))("encounter").run({ action: "set", who: 2, hp: 6, max_hp: 11 })).told).toContain("6/11");
     const live = (await prep()).stage.encounter!;
     expect(live.participants.find(p => p.subject.kind === "object" && p.subject.object.objectId === vey)?.hp).toEqual({ current: 21, max: 30 });
     expect((await (await stage("end"))("encounter").run({ action: "end" })).told).toBe("Ended the encounter.");

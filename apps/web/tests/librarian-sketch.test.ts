@@ -8,7 +8,7 @@ import { applyStep, beginTask, recentSteps, saysUndo, taskTools, undoLast, undoT
 import { addPiece, connect, editWords } from "@/lib/story/actions";
 import { diff, readPatch } from "@/lib/story/canvas";
 import type { StoryDoc } from "@/lib/story/model";
-import { sketchInto } from "@/lib/story/sketch";
+import { namedIn, sketchInto } from "@/lib/story/sketch";
 import { readStory, saveStory } from "@/lib/story/store";
 import { closeDb, db } from "@/lib/world/db";
 import { asWorldObjectId } from "@/lib/world/model";
@@ -58,6 +58,50 @@ describe.skipIf(MEMORY_REPOSITORY)("a sketch on the Story canvas", () => {
     { title: "A cost to waiting", text: "The tide is early.", possible: true, after: [{ scene: "A bell rings", condition: "If they wait" }] },
     { title: "A way down", text: "Steps, under the quay.", after: [{ scene: "Someone who knows" }, { scene: "A cost to waiting" }], leads_to: ["The town learns why"] }
   ] };
+
+  it("knows where an opening belongs, and won’t draw scenes joined back to front", async () => {
+    const s = await scenario(), { tool } = await s.ask("Sketch the opening");
+    expect((await storyContext(db(), s.world, { view: "story" })).brief).toContain('"begins":"A bell rings"');
+    const back = await tool("sketch_story").run({ title: "Back", scenes: [{ title: "The toll", text: "A gate.", follows: [{ scene: "The bridge" }] }, { title: "The bridge", text: "It holds.", follows: [{ scene: "The bells" }] }, { title: "The bells", text: "Below.", follows: [{ scene: "A bell rings" }] }] });
+    expect(back.told).toContain("back to front");
+    expect(back.effect).toBeUndefined();
+    await tool("sketch_story").run({ title: "On", scenes: [{ title: "The toll", text: "A gate.", follows: [{ scene: "A bell rings" }] }, { title: "The bridge", text: "It holds.", follows: [{ scene: "The toll" }], leads_to: ["The town learns why"] }] });
+    const { doc } = await s.read(), x = (title: string) => doc.layout.at[doc.story.scenes.find(i => i.title === title)!.id]!.x;
+    expect(x("The toll")).toBeLessThan(x("The bridge"));
+    expect(x("The bridge")).toBeLessThan(x("The town learns why"));
+  });
+
+  it("puts whoever a scene names in it", async () => {
+    const s = await scenario(), { tool } = await s.ask("Sketch a visit");
+    await tool("sketch_story").run({ title: "On", scenes: [{ title: "Mara’s price", text: "She wants the bell.", follows: [{ scene: "A bell rings" }] }, { title: "Nobody home", text: "The door is open.", follows: [{ scene: "Mara’s price" }] }] });
+    const scenes = (await s.read()).doc.story.scenes;
+    expect(scenes.find(x => x.title === "Mara’s price")!.entities).toMatchObject([{ entityId: s.mara }]);
+    expect(scenes.find(x => x.title === "Nobody home")!.entities).toEqual([]);
+    const known = [{ id: "k", name: "Kestrel Rake" }, { id: "v", name: "Sister Caldris Vale" }, { id: "r", name: "River Vale" }, { id: "w", name: "The Drowned Warden" }];
+    expect(namedIn("Kestrel’s riders close in.", known)).toEqual(["k"]);
+    expect(namedIn("A sister crosses the vale; the Vale answers, and a warden sleeps.", known)).toEqual([]);
+    expect(namedIn("Something wakes the Drowned Warden in River Vale.", known)).toEqual(["r", "w"]);
+  });
+
+  it("takes back a pressure and the scenes sketched after it together, and closes the room they made", async () => {
+    const s = await scenario(), before = await s.read(), ask = await s.ask("Sketch the middle and track the tide");
+    await ask.tool("shape_story").run({ pressures: [{ name: "The tide", next: "The quay floods", steps: 6 }] });
+    await ask.tool("sketch_story").run({ title: "On", thread: "The tide", scenes: ["One", "Two", "Three"].map((title, i, all) => ({ title, text: "Wet.", follows: [{ scene: all[i - 1] ?? "A bell rings" }], ...(i === 2 ? { leads_to: ["The town learns why"] } : {}) })) });
+    await ask.finish();
+    expect((await s.read()).doc.layout.at[s.end]!.x).toBeGreaterThan(before.doc.layout.at[s.end]!.x);
+    expect(await undoTask(s.world, s.owner, ask.task.id)).toMatchObject({ reload: true });
+    const { doc } = await s.read();
+    expect(doc.layout.at).toEqual(before.doc.layout.at);
+    expect(doc.story.pressures).toEqual([]);
+    expect(doc.story.scenes.map(x => x.title).sort()).toEqual(before.doc.story.scenes.map(x => x.title).sort());
+  });
+
+  it("keeps the rest of a change when one line can’t be drawn, and says so", async () => {
+    const s = await scenario(), { tool } = await s.ask("Darken the start");
+    const { told } = await tool("shape_story").run({ scenes: [{ scene: "A bell rings", text: "Twice, and nobody pulled it.", follows: [{ scene: "The town learns why" }] }] });
+    expect(told).toContain("“A bell rings” already comes before “The town learns why”");
+    expect((await s.read()).doc.story.scenes.find(x => x.id === s.bell)!.text).toBe("Twice, and nobody pulled it.");
+  });
 
   it("takes back its last work when asked in words, and gives every way of a choice somewhere to go", async () => {
     const s = await scenario(), before = (await s.read()).doc.story, first = await s.ask("Add a choice");

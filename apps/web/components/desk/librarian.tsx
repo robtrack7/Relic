@@ -116,6 +116,9 @@ export function Librarian({
   const [models,setModels]=useState<readonly ModelChoice[]>([]);
   const [usual,setUsual]=useState("");
   const [picked,setPicked]=useState<{model?:string;effort?:string}>({});
+  const reopen=useRef(onOpenChange);
+  useEffect(()=>{reopen.current=onOpenChange;});
+  useEffect(()=>{try{if(sessionStorage.getItem(RETURNING)){sessionStorage.removeItem(RETURNING);reopen.current?.(true);}}catch{/* The same. */}},[]);
   useEffect(()=>{try{setPicked(JSON.parse(localStorage.getItem(PICKED)??"{}"));}catch{/* A choice that cannot be read is no choice. */}},[]);
   const pick=(change:{model?:string;effort?:string})=>setPicked(was=>{
     const next={...was,...change};
@@ -127,6 +130,8 @@ export function Librarian({
   const requestPending = useRef(false);
   // A job outlives the page that asked for it, so it may be running with no request open here.
   const [job,setJob]=useState<JobView|null>(null);
+  /** A session the last request made ready. The next step is one press away. */
+  const [prepared,setPrepared]=useState<{id:string;title:string}|null>(null);
   const away=Boolean(job?.running)&&!requestPending.current;
   function stop(){
     const id=activeTask.current??(job?.running?job.task:null);
@@ -154,8 +159,7 @@ export function Librarian({
       if(!response.ok) throw Error();
       const result=await response.json();
       if(result.reload){
-        if(result.removedCompositions?.includes(compositionId))window.location.assign("/");
-        else window.location.reload();
+        readAgain(result.removedCompositions?.includes(compositionId)?"/":undefined);
         return;
       }
       if(result.effect?.kind==="session"&&steps.some(s=>s.id===id&&s.operation==="start_session")){
@@ -304,6 +308,12 @@ export function Librarian({
     if (node && followLatest.current && open) node.scrollTop = node.scrollHeight;
   }, [messages, turn, job, open]);
 
+  // What waits for a decision is at the top of Review, and the newest words are at the end of the conversation.
+  useEffect(() => {
+    const node = scroller.current;
+    if (node) node.scrollTop = view === "review" ? 0 : node.scrollHeight;
+  }, [view]);
+
   const {speak,controls:voiceSettings}=useReplies(staging);
   const ask = useCallback(
     async (question: string, resume?: string) => {
@@ -314,6 +324,7 @@ export function Librarian({
       abort.current=new AbortController();
       activeTask.current=resume??crypto.randomUUID();
       if(!resume)setJob(null);
+      setPrepared(null);
       followLatest.current = true;
       setDraft("");
       setTurn({ ask: said, scope, said: "", consulting: null, did: [], failure: null });
@@ -383,6 +394,8 @@ export function Librarian({
                * rather than something a panel claims afterwards.
                */
               if(event.effect.kind==="session"&&event.effect.live)launched=event.effect.sessionId;
+              if(event.effect.kind==="session"&&!event.effect.live)setPrepared({id:event.effect.sessionId,title:event.effect.title??"The session"});
+              if(event.effect.kind==="story"&&event.effect.prepared)setPrepared(event.effect.prepared);
               if(event.effect.kind==="undone")undone=event.effect.removed;
               if (working) acted.current(event.effect, true);
               else acted.current(event.effect);
@@ -429,7 +442,7 @@ export function Librarian({
         activeTask.current=null;
         if(launched&&request===fetch)window.location.assign("/session/"+launched);
         // The board holds its own copy of every card, so work taken back is shown by reading the page again.
-        else if(undone&&!story&&request===fetch){ if(undone.includes(compositionId))window.location.assign("/"); else window.location.reload(); }
+        else if(undone&&!story&&request===fetch)readAgain(undone.includes(compositionId)?"/":undefined);
         else if(request===fetch) setLoaded(false);
         changed.current?.();
       }
@@ -548,6 +561,10 @@ export function Librarian({
         ) : null}
         {job && (!turn || turn.failure) ? <JobProgress job={job} onFollow={onFollowSource} onClose={closeJob}
           onContinue={() => { setTurn(IDLE); void ask("Continue", job.task); }} /> : null}
+        {prepared&&prepared.id!==sessionId&&!(turn&&!turn.failure)?<div className={styles.librarianPending} role="status">
+          <span>{prepared.title} is ready.</span>
+          <Button variant="secondary" density="compact" onClick={()=>window.location.assign("/session/"+prepared.id)}>Open in Prepare</Button>
+        </div>:null}
         {pendingCount>0&&!sketchOnly&&!(turn&&!turn.failure)?<div className={styles.librarianPending} role="status">
           <span>{pendingCount===1?"1 proposal is":pendingCount+" proposals are"} waiting for your decision.</span>
           <Button variant="secondary" density="compact" onClick={()=>setView("review")}>Review</Button>
@@ -565,6 +582,12 @@ export function Librarian({
 }
 
 /** A world that has never spoken to its Librarian. */
+/** Undo reads the page again. The conversation it was asked in should still be there afterwards. */
+const RETURNING="relic:librarian-returning";
+function readAgain(to?:string){
+  try{sessionStorage.setItem(RETURNING,"1");}catch{/* The panel just stays closed. */}
+  if(to)window.location.assign(to);else window.location.reload();
+}
 const PICKED="relic:librarian-model";
 const MODES:Record<string,string>={
   auto:"Builds new work in pencil, and asks before changing what is already written",

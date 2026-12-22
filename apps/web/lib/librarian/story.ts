@@ -30,6 +30,14 @@ export async function storyContext(sql:Sql,world:WorldId,scope:NonNullable<Vanta
     thread:thread?{id:thread.id,revision:thread.revision}:undefined};
 }
 
+/** What is building in the world, for the screens that don't already show the canvas. */
+export async function pressureBrief(sql:Sql,world:WorldId){
+  const [row]=await sql<{pressures:unknown}[]>`select canvas->'pressures' as pressures from story_canvas where world_id=${world}`;
+  const pressures=(Array.isArray(row?.pressures)?row.pressures as {name?:unknown;next?:unknown;filled?:unknown;steps?:unknown}[]:[]).slice(0,12)
+    .map(p=>({name:String(p.name??"").slice(0,120),at:`${Number(p.filled)||0} of ${Number(p.steps)||0}`,when_full:String(p.next??"").slice(0,300)}));
+  return pressures.length?"\nPressures building in the story, as they stand now\n"+JSON.stringify(pressures):"";
+}
+
 export function storyTool(world:WorldId,tx?:TransactionSql):LibrarianTool{
   return {name:"compose_story",writes:true,note:()=>"Developing the story",
     description:"Create a single planned beat, event or arc. To change wording or timing on a selected planned item use revise. Never rewrite history. Use extend to add a linked beat or event to the selected thread or arc, or a successor to the selected plan. Use create for independent items.",

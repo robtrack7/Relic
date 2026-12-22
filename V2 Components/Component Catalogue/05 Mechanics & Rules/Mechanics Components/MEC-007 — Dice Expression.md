@@ -27,7 +27,7 @@ Represents a roll, pool, or system-defined dice procedure consistently and invok
 
 ## Behaviour
 
-Selecting an interactive expression invokes [[MEC-021 — Dice Roll Engine]] using template-defined semantics. Display remains human-readable; the GM does not need parser notation.
+Selecting an interactive expression invokes [[MEC-021 — Dice Roll Engine]] using template-defined semantics. Display remains human-readable; the GM does not need parser notation. On Stage, dice the GM asks the Librarian for are rolled at once, even inside a longer message; dice it suggests itself wait for the GM.
 
 ## Custom dice
 

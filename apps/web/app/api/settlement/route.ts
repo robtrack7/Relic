@@ -5,7 +5,7 @@ import { after } from "next/server";
 import { meter, settings } from "@/lib/librarian/budget";
 import { chosenPace } from "@/lib/librarian/models";
 import { librarian } from "@/lib/librarian/store";
-import { acceptAll, acceptChange, afterPlay, beginReading, read, reviewOf, revertChange, rewordChange, setAside, takePath } from "@/lib/narrative/after-play-store";
+import { acceptAll, acceptChange, afterPlay, beginReading, read, reviewOf, revertChange, rewordChange, setAside, takePath, toDesk } from "@/lib/narrative/after-play-store";
 import { MAX_TRANSCRIPT } from "@/lib/narrative/transcript";
 import { addTranscript, removeTranscript } from "@/lib/narrative/transcript-store";
 import { db } from "@/lib/world/db";
@@ -59,8 +59,9 @@ export async function POST(request: Request) {
     case "revert": result = await revertChange(sql, world, session, id, version); break;
     case "reword": result = await rewordChange(sql, world, session, id, version, input.edit); break;
     case "path": result = await takePath(sql, world, session, id, input.to); break;
+    case "desk": result = await toDesk(sql, world, session); break;
     default: return no("Unknown action.");
   }
-  if (["accept", "accept-all", "revert", "path"].includes(String(input.do))) { revalidatePath("/narrative"); revalidatePath("/session/[sessionId]", "page"); revalidatePath("/"); }
+  if (["accept", "accept-all", "revert", "path", "desk"].includes(String(input.do))) { revalidatePath("/narrative"); revalidatePath("/session/[sessionId]", "page"); revalidatePath("/"); }
   return seen(at, "problem" in result ? { problem: result.problem } : result);
 }

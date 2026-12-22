@@ -58,7 +58,11 @@ export function WorldUpdates({ state: { view, busy, problem, act } }: { state: A
       <header className={own.groupHeader}><h3 id="story-changes">Changes</h3><span>{open.length ? `${open.length} waiting for you` : "All decided"}</span>
         {ready.length > 1 && !reading && <Button className={own.all} variant="secondary" density="compact" disabled={!!busy} onClick={() => void act({ do: "accept-all" })}>{busy === "accept-all" ? "Saving…" : `Accept all ${ready.length}`}</Button>}
       </header>
-      <ul>{kept.map(c => <Change key={c.id} change={c} quotes={view.quotes} busy={busy} act={act} />)}</ul>
+      {!!view.offDesk?.length && !reading && <div className={own.fresh}>
+        <p><strong>New in your world:</strong> {inWords(view.offDesk.map(o => o.name))}</p>
+        <Button variant="secondary" density="compact" disabled={!!busy} onClick={() => void act({ do: "desk" })}>{busy === "desk" ? "Adding…" : "Put on the Desk"}</Button>
+      </div>}
+      <ul>{kept.map(c => <Change key={c.id} change={c} met={metBefore(kept, c)} quotes={view.quotes} busy={busy} act={act} />)}</ul>
     </section>}
     {aside.length > 0 && <details className={own.aside}><summary>{count(aside.length, "change")} set aside</summary>
       <ul>{aside.map(c => <li key={c.id}><span>{c.title}</span><Button variant="quiet" density="compact" disabled={!!busy} onClick={() => void act({ do: "restore", id: c.id, version: c.version })} aria-label={`Put back: ${c.title}`}>Put back</Button></li>)}</ul></details>}
@@ -93,14 +97,19 @@ function AddTranscript({ first, open, onOpen: setOpen, busy, disabled, able, onA
   </form>;
 }
 
-function Change({ change: c, quotes, busy, act }: { change: StoryChange; quotes: Readonly<Record<string, Quote>>; busy: string; act: AfterPlayState["act"] }) {
+const inWords = (names: readonly string[]) => names.length > 6 ? `${names.slice(0, 5).join(", ")} and ${names.length - 5} more` : new Intl.ListFormat("en-US").format(names);
+
+/** Whoever an earlier change here already brings in. Every change that needs them carries them, but the GM meets them once. */
+const metBefore = (all: readonly StoryChange[], change: StoryChange) => new Set(all.slice(0, all.indexOf(change)).flatMap(c => c.status === "reverted" ? [] : c.mutations.flatMap(m => m.do === "new" ? [m.object] : [])));
+
+function Change({ change: c, met, quotes, busy, act }: { change: StoryChange; met: ReadonlySet<string>; quotes: Readonly<Record<string, Quote>>; busy: string; act: AfterPlayState["act"] }) {
   const [editing, setEditing] = useState(false), said = c.evidence.flatMap(id => quotes[id] ? [{ id, ...quotes[id] }] : []), settled = c.status === "settled";
   const go = (what: string, extra: object = {}) => act({ do: what, id: c.id, version: c.version, ...extra }, `${what}:${c.id}`);
   return <li className={own.change} data-bar={settled ? "history" : "pending"} data-status={c.status}>
     {editing ? <EditChange change={c} busy={!!busy} onCancel={() => setEditing(false)} onSave={async edit => { if (await go("reword", { edit })) setEditing(false); }} /> : <>
       <p className={own.title}>{c.title}</p>
       {c.detail && !settled && <p className={own.check}><strong>Check this.</strong> {c.detail}</p>}
-      <dl className={own.parts}>{c.mutations.filter(m => m.do !== "event" || m.thread || c.mutations.length === 1).map((m, i) => { const { label, text } = sayMutation(m); return <div key={i} data-do={m.do}><dt>{label}</dt><dd>{text}</dd></div>; })}</dl>
+      <dl className={own.parts}>{c.mutations.filter(m => m.do !== "new" || !met.has(m.object)).filter(m => m.do !== "event" || m.thread || c.mutations.length === 1).map((m, i) => { const { label, text } = sayMutation(m); return <div key={i} data-do={m.do}><dt>{label}</dt><dd>{text}</dd></div>; })}</dl>
       {said.length > 0 && <div className={own.said}><Said quote={said[0]!} />
         {said.length > 1 && <details><summary>{count(said.length - 1, "more line")}</summary>{said.slice(1).map(q => <Said key={q.id} quote={q} />)}</details>}</div>}
       {c.status === "attention" && c.reason && <p role="alert" className={own.problem}>{c.reason}</p>}

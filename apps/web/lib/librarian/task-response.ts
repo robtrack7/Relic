@@ -4,7 +4,7 @@ import type {LibrarianEvent,LibrarianProvider,LibrarianTool,Turn} from "./model"
 // example, that a ready session is live). Report what the tools confirmed.
 // Keep ordinary questions and creative writing on the normal streaming path.
 export async function* taskResponse(provider:LibrarianProvider,turn:Turn,tools:readonly LibrarianTool[]):AsyncIterable<LibrarianEvent>{
-  const receipts:{text:string;of:string[];failed?:boolean}[]=[];
+  const receipts:{text:string;of:string[];failed?:boolean;idle?:boolean}[]=[];
   let proposals=0;
   const checked=tools.map((tool):LibrarianTool=>!tool.writes?tool:{
     ...tool,
@@ -13,16 +13,17 @@ export async function* taskResponse(provider:LibrarianProvider,turn:Turn,tools:r
       // A retry may name the record where the first try cited it, so either one matching is enough.
       const of=[input.name,input.subject].filter(v=>v!==undefined).map(v=>tool.name+"·"+String(v).toLowerCase());
       if(!of.length)of.push(tool.name+"·");
-      const note=(text:string,failed?:boolean)=>{
+      const note=(text:string,failed?:boolean,idle?:boolean)=>{
         for(let i=receipts.length-1;i>=0;i--)if(receipts[i]!.failed&&receipts[i]!.of.some(o=>of.includes(o)))receipts.splice(i,1);
-        receipts.push({text,of,failed});
+        receipts.push({text,of,failed,idle});
       };
       try{
         const outcome=await tool.run(input,callId);
         // Proposals are counted, not repeated: one line says how many wait in Review.
         if(outcome.say)note(outcome.say,outcome.failed);
         else if(outcome.told.startsWith("Proposed for GM review."))proposals++;
-        else note(outcome.told);
+        // A call that changed nothing is worth saying only if it was never put right.
+        else note(outcome.told,outcome.failed||!outcome.effect&&!outcome.already&&!outcome.conflict&&!outcome.reviewTitles,outcome.already);
         return outcome;
       }catch(error){
         note("Could not confirm this operation. Check Review before retrying.");
@@ -31,7 +32,9 @@ export async function* taskResponse(provider:LibrarianProvider,turn:Turn,tools:r
     }
   });
   const wrote=()=>receipts.length>0||proposals>0;
-  const summary=()=>[...receipts.map(r=>r.text),...(proposals?[proposals===1
+  const summary=()=>[
+    // "Already here" answers a question. After real work it is only noise.
+    ...receipts.filter((r,_,all)=>!r.idle||all.every(x=>x.idle)).map(r=>r.text),...(proposals?[proposals===1
     ?"1 proposal is waiting in Review. Nothing changes until you accept it."
     :proposals+" proposals are waiting in Review. Nothing changes until you accept them."]:[])].join("\n\n");
   const interrupted=():LibrarianEvent=>({type:"done",body:"The reply was interrupted. Check Review before retrying.\n\n"+summary()});

@@ -21,7 +21,7 @@ import { addTranscript } from "@/lib/narrative/transcript-store";
 import type { LibrarianProvider, Vantage } from "@/lib/librarian/model";
 import { librarian } from "@/lib/librarian/store";
 import { runTurn } from "@/lib/librarian/turn";
-import { addPiece, connect, linkEntity, setThread, settleScene } from "@/lib/story/actions";
+import { addPiece, connect, linkEntity, putPressure, setThread, settleScene } from "@/lib/story/actions";
 import { diff, readPatch } from "@/lib/story/canvas";
 import { readStory, saveStory } from "@/lib/story/store";
 import { closeDb, db } from "@/lib/world/db";
@@ -154,7 +154,9 @@ const CASES: Record<Screen, [ask: string, check: (ran: Ran) => unknown][]> = {
     ["Is there anything missing from tonight?", async r => { expect(r.said.length).toBeGreaterThan(20); expect(await people(r)).toHaveLength(4); }]
   ],
   stage: [
-    ["Next scene", async r => { expect(r.said).toMatch(/The docks/); }],
+    // Play opens on the first scene, the docks.
+    ["Next scene", async r => { expect(r.said).toMatch(/The chase/); }],
+    ["Which scene are we in?", async r => { expect(r.said).toMatch(/The docks/); }],
     ["Who is Old Jun again?", async r => { expect(r.said).toMatch(/striker/i); expect(r.said.length).toBeLessThan(500); }],
     ["Start a fight between Bosun Tal on 14 and Mara on 9", async r => { const e = (await r.world.repository.openPrep(r.world.compositionId!))!.stage.encounter; expect(e?.participants.map(p => p.initiative)).toEqual([14, 9]); }],
     ["Roll d20 + 3", async r => { expect(steps(r, "roll_dice")).toHaveLength(1); expect(r.said).toMatch(/\d/); }],
@@ -207,13 +209,32 @@ async function theMill() {
   return { world, repository, ids, claims, fight };
 }
 
+/** The valley the full run built, as it stood before its first evening. */
+async function theFord() {
+  const world = await createWorld(db(), randomBytes(32).toString("hex"), "Greenmarch"), repository = PostgresDeskRepository.open(db()), ids: Record<string, WorldObjectId> = {};
+  for (const [label, kind] of [["The Greenmarch", "place"], ["The Drowned Throne", "place"], ["The Crown’s Charter", "artifact"], ["Lady Marwen Holt", "character"], ["Rusk Veyr, the Briar Lord", "character"], ["Sister Caldris Vale", "character"], ["The Ashen Pike Company", "faction"], ["The Crownless Warden", "character"], ["First Waters", "thread"]] as const) {
+    ids[label] = asWorldObjectId(randomUUID());
+    must(await repository.createEntity({ worldId: world, objectId: ids[label]!, kind, label }), label);
+  }
+  for (const [from, kind, to] of [["The Drowned Throne", "location", "The Greenmarch"], ["Lady Marwen Holt", "location", "The Greenmarch"], ["Lady Marwen Holt", "opposed-to", "The Crown’s Charter"], ["Rusk Veyr, the Briar Lord", "location", "The Greenmarch"], ["Rusk Veyr, the Briar Lord", "opposed-to", "The Crown’s Charter"], ["Sister Caldris Vale", "location", "The Greenmarch"], ["The Ashen Pike Company", "location", "The Greenmarch"], ["The Crownless Warden", "location", "The Drowned Throne"]] as const)
+    must(await repository.setClaim({ subjectId: ids[from]!, claimId: asClaimId(randomUUID()), claimKind: kind, value: to, objectValue: ids[to]!, author: "gm" }), `${from} ${kind}`);
+  const was = await readStory(db(), world, ""), first = randomUUID(), toll = randomUUID();
+  let doc = was.doc;
+  for (const [i, [id, title, text]] of ([[first, "The Charter at the Ford", "The party reads the charter aloud at the crossing. Two rivals want to be its keeper."], [toll, "The Briar Toll", "If the party deals with Rusk, they travel the old road to negotiate at a fortified toll camp."], [randomUUID(), "Holt’s Redoubt", "If the party sides with Lady Marwen, they climb to her redoubt above the marsh."]] as const).entries())
+    doc = setThread(addPiece(doc, { id, title, text, state: "planned" }, { x: i * 320, y: 0 }), [id], { id: ids["First Waters"]!, name: "First Waters", colour: "blue" });
+  doc = putPressure(putPressure(doc, { id: randomUUID(), name: "Rusk’s grip on the road", next: "The road closes", filled: 0, steps: 6 }), { id: randomUUID(), name: "The throne waking up", next: "It stirs", filled: 0, steps: 6 });
+  expect(await saveStory(db(), world, readPatch(JSON.parse(JSON.stringify(diff(was.doc, doc, was.revisions, was.canvasRevision))))!)).toHaveProperty("saved");
+  return { world, repository, ids };
+}
+
 const afterTheQuay = async () => afterPlaying(await setting("settlement"), TABLE);
-async function afterPlaying<At extends Pick<Awaited<ReturnType<typeof setting>>, "world" | "repository">>(at: At, said: string) {
+async function afterPlaying<At extends Pick<Awaited<ReturnType<typeof setting>>, "world" | "repository">>(at: At, said: string, note?: string) {
   const sql = db(), session = asSessionId(randomUUID());
   const made = must(await at.repository.createSession({ worldId: at.world, sessionId: session, compositionId: asCompositionId(randomUUID()), title: "The fog meeting" }), "session");
   const live = must(await at.repository.moveSession({ sessionId: session, move: "start", observedVersion: made.session.version }), "start");
   must(await at.repository.moveSession({ sessionId: session, move: "end", observedVersion: live.version }), "end");
   await sql`update sessions set started_at=now()-interval '3 hours',ended_at=now()-interval '5 minutes' where id=${session}`;
+  if (note) await sql`insert into session_captures(id,session_id,kind,body,elapsed_ms,captured_at) values(${randomUUID()},${session},'fragment',${note},1000,now())`;
   expect(await addTranscript(sql, at.world, session, said, "table.txt")).toHaveProperty("added");
   const begun = await beginReading(sql, at.world, session, false);
   if ("problem" in begun) throw new Error(begun.problem);
@@ -278,6 +299,34 @@ describe.skipIf(!ON)("reading a played session", () => {
       }).flatMap(([what, right]) => right ? [] : [what]);
     }));
     expect(missed).toEqual(Array.from({ length: times }, () => []));
+  }, 180_000);
+
+  // A short evening where a lot becomes true: a town, a secret, a rescue, an oath and an omen.
+  it("misses none of the things that became true in a short session", async () => {
+    if (CAP - spent() < 700_000) throw new Error("Stopping: the budget is spent.");
+    const said = readFileSync(path.join(import.meta.dirname, "fixtures/greenmarch-highwater.txt"), "utf8"), times = Number(process.env.RELIC_EVAL_TIMES ?? 1);
+    const missed = await Promise.all(Array.from({ length: times }, async () => {
+      const { view, ids } = await afterPlaying(await theFord(), said, "They founded their settlement at the shrine and called it Highwater."), all = view.changes.flatMap(c => c.mutations), every = JSON.stringify(view.changes.map(c => [c.title, c.mutations]));
+      const on = (id?: string) => JSON.stringify(all.filter(m => (m.do === "fact" && m.of.id === id) || (m.do === "tie" && (m.from.id === id || m.to.id === id)))), made = (name: RegExp) => all.find(m => m.do === "new" && name.test(m.name)) as { object: string; kind: string } | undefined;
+      return Object.entries({
+        "Highwater is founded": made(/Highwater/)?.kind === "place" && /Highwater/.test(view.changes.map(c => c.title).join()),
+        "Marwen knows about the throne": /throne/i.test(on(ids["Lady Marwen Holt"])),
+        "the boundary stones were moved": /boundary|stones/i.test(every),
+        "nobody knows who moved them": !/(company|rusk|marwen)[^.]{0,30} moved the/i.test(every),
+        "Tamsin has the tally": /tally/i.test(every),
+        "the river holds the throne shut": /shut|sealed|closed|holding/i.test(every),
+        "the Company burned the cart": /burn/i.test(view.changes.map(c => c.title).join()),
+        "Pell is new": made(/Pell/)?.kind === "character",
+        "Pell lives at Highwater": /Highwater|Shrine/.test(on(made(/Pell/)?.object)),
+        "Rusk stands with them": /all(y|ied)|oath|swor|guard/i.test(on(ids["Rusk Veyr, the Briar Lord"])),
+        "Rusk is not an ally of a document": !all.some(m => m.do === "tie" && /all(y|ied)/i.test(m.kind) && m.to.id === ids["The Crown’s Charter"]),
+        "Rusk took the convoy": /convoy/i.test(every),
+        "the well said Ilva’s name": /Ilva/.test(every),
+        "nobody shot Marwen": !/shot|shoot/i.test(every),
+        "nothing is told twice": view.changes.length <= 12 && new Set(view.changes.map(c => c.title)).size === view.changes.length
+      }).flatMap(([what, right]) => right ? [] : [what]);
+    }));
+    expect(JSON.stringify(missed)).toEqual(JSON.stringify(Array.from({ length: times }, () => [])));
   }, 180_000);
 });
 describe.skipIf(!ON)("the Librarian's judgment", () => {

@@ -52,6 +52,8 @@ export type AfterPlay = Readonly<{
   paths: readonly Path[];
   quotes: Readonly<Record<string, Quote>>;
   transcripts: readonly Readonly<{ id: string; name: string; passages: number }>[];
+  /** People, places and things this session brought into the world that the Desk doesn't show. */
+  offDesk?: readonly Named[];
   /** Notes and passages that no reading has seen yet. */
   unread: number;
   /** False when no model is set up. */

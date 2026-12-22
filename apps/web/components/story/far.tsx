@@ -9,6 +9,8 @@ import styles from "./story.module.css";
 
 const STATE = { happened: "Happened", planned: "Planned", possible: "Possible" };
 
+/** How far a turning point's name reaches across the story when seen from far out. */
+const NAME = 900;
 /** How much clear room a scene needs, on screen, for its beats to be drawn at full size. */
 const ROOM = 56;
 /**
@@ -56,12 +58,21 @@ export const FarView = memo(function FarView({ scenes, boxes, colours, meeting, 
   useEffect(() => { const frame = requestAnimationFrame(() => setSettled(true)); return () => cancelAnimationFrame(frame); }, []);
   /** Where a thread's name stands to the left, so the beats there curl away from it. */
   const leading = useMemo(() => { const first = new Map<string, string>(); for (const s of scenes) { const at = boxes.get(s.id), so = boxes.get(first.get(s.thread ?? "") ?? ""); if (s.thread && at && (!so || at.x < so.x)) first.set(s.thread, s.id); } return new Set(first.values()); }, [boxes, scenes]);
+  /** Turning points close behind one another on one line would write their names over the next, so those take turns below and above it. */
+  const aside = useMemo(() => {
+    const anchors = scenes.flatMap(s => { const at = boxes.get(s.id); return s.kind === "anchor" && at ? [{ id: s.id, ...at }] : []; }).sort((a, b) => a.x - b.x), sides = new Map<string, "above" | "below">();
+    let turn = 0;
+    for (const [i, a] of anchors.entries()) if (anchors.slice(i + 1).some(b => b.x > a.x && b.x - a.x < NAME && Math.abs(b.y - a.y) < 90)) sides.set(a.id, turn++ % 2 ? "above" : "below");
+    // Any other scene in the way: the name stands above its own point.
+    for (const a of anchors) if (!sides.has(a.id) && [...boxes].some(([id, b]) => id !== a.id && b.x > a.x && b.x - a.x < NAME && Math.abs(b.y - a.y) < 90)) sides.set(a.id, "above");
+    return sides;
+  }, [boxes, scenes]);
   return (
     <svg className={styles.far} width="1" height="1" role="group" aria-label="Scenes">
       {scenes.map(s => {
         const at = boxes.get(s.id);
         if (!at) return null;
-        const r = meeting.has(s.id) ? 6.5 : 4.5, beats = Math.min(7, s.beats.length), named = meeting.has(s.id) && !leading.has(s.id) && s.kind !== "anchor" && !!s.title, look = named ? lookOf(s.id) | 1 : leading.has(s.id) ? lookOf(s.id) & 9 : lookOf(s.id);
+        const r = meeting.has(s.id) ? 6.5 : 4.5, beats = Math.min(7, s.beats.length), named = meeting.has(s.id) && !leading.has(s.id) && s.kind !== "anchor" && !!s.title, side = aside.get(s.id), look = named || side === "below" ? lookOf(s.id) | 1 : side === "above" ? lookOf(s.id) & 14 : leading.has(s.id) ? lookOf(s.id) & 9 : lookOf(s.id);
         return (
           <g key={s.id} data-scene={s.id} data-state={s.state} data-selected={selection.has(s.id) || undefined} data-faded={faded.has(s.id) || undefined} transform={`translate(${at.x} ${at.y})`} style={{ color: colours.get(s.thread ?? "") ?? "var(--ink-quiet)" }}
             role="button" tabIndex={0} aria-label={`${s.title}. ${STATE[s.state]}`} aria-pressed={selection.has(s.id)}
@@ -71,7 +82,7 @@ export const FarView = memo(function FarView({ scenes, boxes, colours, meeting, 
             <circle className={styles.hit} r={13} />
             {selection.has(s.id) ? <circle className={styles.ring} r={r + 4} /> : null}
             {s.kind === "choice" ? <path className={styles.mark} d={`M0 ${-r * 1.2}L${r * 1.2} 0L0 ${r * 1.2}L${-r * 1.2} 0Z`} /> : <circle className={styles.mark} r={r} strokeDasharray={s.state === "possible" ? `0 ${3.2}` : undefined} />}
-            {s.kind === "anchor" ? <text x={12} y={5} fontSize={16}>{s.title.length > 34 ? `${s.title.slice(0, 32)}…` : s.title}</text> : null}
+            {s.kind === "anchor" ? <text x={side ? 0 : 12} y={side === "above" ? -14 : side ? 26 : 5} fontSize={16} textAnchor={side ? "middle" : undefined}>{s.title.length > 34 ? `${s.title.slice(0, 32)}…` : s.title}</text> : null}
             {named ? <text className={styles.crossing} y={23} fontSize={14} textAnchor="middle" style={{ "--room": Math.min(99, room.get(s.id) ?? 99).toFixed(2) } as CSSProperties}>{s.title.length > 26 ? `${s.title.slice(0, 24)}…` : s.title}</text> : null}
             </g>
           </g>

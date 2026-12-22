@@ -162,6 +162,38 @@ Baseline before any change: typecheck clean, 702 app tests and 207 Storybook tes
 - The transcript is now a judgment test with 16 known answers. Read four times by Luna, all 64 were right.
 - Checks: typecheck clean, 773 app tests, 215 Storybook tests.
 
+### 2026-12-21 · Increment 6, the full run
+
+The loop was walked twice, each time in a new world: one sentence to a campaign, a ruin with rooms, monsters and pictures, the Story canvas, session one, play, a written transcript, and session two. Problems were fixed as they appeared, and the step was repeated. The second run, in "Greenmarch, the last run", needed no manual database work.
+
+What the runs led to:
+
+- **After play:** new people, places and things can be put on the Desk in one step, beside what they are tied to. A reading now looks twice, so quiet facts are not missed. People who change sides with their leader stay loyal to that leader.
+- **Preparing:** "prepare session two from what happened" fills the session that is already planned, in order, around the path chosen after play. It used to refuse because the name was taken. Prepared scenes stand in story order instead of at the end.
+- **Story canvas:** the Librarian can track a pressure, and knows where each one stands when preparing. Openings go at the start. One line that can't be drawn no longer throws away the rest.
+- **Stage:** dice the GM asks for roll at once, also inside a longer message. "6 of 11" sets both numbers. Fighters named on the spot are built first, and only characters can fight. The Librarian is told which scene is on.
+- **Undo:** it compares what is there, not how often it was saved. One case could have lost a GM's work and is fixed. Planned beats and filled sessions can be undone. The conversation stays open afterwards.
+- **Wording and layout:** the model's own corrections no longer reach the GM, "already here" is left out after real work, and the Story overview keeps names clear of its points.
+
+Luna and Terra, one try each on matching requests:
+
+| Request | Luna | Terra |
+|---|---|---|
+| One sentence to a campaign | 15 cards, 33 s, $0.006 | 9 cards, 45 s, about $0.06 |
+| A ruin with rooms and monsters | 83 s, about $0.02 | 11 items, 2.5 to 3 minutes, about $0.17 |
+
+Pictures cost about $0.014 each with either. Terra's details are slightly sharper. Luna is faster, costs about a tenth as much and is good enough to stay the default.
+
+Known gaps:
+
+- Sessions the Librarian prepares directly do not appear on the Story canvas.
+- Accepted events stack in one column beneath the last played scene, which gets tall.
+- "Next turn" still gives a turn to someone at 0 hit points.
+- A request that started a fight cannot be undone.
+- Rewriting the Librarian's own untouched pencil in Auto still waits for one Accept.
+
+Checks: typecheck clean, 790 app tests, 215 Storybook tests, and the judgment tests with the real model. One of those expected play to open before the first scene, which increment 5 changed, so the test was corrected.
+
 ## Spending log
 
 The limit is $10 for new test runs. They are measured from Relic's own ledger for the Greenmarch world.
@@ -172,3 +204,6 @@ The limit is $10 for new test runs. They are measured from Relic's own ledger fo
 | 2026-12-21 | Increment 3: three jobs, 13 automatic pictures | $0.215 |
 | 2026-12-21 | Increment 4: four pictures and one request | $0.060 |
 | 2026-12-21 | Increment 5: Story canvas, preparation and four readings, with $0.058 of judgment tests | $0.110 |
+| 2026-12-21 | Increment 6: two full runs, a Luna and Terra comparison, 65 pictures and $0.24 of judgment tests | $1.63 |
+
+Total: about $2.06 of $10.

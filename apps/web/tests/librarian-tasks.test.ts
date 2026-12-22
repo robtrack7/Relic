@@ -3,11 +3,12 @@ import sharp from "sharp";
 import {artFields} from "@/lib/art/media";
 import {storeImage} from "@/lib/art/store";
 import {randomBytes,randomUUID} from "node:crypto";
-import {afterAll,it,expect} from "vitest";
+import {afterAll,it,expect,vi} from "vitest";
+import {processArt} from "@/lib/art/jobs";
 import {db,closeDb} from "@/lib/world/db";
 import {createWorld,ownerDigest} from "@/lib/world/world-access";
 import {PostgresDeskRepository} from "@/lib/world/postgres-store";
-import {asCompositionId,asSessionId} from "@/lib/world/model";
+import {asBeatId,asCompositionId,asSceneId,asSessionId} from "@/lib/world/model";
 import {changeDefinition,readDefinitions} from "@/lib/mechanics/definitions";
 import {worldCardView} from "@/lib/world/world-card";
 import {runTurn} from "@/lib/librarian/turn";
@@ -17,7 +18,7 @@ import {storyContext} from "@/lib/librarian/story";
 import {readStoryItems} from "@/lib/narrative/story-store";
 import {readThreads} from "@/lib/narrative/thread-store";
 import {catalogue} from "@/lib/librarian/context";
-import {resolveSagaName,beginTask,cancelTask,taskTools,applyStep,undoTask,recentSteps,type Task} from "@/lib/librarian/tasks";
+import {resolveSagaName,beginTask,cancelTask,taskTools,askedToRoll,applyStep,undoTask,recentSteps,type Task} from "@/lib/librarian/tasks";
 import {MEMORY_REPOSITORY} from "./support";
 afterAll(closeDb);
 it.skipIf(MEMORY_REPOSITORY)("undo respects subsequent GM edits and reverses a complete creation",async()=>{
@@ -30,7 +31,9 @@ it.skipIf(MEMORY_REPOSITORY)("undo respects subsequent GM edits and reverses a c
     await db()`update librarian_tasks set status='finished' where id=${step!.task}`;
     const objectId=hands.catalogue.resolve(1)!.objectId;
     const entity=(await repository.loadEntity(world,objectId))!;
-    if(changed)await repository.saveEntityDocument({worldId:world,objectId,observedVersion:entity.document.version,document:entity.document});
+    // Saving again without changing anything is not an edit. New words are.
+    await repository.saveEntityDocument({worldId:world,objectId,observedVersion:entity.document.version,document:entity.document});
+    if(changed)await repository.saveEntityDocument({worldId:world,objectId,observedVersion:entity.document.version+1,document:{...entity.document,blocks:entity.document.blocks.map((b,i)=>i?b:{...b,title:"Mine"})}});
     const result=await undoTask(world,owner,step!.task);
     expect(result.told).toMatch(changed?/preserved/:/undone/);
     expect((await repository.openDesk(world)).cards).toHaveLength(changed?1:0);
@@ -144,6 +147,41 @@ it.skipIf(MEMORY_REPOSITORY)("reviews a second session with a duplicate title wi
     expect(prep!.beats[0]!.refs[0]!.label).toBe("Stardust");
   }
 });
+it.skipIf(MEMORY_REPOSITORY)("fills a session that is only planned, in order, and takes just that back",async()=>{
+  const {owner,world,repository,start,hands}=await scenario();
+  await (await start("auto")).run(stardust);
+  const sessionId=asSessionId(randomUUID()),compositionId=asCompositionId(randomUUID()),sceneId=asSceneId(randomUUID());
+  await repository.createSession({worldId:world,sessionId,compositionId,title:"Session 2"});
+  await repository.setScene({sessionId,sceneId,title:"The vault",purpose:"Chosen after play",placeId:null});
+  await repository.setBeat({sessionId,sceneId,beatId:asBeatId(randomUUID()),body:"The key turns",refs:[],author:"gm"});
+  const task:Task={id:randomUUID(),owner,world,mode:"auto"};
+  await beginTask(task,hands.compositionId,"prepare session two from what happened");
+  const outcome=await taskTools(hands,task).find(t=>t.name==="prepare_session")!.run({title:"session 2",intent:"Reach the vault",reminders:["Bring the map"],scenes:[
+    {title:"The descent",purpose:"Go down",beats:[{body:"Cold water",subjects:[1]}]},
+    {title:"The Vault",purpose:"Open it",beats:[{body:"Something wakes",subjects:[1]}]},
+    {title:"The way out",purpose:"Leave",beats:[{body:"The river rises"}]}]});
+  expect(outcome.effect).toMatchObject({kind:"session",sessionId});
+  expect((await repository.openWorld(world)).sessions).toHaveLength(1);
+  const now=(await repository.openPrep(compositionId))!;
+  expect(now.session).toMatchObject({title:"Session 2",intent:"Reach the vault",state:"planned"});
+  expect(now.scenes.map(s=>s.title)).toEqual(["The descent","The vault","The way out"]);
+  expect(now.beats.filter(b=>b.sceneId===sceneId).map(b=>b.body)).toEqual(["The key turns","Something wakes"]);
+  expect([now.context.length,now.checklist.length]).toEqual([1,1]);
+  await db()`update librarian_tasks set status='finished' where id=${task.id}`;
+  expect((await undoTask(world,owner,task.id)).told).toContain("undone");
+  const back=(await repository.openPrep(compositionId))!;
+  expect(back.session.intent).toBeNull();
+  expect(back.scenes.map(s=>s.title)).toEqual(["The vault"]);
+  expect(back.beats.map(b=>b.body)).toEqual(["The key turns"]);
+  expect([back.context.length,back.checklist.length]).toEqual([0,0]);
+  const beat:Task={id:randomUUID(),owner,world,mode:"auto"};
+  await beginTask(beat,compositionId,"add a beat");
+  await taskTools({...hands,compositionId,prep:back},beat).find(t=>t.name==="plan")!.run({beat:"A bell under the water",scene:"The vault"});
+  expect((await repository.openPrep(compositionId))!.beats).toHaveLength(2);
+  await db()`update librarian_tasks set status='finished' where id=${beat.id}`;
+  expect((await undoTask(world,owner,beat.id)).told).toContain("undone");
+  expect((await repository.openPrep(compositionId))!.beats.map(b=>b.body)).toEqual(["The key turns"]);
+});
 it.skipIf(MEMORY_REPOSITORY)("prepares a playable session once and rolls back every scene when one citation is invalid",async()=>{
   const {owner,world,repository,start,hands}=await scenario();
   await (await start("auto")).run(stardust);
@@ -192,6 +230,10 @@ it.skipIf(MEMORY_REPOSITORY)("prepares a playable session once and rolls back ev
   expect((await dice.run(request)).told).toMatch(/Already rolled/);
   const saved=await repository.openPrep(sessions[0]!.compositionId);
   expect(saved?.stage.captures.map(c=>c.body)).toEqual([outcome.told]);
+});
+it("rolls at once only the dice the GM asked for",()=>{
+  for(const [goal,dice] of [["Roll d20 + 4 adv","d20 + 4 adv"],["please roll d20+4!","d20+4"],["next turn. and roll d20+4 for rider two","1d20 + 4"],["Rider one takes 5, then roll 2d6 to see who runs","2d6"]] as const)expect(askedToRoll(goal,dice)).toBe(true);
+  for(const [goal,dice] of [["Roll d20 + 4 adv","d100"],["don’t roll d20","d20"],["should I roll d20?","d20"],["Mara attacks","d20"],["roll d20+4","d20"]] as const)expect(askedToRoll(goal,dice)).toBe(false);
 });
 it.skipIf(MEMORY_REPOSITORY)("creates a reusable ability with the sheet and rejects conflicting names atomically",async()=>{
   const {start,world,hands}=await scenario();
@@ -310,7 +352,7 @@ it.skipIf(MEMORY_REPOSITORY).each(["auto","collaborative","autonomous"] as const
   await beginTask(task,hands.compositionId,saga.premise);
   const build=taskTools(hands,task).find(t=>t.name==="build_saga")!;
   if(mode==="auto"){
-    expect((await build.run({...saga,future:[{...saga.future[0],subjects:["Missing"]}]})).told).toMatch(/could not save/i);
+    expect((await build.run({...saga,scenes:[...saga.scenes,{title:"Nothing",purpose:"Nothing",place:"The Archive",beats:[]}]})).told).toMatch(/could not save this change: Each scene needs at least 1/i);
     expect(await readStoryItems(db(),world)).toHaveLength(0);
     expect((await repository.openDesk(world)).cards).toHaveLength(0);
     expect((await repository.openWorld(world)).sessions).toHaveLength(0);
@@ -384,6 +426,52 @@ it.skipIf(MEMORY_REPOSITORY)("undo retires only generated cast and abilities whi
   expect((await repository.openDesk(world)).cards.map(c=>c.objectId)).toEqual([location!.objectId]);
   expect(await repository.loadEntity(world,location!.objectId)).toEqual(before);
 });
+it.skipIf(MEMORY_REPOSITORY)("keeps a whole campaign when a name in it was shortened, left out or too long",{timeout:20_000},async()=>{
+  const {owner,world,repository,hands}=await scenario();
+  const task:Task={id:randomUUID(),owner,world,mode:"auto"};
+  await beginTask(task,hands.compositionId,saga.premise);
+  const [knock,choose]=saga.scenes,long="The river remembers every name. ".repeat(60);
+  const outcome=await taskTools(hands,task).find(t=>t.name==="build_saga")!.run({...saga,premise:long,
+    cast:[...saga.cast,saga.cast[1],{name:"Lord Veyran Reedknife",kind:"character",narrative:long},{name:"The Sunken Crown",kind:"artifact",narrative:"Black gold."}],
+    ties:[{from:"Veyran",kind:"covets",to:"Sunken Crown"},{from:"June",kind:"works at",to:"the archive"},{from:"June",kind:"fears",to:"Nobody we know"}],
+    scenes:[{...knock,place:"Three-Reed Ford"},{...choose,beats:[{...choose!.beats[0],thread:"Something else",subjects:["Veyran","A stranger"]}]}]});
+  expect(outcome.told).toContain("Saved The Forgetting");
+  const workspace=await repository.openWorld(world),prep=(await repository.openPrep(workspace.sessions[0]!.compositionId))!,{cards}=await repository.openDesk(world);
+  const named=(label:string)=>cards.find(c=>c.representation?.label===label)!;
+  expect(cards.filter(c=>c.representation?.label==="The Archive")).toHaveLength(1);
+  expect(named("Three-Reed Ford").representation?.kind).toBe("place");
+  expect(prep.scenes[0]!.place?.objectId).toBe(named("Three-Reed Ford").objectId);
+  expect(named("Three-Reed Ford").links.map(l=>[l.claimKind,l.other.label])).toEqual([["location","The Archive"]]);
+  expect(prep.beats.at(-1)!.refs.map(r=>r.label)).toEqual(["Lord Veyran Reedknife"]);
+  expect((await repository.loadEntity(world,named("Lord Veyran Reedknife").objectId))!.body.length).toBeGreaterThan(1500);
+  expect((await repository.loadEntity(world,named("The Sunken Crown").objectId))!.links.map(l=>l.other.label)).toEqual(["Lord Veyran Reedknife"]);
+  expect((await readStoryItems(db(),world)).find(i=>i.kind==="arc")!.summary).toMatch(/name\.$/);
+  // More of the same request, and Relic's own pictures arriving on top of it, are not somebody's later edits.
+  const cite=(label:string)=>hands.catalogue.cite({objectId:named(label).objectId,label,kind:named(label).representation!.kind});
+  expect((await taskTools(hands,task).find(t=>t.name==="connect")!.run({ties:[{from:cite("June"),kind:"distrusts",to:cite("Lord Veyran Reedknife")}]})).effect).toBeDefined();
+  expect((await taskTools(hands,task).find(t=>t.name==="arrange")!.run({how:"row",subjects:[cite("June"),cite("The Archive"),cite("Three-Reed Ford")]})).effect).toBeDefined();
+  vi.stubEnv("OPENAI_API_KEY","mock");vi.stubEnv("RELIC_ART_MICRODOLLARS_PER_IMAGE","25000");
+  const image=await sharp({create:{width:64,height:64,channels:3,background:"#444"}}).png().toBuffer();
+  expect(await processArt(db(),world,async()=>image)).toBe(true);
+  vi.unstubAllEnvs();
+  expect((await repository.openDesk(world)).cards.filter(c=>c.representation?.fields.image)).toHaveLength(1);
+  await db()`update librarian_tasks set status='finished' where id=${task.id}`;
+  // A second request builds on the first. Once that is taken back, the first can be as well.
+  const next:Task={id:randomUUID(),owner,world,mode:"autonomous"},use=async(name:string,input:Record<string,unknown>)=>expect((await taskTools(hands,next).find(t=>t.name===name)!.run(input)).effect,name).toBeDefined();
+  await beginTask(next,hands.compositionId,"More at the ford");
+  const ford=cite("Three-Reed Ford"),june=cite("June");
+  await use("build_place",{name:"The ferry shed",within:ford,narrative:"Tar and rope."});
+  await use("build_character",{name:"Pell",narrative:"Poles the ferry.",facts:[{attribute:"location",value:"Three-Reed Ford"}]});
+  await use("build_place",{subject:ford,atmosphere:"Fog until noon."});
+  await use("rewrite",{subject:june,text:"She has started to forget."});
+  await use("connect",{ties:[{from:june,kind:"owes",to:cite("Lord Veyran Reedknife")}]});
+  await use("arrange",{how:"column",subjects:[june,ford]});
+  await db()`update librarian_tasks set status='finished' where id=${next.id}`;
+  expect((await undoTask(world,owner,next.id)).told).toContain("undone");
+  expect((await undoTask(world,owner,task.id)).told).toContain("undone");
+  expect((await repository.openDesk(world)).cards).toHaveLength(0);
+  expect(await db()`select 1 from claims c join world_objects o on o.id=c.subject_id where o.world_id=${world} and c.lifecycle='active'`).toHaveLength(0);
+});
 it.skipIf(MEMORY_REPOSITORY).each(["ambiguous","proposed","interrupted","failed","saved"] as const)("grounds saga answers in actual receipts when %s",async reason=>{
   const {world,owner,hands,repository,start}=await scenario();
   if(reason==="ambiguous")await (await start("auto")).run({name:"June",narrative:"A different clerk"});
@@ -407,7 +495,7 @@ it.skipIf(MEMORY_REPOSITORY).each(["ambiguous","proposed","interrupted","failed"
   const answer=events.find(e=>e.type==="done")?.body;
   expect(answer).not.toContain("started the campaign");
   expect(answer).toContain({ambiguous:"Which existing June",proposed:"1 proposal is waiting in Review",
-    saved:"Ready for the GM to start.",interrupted:"Saved The Forgetting",failed:"Couldn’t save The Forgetting"}[reason]);
+    saved:"The final census, ready to run.",interrupted:"Saved The Forgetting",failed:"Couldn’t save The Forgetting"}[reason]);
   expect((await repository.librarianHistory(world)).at(-1)?.body).toBe(answer);
   expect((await repository.openWorld(world)).sessions.map(s=>s.state)).toEqual(reason==="interrupted"||reason==="saved"?["ready"]:[]);
   if(reason==="interrupted"){

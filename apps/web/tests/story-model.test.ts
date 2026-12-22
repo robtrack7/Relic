@@ -5,7 +5,7 @@ import { stepsOf } from "@/components/story/open-card";
 import { canvasOf, diff, loops, merge, readCanvas, readPatch } from "@/lib/story/canvas";
 import { commit, redo, startHistory, undo } from "@/lib/story/history";
 import { hexToHsv, hsvToHex } from "@/lib/story/hsv";
-import { CARD_HEIGHT, CARD_WIDTH, emptyDoc, type Entity, type StoryDoc } from "@/lib/story/model";
+import { CARD_HEIGHT, CARD_WIDTH, emptyDoc, textAfter, type Entity, type StoryDoc } from "@/lib/story/model";
 import { fanSeats, gather, orbitSeats, springEasing } from "@/lib/story/orbit";
 import { paysOffIn, standBeats } from "@/lib/story/room";
 import { ironshoreDoc, longStory } from "@/lib/story/samples";
@@ -309,5 +309,10 @@ describe("the beats of an opened scene", () => {
     expect(new Set(rows).size).toBe(rows.length);
     expect(steps.find(s => s.beat.id === "b")).toMatchObject({ row: 3, up: 3 });
     expect(steps.find(s => s.beat.id === "a2x")).toMatchObject({ depth: 2, up: 1 });
+  });
+  it("carries an account on from its name instead of saying it twice", () => {
+    expect(textAfter({ title: "The party found…", text: "The party found the weir open." })).toBe("…the weir open.");
+    expect(textAfter({ title: "The weir", text: "The weir is open." })).toBe("The weir is open.");
+    expect(textAfter({ title: "And then…", text: "Nobody knows." })).toBe("Nobody knows.");
   });
 });

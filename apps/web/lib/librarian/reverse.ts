@@ -8,7 +8,8 @@ import {createHash} from "node:crypto";
 import type {TransactionSql} from "postgres";
 import type {WorldId} from "@/lib/world/model";
 
-export type CardMark=Readonly<{id:string;version:number}>;
+/** `at` is where the Librarian left the card. */
+export type CardMark=Readonly<{id:string;version:number;at?:Readonly<{x:number;y:number}>}>;
 export type Reversal=
   | Readonly<{kind:"moved";cards:readonly (CardMark&Readonly<{x:number;y:number}>)[]}>
   | Readonly<{kind:"placed";cards:readonly CardMark[]}>
@@ -17,7 +18,18 @@ export type Reversal=
   /** Only ties were added. They are taken away with every other tie the request made. */
   | Readonly<{kind:"tied"}>
   | Readonly<{kind:"noted";capture:string;object:string}>
-  | Readonly<{kind:"prepared";session:string;started:boolean;scenes:readonly string[];hash:string;/** Context entries that came with the scenes. */brought?:readonly string[]}>;
+  | Readonly<{kind:"prepared";session:string;started:boolean;scenes:readonly string[];hash:string;/** Context entries that came with the scenes. */brought?:readonly string[];
+    /** Beats added to scenes that were there before, reminders, and the brief when there was none. */beats?:readonly string[];noted?:readonly string[];brief?:string}>;
+
+const COUNTERS=new Set(["version","cardVersion","bodyVersion","revision","updated_at","updatedAt"]);
+/**
+ * A value without its save counters. Taking a later request back leaves everything as it was but
+ * counts as another save, so undo asks whether something is the same, not how often it was saved.
+ */
+export function uncounted<T>(value:T):T{
+  const strip=(v:unknown):unknown=>Array.isArray(v)?v.map(strip):v&&typeof v==="object"?Object.fromEntries(Object.entries(v).filter(([key])=>!COUNTERS.has(key)).map(([key,x])=>[key,strip(x)])):v;
+  return strip(JSON.parse(JSON.stringify(value??null))) as T;
+}
 
 /** Something changed since. The message is for the GM, and the whole undo rolls back. */
 export class Kept extends Error {}
@@ -25,12 +37,12 @@ export class Kept extends Error {}
 /** Versions this undo itself has moved on, so an earlier step in the same request still matches. */
 export type Moved={cards:Map<string,number>;pictures:Map<string,number>};
 
-export async function preparedHash(tx:TransactionSql,scenes:readonly string[]){
+export async function preparedHash(tx:TransactionSql,scenes:readonly string[],beats:readonly string[]=[]){
   const rows=[
     await tx`select id,title,purpose,place_id,lifecycle from session_scenes where id=any(${scenes as string[]}::uuid[]) order by id`,
-    await tx`select id,scene_id,body,version,lifecycle from session_beats where scene_id=any(${scenes as string[]}::uuid[]) order by id`,
+    await tx`select id,scene_id,body,version,lifecycle from session_beats where scene_id=any(${scenes as string[]}::uuid[]) or id=any(${beats as string[]}::uuid[]) order by id`,
     await tx`select r.beat_id,r.object_id from session_beat_refs r join session_beats b on b.id=r.beat_id
-      where b.scene_id=any(${scenes as string[]}::uuid[]) order by r.beat_id,r.object_id`
+      where b.scene_id=any(${scenes as string[]}::uuid[]) or b.id=any(${beats as string[]}::uuid[]) order by r.beat_id,r.object_id`
   ];
   return createHash("sha256").update(JSON.stringify(rows)).digest("hex");
 }
@@ -49,7 +61,7 @@ export async function takeBackPicture(tx:TransactionSql,world:WorldId,object:str
   if(job.status==="queued"||job.status==="paused"){await tx`delete from art_jobs where id=${job.id}`;return;}
   if(job.status!=="attached"||!job.asset_id)return;
   const [rep]=await tx<{version:number}[]>`update representations set fields=(fields-'image'-'imageAlt'-'imagePosition')||${tx.json(job.replaces??{})}::jsonb,version=version+1
-    where object_id=${object} and lifecycle='active' and version=${job.version+1} and fields->>'image'=${"/api/art?id="+job.asset_id} returning version`;
+    where object_id=${object} and lifecycle='active' and fields->>'image'=${"/api/art?id="+job.asset_id} returning version`;
   if(!rep)return;
   await tx`update art_jobs set status='candidate' where id=${job.id}`;
   // The picture it had taken the place of is back, and can be taken back in turn.
@@ -59,18 +71,19 @@ export async function takeBackPicture(tx:TransactionSql,world:WorldId,object:str
 
 export async function reverse(tx:TransactionSql,world:WorldId,step:Reversal,moved:Moved){
   const expected=(card:CardMark)=>moved.cards.get(card.id)??card.version;
+  const left=(card:CardMark)=>tx`(i.version=${expected(card)} or (i.x=${card.at?.x??null}::float8 and i.y=${card.at?.y??null}::float8))`;
   if(step.kind==="tied")return;
   if(step.kind==="moved"){
     for(const card of step.cards){
       const [row]=await tx<{version:number}[]>`update composition_items i set x=${card.x},y=${card.y},version=i.version+1
-        from compositions c where c.id=i.composition_id and c.world_id=${world} and i.id=${card.id} and i.version=${expected(card)} and i.lifecycle='active' returning i.version`;
+        from compositions c where c.id=i.composition_id and c.world_id=${world} and i.id=${card.id} and ${left(card)} and i.lifecycle='active' returning i.version`;
       if(!row)throw new Kept("Cards were moved after this. Your layout was preserved.");
       moved.cards.set(card.id,row.version);
     }
   }else if(step.kind==="placed"){
     for(const card of step.cards){
       const rows=await tx`update composition_items i set lifecycle='deleted',version=i.version+1
-        from compositions c where c.id=i.composition_id and c.world_id=${world} and i.id=${card.id} and i.version=${expected(card)} and i.lifecycle='active' returning i.id`;
+        from compositions c where c.id=i.composition_id and c.world_id=${world} and i.id=${card.id} and ${left(card)} and i.lifecycle='active' returning i.id`;
       if(!rows.length)throw new Kept("A card was moved or removed after this. Your changes were preserved.");
     }
   }else if(step.kind==="board"){
@@ -98,9 +111,12 @@ export async function reverse(tx:TransactionSql,world:WorldId,step:Reversal,move
   }else{
     const [session]=await tx<{state:string;composition_id:string}[]>`select state,composition_id from sessions where world_id=${world} and id=${step.session} for update`;
     if(!session||session.state!=="planned"&&session.state!=="ready")throw new Kept("The session has started. Its scenes were preserved.");
-    if(await preparedHash(tx,step.scenes)!==step.hash)throw new Kept("The prepared scenes changed after this. They were preserved.");
+    if(await preparedHash(tx,step.scenes,step.beats)!==step.hash)throw new Kept("The prepared scenes changed after this. They were preserved.");
     await tx`update session_scenes set lifecycle='archived',version=version+1 where id=any(${step.scenes as string[]}::uuid[])`;
-    await tx`update session_beats set lifecycle='archived',version=version+1 where scene_id=any(${step.scenes as string[]}::uuid[]) and lifecycle='active'`;
+    await tx`update session_beats set lifecycle='archived',version=version+1 where (scene_id=any(${step.scenes as string[]}::uuid[]) or id=any(${(step.beats??[]) as string[]}::uuid[])) and lifecycle='active'`;
+    // A reminder the GM has ticked or reworded, and a brief they have changed, are theirs now.
+    if(step.noted?.length)await tx`delete from session_checklist where session_id=${step.session} and id=any(${step.noted as string[]}::uuid[]) and version=1`;
+    if(step.brief)await tx`update sessions set intent=null,version=version+1 where id=${step.session} and intent=${step.brief}`;
     if(step.brought?.length)await tx`delete from session_context where session_id=${step.session} and id=any(${step.brought as string[]}::uuid[])`;
     if(!step.started)return;
     // The session exists only because of this request. Anything else in it now is the GM's, so it stays.

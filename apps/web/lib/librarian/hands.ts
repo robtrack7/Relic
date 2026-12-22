@@ -190,7 +190,7 @@ function placeTool(hands: Hands): LibrarianTool {
       const already = refs.filter((ref) => cardFor(view, ref.objectId));
       const wanted = refs.filter((ref) => !cardFor(view, ref.objectId));
       if (wanted.length === 0) {
-        return told(`${names(already)} ${already.length === 1 ? "is" : "are"} already here.`);
+        return { ...told(`${names(already)} ${already.length === 1 ? "is" : "are"} already here.`), already: true };
       }
 
       const spots = clusterAt(wanted.length, landing(hands, view), layoutsOf(view));
@@ -208,7 +208,7 @@ function placeTool(hands: Hands): LibrarianTool {
       return {
         told: `Brought ${names(wanted)} onto ${here(view)}.`,
         effect: { kind: "cards", cards: result.data },
-        reversal: { kind: "placed", cards: result.data.map((card) => ({ id: card.cardId, version: card.cardVersion })) }
+        reversal: { kind: "placed", cards: result.data.map((card) => ({ id: card.cardId, version: card.cardVersion, at: { x: card.layout.x, y: card.layout.y } })) }
       };
     }
   };
@@ -361,7 +361,7 @@ function arrangeTool(hands: Hands): LibrarianTool {
           kind: "moved",
           cards: result.data.map((card) => {
             const was = moving.find((m) => m.cardId === card.cardId)?.layout ?? card.layout;
-            return { id: card.cardId, version: card.cardVersion, x: was.x, y: was.y };
+            return { id: card.cardId, version: card.cardVersion, x: was.x, y: was.y, at: { x: card.layout.x, y: card.layout.y } };
           })
         }
       };

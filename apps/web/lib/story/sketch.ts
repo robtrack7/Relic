@@ -81,6 +81,16 @@ export function sketchInto(doc: StoryDoc, plan: SketchPlan): Sketched | { refuse
   return { doc: roomy, added: added.map(s => s.id), closed, cut };
 }
 
+const plain = (word: string) => word.replace(/[’']s?$/u, "");
+/** Who and what a passage names: by full name, or by one word of it that nothing else here shares. Capitals count, so “the ford” isn’t Ash Ford. */
+export function namedIn(text: string, known: readonly Readonly<{ id: string; name: string }>[]): string[] {
+  const words = (s: string) => s.match(/[\p{L}\p{M}\d]+(?:[-’'][\p{L}\p{M}\d]+)*[’']?/gu)?.map(plain) ?? [];
+  const said = words(text), run = ` ${said.join(" ")} `, own = known.map(k => ({ id: k.id, words: words(k.name.replace(/^(the|an?)\s+/iu, "")) })), shared = new Map<string, number>();
+  for (const k of own) for (const w of new Set(k.words)) shared.set(w, (shared.get(w) ?? 0) + 1);
+  return own.filter(k => k.words.length && (run.includes(` ${k.words.join(" ")} `) && /\p{Lu}/u.test(k.words.join("")) || k.words.length > 1 && k.words.some(w => w.length > 3 && /^\p{Lu}/u.test(w) && shared.get(w) === 1 && !TITLES.has(w) && said.includes(w)))).map(k => k.id);
+}
+const TITLES = new Set(["Lord", "Lady", "Sister", "Brother", "Captain", "King", "Queen", "Prince", "Princess", "Father", "Mother", "Master", "Mistress", "Baron", "Baroness", "Duke", "Duchess", "Saint", "Crown", "Company", "House", "Order", "Guild", "Road", "River", "Bridge", "Hall", "North", "South", "East", "West"]);
+
 /** Scenes in the plan, said briefly: "Someone who knows, a cost to waiting and a way down". */
 export const sayScenes = (plan: SketchPlan) => {
   const names = plan.scenes.map(s => `“${s.scene.title}”`);

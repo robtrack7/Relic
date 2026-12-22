@@ -3,12 +3,12 @@ import type { Sql, TransactionSql } from "postgres";
 import { createStoryItem, readStoryItems, updateStoryItem, type StoryItem } from "@/lib/narrative/story-store";
 import type { WorldId } from "@/lib/world/model";
 import { canvasOf, loops, readCanvas, type Canvas } from "./canvas";
-import { sketchInto, type SketchPlan } from "./sketch";
+import { namedIn, sketchInto, type SketchPlan } from "./sketch";
 import { adoptPlans, readStory } from "./store";
 
 type Line = Readonly<{ from: string; to: string; metadata: Record<string, string> }>;
 /** Enough to undo exactly what was built, and to notice when the GM has worked on it since. */
-export type Built = Readonly<{ items: readonly { id: string; revision: number }[]; closed: readonly { id: string; revision: number; state: StoryItem["state"] }[]; lines: readonly Line[] }>;
+export type Built = Readonly<{ items: readonly { id: string; revision: number }[]; closed: readonly { id: string; revision: number; state: StoryItem["state"] }[]; lines: readonly Line[]; /** The canvas before and after, and where scenes that stepped aside had stood. */ canvas?: Readonly<{ was: number; now: number; at: Canvas["at"] }> }>;
 
 export async function buildSketch(tx: TransactionSql, world: WorldId, plan: SketchPlan): Promise<Built | { refused: string }> {
   if (!(await tx`select id from worlds where id=${world} for update`).length) return { refused: "This world is no longer here." };
@@ -25,12 +25,15 @@ export async function buildSketch(tx: TransactionSql, world: WorldId, plan: Sket
 
   const written = (item: StoryItem | null) => { if (!item) throw new Error("story item not written"); items.set(item.id, item); return { id: item.id, revision: item.revision }; };
   const orders = new Map(doc.story.scenes.map(s => [s.id, items.get(s.id)?.storyOrder ?? s.order ?? 0])), last = Math.max(0, ...orders.values());
-  const people = new Set((await tx<{ id: string }[]>`select distinct o.id from world_objects o join representations r on r.object_id=o.id where o.world_id=${world} and o.lifecycle='active' and r.lifecycle='active'`).map(r => r.id));
+  const known = await tx<{ id: string; name: string; kind: string }[]>`select distinct on(o.id) o.id,r.label as name,r.kind from world_objects o join representations r on r.object_id=o.id where o.world_id=${world} and o.lifecycle='active' and r.lifecycle='active' order by o.id,r.seq`;
+  const people = new Set(known.map(r => r.id)), nameable = known.filter(k => k.kind === "character" || k.kind === "faction");
   const after = new Map(drawn.doc.story.scenes.map(s => [s.id, s])), unnamed = new Set(doc.story.threads.filter(t => !t.name).map(t => t.id));
 
   const made: { id: string; revision: number }[] = [];
   for (const { scene: { id }, into } of plan.scenes) {
-    const scene = after.get(id)!, cast = scene.entities.filter(e => people.has(e.entityId)), from = into.filter(l => items.has(l.from));
+    const scene = after.get(id)!, listed = scene.entities.filter(e => people.has(e.entityId)), from = into.filter(l => items.has(l.from));
+    // Whoever the scene is written about is in it, listed or not, so Stage has them to hand.
+    const cast: typeof listed = [...listed, ...namedIn([scene.title, scene.text, ...scene.beats.map(b => b.title)].join(". "), nameable).filter(e => !listed.some(l => l.entityId === e)).map(entityId => ({ entityId }))];
     const order = into.length ? Math.max(...into.map(l => orders.get(l.from) ?? 0)) + 1 : last + 1 + made.length;
     orders.set(id, order);
     made.push(written(await createStoryItem(scoped, world, {
@@ -67,7 +70,8 @@ export async function buildSketch(tx: TransactionSql, world: WorldId, plan: Sket
   };
   await tx`insert into story_canvas(world_id,revision,canvas) values(${world},${(row?.revision ?? 0) + 1},${tx.json(canvas as never)})
     on conflict(world_id) do update set revision=excluded.revision,canvas=excluded.canvas,updated_at=now()`;
-  return { items: made, closed, lines };
+  const aside = Object.fromEntries(moved.flatMap(([id]) => { const old = was.at[id] ?? doc.layout.at[id]; return old && !ours.has(id) ? [[id, old]] : []; }));
+  return { items: made, closed, lines, canvas: { was: row?.revision ?? 0, now: (row?.revision ?? 0) + 1, at: aside } };
 }
 
 /** Scenes this undo has already put back once: the revision they had then, and the number they carry now. */
@@ -95,6 +99,13 @@ export async function removeSketch(tx: TransactionSql, world: WorldId, built: Bu
   for (const { from, to, metadata } of built.lines) if (live(from) && live(to)) {
     const lines = await tx<{ from: string; to: string }[]>`select from_item_id as "from",to_item_id as "to" from story_links where world_id=${world} and kind='follows'`;
     if (!loops([...lines, { from, to }])) await tx`insert into story_links(world_id,from_item_id,to_item_id,kind,metadata) values(${world},${from},${to},'follows',${tx.json(metadata)}) on conflict do nothing`;
+  }
+  // What stepped aside for these scenes steps back, unless the canvas has been rearranged since.
+  const [row] = await tx<{ revision: number; canvas: unknown }[]>`select revision,canvas from story_canvas where world_id=${world}`;
+  if (row && built.canvas && stands(stood, "canvas", built.canvas.now, row.revision)) {
+    const canvas = readCanvas(row.canvas), at = Object.fromEntries(Object.entries({ ...canvas.at, ...built.canvas.at }).filter(([id]) => !ours.has(id)));
+    await tx`update story_canvas set revision=${row.revision + 1},canvas=${tx.json({ ...canvas, at } as never)},updated_at=now() where world_id=${world}`;
+    stood.set("canvas", { was: built.canvas.was, now: row.revision + 1 });
   }
   return null;
 }

@@ -13,7 +13,8 @@ import { prepareSceneIn } from "@/lib/story/prepare";
 import { buildSketch } from "@/lib/story/sketch-store";
 import { readStory, saveStoryIn, StoryRefused } from "@/lib/story/store";
 import { richPlainText, richText, type EntityDocument } from "@/lib/world/entity-document";
-import { asCaptureId, asClaimId, asWorldObjectId, type Capture, type WorldId } from "@/lib/world/model";
+import { beside, clusterAt, middleOf } from "@/lib/desk/arrange";
+import { asCaptureId, asCardId, asClaimId, asCompositionId, asWorldObjectId, type Capture, type WorldId } from "@/lib/world/model";
 import { PostgresDeskRepository } from "@/lib/world/postgres-store";
 import { relationshipCardinality, relationshipTypeFor } from "@/lib/world/relationship-types";
 import type { WriteResult } from "@/lib/world/repository";
@@ -35,7 +36,7 @@ type Applied = Readonly<{
   ended: readonly { id: string; version: number }[];
   /** The event, and the raw notes it now stands for. */
   event?: { id: string; covers: readonly string[] };
-  scene?: { before: StoryItem; revision: number };
+  scene?: { before: StoryItem; revision: number; covers?: readonly string[] };
   pressures: readonly { id: string; by: number }[];
 }>;
 
@@ -239,10 +240,42 @@ export async function afterPlay(sql: Sql, world: WorldId, session: string, able:
     parts: { total: parts.length, done: parts.filter(p => p.state === "done").length, failed: run?.state === "reading" && !run.stalled ? 0 : parts.filter(p => p.state !== "done").length },
     ...(run?.stalled ? { message: "Reading stopped before it finished." } : run?.message ? { message: run.message } : {}),
     recap: run?.recap ?? "", beats, paths: run?.paths ?? [],
-    changes: rows.map(({ id, version, status, title, detail, reason, evidence, mutations, applied }) => ({ id, version, status: status as ChangeStatus, title, detail, ...(reason ? { reason } : {}), evidence, mutations, ...(applied?.event ? { wrote: [applied.event.id, ...applied.event.covers] } : {}) })),
+    changes: rows.map(({ id, version, status, title, detail, reason, evidence, mutations, applied }) => ({ id, version, status: status as ChangeStatus, title, detail, ...(reason ? { reason } : {}), evidence, mutations, ...(applied?.event ? { wrote: [applied.event.id, ...applied.event.covers] } : applied?.scene?.covers?.length ? { wrote: applied.scene.covers } : {}) })),
     quotes: await quotesFor(sql, world, session, [...new Set([...rows.flatMap(r => r.evidence), ...beats.flatMap(b => b.evidence)])]),
-    transcripts, unread: run ? evidence.filter(e => !seen.has(e.id)).length : evidence.length, able
+    offDesk: await offDesk(sql, world, session), transcripts, unread: run ? evidence.filter(e => !seen.has(e.id)).length : evidence.length, able
   };
+}
+
+/** What this session's accepted changes made and the Desk doesn't hold, places first so that people can stand beside them. */
+const offDesk = (sql: Sql | TransactionSql, world: WorldId, session: string) => sql<{ id: string; name: string }[]>`
+  select o.id,trim(r.label) as name from world_objects o join lateral (select label,kind from representations where object_id=o.id and lifecycle='active' order by seq limit 1) r on true
+  where o.world_id=${world} and o.lifecycle='active' and o.id::text in (select x->>'id' from settlement_changes c join settlement_runs s on s.id=c.run_id cross join lateral jsonb_array_elements(c.applied->'objects') x where s.session_id=${session} and s.world_id=${world} and c.status='settled')
+    and not exists(select 1 from composition_items i join compositions d on d.id=i.composition_id where d.world_id=${world} and d.kind='desk' and i.object_id=o.id and i.lifecycle='active')
+  order by r.kind<>'place',r.label`;
+
+/** Put them on the Desk, each beside something there that it is tied to. */
+export async function toDesk(sql: Sql, world: WorldId, session: string): Promise<Decided> {
+  return decide(() => sql.begin(async tx => {
+    await tx`select id from worlds where id=${world} for update`;
+    const wanted = await offDesk(tx, world, session), [desk] = await tx<{ id: string }[]>`select id from compositions where world_id=${world} and kind='desk'`;
+    if (!wanted.length || !desk) return;
+    const at = new Map((await tx<{ id: string; x: number; y: number; width: number; height: number }[]>`select object_id as id,x,y,width,height from composition_items where composition_id=${desk.id} and lifecycle='active'`).map(({ id, ...rect }) => [id, rect]));
+    const ties = await tx<{ a: string; b: string; line: string | null }[]>`select subject_id as a,object_value as b,relationship_id as line from claims where lifecycle='active' and object_value is not null and (subject_id=any(${wanted.map(w => w.id)}::uuid[]) or object_value=any(${wanted.map(w => w.id)}::uuid[])) order by claim_kind<>'location',recorded_at`;
+    const placements = wanted.map(({ id }) => {
+      const anchor = ties.flatMap(t => t.a === id ? [t.b] : t.b === id ? [t.a] : []).flatMap(other => at.get(other) ?? [])[0], taken = [...at.values()];
+      const layout = anchor ? beside(anchor, taken) : clusterAt(1, middleOf(taken), taken)[0]!;
+      at.set(id, layout);
+      return { cardId: asCardId(randomUUID()), objectId: asWorldObjectId(id), layout };
+    });
+    wrote(await PostgresDeskRepository.within(tx).referenceObjects({ compositionId: asCompositionId(desk.id), placements }), "The Desk changed while these were being added. Try again.");
+    // What they are tied to is drawn from the start, by the newcomer's own card.
+    const drawn = new Set<string>();
+    for (const { cardId, objectId } of placements) {
+      const lines = ties.flatMap(t => t.line && !drawn.has(t.line) && (t.a === objectId || t.b === objectId) && at.has(t.a) && at.has(t.b) ? [t.line] : []);
+      for (const line of lines) drawn.add(line);
+      if (lines.length) await tx`update composition_items set presentation=jsonb_set(presentation,'{semanticEdges}',${tx.json(lines)}) where id=${cardId}`;
+    }
+  }));
 }
 
 /* Deciding */
@@ -334,7 +367,7 @@ async function apply(tx: TransactionSql, world: WorldId, session: string, change
     const patch = diff(doc, settleScene(doc, scene.scene, played!.number, { title: now.title, text: [change.title, scene.instead].filter(Boolean).join(" ") }), revisions, canvasRevision);
     const saved = patch && await tx.savepoint(sp => saveStoryIn(sp, world, { ...patch, canvas: undefined })).catch(error => { if (error instanceof StoryRefused) throw new Stuck(error.message); throw error; });
     if (!saved || !("saved" in saved)) throw new Stuck(`“${scene.title}” changed while this was being saved. Try again.`);
-    settled = { before: before ?? (await readStoryItems(tx as unknown as Sql, world)).find(i => i.id === scene.scene)!, revision: saved.revisions[scene.scene]! };
+    settled = { before: before ?? (await readStoryItems(tx as unknown as Sql, world)).find(i => i.id === scene.scene)!, revision: saved.revisions[scene.scene]!, covers: await answered(tx, world, session, change) };
   }
   const moved = change.mutations.filter(m => m.do === "pressure");
   if (moved.length || happened && event?.thread) await redraw(tx, world, canvas => ({
@@ -358,6 +391,17 @@ export async function reviewOf(sql: Sql | TransactionSql, world: WorldId, sessio
   const [{ number, latest } = { number: 0, latest: 0 }] = await sql<{ number: number; latest: number }[]>`select number,coalesce((select max(story_order) from story_items where world_id=${world} and state='established'),0)::int as latest from sessions where id=${session}`;
   const start = Math.max(latest, 0, ...reviews.filter(r => r.sessionId !== session).flatMap(r => r.entries.filter(e => e.decision === "accepted").map(e => e.order)));
   return { sessionId: session, number, revision: mine?.revision ?? 0, recap: mine?.recap ?? "", entries: reviewEntries(notes.map(n => ({ ...n, id: asCaptureId(n.id) }) as Capture), mine?.entries ?? [], start) };
+}
+
+/** The notes a played scene was told from stop asking too. */
+async function answered(tx: TransactionSql, world: WorldId, session: string, change: Row): Promise<string[]> {
+  const review = await reviewOf(tx, world, session), covers = review.entries.filter(e => change.evidence.includes(e.id) && e.decision === "pending").map(e => e.id);
+  if (covers.length) await saveNotes(tx, world, session, review, e => covers.includes(e.id) ? { ...e, decision: "declined" } : e);
+  return covers;
+}
+async function saveNotes(tx: TransactionSql, world: WorldId, session: string, review: Review, change: (entry: Review["entries"][number]) => Review["entries"][number]) {
+  const saved = await saveReviewIn(tx, world, session, review.revision, review.entries.map(change), review.recap ?? "");
+  if ("error" in saved) throw new Stuck(saved.error);
 }
 
 async function record(tx: TransactionSql, world: WorldId, session: string, change: Row, about?: string): Promise<{ id: string; covers: string[] }> {
@@ -393,6 +437,8 @@ export async function revertChange(sql: Sql, world: WorldId, session: string, id
       const { before, revision } = applied.scene, now = (await readStoryItems(scoped, world)).find(i => i.id === before.id);
       if (!now || now.revision !== revision) throw new Stuck(`“${before.title}” has been changed on the Story canvas since. Nothing was reverted.`);
       if (!await updateStoryItem(scoped, world, before.id, revision, before)) throw new Stuck("The story changed while this was being reverted. Try again.");
+      const covers = applied.scene.covers ?? [];
+      if (covers.length) await saveNotes(tx, world, session, await reviewOf(tx, world, session), e => covers.includes(e.id) && e.decision === "declined" ? { ...e, decision: "pending" } : e);
     }
     if (applied.event) {
       const { id: event, covers } = applied.event;
@@ -412,10 +458,12 @@ export async function revertChange(sql: Sql, world: WorldId, session: string, id
     if (objects.length) {
       const [used] = await tx<{ label: string }[]>`select coalesce(r.label,'Someone new') as label from world_objects o join representations r on r.object_id=o.id and r.lifecycle='active' left join entity_documents d on d.object_id=o.id where o.id=any(${objects}::uuid[])
         and (exists(select 1 from claims c where c.lifecycle in ('active','ended') and (c.subject_id=o.id or c.object_value=o.id))
-          or exists(select 1 from composition_items i where i.object_id=o.id and i.lifecycle='active') or exists(select 1 from session_beat_refs b where b.object_id=o.id)
+          or exists(select 1 from composition_items i where i.object_id=o.id and i.lifecycle='active' and i.version>1) or exists(select 1 from session_beat_refs b where b.object_id=o.id)
           or exists(select 1 from story_items i where i.world_id=${world} and i.state<>'retired' and i.metadata->'participants' ? o.id::text)
           or d.version<>(select (x->>'document')::int from jsonb_array_elements(${tx.json(applied.objects as never)}::jsonb) x where x->>'id'=o.id::text)) limit 1`;
       if (used) throw new Stuck(`${used.label} is used elsewhere now, so “${title}” stays. Nothing was reverted.`);
+      // A card nobody has touched since it was put down goes with what it shows.
+      await tx`update composition_items set lifecycle='archived',version=version+1 where object_id=any(${objects}::uuid[]) and lifecycle='active'`;
       await tx`update world_objects set lifecycle='archived',version=version+1 where id=any(${objects}::uuid[])`;
     }
     if (applied.pressures.some(p => p.by)) await redraw(tx, world, canvas => ({ ...canvas, pressures: canvas.pressures.map(p => { const by = applied.pressures.find(x => x.id === p.id)?.by ?? 0; return { ...p, filled: Math.min(p.steps, Math.max(0, p.filled - by)) }; }) }));

@@ -4,7 +4,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import type { LibrarianEvent, LibrarianProvider, Turn } from "@/lib/librarian/model";
 import { checkChanges, jsonIn, partsOf } from "@/lib/librarian/after-play";
 import { tallness } from "@/lib/story/arrange";
-import { acceptAll, acceptChange, afterPlay, beginReading, read, reviewOf, revertChange, rewordChange, setAside, takePath } from "@/lib/narrative/after-play-store";
+import { acceptAll, acceptChange, afterPlay, beginReading, read, reviewOf, revertChange, rewordChange, setAside, takePath, toDesk } from "@/lib/narrative/after-play-store";
 import { saveReview, readReviews } from "@/lib/narrative/review-store";
 import { editChange, type Mutation } from "@/lib/narrative/story-change";
 import { addTranscript, importedTranscripts, removeTranscript } from "@/lib/narrative/transcript-store";
@@ -12,7 +12,7 @@ import { addPiece, setThread } from "@/lib/story/actions";
 import { diff, readPatch } from "@/lib/story/canvas";
 import { readStory, saveStory } from "@/lib/story/store";
 import { closeDb, db } from "@/lib/world/db";
-import { asBeatId, asClaimId, asCompositionId, asSessionId, asWorldObjectId } from "@/lib/world/model";
+import { asBeatId, asCardId, asClaimId, asCompositionId, asSessionId, asWorldObjectId } from "@/lib/world/model";
 import { PostgresDeskRepository } from "@/lib/world/postgres-store";
 import { createWorld } from "@/lib/world/world-access";
 import { MEMORY_REPOSITORY, must } from "./support";
@@ -66,6 +66,8 @@ const PART = (o: object = {}) => ({ told: "Tarn changed sides.", changes: [
 ], ...o });
 const REST = { recap: "Tarn joined the party.", same: [], beats: [{ beat: 1, outcome: "changed", changes: [1], reason: "They talked instead." }],
   paths: [{ title: "Wren’s warning", text: "Wren leads them to the weir at dawn.", because: "They let her stay.", with: ["Tarn", "Wren"], after: 3, thread: "H1" }, { title: "The Knives answer", text: "Three riders come for Tarn.", because: "He left them.", with: ["Tarn"], after: 1 }] };
+/** Everything the reading noticed, with what no entry held. */
+const MISSED = { told: "Tarn changed sides.", seen: [{ lines: [2, 3], what: "Tarn joined them" }, { lines: [5, 5], what: "Tarn lost two fingers" }, { lines: [6, 6], what: "Wren was met" }], changes: [PART().changes[0], { title: "The eel bit two fingers off Tarn’s hand.", sources: [5] }] };
 const review = async (p: Awaited<ReturnType<typeof played>>, provider: LibrarianProvider, again = false) => {
   const begun = await beginReading(p.sql, p.world, p.session, again);
   if ("problem" in begun) throw Error(begun.problem);
@@ -90,6 +92,21 @@ describe.skipIf(MEMORY_REPOSITORY)("after play", () => {
     expect(provider.asked[0]!.brief).not.toContain(p.ids.Tarn);
     expect(await readReviews(p.sql, p.world)).toHaveLength(0);
     expect((await entity(p, p.ids.Tarn!))?.links).toHaveLength(1);
+  });
+
+  it("asks once more about what it noticed and left out, and puts it where it was said", async () => {
+    const p = await played(), late = { changes: [PART().changes[2]!] };
+    await addTranscript(p.sql, p.world, p.session, TALK, "");
+    const provider = new Told([MISSED, late, REST]), view = await review(p, provider);
+    expect(JSON.parse(provider.asked[1]!.brief)).toMatchObject({ seen: ["6-6 Wren was met"], entries: [{ sources: [2, 3] }, { sources: [5] }] });
+    expect(view.changes.map(c => c.title)).toEqual(PART().changes.map(c => c.title));
+    // The entry that named her before anyone had introduced her now has her.
+    expect(view.changes[0]!.mutations).toContainEqual(expect.objectContaining({ do: "new", name: "Wren" }));
+    // Nothing left out, nothing asked. And when the second look fails, the first still stands.
+    const none = new Told([{ ...PART(), seen: MISSED.seen }, REST]);
+    expect((await review(p, none, true)).changes).toHaveLength(3);
+    expect(none.asked).toHaveLength(2);
+    expect(await review(p, new Told([MISSED, Error("busy"), REST]), true)).toMatchObject({ state: "ready", parts: { failed: 0 }, changes: [{}, {}] });
   });
 
   it("lets a planned scene happen once, with everything else in it as events in order", async () => {
@@ -205,6 +222,41 @@ describe.skipIf(MEMORY_REPOSITORY)("after play", () => {
     view = await afterPlay(p.sql, p.world, p.session, true);
     expect(await revertChange(p.sql, p.world, p.session, view.changes[0]!.id, 2)).toEqual({ ok: true });
     expect((await reviewOf(p.sql, p.world, p.session)).entries).toMatchObject([{ id: note, decision: "pending" }]);
+  });
+
+  it("puts whoever the session brought in on the Desk beside what they belong with, and takes them off on revert", async () => {
+    const p = await played(), desk = await p.repo.openDesk(p.world), at = { x: 400, y: 200, width: 220, height: 120 };
+    must(await p.repo.referenceObjects({ compositionId: desk.compositionId, placements: [{ cardId: asCardId(randomUUID()), objectId: asWorldObjectId(p.ids["The Mill"]!), layout: at }] }), "mill");
+    await addTranscript(p.sql, p.world, p.session, TALK, "");
+    let view = await review(p, new Told([PART(), REST]));
+    expect(view.offDesk).toEqual([]);
+    const wren = view.changes[2]!;
+    expect(await acceptChange(p.sql, p.world, p.session, wren.id, 1, true)).toEqual({ ok: true });
+    expect((await afterPlay(p.sql, p.world, p.session, true)).offDesk).toMatchObject([{ name: "Wren" }]);
+    expect(await toDesk(p.sql, p.world, p.session)).toEqual({ ok: true });
+    expect(await toDesk(p.sql, p.world, p.session)).toEqual({ ok: true });
+    view = await afterPlay(p.sql, p.world, p.session, true);
+    expect(view.offDesk).toEqual([]);
+    const cards = (await p.repo.openDesk(p.world)).cards;
+    expect(cards).toHaveLength(2);
+    const card = cards.find(c => c.objectId !== p.ids["The Mill"])!;
+    expect(card.layout.x).toBeGreaterThan(at.x);
+    expect(card.presentation?.semanticEdges).toEqual([card.links.find(l => l.other.objectId === p.ids["The Mill"])!.relationshipId]);
+    expect(await revertChange(p.sql, p.world, p.session, wren.id, 2)).toEqual({ ok: true });
+    expect((await p.repo.openDesk(p.world)).cards).toHaveLength(1);
+  });
+
+  it("covers the notes a played scene came from too", async () => {
+    const p = await played(), note = randomUUID(), decisions = async () => (await reviewOf(p.sql, p.world, p.session)).entries.map(e => e.decision);
+    await p.sql`insert into session_captures(id,session_id,kind,body,elapsed_ms,captured_at) values(${note},${p.session},'fragment','They talked at the sluice',1000,now())`;
+    const provider = new Told([{ told: "They talked.", party: ["Ilva"], changes: [{ title: "The party talked Tarn round.", sources: [1], scene: { ref: "S1" } }] }, REST]);
+    const view = await review(p, provider), [change] = view.changes;
+    expect(JSON.parse(provider.asked[1]!.brief).told).toEqual(["They talked. (The players' own characters: Ilva.)"]);
+    expect(await acceptChange(p.sql, p.world, p.session, change!.id, 1, true)).toEqual({ ok: true });
+    expect(await decisions()).toEqual(["declined"]);
+    expect((await afterPlay(p.sql, p.world, p.session, true)).changes[0]!.wrote).toEqual([note]);
+    expect(await revertChange(p.sql, p.world, p.session, change!.id, 2)).toEqual({ ok: true });
+    expect(await decisions()).toEqual(["pending"]);
   });
 
   it("shows what it could read when a part fails, and reads only that part again", async () => {
@@ -323,6 +375,13 @@ describe("checking what the model says", () => {
     const rows = Array.from({ length: 21 }, (_, i) => ({ id: String(i), said: "x".repeat(94) }));
     expect(partsOf(rows, 1000).map(p => p.length)).toEqual([10, 11]);
     expect(partsOf([], 1000)).toEqual([]);
+  });
+  it("believes the name when a reference's number points at someone else", () => {
+    const things = new Map([["W1", { id: "a", name: "Tarn", kind: "character", about: "", facts: [] }], ["W2", { id: "b", name: "The Old Mill", kind: "place", about: "", facts: [] }]]), refs = { things, ties: new Map(), scenes: new Map(), threads: new Map(), pressures: new Map() };
+    const ties = (...begin: object[]) => checkChanges([{ title: "It happened.", sources: [1], new: [{ ref: "N1", kind: "character", name: "Wren", summary: "" }], begin }], refs, [{ id: "voice:1", said: "GM: So." }], new Map())[0]!.mutations.flatMap(m => m.do === "tie" ? [`${m.from.name} ${m.kind} ${m.to.name}`] : []);
+    expect(ties({ from: "W2 Tarn", kind: "guards", to: "W1 The Old Mill" })).toEqual(["Tarn guards The Old Mill"]);
+    expect(ties({ from: "W1", kind: "guards", to: "N1: Wren" }, { from: "Tarn", kind: "feeds", to: "W2 (the mill)" })).toEqual(["Tarn guards Wren", "Tarn feeds The Old Mill"]);
+    expect(ties({ from: "W1 the river", kind: "holds shut", to: "W2 The Old Mill" })).toEqual([]);
   });
   it("drops what has no evidence, and keeps what is left of an entry", () => {
     const refs = { things: new Map(), ties: new Map(), scenes: new Map(), threads: new Map(), pressures: new Map() };

@@ -28,11 +28,11 @@ Defines product-semantic capabilities the Librarian can invoke without exposing 
 
 **World** — create/edit/archive allowed World Objects, create/end/edit Relationships. Build a place in full, inside its parent and joined to its neighbours. Join many Records at once in Pencil; a fact already recorded is only replaced through review.
 
-**Story** — sketch new Scenes; on planned Scenes, reword, add and reorder Beats, link cast, set conditions, Threads, Sagas and stacks. Established history is never changed.
+**Story** — sketch new Scenes; on planned Scenes, reword, add and reorder Beats, link cast, set conditions, Threads, Sagas and stacks. Track a pressure that builds while nobody acts. Established history is never changed.
 
 **Artwork** — reuse a picture from the world, or request a generated one. Every generated picture goes through the world's picture style and a framing for its kind (portrait, creature, place, item, emblem, top-down map); the GM can edit the style or turn it off, and the exact words sent are kept with the picture. A requested picture replaces one Relic painted unasked. Replacing one the GM chose, or painting for a Record in Ink, waits for review. Never from the web.
 
-**Session** — prepare planned Scenes from the story, advance to the next Scene, run an Encounter as the GM directs, write live notes into the Session's captures; add/remove prepared references, create/reorder Scene/Beat, create Session Instance, add/remove Encounter Participant, change Encounter Flow, capture Fragment.
+**Session** — prepare planned Scenes from the story in story order, or fill a Session that is only planned from what happened last time, advance to the next Scene, run an Encounter as the GM directs, write live notes into the Session's captures; add/remove prepared references, create/reorder Scene/Beat, create Session Instance, add/remove Encounter Participant, change Encounter Flow, capture Fragment.
 
 **Settlement** — revise Story Change, settle allowed changes, resolve Session Instance, revert/correct settlement.
 

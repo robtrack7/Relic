@@ -73,7 +73,7 @@ const CHANGES: StoryChange[] = [
     mutations: [{ do: "event", about: tarn }, { do: "fact", of: tarn, name: "condition", value: "two fingers lost on the left hand", was: "hale" }] }
 ];
 const READ: AfterPlay = {
-  state: "ready", run: "r", parts: { total: 3, done: 2, failed: 1 }, recap: "The party spared Jorek Vane, and he stayed. The eel is still under the wheel. Nobody has asked who sent Wren.", beats: [], unread: 0, able: true,
+  state: "ready", offDesk: [{ id: "eel", name: "The Siltback Eel" }], run: "r", parts: { total: 3, done: 2, failed: 1 }, recap: "The party spared Jorek Vane, and he stayed. The eel is still under the wheel. Nobody has asked who sent Wren.", beats: [], unread: 0, able: true,
   transcripts: [{ id: "t1", name: "session-1.vtt", passages: 214 }], changes: CHANGES,
   quotes: { "voice:1:0:1": { who: "Ana", text: "I lower the bow. We never wanted your mill, Jorek.", at: "01:12:09" }, "voice:1:1:1": { who: "GM", text: "He nods. Fine. He’s done with the Knives.", at: "01:12:31" }, "0": { who: "Your note", text: "The ferryman took the silver." }, "voice:1:2:1": { who: "GM", text: "A girl steps out of the reeds. She says her name is Wren.", at: "01:31:40" }, "voice:1:3:1": { who: "GM", text: "Osric screams. Two fingers, gone.", at: "00:58:02" } },
   paths: [{ id: "p1", title: "The Knives come for Jorek", text: "Three riders reach the mill at dusk. They want him back, or his hands.", because: "He left them, and he knows where the boats are.", with: [knives] }, { id: "p2", title: "What the reeds hide", text: "Wren leads the party to a drowned shrine her brother never came back from.", because: "They let her stay, and nobody asked why she was running.", with: [wren], taken: "story" }]
@@ -91,6 +91,7 @@ function scripted(start: AfterPlay): AfterPlayPort {
       if (action.do === "read") view = { ...view, state: "reading", unread: 0, parts: { total: 2, done: 1, failed: 0 } };
       if (action.do === "accept") { if (action.id === "a") { change("a", c => ({ ...c, status: "attention", reason: "“Ambush at the sluice” has already happened. Edit this change to leave that part out." })); return { ...seen(), problem: "One part couldn’t be saved." }; } revision++; change(action.id, c => ({ ...c, status: "settled" })); }
       if (action.do === "revert") change(action.id, c => ({ ...c, status: "reverted", wrote: undefined }));
+      if (action.do === "desk") view = { ...view, offDesk: [] };
       if (action.do === "decline") change(action.id, c => ({ ...c, status: "declined" }));
       if (action.do === "reword") change(action.id, c => ({ ...c, status: "pending", title: (action.edit as { title: string }).title }));
       return seen();
@@ -105,6 +106,8 @@ export const WorldChanges: Story = {
     const ui = within(canvasElement), about = (name: RegExp) => within(ui.getByRole("group", { name }));
     await expect(ui.getByText("2 waiting for you")).toBeVisible();
     await expect(ui.getByText(/1 part of 3 couldn’t be read/)).toBeVisible();
+    await userEvent.click(ui.getByRole("button", { name: "Put on the Desk" }));
+    await waitFor(() => expect(ui.queryByText("New in your world:")).toBeNull());
     await userEvent.click(about(/^Decide: Jorek/).getByRole("button", { name: "Accept" }));
     await expect(await ui.findByText(/has already happened. Edit this change/)).toBeVisible();
     await userEvent.click(about(/^Decide: A girl/).getByRole("button", { name: "Edit" }));

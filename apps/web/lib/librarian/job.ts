@@ -51,7 +51,7 @@ const save=(task:Task,job:Job)=>db()`update librarian_tasks set job=${db().json(
 
 export function outlineTool(task:Task,started:(job:Job)=>void):LibrarianTool{
   return {name:"outline",writes:false,note:()=>"Planning the work",
-    description:"Use this first, by itself, when the request needs three or more separate things made: a location with its rooms, a faction with its people, a region to explore. Post the checklist and start; do not ask permission. Relic then hands you the items a few at a time until all are done. Each item is one thing to make or do, named as the GM would name it. Bigger things come before what belongs to them. Finish with connecting them and, if pictures would help, one item for each picture that matters. Not for one or two things.",
+    description:"Use this first, by itself, when the request needs three or more separate things made: a location with its rooms, a faction with its people, a region to explore. A whole new campaign is not a checklist: one build_saga call makes its people, places, threads, story and first session. Post the checklist and start; do not ask permission. Relic then hands you the items a few at a time until all are done. Each item is one thing to make or do, named as the GM would name it. Bigger things come before what belongs to them. Finish with connecting them and, if pictures would help, one item for each picture that matters. Not for one or two things.",
     schema:{type:"object",additionalProperties:false,required:["items"],properties:{items:{type:"array",minItems:2,maxItems:MOST_ITEMS,items:{type:"string",minLength:2,maxLength:120},description:"Short names, such as: The Drowned Gate, a flooded entrance hall"}}},
     async run(input){
       const titles=[...new Set((Array.isArray(input.items)?input.items:[]).filter((t):t is string=>typeof t==="string").map(t=>t.trim().slice(0,120)).filter(Boolean))].slice(0,MOST_ITEMS);
@@ -112,13 +112,15 @@ async function* working({untouched,provider,turn,tools,task,sources,resume}:Runn
   const hands=tools.filter(tool=>!["start_session","clear","attend"].includes(tool.name)).map((tool):LibrarianTool=>!tool.writes?tool:{...tool,
     schema:{...tool.schema,properties:{...(tool.schema.properties as object),finishes:{type:"array",items:{type:"integer"},description:"Checklist numbers this call completes. Leave out if more is needed for them."}}},
     async run({finishes,...input},callId){
+      const known=new Set(sources.sources().map(ref=>ref.objectId));
       const outcome=await tool.run(input,callId);
       const waiting=outcome.told.startsWith("Proposed for GM review.");
       if(tool.name==="arrange"&&outcome.effect)laidOut=true;
       if(outcome.failed||!outcome.effect&&!waiting&&!outcome.already){refused.push(outcome.told.slice(0,300));return outcome;}
       const at=finishedBy(state,finishes,input.name??input.title);
-      const card=outcome.effect?.kind==="cards"&&input.subject===undefined&&typeof input.name==="string"
-        ?outcome.effect.cards.find(c=>plain(c.representation?.label??"")===plain(String(input.name))):undefined;
+      // Made here, whatever else the call cited: a room is sometimes given with its parent as the subject.
+      const card=outcome.effect?.kind==="cards"&&typeof input.name==="string"
+        ?outcome.effect.cards.find(c=>!known.has(c.objectId)&&plain(c.representation?.label??"")===plain(String(input.name))):undefined;
       const gist=String(input.narrative??input.text??"").replace(/\s+/g," ").slice(0,220);
       if(card)spots.set(card.objectId,card.layout);
       const made=card?{ref:{objectId:card.objectId,label:card.representation?.label??String(input.name),kind:card.representation?.kind??null} satisfies ObjectRef,gist}:null;
@@ -169,6 +171,18 @@ async function* working({untouched,provider,turn,tools,task,sources,resume}:Runn
     }
     yield show();
   }
+  // Whatever was made before the thing it belongs with stands alone. One last look joins it up.
+  const everyone=[...new Map(state.items.flatMap(item=>item.made??[]).map(m=>[m.ref.objectId as string,m])).values()],connect=hands.find(tool=>tool.name==="connect");
+  if(!paused&&!stopped()&&everyone.length>2&&connect){
+    const joined=new Set((await db()<{id:string}[]>`select unnest(array[c.subject_id,c.object_value]) as id from claims c join world_objects o on o.id=c.subject_id where o.world_id=${task.world} and c.lifecycle='active' and c.object_value is not null`).map(r=>r.id));
+    const alone=everyone.filter(m=>!joined.has(m.ref.objectId)),line=(m:typeof everyone[number])=>`[${sources.cite(m.ref)}] ${m.ref.label} (${m.ref.kind}): ${m.gist}`;
+    if(alone.length)try{
+      for await(const event of provider.converse({...turn,ask:`${goal}\n\nEverything on the checklist is made. These still stand alone:\n${alone.map(line).join("\n")}\n\nJoin each to whatever it belongs with, in one connect call, going by what is written. Make nothing new.\n\nEverything made:\n${everyone.map(line).join("\n")}`,pace:turn.pace},[connect])){
+        if(stopped())break;
+        if(event.type==="spent"||event.type==="acted")yield event;
+      }
+    }catch{/* The work itself is saved. Ties can still be drawn by hand. */}
+  }
   // Cards arrive one at a time and land wherever there was room. Once they are all here they are laid
   // out by how they are joined, unless the GM has begun placing them.
   if(!paused&&!laidOut&&spots.size>2&&!stopped()){
@@ -188,9 +202,11 @@ async function* working({untouched,provider,turn,tools,task,sources,resume}:Runn
 export function account(job:Job,cite:Catalogue["cite"]):string{
   const done=job.items.filter(item=>item.status==="done"),review=job.items.filter(item=>item.status==="review"),left=job.items.filter(item=>item.status==="left"),waiting=open(job).length;
   const made=[...new Map(job.items.flatMap(item=>item.made??[]).map(m=>[m.ref.objectId,m.ref])).values()];
+  const other=done.filter(item=>!item.made?.length).map(item=>item.title);
   return [
     `${job.paused?`${job.paused} `:""}${waiting?`${done.length+review.length} of ${job.items.length} done.`:left.length?`Finished, apart from ${left.length} ${left.length===1?"item":"items"}.`:`All ${job.items.length} done.`}`,
     made.length?`Made in pencil: ${made.map(ref=>`${ref.label} [${cite(ref)}]`).join(", ")}.`:"",
+    other.length?`Also done: ${other.join("; ")}.`:"",
     review.length?`${review.length===1?"1 change is":`${review.length} changes are`} waiting in Review.`:"",
     ...left.map(item=>`${item.title}: ${item.note}`),
     waiting?"Press Continue to carry on.":""

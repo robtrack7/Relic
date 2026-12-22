@@ -401,7 +401,12 @@ export function DeskSurface({
     // The running order is the session's, not the composition's, so it goes to
     // the rail rather than to the store that holds cards.
     if(effect.kind==="session"){
-      if(effect.createdCards?.length)store.absorbExternal({kind:"cards",cards:effect.createdCards});
+      if(effect.createdCards?.length){
+        store.absorbExternal({kind:"cards",cards:effect.createdCards});
+        if(!quiet)point(effect.createdCards.map(card=>card.cardId));
+      }
+      // The new board and session come from the server.
+      if(!effect.live)router.refresh();
       return;
     }
     if(effect.kind==="roll"){ prepControls.current?.absorb([],effect.capture); return; }

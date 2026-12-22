@@ -27,7 +27,7 @@ import {wordingLimit} from "./saga-wording";
 import type {LibrarianTool,ToolOutcome,SagaConflict} from "./model";
 import {allTools} from "./registry";
 import {unshape,type Shaped} from "./story-shape";
-import {Kept,reverse,takeBackPicture,type Moved,type Reversal} from "./reverse";
+import {Kept,reverse,takeBackPicture,uncounted,type Moved,type Reversal} from "./reverse";
 import {forget,untie,type Ties} from "./ties";
 
 export type Task={storyThread?:{id:string;revision:number};storyTarget?:{id:string;revision:number};id:string; world:WorldId; owner:string; mode:"auto"|"autonomous"|"collaborative"; signal?:AbortSignal};
@@ -117,6 +117,17 @@ function needsReview(mode:Task["mode"],name:string,{input,before}:Proposal){
   }));
 }
 
+/** The GM said to roll exactly these dice, alone or among other things. */
+export function askedToRoll(goal:string,expression:string){
+  const tight=(s:string)=>s.toLowerCase().replace(/\s/g,"").replace(/(^|[^\d])1d/g,"$1d"),dice=tight(expression);
+  return goal.split(/[,;\n]|\.\s|\.$|\b(?:and|then)\b/i).some(part=>{
+    const said=/\broll\s+(?:me\s+|a\s+)?(.+)/i.exec(part);
+    if(!said||/\b(?:don['’]t|not|never|if|should)\b/i.test(part))return false;
+    const words=tight(said[1]!.replace(/\b(?:for|to|on|against|as)\b.*/i,"").replace(/[.!?]+$/,""));
+    return words===dice;
+  });
+}
+
 export function taskTools(hands:Hands,task:Task){
   return [...allTools(hands,task.world,db()),buildWaitingSketch(task,hands)].map((tool):LibrarianTool=>({
     ...tool, async run(input,callId){
@@ -147,8 +158,7 @@ export function taskTools(hands:Hands,task:Task){
       if(tool.name==="roll_dice"){
         if(hands.prep?.session.state!=="in_play")return {told:"Dice require a live session."};
         if(typeof input.expression!=="string")return {told:"Supply a dice expression."};
-        const request=String(active.goal).trim().replace(/[.!]$/,"").replace(/^please /i,"").toLowerCase();
-        requireReview=request.replace(/\s/g,"")!=="roll"+input.expression.toLowerCase().replace(/\s/g,"");
+        requireReview=!askedToRoll(String(active.goal),input.expression);
         input={expression:input.expression,sceneId:hands.prep.stage.sceneId};
       }
       if(tool.name==="start_session"){
@@ -289,6 +299,8 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
       const tool=allTools(hands,world,tx as unknown as Sql,shared,tx).find(t=>t.name===step.operation&&t.writes);
       if(!tool)throw Error("Tool unavailable");
       signal?.throwIfAborted();
+      const planned=await intactPlans(tx,world,id);
+      const stood=new Set((await tx<{id:string}[]>`select id from world_objects where world_id=${world}`).map(o=>o.id));
       const result=await tool.run(input);
       if(result.reviewTitles){
         // The proposal editor already supports both titles. Keep all draft
@@ -316,9 +328,11 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
         cards=cards.map(c=>{const s=settled.get(c.objectId);return s?{...c,maturity:s.maturity,settled:s.settled}:c;});
         effect=effect.kind==="cards"?{...effect,cards}:effect.kind==="session"&&effect.createdCards?{...effect,createdCards:cards}:effect;
       }
-      const ids=new Set([...before.map(e=>e.objectId),...cards.map(c=>c.objectId)]);
+      // A record something new was only tied to comes back with its card. It was here already, so it is not
+      // this step's to restore or remove: its ties are kept in the receipt by themselves.
+      const ids=new Set([...before.map(e=>e.objectId),...cards.map(c=>c.objectId).filter(o=>!stood.has(o))]);
       const after=await Promise.all([...ids].map(objectId=>repository.loadEntity(world,objectId)));
-      const preparation=result.effect?.kind==="session"&&!result.effect.live
+      const preparation=result.effect?.kind==="session"&&!result.effect.live&&!result.reversal
         ?await preparationReceipt(tx,world,result.effect):undefined;
       if(preparation===null)throw Error("Missing preparation");
       const changes={at:Date.now(),after,effect,shared,preparation,reversal:result.reversal,ties:result.ties};
@@ -327,6 +341,11 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
         changes=${tx.json(changes as never)} where id=${id}`;
       // Tools describe their own Pencil writes; say what the GM's Accept made of them.
       const told=effect!==result.effect?result.told.replace(/\bPencil\b/g,"Ink"):result.told;
+      // What one request adds to its own campaign is not a later edit to it, so undo still takes all of it.
+      for(const plan of planned){
+        const now=await preparationReceipt(tx,world,plan.effect);
+        if(now)await tx`update librarian_steps set changes=jsonb_set(changes,'{preparation}',${tx.json(now as never)}) where id=${plan.id}`;
+      }
       return {...result,told,...(effect?{effect}:{}),refs:local.sources()};
     }).then(result=>{
       if("refs" in result) result.refs.forEach(ref=>sources?.cite(ref));
@@ -351,6 +370,15 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
       where t.id=s.task_id and t.world_id=${world} and a.owner_digest=${owner} and s.id=${id} and s.status='pending'`;
     return {told,say:said,failed:true};
   }
+}
+
+/** Campaigns and sessions the same request made earlier, where nobody has touched them since. */
+async function intactPlans(tx:TransactionSql,world:WorldId,id:string){
+  const rows=await tx<{id:string;effect:Parameters<typeof preparationReceipt>[2];preparation:PreparationReceipt}[]>`select s.id,s.changes->'effect' as effect,s.changes->'preparation' as preparation
+    from librarian_steps s where s.task_id=(select task_id from librarian_steps where id=${id}) and s.status='saved' and s.changes ? 'preparation' order by s.seq`;
+  const intact:typeof rows[number][]=[];
+  for(const row of rows)if(isDeepStrictEqual(await preparationReceipt(tx,world,row.effect),row.preparation))intact.push(row);
+  return intact;
 }
 
 type SavedStep={payload:Proposal;operation:string;changes:{/** When it was applied. Proposals can be accepted in any order. */at?:number;after:EntitySnapshot[];effect:{cards?:DeskCard[];createdCards?:DeskCard[];sessionId?:string;boardId?:string;arcId?:string;storyId?:string;revision?:number;sketch?:Built;shaped?:Shaped};preparation?:PreparationReceipt;shared?:SharedReceipt[];reversal?:Reversal;ties?:Ties}};
@@ -389,6 +417,13 @@ async function undoIn(tx:TransactionSql,world:WorldId,owner:string,id:string):Pr
   if(!task)return {told:"Task unavailable or still running."};
   const steps=await tx<SavedStep[]>`select payload,operation,changes from librarian_steps where task_id=${id} and status='saved' order by seq for update`;
   steps.sort((a,b)=>(a.changes.at??0)-(b.changes.at??0));
+  // Older receipts also list records a step only tied something to. Those were made earlier, so they stay out of it.
+  const earlier=new Set((await tx<{id:string}[]>`select o.id from world_objects o join librarian_tasks t on t.id=${id} where o.world_id=${world} and o.created_at<t.created_at`).map(o=>o.id)),seen=new Set<string>();
+  for(const {payload,changes} of steps){
+    if(changes.reversal)continue;
+    changes.after=changes.after.filter(e=>payload.before.some(b=>b.objectId===e.objectId)||!earlier.has(e.objectId)&&!seen.has(e.objectId));
+    changes.after.forEach(e=>seen.add(e.objectId));
+  }
   if(!steps.length||steps.some(s=>(s.payload.input.shared!==undefined&&!s.changes.shared)||(!RESTORED.includes(s.operation)&&!s.changes.reversal&&!(["prepare_session","build_saga"].includes(s.operation)&&s.changes.preparation)))) return {told:"This task includes work that cannot yet be undone together."};
   const preparations:PreparationReceipt[]=[];
   for(const {payload,changes:{effect,preparation}} of steps){
@@ -418,7 +453,12 @@ async function undoIn(tx:TransactionSql,world:WorldId,owner:string,id:string):Pr
   const added=new Set<string>(steps.flatMap(({payload,operation,changes})=>[...(changes.ties?.claims??[]),
     ...(["build_character","build_place"].includes(operation)?changes.after:[]).flatMap(e=>{const was=payload.before.find(b=>b.objectId===e.objectId);return e.claims.filter(c=>!was?.claims.some(w=>w.id===c.id)).map(c=>c.id as string);})]));
   const replaced=new Set<string>(steps.flatMap(s=>s.changes.ties?.replaced??[]));
-  const bare=(entity:EntitySnapshot):EntitySnapshot=>({...entity,claims:entity.claims.filter(c=>!added.has(c.id)&&!replaced.has(c.id)),links:entity.links.filter(l=>!added.has(l.claimId)&&!replaced.has(l.claimId))});
+  const bare=(entity:EntitySnapshot):EntitySnapshot=>{
+    return {...entity,claims:entity.claims.filter(c=>!added.has(c.id)&&!replaced.has(c.id)),links:entity.links.filter(l=>!added.has(l.claimId)&&!replaced.has(l.claimId))};
+  };
+  // The section that lists a record's ties comes and goes with them. It holds no words of its own.
+  const plain=(entity:EntitySnapshot)=>uncounted({...entity,document:{...entity.document,blocks:entity.document.blocks.filter(b=>b.kind!=="relationships")}});
+  const alike=(a?:EntitySnapshot|null,b?:EntitySnapshot|null)=>a&&b?isDeepStrictEqual(plain(a),plain(b)):a===b;
   await forget(tx,world,[...added]);
   if(replaced.size)await tx`update claims c set lifecycle='active',version=c.version+1 from world_objects o where o.id=c.subject_id and o.world_id=${world}
     and c.id=any(${[...replaced].filter(id=>!added.has(id))}::uuid[]) and c.lifecycle='archived'`;
@@ -436,23 +476,25 @@ async function undoIn(tx:TransactionSql,world:WorldId,owner:string,id:string):Pr
       const previous=edits.get(last.objectId);
       const found=payload.before.find(e=>e.objectId===last.objectId),before=found&&bare(found);
       // A picture this undo has just taken off may have arrived between two steps.
-      const same=(a?:EntitySnapshot,b?:EntitySnapshot)=>isDeepStrictEqual(a,b)||Boolean(a&&b&&moved.pictures.has(last.objectId)&&isDeepStrictEqual(unpictured(a),unpictured(b)));
+      const same=(a?:EntitySnapshot,b?:EntitySnapshot)=>alike(a,b)||Boolean(a&&b&&moved.pictures.has(last.objectId)&&alike(unpictured(a),unpictured(b)));
       if(previous&&!same(previous.last,before))return {told:(last.representation?.label??"A record")+" was edited while this request ran. Your changes were preserved."};
       edits.set(last.objectId,{first:previous?previous.first:before,last,created:previous?.created??(!before?(changes.effect.cards??changes.effect.createdCards??[]).find(c=>c.objectId===last.objectId):undefined)});
     }
   }
   const generatedBoards=preparations.flatMap(p=>p.compositions);
+  const standing=new Map<string,EntitySnapshot>();
   for(const {first,last,created} of edits.values()){
     const current=await repo.loadEntity(world,last.objectId);
+    if(current)standing.set(last.objectId,current);
     const now=current&&JSON.parse(JSON.stringify(bare(current))) as EntitySnapshot|null;
     // Taking a painted picture off again moved the sheet on without changing it.
     const painted=now?.representation&&now.representation.version===moved.pictures.get(last.objectId);
-    if(!isDeepStrictEqual(painted?unpictured(now!):now,painted?unpictured(last):last)){
+    if(!alike(painted?unpictured(now!):now,painted?unpictured(last):last)){
       return {told:"Later edits preserved. Saved document revision "+last.document.version+", current revision "+(current?.document.version??"unavailable")+". Saved sheet revision "+last.representation?.version+", current revision "+current?.representation?.version+"."};
     }
     if(!first){
       const [placements]=await tx`select count(*)::int as n from composition_items where object_id=${last.objectId} and lifecycle='active' and not (composition_id=any(${generatedBoards}::uuid[]))`;
-      if(!created||placements?.n!==1||!view.cards.some(c=>c.cardId===created.cardId&&c.cardVersion===(moved.cards.get(created.cardId)??created.cardVersion)))
+      if(!created||placements?.n!==1||!view.cards.some(c=>c.cardId===created.cardId&&(c.cardVersion===(moved.cards.get(created.cardId)??created.cardVersion)||isDeepStrictEqual(c.layout,created.layout))))
         return {told:"This card was moved or placed elsewhere. Your changes were preserved."};
     }
   }
@@ -524,11 +566,12 @@ async function undoIn(tx:TransactionSql,world:WorldId,owner:string,id:string):Pr
       if(result.state!=="ok"||result.data.length!==1)throw Error("Card changed");
     }else if(first){
       if(first.document.version!==last.document.version){
-        const result=await repo.saveEntityDocument({worldId:world,objectId:last.objectId,observedVersion:last.document.version,document:first.document});
+        const result=await repo.saveEntityDocument({worldId:world,objectId:last.objectId,observedVersion:standing.get(last.objectId)!.document.version,document:first.document});
         if(result.state!=="ok")throw Error("Document changed");
       }
       // The words exactly as they were. A record without its own document keeps them only here.
-      if(first.body!==last.body)await tx`update fragments set body=${first.body},version=version+1,edited_by=null,edited_at=null,superseded_body=null where object_id=${last.objectId}`;
+      if(first.body!==last.body)await tx`update fragments set body=${first.body},version=version+1,
+        edited_by=${first.written?.by??null},edited_at=${first.written?.at??null},superseded_body=${first.written?.superseded??null} where object_id=${last.objectId}`;
       const rep=first.representation;
       if(rep&&rep.version!==last.representation?.version){
         // Restore both projections. Profile merging would retain newly introduced field keys.
@@ -537,7 +580,7 @@ async function undoIn(tx:TransactionSql,world:WorldId,owner:string,id:string):Pr
         const fields=attached||moved.pictures.has(last.objectId)?rep.fields:{...unpictured(first).representation!.fields,...pictureOf(last.representation!.fields)};
         const restored=await tx`update representations set fields=${tx.json(fields as never)},
           mechanics=${rep.mechanics?tx.json(rep.mechanics as never):null},version=version+1
-          where id=${rep.id} and object_id=${last.objectId} and version=${moved.pictures.get(last.objectId)??last.representation!.version} returning id`;
+          where id=${rep.id} and object_id=${last.objectId} and version=${standing.get(last.objectId)!.representation!.version} returning id`;
         if(!restored.length)throw Error("Sheet changed");
       }
     }else throw Error("Unknown change");

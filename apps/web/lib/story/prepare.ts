@@ -60,6 +60,14 @@ export async function prepareSceneIn(tx: TransactionSql, world: WorldId, sceneId
       await beat(scene.title || "Untitled scene", [...named, ...here.map(e => e.entityId)], source);
       for (const b of scene.beats) await beat(b.text ? `${b.title}. ${b.text}` : b.title, (b.entities ?? []).map(e => e.entityId).filter(e => kinds.has(e)));
       for (const way of scene.ways ?? []) await beat(`If they choose: ${way.title}`, []);
+      // It runs after the scenes it follows on the canvas, and after other ways on from them, wherever those stand in the evening.
+      const earlier = doc.story.links.filter(l => l.to === sceneId).map(l => l.from), near = [...new Set([...earlier, ...doc.story.links.filter(l => earlier.includes(l.from) && l.to !== sceneId).map(l => l.to)])];
+      const [stand] = near.length ? await tx<{ after: number | null }[]>`select max(p.position) as after from session_scenes p join session_beats b on b.scene_id=p.id
+        where p.session_id=${sessionId} and p.lifecycle='active' and b.lifecycle='active' and p.id<>${id} and split_part(reverse(b.story_source),'/',1)=any(${near.map(n => [...n].reverse().join(""))}::text[])` : [];
+      if (stand?.after != null) {
+        await tx`update session_scenes set position=position+1 where session_id=${sessionId} and lifecycle='active' and position>${stand.after} and id<>${id}`;
+        await tx`update session_scenes set position=${stand.after + 1} where id=${id}`;
+      }
       // Everyone the scene names is in tonight's context, unless the GM already has them there.
       const cast = [...new Set([...named, ...here.map(e => e.entityId), ...scene.beats.flatMap(b => b.entities?.map(e => e.entityId) ?? []).filter(e => kinds.has(e))])];
       if (cast.length) await tx`insert into session_context(id,session_id,object_id,position)

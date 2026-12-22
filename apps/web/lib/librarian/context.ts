@@ -299,7 +299,7 @@ function tonight(prep: Prep, here: string, cite: (ref: ObjectRef) => number): st
   const named = (ref: ObjectRef) => `[${cite(ref)}] ${ref.label}`;
 
   out.push(
-    `The GM is preparing Session ${session.number} · “${session.title}” (${session.state.replace(/_/g, " ")}) on ${here}.`
+    `The GM is ${session.state === "in_play" ? "running" : "preparing"} Session ${session.number} · “${session.title}” (${session.state.replace(/_/g, " ")}) on ${here}.`
   );
   out.push(
     session.intent
@@ -322,7 +322,8 @@ function tonight(prep: Prep, here: string, cite: (ref: ObjectRef) => number): st
     for (const scene of prep.scenes) {
       const purpose = scene.purpose ? ` — ${clip(scene.purpose, 180)}` : "";
       const where = scene.place ? ` (at ${named(scene.place)})` : "";
-      out.push(`Scene ${scene.position} · ${scene.title}${purpose}${where}`);
+      const now = session.state === "in_play" && prep.stage.sceneId === scene.id ? " (on now)" : "";
+      out.push(`Scene ${scene.position} · ${scene.title}${now}${purpose}${where}`);
       const beats = prep.beats.filter((beat) => beat.sceneId === scene.id);
       if (beats.length === 0) out.push("  No beats yet.");
       for (const beat of beats) out.push(beatLine(beat, "  "));

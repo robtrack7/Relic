@@ -85,6 +85,7 @@ A request for three or more things becomes a job with a saved checklist. The mod
 - An item is finished when its work is saved or waiting in Review, never because the model says so.
 - Relic hands over a few items at a time until none are left, the GM presses Stop, or a time or cost limit is reached.
 - A job goes on when the GM leaves the page. An interrupted one offers Continue and stays the same request, so one Undo covers all of it.
+- Undo compares what is there with what the request left, not how often it was saved. A later edit by the GM stops it and nothing is lost; pictures Relic painted unasked do not.
 - An item that cannot be finished is left out with a plain reason. The rest still completes.
 - Stage and Settlement never start jobs.
 

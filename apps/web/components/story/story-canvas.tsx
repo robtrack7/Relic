@@ -13,7 +13,7 @@ import {
   addBeat, addPiece, addToStack, answered, askWhatIf, bridgeTo, clearBelow, connect, disconnect, downstream, editBeat, editWords, fillGap, foldPast, foldScenes, fromShelf, GAP_X, insertOnLink, keepSheet, liftOut, linkEntity, moveBeat, moveScenes,
   nameThread, onThread, pathThrough, placeBeside, putPressure, reconnect, removeBeat, removePressure, removeScenes, renameStory, sceneOf, sceneRect, setCards, setColour, setCondition, setPicture, setState as setSceneState, setThread, setWays, settleScene,
   takeWay, threadOf, throwAwaySheet, toShelf, unfold, unfoldPast, unlinkEntity, type Outcome, gatherThread, nameSaga, renameFold, sagaOf } from "@/lib/story/actions";
-import { anchorRole, CARD_HEIGHT, CARD_WIDTH, GAP_WORDS, isLoose, linkState, paint, THREAD_COLOURS, type CardFace, type Entity, type Link, type PieceKind, type Scene, type SceneState, type StoryDoc } from "@/lib/story/model";
+import { anchorRole, CARD_HEIGHT, CARD_WIDTH, GAP_WORDS, isLoose, linkState, paint, textAfter, THREAD_COLOURS, type CardFace, type Entity, type Link, type PieceKind, type Scene, type SceneState, type StoryDoc } from "@/lib/story/model";
 import type { Orbiter } from "@/lib/story/orbit";
 import { sketchInto, type SketchPlan } from "@/lib/story/sketch";
 import type { OpenStory } from "@/lib/story/store";
@@ -1018,7 +1018,7 @@ export function StoryCanvas({ open, world, focus, viewKey, onPrepare, onOpenEnti
                 : <button type="button" className={styles.condition} onClick={() => setWriting(link.id)}>{link.condition}</button>}
             </div>;
           }) : null}
-          {peek ? (b => <div className={styles.peek} style={{ transform: `translate(${b.x + 16 / scale}px, ${b.y + 16 / scale}px) scale(${1 / scale})` }}><div className={styles.card} data-state={peek.state} data-kind={peek.kind === "choice" ? "choice" : "scene"}><span className={styles.title}>{peek.title}</span>{peek.text ? <span className={styles.text}>{peek.text}</span> : null}</div></div>)(boxOf(peek.id)) : null}
+          {peek ? (b => <div className={styles.peek} style={{ transform: `translate(${b.x + 16 / scale}px, ${b.y + 16 / scale}px) scale(${1 / scale})` }}><div className={styles.card} data-state={peek.state} data-kind={peek.kind === "choice" ? "choice" : "scene"}><span className={styles.title}>{peek.title}</span>{peek.text ? <span className={styles.text}>{textAfter(peek)}</span> : null}</div></div>)(boxOf(peek.id)) : null}
           {live.band ? <div className={styles.band} style={{ transform: `translate(${live.band.x}px, ${live.band.y}px)`, width: live.band.width, height: live.band.height, borderWidth: 1 / scale }} /> : null}
         </div>
 

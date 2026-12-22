@@ -50,7 +50,7 @@ export function stageTools(hands:Hands,_world:WorldId):LibrarianTool[]{
       participants:{type:"array",maxItems:20,items:{type:"object",additionalProperties:false,properties:{
         record:{type:"integer",description:"Citation number"},initiative:{type:"integer"},hp:{type:"integer",minimum:0},max_hp:{type:"integer",minimum:1}},required:["record"]}},
       who:{type:"integer",description:"For set: citation number of the participant"},
-      hp:{type:"integer",minimum:0},initiative:{type:"integer"}
+      hp:{type:"integer",minimum:0,description:"For set: what they have left"},max_hp:{type:"integer",minimum:1,description:"For set: what they have when unhurt, when the GM says"},initiative:{type:"integer"}
     },required:["action"]},
     async run(input):Promise<ToolOutcome>{
       const prep=live(hands);
@@ -61,6 +61,8 @@ export function stageTools(hands:Hands,_world:WorldId):LibrarianTool[]{
         const rows=Array.isArray(input.participants)?input.participants as Record<string,unknown>[]:[];
         const refs=rows.map(r=>typeof r.record==="number"?hands.catalogue.resolve(r.record):undefined);
         if(!rows.length||refs.some(r=>!r))return {told:"Cite everyone taking part. Search first."};
+        const cannot=refs.find(r=>r!.kind!=="character");
+        if(cannot)return {told:`${cannot.label} can’t take part in a fight. Cite people and creatures only; build anyone who isn’t here yet with build_character first.`};
         const started=await hands.repository.startEncounter({sessionId:prep.session.id,encounterId:asEncounterId(randomUUID()),sceneId:prep.stage.sceneId,tracking:"essentials",
           participants:rows.map((r,i)=>{
             const max=typeof r.max_hp==="number"?r.max_hp:typeof r.hp==="number"?r.hp:null;
@@ -82,7 +84,8 @@ export function stageTools(hands:Hands,_world:WorldId):LibrarianTool[]{
         const ref=typeof input.who==="number"?hands.catalogue.resolve(input.who):undefined;
         const p=ref&&running.participants.find(x=>x.subject.kind==="object"&&x.subject.object.objectId===ref.objectId);
         if(!p)return {told:"They aren’t in this encounter."};
-        const hp=typeof input.hp==="number"?{current:input.hp,max:Math.max(p.hp?.max??input.hp,input.hp)}:undefined;
+        const most=typeof input.max_hp==="number"?input.max_hp:p.hp?.max??input.hp;
+        const hp=typeof input.hp==="number"?{current:input.hp,max:Math.max(most as number,input.hp)}:undefined;
         const set=await hands.repository.setParticipant({participantId:p.id,...(hp?{hp}:{}),...(typeof input.initiative==="number"?{initiative:input.initiative}:{})});
         if(set.state!=="ok")return {told:"Couldn’t change that."};
         return {told:`${ref!.label}: ${hp?`${hp.current}/${hp.max} hit points`:""}${typeof input.initiative==="number"?` initiative ${input.initiative}`:""}.`,effect:{kind:"stage"}};

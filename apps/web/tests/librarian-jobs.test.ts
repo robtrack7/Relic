@@ -104,7 +104,7 @@ describe.skipIf(MEMORY_REPOSITORY)("a request with several parts",()=>{
       await use("build_place",place("The Drowned Mill",{finishes:[1]}));await use("build_place",place("The Wheel Pit",{finishes:[2]}));});
     const {task}=await run(provider);
     const mill=(await repository.loadEntity(world,(await card("The Drowned Mill")).objectId))!;
-    await repository.saveEntityDocument({worldId:world,objectId:mill.objectId,observedVersion:mill.document.version,document:mill.document});
+    await repository.saveEntityDocument({worldId:world,objectId:mill.objectId,observedVersion:mill.document.version,document:{...mill.document,blocks:mill.document.blocks.map((b,i)=>i?b:{...b,title:"Mine"})}});
     expect((await undoTask(world,owner,task.id)).told).toMatch(/preserved/);
     expect(await cards()).toHaveLength(2);
   });
@@ -153,6 +153,33 @@ describe.skipIf(MEMORY_REPOSITORY)("a request with several parts",()=>{
     expect(await currentJob(world,compositionId)).toMatchObject({running:false,paused:"The Librarian stopped mid-sentence."});
     expect(await closeJob(world,owner,task.id)).toBe(true);
     expect(await currentJob(world,compositionId)).toBeNull();
+  });
+
+  it("joins up whatever was left standing alone, and says what was made that is not a card",async()=>{
+    const {run,card}=await scene();
+    const {provider,asked}=rounds(async use=>{await use("outline",{items:["The Drowned Mill","The Wheel Pit","The Mill Crown","Where the campaign could go"]});},
+      async use=>{await use("build_place",{...place("The Drowned Mill"),finishes:[1]});await use("build_place",{...place("The Wheel Pit",{within:1}),finishes:[2]});await use("capture",{kind:"artifact",name:"The Mill Crown",text:"Black gold under the wheel.",finishes:[3]});},
+      async use=>{await use("compose_story",{action:"create",kind:"arc",title:"The rising water",summary:"It climbs.",order:1,finishes:[4]});},
+      async (use,turn)=>{
+        expect(turn.ask).toMatch(/still stand alone:\n\[\d+\] The Mill Crown \(artifact\): Black gold/);
+        expect(turn.ask.split("Everything made:")[0]).not.toContain("The Wheel Pit (place)");
+        await use("connect",{ties:[{from:numbered(turn,"The Mill Crown"),kind:"is hidden in",to:numbered(turn,"The Wheel Pit")}]});
+        expect(await use("capture",{name:"Another",text:"No."})).toBe("no tool called capture");
+      });
+    const {body}=await run(provider,{ask:"Build the mill and what is under it"});
+    expect(asked).toHaveLength(4);
+    expect((await card("The Mill Crown")).links.map(l=>l.other.label)).toEqual(["The Wheel Pit"]);
+    expect(body).toContain("Also done: Where the campaign could go.");
+  });
+
+  it("counts a room as made when the model gives its parent as the subject",async()=>{
+    const {run,cards}=await scene();
+    const {provider}=rounds(async use=>{await use("outline",{items:["The Drowned Mill","The Wheel Pit","The Loft"]});},
+      async use=>{await use("build_place",place("The Drowned Mill",{finishes:[1]}));await use("build_place",place("The Wheel Pit",{subject:1}));await use("build_place",place("The Loft",{within:1}));});
+    const {body}=await run(provider,{ask:"Build the mill"});
+    expect(await cards()).toHaveLength(3);
+    expect(body).toMatch(/Made in pencil: The Drowned Mill \[\d+\], The Wheel Pit \[\d+\], The Loft/);
+    expect(body).not.toContain("Also done");
   });
 
   it("answers a small request as before, with no checklist",async()=>{

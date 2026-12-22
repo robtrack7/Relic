@@ -10,7 +10,7 @@ import {randomUUID} from "node:crypto";
 import type {Sql,TransactionSql} from "postgres";
 import type {WorldId} from "@/lib/world/model";
 import {diff} from "@/lib/story/canvas";
-import {addBeat,connect,editBeat,editWords,foldScenes,gatherThread,linkEntity,moveBeat,nameThread,removeBeat,sagaOf,sceneOf,setCondition,setThread,threadOf,unfold,unlinkEntity} from "@/lib/story/actions";
+import {addBeat,connect,editBeat,editWords,foldScenes,gatherThread,linkEntity,moveBeat,nameThread,putPressure,removeBeat,sagaOf,sceneOf,setCondition,setThread,threadOf,unfold,unlinkEntity} from "@/lib/story/actions";
 import {isColour,THREAD_COLOURS,type Scene,type StoryDoc} from "@/lib/story/model";
 import {readStory,saveStoryIn,StoryRefused} from "@/lib/story/store";
 import {stands,type Stood} from "@/lib/story/sketch-store";
@@ -26,9 +26,9 @@ const same=(a:string,b:string)=>a.trim().toLowerCase()===b.trim().toLowerCase();
 export type Shaped=Readonly<{before:StoryDoc;revisions:Readonly<Record<string,number>>;canvasRevision:number;/** What it was before. The same when only scenes changed. */canvasBefore?:number}>;
 
 /** Apply the requested changes to a copy of the story. A string is a refusal to pass back to the model. */
-export function shapeStory(input:Record<string,unknown>,doc:StoryDoc,cite:Hands["catalogue"]):{doc:StoryDoc;did:string[]}|string{
+export function shapeStory(input:Record<string,unknown>,doc:StoryDoc,cite:Hands["catalogue"]):{doc:StoryDoc;did:string[];left:string[]}|string{
   let next=doc;
-  const did:string[]=[];
+  const did:string[]=[],left:string[]=[];
   const threaded=new Map<string,string[]>();
   const find=(title:string):Scene|string=>{
     const hits=next.story.scenes.filter(s=>same(s.title,title)&&!s.sheet);
@@ -98,13 +98,14 @@ export function shapeStory(input:Record<string,unknown>,doc:StoryDoc,cite:Hands[
       if(!thread)return `“${found.title}” is on no thread. Name one with thread first.`;
       next=nameThread(next,{...thread,colour});did.push(`coloured ${thread.name||"its thread"}`);
     }
-    const after=list(change.after,6);
+    const after=list(change.follows??change.after,6);
     for(const a of after){
       const from=find(words(a.scene,180));
       if(typeof from==="string")return from;
       const condition=words(a.condition,200);
       const outcome=connect(next,from.id,id,condition?{condition}:{});
-      if(outcome.refused!==undefined)return outcome.refused;
+      // A line that can't be drawn is left out and said. The rest of the work stands.
+      if(outcome.refused!==undefined){const title=sceneOf(next,id)!.title;left.push(from.id===id?outcome.refused:`“${title}” already comes before “${from.title}”, so it can’t follow it as well.`);continue;}
       next=outcome.doc;
       const link=next.story.links.find(l=>l.from===from.id&&l.to===id);
       if(link&&condition)next=setCondition(next,link.id,condition);
@@ -138,6 +139,14 @@ export function shapeStory(input:Record<string,unknown>,doc:StoryDoc,cite:Hands[
     did.push(`gathered ${(Array.isArray(g.threads)?g.threads:[]).slice(0,12).map(t=>words(t,80)).join(", ")||"threads"} into ${name}`);
   }
 
+  for(const p of list(input.pressures,6)){
+    const name=words(p.name,80),known=next.story.pressures.find(x=>same(x.name,name)),count=(v:unknown,low:number,high:number)=>typeof v==="number"&&Number.isFinite(v)?Math.min(high,Math.max(low,Math.round(v))):undefined;
+    if(!name)return "Give the pressure a name.";
+    const steps=count(p.steps,2,10)??known?.steps??6,then=words(p.next,300);
+    next=putPressure(next,{id:known?.id??randomUUID(),name:known?.name??name,next:then||known?.next||"",steps,filled:count(p.filled,0,steps)??Math.min(steps,known?.filled??0)});
+    did.push(known?`changed the pressure ${known.name}`:`started tracking ${name}`);
+  }
+
   for(const f of list(input.folds,4)){
     const members=(Array.isArray(f.scenes)?f.scenes:[]).slice(0,40).map(t=>find(words(t,180)));
     const missing=members.find(m=>typeof m==="string");
@@ -150,7 +159,7 @@ export function shapeStory(input:Record<string,unknown>,doc:StoryDoc,cite:Hands[
     if(!fold)return `There is no stack called “${words(name,80)}”.`;
     next=unfold(next,fold.id);did.push(`opened ${fold.name}`);
   }
-  return did.length?{doc:next,did}:"Nothing to change. Name a scene and what to do with it.";
+  return did.length?{doc:next,did,left}:left[0]??"Nothing to change. Name a scene and what to do with it.";
 }
 
 /** Put scenes that were just added on a thread by name. */
@@ -195,7 +204,7 @@ export async function unshape(tx:TransactionSql,world:WorldId,shaped:Shaped,stoo
 
 export function shapeTool(world:WorldId,hands:Hands,sql:Sql):LibrarianTool{
   return {name:"shape_story",writes:true,note:()=>"Shaping the story",
-    description:"Change planned scenes already on the Story canvas, by exact title: reword them, add, reword, reorder or remove beats, bring cast in or out (with why, optionally on one beat), put a scene on a named thread or colour its thread, join it after another scene with an optional condition, gather threads into a named saga, or stack scenes. Several changes go in one call. Never touches scenes that have happened. To add new scenes, use sketch_story.",
+    description:"Change planned scenes already on the Story canvas, by exact title: reword them, add, reword, reorder or remove beats, bring cast in or out (with why, optionally on one beat), put a scene on a named thread or colour its thread, join it after another scene with an optional condition, gather threads into a named saga, stack scenes, or track a pressure that builds over the story. Several changes go in one call. Never touches scenes that have happened. To add new scenes, use sketch_story.",
     schema:{type:"object",additionalProperties:false,properties:{
       scenes:many({type:"object",additionalProperties:false,properties:{
         scene:text(180,"Exact title of a planned or possible scene"),
@@ -208,10 +217,12 @@ export function shapeTool(world:WorldId,hands:Hands,sql:Sql):LibrarianTool{
         remove_cast:many({type:"integer"},12,"Citation numbers to take out"),
         thread:text(80,"Thread name; created when new"),
         colour:{type:"string",enum:[...THREAD_COLOURS]},
-        after:many({type:"object",additionalProperties:false,properties:{scene:text(180),condition:text(200,"Only if…")},required:["scene"]},6,"Scenes it should follow")
+        follows:many({type:"object",additionalProperties:false,properties:{scene:text(180),condition:text(200,"Only if…")},required:["scene"]},6,"Earlier scenes this one should now come straight after")
       },required:["scene"]},12),
       threads:many({type:"object",additionalProperties:false,properties:{thread:text(80,"Exact name of a thread already there"),name:text(80,"A new name"),colour:{type:"string",enum:[...THREAD_COLOURS]}},required:["thread"]},8,"Rename or recolour threads. The GM’s word for a colour goes to the nearest one here."),
       sagas:many({type:"object",additionalProperties:false,properties:{name:text(80),threads:many(text(80),12)},required:["name","threads"]},4),
+      pressures:many({type:"object",additionalProperties:false,properties:{name:text(60,"What is building, in a few words. An existing one’s exact name changes it"),next:text(80,"What happens if nobody acts, in up to ten words, such as: Sails for the Spire if nobody stops it"),
+        steps:{type:"integer",description:"How many steps until it happens, 4 to 8"},filled:{type:"integer",description:"Steps already taken. Usually 0"}},required:["name"]},6,"Things to track that grow while nobody acts: a rival’s grip, a flood, a ritual"),
       folds:many({type:"object",additionalProperties:false,properties:{name:text(80),scenes:many(text(180),40)},required:["scenes"]},4,"Scenes to stack together"),
       unfold:many(text(80),4,"Names of stacks to open")
     }},
@@ -228,7 +239,7 @@ export function shapeTool(world:WorldId,hands:Hands,sql:Sql):LibrarianTool{
       catch(error){if(error instanceof StoryRefused)return {told:error.message};throw error;}
       if(!("saved" in saved))return {told:"stale" in saved?"The story changed meanwhile. Read it again before shaping.":saved.refused};
       const first=patch.scenes[0]?.scene.id??open.doc.story.scenes[0]?.id??"";
-      return {told:"Shaped the story in pencil: "+shaped.did.join("; ")+".",
+      return {told:"Shaped the story in pencil: "+shaped.did.join("; ")+"."+shaped.left.map(l=>" "+l).join(""),
         effect:{kind:"story",storyId:first,revision:saved.revisions[first]??0,shaped:{before:open.doc,revisions:saved.revisions,canvasRevision:saved.canvasRevision,canvasBefore:open.canvasRevision}}};
     }};
 }
