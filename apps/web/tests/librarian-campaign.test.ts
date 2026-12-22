@@ -6,6 +6,7 @@ import {amendPlan,EMPTY,readPlan,renamed,SIZES,tidy,wayGaps,worldGaps,type Size}
 import {plainAct} from "@/lib/librarian/campaign/run";
 import {FULLY,PITCHES,pitchSchema,waySchema,waySteps,worldSchema,worldSteps} from "@/lib/librarian/campaign/steps";
 import {campaignOf,runningCampaign,type Campaign} from "@/lib/librarian/campaign/store";
+import {readNotes,saveNotes} from "@/lib/librarian/notes";
 import {commonplaceName,IMAGES} from "@/lib/librarian/invention/habits";
 import {undoTask} from "@/lib/librarian/tasks";
 import {diff} from "@/lib/story/canvas";
@@ -127,6 +128,11 @@ describe.skipIf(MEMORY_REPOSITORY)("making a campaign",()=>{
     const third=writer(),built=await s.say(third.provider,`Build “${open.pitches[0]!.title}”`);
     expect(third.turns.map(t=>t.step).slice(0,2)).toEqual(["world_behind_it","way_in"]);
     expect(built.body).toContain("“The Unpaid Road” is ready");
+    // It comes with a voice, told to every step after the one that found it, and the GM hears of it.
+    expect(built.body).toContain("Tradespeople who say half of what they mean");
+    expect((await readNotes(s.world)).voice).toBe("Tradespeople who say half of what they mean, told drily.\nPeople say: haul (a job of work).\nNever: courtly speech.");
+    expect(third.turns[0]!.turn.soul).not.toContain("How this world sounds");
+    for(const t of third.turns.slice(1))expect(t.turn.soul.match(/How this world sounds/g)).toHaveLength(1);
     const labels=(await s.cards()).map(c=>c.representation?.label).sort();
     expect(labels).toEqual(["East Bridge","Osk Tamrel","Pell Dunnic","The Long Lawsuit","The Menders","Toll House","Upper Yard","Tibbet Harrun"].sort());
     expect((await s.cards()).every(c=>c.maturity==="pencil")).toBe(true);
@@ -153,6 +159,7 @@ describe.skipIf(MEMORY_REPOSITORY)("making a campaign",()=>{
 
     expect(await undoTask(s.world,s.owner,built.task.id)).toMatchObject({reload:true});
     expect(await s.cards()).toHaveLength(0);
+    expect((await readNotes(s.world)).voice).toBe("");
     expect((await s.story()).story).toMatchObject({scenes:[],threads:[],pressures:[]});
     expect(await db()`select 1 from sessions where world_id=${s.world}`).toHaveLength(0);
     // The ideas are back to choose from.
@@ -170,8 +177,12 @@ describe.skipIf(MEMORY_REPOSITORY)("making a campaign",()=>{
 
   it("goes straight through when told to, small unless they say otherwise, even when asked before every change",async()=>{
     const s=await scene(),{provider,turns}=writer(begin({just_build:true}));
+    // A voice the GM chose stays theirs.
+    await saveNotes(s.world,s.owner,{voice:"Like a ship’s log."});
     const built=await s.say(provider,"Surprise me with something",{mode:"collaborative"});
     expect(turns.map(t=>t.step).slice(0,4)).toEqual(["chat","pitch","world_behind_it","way_in"]);
+    expect((await readNotes(s.world)).voice).toBe("Like a ship’s log.");
+    expect(built.body).not.toContain("Tradespeople");
     expect(built.body).toContain("is ready");
     expect(await runningCampaign(db(),s.world)).toMatchObject({size:"evening",stage:"running"});
     expect(await s.cards()).toHaveLength(8);

@@ -48,6 +48,9 @@
 .field > span { font-weight: 600; }
 .field textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--chrome-rule); border-radius: var(--radius-control); background: var(--card-raised); color: var(--ink); font: 14px/1.6 var(--font-ui); resize: vertical; }
 .field textarea::placeholder { color: var(--ink-quiet); }
+.voice { display: grid; justify-items: start; gap: 8px; padding-top: 16px; border-top: 1px solid var(--chrome-rule); }
+.voice > .field { width: 100%; }
+.voice > p { margin: 0; color: var(--ink-quiet); font-size: 12px; }
 .field small { color: var(--ink-quiet); font-size: 12px; }
 .saving { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .saving span { color: var(--ink-quiet); }

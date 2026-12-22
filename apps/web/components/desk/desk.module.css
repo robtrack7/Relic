@@ -2790,6 +2790,8 @@
 .prepLens :is(a, button):focus-visible { outline: 2px solid var(--workflow-accent); outline-offset: 1px; }
 .prepLensLabel { padding: 0 2px; font: 500 13px/1.4 var(--font-ui); }
 .prepLens nav:only-child, .prepLens .prepLensLabel:last-child { margin-right: 12px; }
+/* The session is named at the top of the screen, so its name goes first when there is little room. */
+@media (max-width: 1180px) { .prepLens .prepLensLabel:not(:last-child) { display: none; } }
 
 /* Focus, centred in Stage (Figma 65:742): over the Canvas between the
    carriages, below the top bar. Empty space passes clicks to the Canvas. */

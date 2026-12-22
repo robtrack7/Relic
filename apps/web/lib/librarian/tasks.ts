@@ -601,7 +601,8 @@ async function undoIn(tx:TransactionSql,world:WorldId,owner:string,id:string):Pr
   }
   await tx`update librarian_steps set status=case when status='saved' then 'undone' else 'skipped' end where task_id=${id} and status in ('pending','saved')`;
   await tx`update librarian_tasks set status='undone' where id=${id}`;
-  // The campaign it built goes back to being ideas to choose from.
+  // The campaign it built goes back to being ideas to choose from, and its voice goes too unless the GM has changed it.
+  await tx`update librarian_notes n set voice='' from campaigns c where c.task_id=${id} and c.world_id=${world} and n.world_id=c.world_id and n.voice<>'' and n.voice=c.made->>'voice'`;
   await tx`update campaigns set stage=case when jsonb_array_length(pitches)>0 then 'pitching' else 'dropped' end,task_id=null,made='{}',revision=revision+1 where task_id=${id} and world_id=${world}`;
   return {told:"That request is undone. What it cost is not refunded.",reload:true,
     removedCompositions:[...preparations.flatMap(p=>p.compositions),...steps.flatMap(s=>s.changes.reversal?.kind==="board"?[s.changes.reversal.id]:[])]};

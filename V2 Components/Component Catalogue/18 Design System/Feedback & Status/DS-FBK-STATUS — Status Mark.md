@@ -19,11 +19,13 @@ platforms:
 
 ## Purpose
 
-Restrained inline metadata treatment for a state the user genuinely needs to understand, such as Ready, LIVE, REC, Proposed or a usage warning. Domain systems define the meaning; this component defines consistent presentation.
+Restrained inline metadata treatment for a state the user genuinely needs to understand, such as Ready, LIVE, REC, Disputed or a usage warning. Domain systems define the meaning; this component defines consistent presentation.
 
 ## Rules
 
 - do not create a mark for every database enum;
+- mark the exception. What is usual on a screen, such as a beat the GM has not settled yet, goes unmarked;
+- use words a GM would say. Terms from these contracts (proposed, provenance, assertion, evidence, entity) stay out of the interface;
 - do not rely on colour alone;
 - keep text/icon treatment legible at small sizes;
 - use quiet metadata typography before reaching for a filled pill;

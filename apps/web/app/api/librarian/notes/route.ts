@@ -1,5 +1,5 @@
 import {cookies} from "next/headers";
-import {decideSuggestion,NOTES_LENGTH,readNotes,saveNotes} from "@/lib/librarian/notes";
+import {decideSuggestion,NOTES_LENGTH,readNotes,saveNotes,VOICE_LENGTH} from "@/lib/librarian/notes";
 import {currentWorld,OWNER_COOKIE} from "@/lib/world/store";
 import {db} from "@/lib/world/db";
 import {ownerDigest} from "@/lib/world/world-access";
@@ -25,7 +25,8 @@ export async function PUT(request:Request){
     if(!UUID.test(sent.suggestion))return bad("That suggestion is no longer here.",404);
     return Response.json(await decideSuggestion(who.world,who.owner,sent.suggestion,sent.where==="world"||sent.where==="everywhere"?sent.where:null));
   }
-  const text=(value:unknown)=>typeof value==="string"?value:undefined,world=text(sent.world),everywhere=text(sent.everywhere);
+  const text=(value:unknown)=>typeof value==="string"?value:undefined,world=text(sent.world),everywhere=text(sent.everywhere),voice=text(sent.voice);
   if((world?.length??0)>NOTES_LENGTH||(everywhere?.length??0)>NOTES_LENGTH)return bad(`Keep each page to ${NOTES_LENGTH} characters.`);
-  return Response.json(await saveNotes(who.world,who.owner,{world,everywhere}));
+  if((voice?.length??0)>VOICE_LENGTH)return bad(`Keep how it sounds to ${VOICE_LENGTH} characters.`);
+  return Response.json(await saveNotes(who.world,who.owner,{world,everywhere,voice}));
 }

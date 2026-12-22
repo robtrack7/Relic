@@ -6,6 +6,7 @@ export const IDEAS=[
 ].map(([title,truth])=>({title,truth,wants:"The menders want wages; the company wants quiet.",play:"Ask, follow, bargain and choose whom to back.",odds:.1}));
 
 export const WORLD={
+  voice:{manner:"Tradespeople who say half of what they mean, told drily.",words:["haul (a job of work)"],avoid:["courtly speech"]},
   title:"The Unpaid Road",premise:"The road through Orrin Pass is closing, and nobody will say why. You have a load to deliver before the snow.",
   truth:"The road company spent its repair money on a lawsuit it lost. Its steward hides the ledgers while the menders let the bridges go, one at a time. Each side believes the other started it, and winter will settle it for both of them.",
   history:[{title:"The Long Lawsuit",when:"Six years ago",what:"The company sued the upper towns over tolls and lost everything it had saved.",left:"The judgement is still nailed up, with the sum cut out.",at:"Toll House"}],

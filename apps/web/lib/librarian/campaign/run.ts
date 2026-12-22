@@ -18,6 +18,7 @@ import type {Task} from "../tasks";
 import {layDown,opening,toolOf} from "./lay";
 import {amendNext,behind,layNext,nextGaps,nextSchema,nextSteps,NOTHING_NEXT,notYet,playable,shortYet,stillHere,turnTo,whatHappened,type NextPart} from "./next";
 import {amendPlan,EMPTY,isSize,renamed,sayPlan,SIZES,tidy,wayGaps,words,worldGaps,type Plan,type Size} from "./plan";
+import {notesFor,saveVoice,sayVoice} from "../notes";
 import {FULLY,PITCHES,pitchSchema,waySchema,waySteps,worldSchema,worldSteps} from "./steps";
 import {beginCampaign,campaignOf,changeCampaign,type Campaign,type Pitch,type Question} from "./store";
 
@@ -181,7 +182,7 @@ const AGAIN=["What happened, and what follows","Everything on the table"] as con
 export const carriesOn=(job?:Job|null)=>job?.items[0]?.title===AGAIN[0];
 
 type Progress=(stage:number,note:string)=>Promise<LibrarianEvent[]>;
-type Ready=Readonly<{/** Everyone and everywhere still to be written in full. */items:readonly {title:string;ref:ObjectRef;gist:string}[];brief:string}>;
+type Ready=Readonly<{/** Everyone and everywhere still to be written in full. */items:readonly {title:string;ref:ObjectRef;gist:string}[];brief:string;/** What the writer is told from here on, when a step changed it. */turn?:Turn}>;
 /**
  * Runs the steps of a campaign as a checklist that can be stopped and carried on,
  * then has each card they put down written up in full. `steps` skips what is
@@ -189,6 +190,7 @@ type Ready=Readonly<{/** Everyone and everywhere still to be written in full. */
  */
 async function* carry(work:Work,stages:readonly string[],steps:(at:Progress)=>AsyncGenerator<LibrarianEvent,Ready|undefined>,closing:(job:Job)=>string|undefined):AsyncGenerator<LibrarianEvent,void>{
   const {task,sources}=work;
+  let turn=work.turn;
   let job:Job=work.job??{items:stages.map(title=>({title,status:"open",tries:0}))};
   const save=()=>db()`update librarian_tasks set job=${db().json(job as never)},moved_at=now() where id=${task.id} and world_id=${work.world} and status='running'`;
   const show=(running=true):LibrarianEvent=>({type:"job",job:viewOf(task.id,work.goal,running,job)});
@@ -197,6 +199,7 @@ async function* carry(work:Work,stages:readonly string[],steps:(at:Progress)=>As
   try{
     const ready=yield* steps(at);
     if(ready){
+      turn=ready.turn??turn;
       job={items:[...stages.map((title):JobItem=>({title,status:"done",tries:0})),...ready.items.map(({title,ref,gist}):JobItem=>({title,status:"open",tries:0,made:[{ref,gist}]}))],brief:ready.brief};
       await save();
       yield show();
@@ -220,7 +223,7 @@ async function* carry(work:Work,stages:readonly string[],steps:(at:Progress)=>As
     if(subject&&outcome.effect)written.add(subject);
     return outcome;
   }};
-  yield* runJob({...work,tools:work.tools.filter(t=>["build_place","build_character","search_world"].includes(t.name)).map(once),resume:{goal:work.goal,job},closing});
+  yield* runJob({...work,turn,tools:work.tools.filter(t=>["build_place","build_character","search_world"].includes(t.name)).map(once),resume:{goal:work.goal,job},closing});
 }
 
 /** Names and images nobody asked for, each objected to once. */
@@ -239,10 +242,11 @@ async function* build(work:Work,campaign:Campaign):AsyncGenerator<LibrarianEvent
   yield* carry(work,STAGES,async function*(at){
     if(!plan.truth||!plan.people.length){
       yield* await at(0,"Working out what is really going on");
-      let world=EMPTY;
+      let world=EMPTY,voice="";
       yield* step(work,{name:"world_behind_it",soul:worldSteps(size),schema:worldSchema(size),room:16000,ask:`The GM asked for: ${campaign.wish}\n\nThe idea they chose:\n${campaign.chosen}\n${dealt}`,
         take(input){
           world=amendPlan(renamed(world,input,worn),input);
+          voice=sayVoice(input.voice)||voice;
           const gaps=worldGaps(world,size),sore=tired([world.title,...world.places.map(p=>p.name),...world.powers.map(p=>p.name),...world.history.map(h=>h.title)],[...world.people.map(p=>p.name),...world.powers.filter(p=>p.kind==="character").map(p=>p.name)],
             [world.premise,world.truth,...world.history.map(h=>h.what+h.left),...world.places.map(p=>p.what),...world.people.map(p=>p.who)].join("\n"));
           // A name that changes has to change everywhere, so the whole of it is asked for again.
@@ -250,7 +254,13 @@ async function* build(work:Work,campaign:Campaign):AsyncGenerator<LibrarianEvent
         }});
       if(!world.truth||!world.places.length||!world.people.length&&!world.powers.length)throw new Unfinished("The world behind the story came back incomplete.");
       plan=tidy(world);
-      now=await changeCampaign(db(),now,{plan});
+      // A voice the GM wrote, or one from an earlier campaign here, is never replaced by a new one.
+      const sounds=!!voice&&await saveVoice(work.world,work.task.owner,voice,"unset");
+      now=await changeCampaign(db(),now,{plan,...(sounds?{made:{...now.made,voice}}:{})});
+      if(sounds){
+        const notes=await notesFor(work.world);
+        work={...work,notes,turn:{...work.turn,soul:work.turn.soul.replace(work.notes,"")+notes}};
+      }
     }
     if(!plan.scenes.length||!plan.chapters.length){
       yield* await at(1,"Planting secrets and planning the opening");
@@ -271,7 +281,7 @@ async function* build(work:Work,campaign:Campaign):AsyncGenerator<LibrarianEvent
     yield* await at(2,"Putting everyone and everything on the table");
     now=yield* layDown({tools:work.own,campaign:now,plan,sources,sql:db(),world:work.world,signal:work.turn.signal});
     now=await changeCampaign(db(),now,{stage:"running"});
-    return {items:opening(plan,now.made,SIZES[size].full),brief:`${FULLY}\n\n${sayPlan(plan,size)}`};
+    return {turn:work.turn,items:opening(plan,now.made,SIZES[size].full),brief:`${FULLY}\n\n${sayPlan(plan,size)}`};
   },done=>closing(now,plan,done,sources.cite));
 }
 const sayPeople=(plan:Plan)=>`Places: ${plan.places.map(p=>`${p.name}: ${p.what}`).join("\n")}\n\nPeople: ${plan.people.map(p=>`${p.name}, at ${p.place}${p.side?`, with ${p.side}`:""}: ${p.who} Wants ${p.want}`).join("\n")}`;
@@ -325,6 +335,7 @@ export function closing(campaign:Campaign,plan:Plan,job:Job,cite:Catalogue["cite
     `Who is moving: ${plan.powers.map(p=>ref(p.name)).join(", ")}.`,
     `${campaign.made.session?`“${campaign.made.session}” is ready to run, starting with “${plan.scenes[0]!.title}”.`:`It opens with “${plan.scenes[0]!.title}”.`}${size==="evening"?"":ahead?` ${ahead===1?"One more chapter waits":`${ahead} more chapters wait`} on the Story canvas as open questions, to be written when your players get there.`:""}`,
     "The plan, with every secret and clue, opens from the Story canvas.",
+    campaign.made.voice?`I’ll write this world to match: ${campaign.made.voice.split("\n")[0]} You can change how it sounds under Notes for the Librarian.`:"",
     review?`${review===1?"1 change is":`${review} changes are`} waiting in Review.`:"",...left.map(i=>`${i.title}: ${i.note}`)
   ].filter(Boolean).join("\n\n");
 }

@@ -7,7 +7,7 @@ import {taskResponse} from "./task-response";
 import {saysUndo,taskTools,undoLast,type Task} from "./tasks";
 import {transcriptTool} from "./transcripts";
 import {condense,nameFrom,remembered} from "./chats";
-import {noteTool,notesFor} from "./notes";
+import {noteTool,notesFor,voiceTool} from "./notes";
 import {meter} from "./budget";
 import {alreadyNamed,hand,reading,sayHand} from "./invention/invention";
 import {notYet} from "./campaign/next";
@@ -122,6 +122,7 @@ export async function runTurn({
     searchTool(repository, view.worldId, sources.cite),
     transcriptTool(view.worldId, named?.sessionId),
     noteTool(view.worldId),
+    voiceTool(view.worldId, task.owner),
     ...taskTools({repository,compositionId:view.compositionId,catalogue:sources,here:vantage.here,prep},{...task,storyTarget:story?.target,storyThread:story?.thread})
   ]).filter(tool => tool.name !== "change_plan" || plan) : [
     searchTool(repository, view.worldId, sources.cite),

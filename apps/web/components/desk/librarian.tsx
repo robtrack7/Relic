@@ -576,7 +576,7 @@ export function Librarian({
       {view==="review"?<div id="librarian-review" role="tabpanel" aria-labelledby="librarian-tab-review" className={styles.librarianReview}>
         <RecentWork steps={steps} review={review} inkByDefault={acceptInk} onFollowSource={onFollowSource} error={reviewError}/>
       </div>:null}
-      {view==="notes"?<NotesPage request={request} onDone={()=>setView("conversation")}/>:null}
+      {view==="notes"?<NotesPage request={request} onDone={()=>setView("conversation")} onSuggest={ready&&!(turn&&!turn.failure)?()=>{setView("conversation");void ask("Think up how this world should sound, from what is already in it, and set it.");}:undefined}/>:null}
       <div hidden={view!=="conversation"} id="librarian-conversation" aria-labelledby="librarian-tab-conversation" className={styles.librarianStream} role="log" aria-label="Librarian conversation" aria-live="polite" aria-relevant="additions" aria-busy={Boolean(turn && !turn.failure)}>
         {!loaded ? <p className={styles.carriageNote}>Opening the conversation…</p> : null}
 

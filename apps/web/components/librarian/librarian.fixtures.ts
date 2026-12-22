@@ -30,7 +30,7 @@ function fixtureChats() {
     chat(1, "What connects the missing crews to the quay?", new Date().toISOString()),
     chat(2, "Rival guilds for the harbour", "2026-10-02T18:00:00Z"),
     chat(3, "Names for the salt families", "2026-09-14T18:00:00Z", { archived: true })
-  ], open = id(1), made = 3, notes = { world: "", everywhere: "We play for three hours." };
+  ], open = id(1), made = 3, notes = { world: "", everywhere: "We play for three hours.", voice: "" };
   let suggestions = [{ id: id(9), line: "Leave out undead", everywhere: false }];
   const change = (which: string, to: Partial<Chat>) => { all = all.map(c => c.id === which ? { ...c, ...to } : c); };
   const now = () => all.find(c => c.id === open)!;
@@ -44,7 +44,7 @@ function fixtureChats() {
         if (sent.where && line) notes = { ...notes, [sent.where]: [notes[sent.where as "world"], line].filter(Boolean).join("\n") };
         return Response.json({});
       }
-      return Response.json(notes = { world: sent.world ?? notes.world, everywhere: sent.everywhere ?? notes.everywhere });
+      return Response.json(notes = { world: sent.world ?? notes.world, everywhere: sent.everywhere ?? notes.everywhere, voice: sent.voice ?? notes.voice });
     }
     if (url.startsWith("/api/librarian/chats")) {
       if (init?.method !== "POST") {

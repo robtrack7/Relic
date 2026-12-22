@@ -48,6 +48,9 @@ One short page about how the GM likes to work: one for this world and one for al
 | Facts | The world |
 | What the story is heading for | The story plan |
 | How the GM likes to work | The notes |
+| How this world sounds | Its voice, on the same page |
+
+The voice is a few lines: a manner, some everyday words with their meanings, and what would sound wrong. A new campaign suggests one if the world has none. The GM can change it, clear it or ask for another, and it never replaces one they wrote. It colours names, speech and descriptions. Clues, rules, numbers, warnings and records of play stay in plain words.
 
 ## Relationships
 

@@ -77,6 +77,7 @@ export const NotesForTheLibrarian: Story = { render: () => <ConversationStudy st
     await userEvent.click(await ui.findByRole("button", { name: "Notes for the Librarian" }));
     await waitFor(() => expect(ui.getByRole("textbox", { name: "This world" })).toHaveValue("Leave out undead"));
     await userEvent.type(ui.getByRole("textbox", { name: "All your worlds" }), " Short scenes.");
+    await userEvent.type(ui.getByRole("textbox", { name: "How this world sounds" }), "Dry and clipped.");
     await userEvent.click(ui.getByRole("button", { name: "Save" }));
     await expect(await ui.findByText("Saved.")).toBeVisible();
   }

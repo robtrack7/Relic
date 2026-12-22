@@ -4,7 +4,7 @@
  * an empty world of its own, kept whole so that runs can be compared.
  *
  * Costs money, so it never runs by itself:
- *   RELIC_CAMPAIGNS=<file with [{id,ask,answers?,model?,plan?}]> RELIC_CAMPAIGNS_OUT=<folder> npx vitest run --project app tests/campaign-evals.test.ts
+ *   RELIC_CAMPAIGNS=<file with [{id,ask,voice?,answers?,model?,plan?}]> RELIC_CAMPAIGNS_OUT=<folder> npx vitest run --project app tests/campaign-evals.test.ts
  * RELIC_CAMPAIGNS_CAP is the most one request may spend, in dollars (default 0.40).
  */
 import {randomBytes,randomUUID} from "node:crypto";
@@ -14,6 +14,7 @@ import {afterAll,describe,expect,it,vi} from "vitest";
 import {buildWords} from "@/lib/librarian/campaign/run";
 import {openCampaign} from "@/lib/librarian/campaign/store";
 import type {LibrarianProvider,LibrarianTool,Turn} from "@/lib/librarian/model";
+import {saveNotes} from "@/lib/librarian/notes";
 import {librarian} from "@/lib/librarian/store";
 import {beginTask} from "@/lib/librarian/tasks";
 import {runTurn} from "@/lib/librarian/turn";
@@ -28,7 +29,7 @@ const FILE=vi.hoisted(()=>{
   return file;
 });
 const OUT=process.env.RELIC_CAMPAIGNS_OUT??".",CAP=Number(process.env.RELIC_CAMPAIGNS_CAP??.4)*1e6;
-type Case=Readonly<{id:string;ask:string;/** Said in turn while the Librarian is still asking. “#2” builds the second idea offered. */answers?:readonly string[];model?:string;/** A different model for the private plan alone. */plan?:string}>;
+type Case=Readonly<{id:string;ask:string;/** How the world already sounds. */voice?:string;/** Said in turn while the Librarian is still asking. “#2” builds the second idea offered. */answers?:readonly string[];model?:string;/** A different model for the private plan alone. */plan?:string}>;
 const CASES:Case[]=FILE?JSON.parse(readFileSync(FILE,"utf8")):[];
 afterAll(closeDb);
 
@@ -36,9 +37,10 @@ const PLANNING=new Set(["world_behind_it","way_in"]);
 const planned=(own:LibrarianProvider,model?:string):LibrarianProvider=>!model?own:new Proxy(own,{get:(o,k)=>k!=="converse"?Reflect.get(o,k):(turn:Turn,tools:readonly LibrarianTool[])=>o.converse(tools.some(t=>PLANNING.has(t.name))?{...turn,pace:{...turn.pace,model}}:turn,tools)});
 
 describe.skipIf(!FILE)("made up",()=>{
-  it.concurrent.each(CASES.length?CASES:[{id:"none",ask:""}])("$id",async({id,ask,answers=[],model,plan})=>{
+  it.concurrent.each(CASES.length?CASES:[{id:"none",ask:""}])("$id",async({id,ask,voice,answers=[],model,plan})=>{
     const token=randomBytes(32).toString("hex"),world=await createWorld(db(),token,"New world"),owner=ownerDigest(token)!,repository=PostgresDeskRepository.open(db()),{compositionId}=await repository.openDesk(world);
     await db()`update ai_workspaces set limits=${db().json({total:CAP})} where owner_digest=${owner}`;
+    if(voice)await saveNotes(world,owner,{voice});
     const began=Date.now(),said:{ask:string;answer:string}[]=[],used:string[]=[];
     for(const next of [ask,...answers]){
       const ideas=(await openCampaign(db(),world,undefined))?.pitches??[];
