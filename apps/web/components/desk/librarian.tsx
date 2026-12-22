@@ -15,6 +15,8 @@ import {CarriedOver,ChatBar,NotesPage,SuggestedNote,type ChatAct} from "@/compon
 import type {Chat} from "@/lib/librarian/chats";
 import type {Suggestion} from "@/lib/librarian/notes";
 import {Pitches} from "@/components/librarian/pitches";
+import {answersIn,StoryHeard,StoryQuestions,type Taps} from "@/components/librarian/interview";
+import {MAKE,sayAnswers,type Answer,type StoryView} from "@/lib/librarian/campaign/brief";
 import type {PitchView} from "@/lib/librarian/campaign/store";
 import {RecentWork,type Step} from "@/components/librarian/recent-work";
 import {VoiceControls,useReplies} from "./voice-controls";
@@ -165,6 +167,30 @@ export function Librarian({
   const [suggestions,setSuggestions]=useState<readonly Suggestion[]>([]);
   /** Ideas offered in this chat, until one is chosen. */
   const [campaign,setCampaign]=useState<PitchView|null>(null);
+  /** Questions about a new story, or the story waiting to be read over. */
+  const [asking,setAsking]=useState<StoryView|null>(null);
+  const [taps,setTaps]=useState<Taps>({});
+  const onTable=asking?.questions.map(q=>q.ask).join("\n")??"";
+  useEffect(()=>{setTaps({});},[asking?.id,onTable]);
+  // Changes to the story are saved one after another, and building waits for the last of them.
+  const edits=useRef<Promise<void>>(Promise.resolve());
+  /** Typed instead of tapped, or as well: what was already tapped goes with it. */
+  function send(){
+    const answers=asking?.stage==="asking"?answersIn(taps).filter(a=>a.pick||a.own):[];
+    void ask(answers.length?sayAnswers(asking!.questions.filter(q=>answers.some(a=>a.about===q.about)),answers)+"\n"+draft:draft,undefined,answers.length?{answers,typed:draft}:undefined);
+  }
+  function editStory(change:{lines?:Record<string,string>;without?:string}){
+    const id=asking?.id;
+    if(!id)return;
+    edits.current=edits.current.then(async()=>{
+      try{
+        const response=await request("/api/librarian",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({action:"story",id,...change})});
+        if(!response.ok)throw Error();
+        setAsking(((await response.json()) as {asking:StoryView}).asking);
+        setReviewError("");
+      }catch{setReviewError("That change to the story wasn’t saved. Try again.");}
+    });
+  }
   const pendingCount=steps.filter(s=>s.status==="pending").length;
   // A sketch is decided on the canvas it is drawn on.
   const sketchOnly=story?.view==="story"&&steps.every(s=>s.status!=="pending"||s.operation==="sketch_story");
@@ -199,7 +225,7 @@ export function Librarian({
       // Another chat put away leaves the GM where they are.
       if(!next||action==="archive"&&id!==chatId)return true;
       setChat(next);
-      if(next.id!==chatId){setMessages([]);setCampaign(null);setPrepared(null);followLatest.current=true;setLoaded(false);}
+      if(next.id!==chatId){setMessages([]);setCampaign(null);setAsking(null);setPrepared(null);followLatest.current=true;setLoaded(false);}
       setView("conversation");
       requestAnimationFrame(()=>field.current?.focus({preventScroll:true}));
       return true;
@@ -277,6 +303,7 @@ export function Librarian({
             chat?: Chat;
             suggestions?: readonly Suggestion[];
             campaign?: PitchView | null;
+            asking?: StoryView | null;
             steps?:typeof steps;
             job?:JobView|null;
             acceptInk?:boolean;
@@ -294,6 +321,7 @@ export function Librarian({
           setChat(body.chat ?? null);
           setSuggestions(body.suggestions ?? []);
           setCampaign(body.campaign ?? null);
+          setAsking(body.asking ?? null);
           setReady(body.ready);
           // Optional, and defaulted rather than trusted. A meter is the least
           // important thing in this panel and must never be the reason a
@@ -347,9 +375,17 @@ export function Librarian({
   useEffect(() => {
     const node = scroller.current;
     if (!node) return;
-    const track = () => { followLatest.current = node.scrollHeight - node.clientHeight - node.scrollTop < 48; };
+    // The browser moves the conversation too, when what is in it grows or shrinks. Only the GM's own hand counts.
+    let touched = -Infinity;
+    const hands = ["wheel", "touchmove", "pointerdown", "keydown"] as const, hand = () => { touched = performance.now(); };
+    const track = () => {
+      if (performance.now() - touched > 600) return;
+      hand();
+      followLatest.current = node.scrollHeight - node.clientHeight - node.scrollTop < 48;
+    };
+    for (const name of hands) node.addEventListener(name, hand, { passive: true });
     node.addEventListener("scroll", track, { passive: true });
-    return () => node.removeEventListener("scroll", track);
+    return () => { node.removeEventListener("scroll", track); for (const name of hands) node.removeEventListener(name, hand); };
   }, [open]);
 
   // Follow new words unless the GM has scrolled back to read an earlier answer.
@@ -359,7 +395,7 @@ export function Librarian({
     // Ideas are read from the first one down, with the words that introduce them above.
     const offer = turn ? null : node.querySelector<HTMLElement>("[data-offer]");
     node.scrollTop = offer ? node.scrollTop + offer.getBoundingClientRect().top - node.getBoundingClientRect().top - 96 : node.scrollHeight;
-  }, [messages, turn, job, open, campaign]);
+  }, [messages, turn, job, open, campaign, asking?.id, asking?.stage, onTable]);
 
   // What waits for a decision is at the top of Review, and the newest words are at the end of the conversation.
   useEffect(() => {
@@ -369,7 +405,7 @@ export function Librarian({
 
   const {speak,controls:voiceSettings}=useReplies(staging);
   const ask = useCallback(
-    async (question: string, resume?: string) => {
+    async (question: string, resume?: string, tapped?: Readonly<{answers:readonly Answer[];/** What is in the composer as well. */typed:string}>) => {
       const said = question.trim();
       if (!said || said.length > 4000 || !loaded || !ready || requestPending.current) return;
 
@@ -391,7 +427,7 @@ export function Librarian({
         failed = true;
         setTurn(was => was ? { ...was, failure: message } : was);
         // Never overwrite a next question the GM began while this turn ran.
-        if (shown.current === askedIn) setDraft(was => was || said);
+        if (shown.current === askedIn) setDraft(was => was || (tapped ? tapped.typed : said));
       };
 
       try {
@@ -409,7 +445,7 @@ export function Librarian({
             // front of them rather than wherever the world happens to be empty.
             here: here(),
             mode,taskId:activeTask.current,...(askedIn?{chatId:askedIn}:{}),...picked,
-            ask: said,...(resume?{resume:true}:{})
+            ask: said,...(tapped?{answers:tapped.answers}:{}),...(resume?{resume:true}:{})
           })
         });
 
@@ -566,7 +602,7 @@ export function Librarian({
             </label>
           </>:null}
         </div>
-        <LibrarianComposer onStop={stop} meta={<Meter spent={spent} />} accessory={open?<VoiceControls key={mode+compositionId+sessionId+String(staging)+(story?.id??"")+focusCardId+selectedCardIds.join()} disabled={!ready||!loaded||Boolean(turn&&!turn.failure)||Boolean(draft)} submit={text=>void ask(text)}/>:null} value={draft} onChange={setDraft} onSubmit={() => { void ask(draft); }} inputRef={field}
+        <LibrarianComposer onStop={stop} meta={<Meter spent={spent} />} accessory={open?<VoiceControls key={mode+compositionId+sessionId+String(staging)+(story?.id??"")+focusCardId+selectedCardIds.join()} disabled={!ready||!loaded||Boolean(turn&&!turn.failure)||Boolean(draft)} submit={text=>void ask(text)}/>:null} value={draft} onChange={setDraft} onSubmit={send} inputRef={field}
           status={!loaded ? "opening" : !ready ? "unavailable" : turn && !turn.failure || away ? "submitting" : "idle"}
           scope={session
             ? `${session}${focusLabel ? ` · ${focusLabel}` : selectedCardIds.length ? ` · ${selectedCardIds.length} selected` : ""}`
@@ -631,6 +667,11 @@ export function Librarian({
         {job && (!asked || asked.failure) ? <JobProgress job={job} onFollow={onFollowSource} onClose={closeJob}
           onContinue={() => { setTurn(IDLE); void ask("Continue", job.task); }} /> : null}
         {campaign&&loaded&&ready&&!(turn&&!turn.failure)&&!job?.running?<Pitches campaign={campaign} onSay={words=>void ask(words)}/>:null}
+        {asking&&loaded&&ready&&!(turn&&!turn.failure)&&!job?.running?asking.stage==="asking"
+          ?<StoryQuestions story={asking} taps={taps} onTaps={setTaps} onLeave={without=>editStory({without})} onSend={enough=>{const answers=answersIn(taps);void edits.current.then(()=>ask(sayAnswers(asking.questions,answers,enough),undefined,{answers,typed:""}));}}/>
+          :<StoryHeard key={asking.id} story={asking} onLine={(id,text)=>editStory({lines:{[id]:text}})} onLeave={without=>editStory({without})}
+            // The line being typed is saved as it loses focus, just before this.
+            onBuild={()=>void Promise.resolve().then(()=>edits.current).then(()=>ask(MAKE))}/>:null}
         {prepared&&prepared.id!==sessionId&&!(turn&&!turn.failure)?<div className={styles.librarianPending} role="status">
           <span>{prepared.title} is ready.</span>
           <Button variant="secondary" density="compact" onClick={()=>window.location.assign("/session/"+prepared.id)}>Open in Prepare</Button>

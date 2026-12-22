@@ -3,6 +3,7 @@ import {randomUUID} from "node:crypto";
 import {afterAll,describe,expect,it,vi} from "vitest";
 import {drawCampaign} from "@/lib/librarian/campaign/lay";
 import {amendPlan,EMPTY,readPlan,renamed,SIZES,tidy,wayGaps,worldGaps,type Size} from "@/lib/librarian/campaign/plan";
+import {EMPTY_BRIEF,sayAnswers} from "@/lib/librarian/campaign/brief";
 import {plainAct} from "@/lib/librarian/campaign/run";
 import {FULLY,PITCHES,pitchSchema,waySchema,waySteps,worldSchema,worldSteps} from "@/lib/librarian/campaign/steps";
 import {campaignOf,runningCampaign,type Campaign} from "@/lib/librarian/campaign/store";
@@ -15,7 +16,7 @@ import {readStory,saveStory} from "@/lib/story/store";
 import {closeDb,db} from "@/lib/world/db";
 import {asWorldObjectId} from "@/lib/world/model";
 import {IDEAS,WAY,WORLD} from "@/lib/librarian/campaign/samples";
-import {begin,scene,writer} from "./campaign-support";
+import {begin,scene,writer,listens,stepsOf} from "./campaign-support";
 import {MEMORY_REPOSITORY} from "./support";
 // A whole campaign is made, played and taken back in one test.
 vi.setConfig({testTimeout:40_000});
@@ -89,15 +90,24 @@ describe("a campaign plan",()=>{
 });
 
 describe("answers that need no reading",()=>{
-  const asking={stage:"asking",wish:"Smugglers",size:null,asked:[{ask:"How big should it be?",options:["One evening","A few sessions","A full campaign"]},{ask:"How dark?",options:["Light","Grim"]}],pitches:[]} as unknown as Campaign;
-  it("takes the buttons, and leaves anything more to the Librarian",()=>{
-    expect(plainAct(asking,"A few sessions. Grim.",false)).toEqual({do:"pitch",wish:"Smugglers\nHow dark? Grim.",size:"short"});
+  const asking={stage:"asking",wish:"Smugglers",size:null,brief:EMPTY_BRIEF,asked:[{about:"size",ask:"How long should it run?",options:[{label:"One evening",means:""},{label:"A few sessions",means:""}]},{about:"feel",ask:"How dark?",options:[{label:"Light",means:"Funny"},{label:"Grim",means:"Not funny"}]}],pitches:[]} as unknown as Campaign;
+  it("takes taps, and leaves anything more to the Librarian",()=>{
+    const taps=[{about:"size",pick:"A few sessions"},{about:"feel",pick:"Grim"}];
+    expect(plainAct(asking,sayAnswers(asking.asked,taps),false,taps)).toEqual({do:"answer",answers:taps});
+    // Passed over is left to the Librarian. Ending early leaves the rest unasked.
+    expect(plainAct(asking,sayAnswers(asking.asked,[taps[0]!]),false,[taps[0]!])).toEqual({do:"answer",answers:[taps[0],{about:"feel"}]});
+    expect(plainAct(asking,sayAnswers(asking.asked,[taps[0]!],true),false,[taps[0]!])).toEqual({do:"answer",answers:[taps[0]],enough:true});
+    expect(plainAct(asking,sayAnswers(asking.asked,[],true),false)).toEqual({do:"answer",answers:[],enough:true});
+    // A tap is kept when something is typed as well.
+    expect(plainAct(asking,sayAnswers([asking.asked[0]!],[taps[0]!])+"\nand no magic please",false,[taps[0]!])).toEqual({do:"answer",answers:[taps[0]],said:"and no magic please"});
+    // The words of the buttons, typed out.
+    expect(plainAct(asking,"A few sessions. Grim.",false)).toEqual({do:"answer",answers:taps});
     expect(plainAct(asking,"A few sessions, grim, and no magic please",false)).toBeNull();
-    // Passed over is left open, and small unless they say otherwise.
-    expect(plainAct(asking,"Grim",false)).toEqual({do:"pitch",wish:"Smugglers\nHow dark? Grim.",size:"evening"});
-    expect(plainAct(asking,"just build it",true)).toMatchObject({do:"pitch",just:true});
+    expect(plainAct(asking,"just build it",true)).toMatchObject({do:"answer",just:true});
+    expect(plainAct({...asking,stage:"heard",asked:[]},"Build this story",false)).toEqual({do:"make"});
+    expect(plainAct({...asking,stage:"heard",asked:[]},"Make the ending colder",false)).toBeNull();
     const pitching={...asking,stage:"pitching",pitches:IDEAS.map(p=>({...p,round:1}))} as unknown as Campaign;
-    expect(plainAct(pitching,"Build “Seed Debt”",false)).toEqual({do:"build",pitches:[3]});
+    expect(plainAct(pitching,"Start from “Seed Debt”",false)).toEqual({do:"pick",pitches:[3]});
     expect(plainAct(pitching,"More ideas",false)).toEqual({do:"more"});
     expect(plainAct(pitching,"Mix 1 and 3",false)).toBeNull();
     expect(plainAct(null,"More ideas",false)).toBeNull();
@@ -105,28 +115,33 @@ describe("answers that need no reading",()=>{
 });
 
 describe.skipIf(MEMORY_REPOSITORY)("making a campaign",()=>{
-  it("asks what is open, offers three ideas, and builds the one chosen so it can be played and taken back",async()=>{
-    const s=await scene(),first=writer(begin({size:"short",questions:[{ask:"How dark?",options:["Light","Grim"]}]}));
+  it("offers three ideas to someone with none, and builds the one chosen so it can be played and taken back",async()=>{
+    const s=await scene(),first=writer({...begin({size:"short"}),what_i_heard:listens("none")});
     // Luna guessed at the length. The GM never mentioned it, so they are asked.
-    const asked=await s.say(first.provider,"Make me an adventure about a road in the snow");
-    expect(asked.body).toContain("[[One evening | A few sessions | A full campaign]]");
-    expect(asked.body).toContain("[[Light | Grim]]");
+    await s.say(first.provider,"Make me an adventure about a road in the snow");
+    expect((await s.open())!.asked.map(q=>q.about)).toEqual(["size","depth"]);
     expect(await s.cards()).toHaveLength(0);
 
-    const second=writer(),offered=await s.say(second.provider,"One evening. Grim.");
-    expect(second.turns.map(t=>t.step)).toEqual(["pitch"]);
+    const second=writer(),offered=await s.say(second.provider,"One evening. Just get me playing.");
+    expect(stepsOf(second.turns)).toEqual(["pitch"]);
     // Six starting points, and nothing said in the chat.
     expect(second.turns[0]!.turn.ask.match(/^Idea \d\./gm)).toHaveLength(6);
     expect(second.turns[0]!.turn.history).toEqual([]);
     const open=(await s.open())!;
-    expect(open).toMatchObject({stage:"pitching",size:"evening"});
     // Their words, and nothing Relic dealt.
-    expect(open.wish).toBe("Make me an adventure about a road in the snow\nHow dark? Grim.");
+    expect(open).toMatchObject({stage:"pitching",size:"evening",wish:"Make me an adventure about a road in the snow"});
     expect(open.pitches).toHaveLength(3);
     for(const p of open.pitches)expect(offered.body).toContain(p.title);
 
-    const third=writer(),built=await s.say(third.provider,`Build “${open.pitches[0]!.title}”`);
-    expect(third.turns.map(t=>t.step).slice(0,2)).toEqual(["world_behind_it","way_in"]);
+    // An idea answers the three questions a quick start has room for, so the story is read back at once.
+    const picking=writer();
+    await s.say(picking.provider,`Start from “${open.pitches[0]!.title}”`);
+    expect(stepsOf(picking.turns)).toEqual(["what_i_heard"]);
+    expect(await s.open()).toMatchObject({stage:"heard",brief:{lines:{heart:{from:"picked"},where:{from:"guess"}}}});
+    expect(await s.cards()).toHaveLength(0);
+
+    const third=writer(),built=await s.say(third.provider,"Build this story");
+    expect(stepsOf(third.turns).slice(0,2)).toEqual(["world_behind_it","way_in"]);
     expect(built.body).toContain("“The Unpaid Road” is ready");
     // It comes with a voice, told to every step after the one that found it, and the GM hears of it.
     expect(built.body).toContain("Tradespeople who say half of what they mean");
@@ -162,25 +177,16 @@ describe.skipIf(MEMORY_REPOSITORY)("making a campaign",()=>{
     expect((await readNotes(s.world)).voice).toBe("");
     expect((await s.story()).story).toMatchObject({scenes:[],threads:[],pressures:[]});
     expect(await db()`select 1 from sessions where world_id=${s.world}`).toHaveLength(0);
-    // The ideas are back to choose from.
-    expect((await s.open())!.pitches).toHaveLength(3);
-  });
-
-  it("keeps an answer in the GM's own words when it isn't one of the buttons",async()=>{
-    const s=await scene();
-    await s.say(writer(begin()).provider,"An adventure about a road");
-    const answer=writer(begin({size:"evening"}));
-    await s.say(answer.provider,"One night, and make it creepy");
-    expect(answer.turns.map(t=>t.step)).toEqual(["chat","pitch"]);
-    expect((await s.open())).toMatchObject({size:"evening",stage:"pitching",wish:"An adventure about a road\nAsked “How big should it be?”, they said: One night, and make it creepy"});
+    // The story is back to read over, with nothing lost.
+    expect(await s.open()).toMatchObject({stage:"heard",brief:{lines:{heart:{from:"picked"}}}});
   });
 
   it("goes straight through when told to, small unless they say otherwise, even when asked before every change",async()=>{
-    const s=await scene(),{provider,turns}=writer(begin({just_build:true}));
+    const s=await scene(),{provider,turns}=writer({...begin({just_build:true}),what_i_heard:listens("none")});
     // A voice the GM chose stays theirs.
     await saveNotes(s.world,s.owner,{voice:"Like a ship’s log."});
     const built=await s.say(provider,"Surprise me with something",{mode:"collaborative"});
-    expect(turns.map(t=>t.step).slice(0,4)).toEqual(["chat","pitch","world_behind_it","way_in"]);
+    expect(stepsOf(turns).slice(0,4)).toEqual(["chat","what_i_heard","pitch","world_behind_it"]);
     expect((await readNotes(s.world)).voice).toBe("Like a ship’s log.");
     expect(built.body).not.toContain("Tradespeople");
     expect(built.body).toContain("is ready");
@@ -231,17 +237,19 @@ describe.skipIf(MEMORY_REPOSITORY)("making a campaign",()=>{
 
   it("offers more ideas unlike the first, and mixes what the GM names",async()=>{
     const s=await scene();
-    await s.say(writer(begin({size:"evening",questions:[]})).provider,"A one-shot about a road");
+    await s.say(writer({...begin({size:"evening"}),what_i_heard:listens("none")}).provider,"A one-shot about a road");
+    await s.say(writer().provider,"Just get me playing");
     const more=writer({chat:async use=>{await use("choose_idea",{do:"more",change:"Less talk of money"});}});
     await s.say(more.provider,"Something with less money in it");
     expect(more.turns[1]!.turn.ask).toContain("Less talk of money");
     expect(more.turns[1]!.turn.ask).toContain("Already offered");
     const open=(await s.open())!;
     expect(open.pitches).toHaveLength(6);
-    const mix=writer({chat:async (use,turn)=>{expect(turn.brief).toContain(`2. ${open.pitches[1]!.title}`);await use("choose_idea",{do:"build",ideas:[1,2],change:"Set it in spring"});}});
-    const built=await s.say(mix.provider,"Mix the first two but in spring");
-    expect(mix.turns[1]!.turn.ask).toContain("Mixed with");
-    expect(mix.turns[1]!.turn.ask).toContain("Set it in spring");
+    const mix=writer({chat:async (use,turn)=>{expect(turn.brief).toContain(`2. ${open.pitches[1]!.title}`);await use("choose_idea",{do:"pick",ideas:[1,2],change:"Set it in spring"});}});
+    await s.say(mix.provider,"Mix the first two but in spring");
+    const build=writer(),built=await s.say(build.provider,"Build this story");
+    expect(build.turns[0]!.turn.ask).toContain("Mixed with");
+    expect(build.turns[0]!.turn.ask).toContain("Set it in spring");
     expect(built.body).toContain("is ready");
   });
 

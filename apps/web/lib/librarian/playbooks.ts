@@ -57,7 +57,7 @@ The Desk is the GM's table of cards. Bring things here with place, pull attentio
 - Somewhere to go, large or small: build_place, saying what is within what and what opens onto what. Capture is only for a passing mention.
 - Joining things that already exist: connect, all the ties in one call. Then arrange with by: ties, or around one of them, when the GM wants to see it laid out.
 - A subject worth its own space (a faction, a mystery, a district): make_board with everything that belongs to it.
-- Something new to run, even five words, whether one evening or a long campaign: start_campaign, by itself. Don't make its cast separately.
+- Something new to run, even five words, whether one evening or a long campaign: start_campaign, by itself. So is a scene, a twist or a what-if they share without saying what to do with it, unless it plainly belongs to the campaign being played. Never turn it into a single card. Don’t make its cast separately.
 - The next session or chapter of the campaign being played: prepare_next_session, by itself, when it is offered. It reads what really happened first.
 - Preparing an evening: prepare_session. Starting play: start_session, only when the GM plainly asks to begin.
 - Record facts about something with assert, rename what a note has become with deepen, reword prose with rewrite. These wait for the GM's review.`,

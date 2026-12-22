@@ -46,6 +46,7 @@ import {
   within,
   type Selection
 } from "@/lib/desk/selection";
+import { artFields } from "@/lib/art/media";
 import {objectMedia} from "@/lib/world/object-presentation";
 import {overviewFor,clusterCards,type Overview, tierFor, type Tier } from "@/lib/desk/zoom";
 import { cardRef, cardTitle, DEFAULT_CARD_WIDTH, DEFAULT_CARD_HEIGHT, type BoardFace, type CardId, type RepresentationKind } from "@/lib/world/model";
@@ -395,6 +396,40 @@ export function DeskCanvas({
     },
     [onEditingChange, onSelectionChange, store]
   );
+
+  /** Pictures from this computer, each on a card of its own, side by side from where they were dropped. */
+  const pictures = useRef<{ input: HTMLInputElement | null; at: Point }>({ input: null, at: { x: 0, y: 0 } });
+  const [adding, setAdding] = useState("");
+  const choosePictures = (at: Point) => { pictures.current.at = at; pictures.current.input?.click(); };
+  const addPictures = async (files: readonly File[], at: Point) => {
+    const images = files.filter(file => /^image\/(png|jpeg|webp)$/.test(file.type)).slice(0, 12);
+    if (!files.length) return;
+    // Left unselected: a selection would tell the Librarian that only these are meant.
+    const across = Math.ceil(Math.sqrt(images.length));
+    let missed = files.length - images.length;
+    for (const [i, file] of images.entries()) {
+      setAdding(images.length > 1 ? `Adding picture ${i + 1} of ${images.length}…` : "Adding your picture…");
+      try {
+        const name = file.name.replace(/\.\w+$/, "").replace(/[-_[\]]+/g, " ").trim().slice(0, 200) || "Picture";
+        const response = await fetch("/api/art", { method: "POST", headers: { "x-description": encodeURIComponent(name) }, body: file });
+        if (!response.ok) throw new Error();
+        const { image } = artFields(await response.json());
+        store.capture(at.x + (i % across) * (DEFAULT_CARD_WIDTH + 24), at.y + Math.floor(i / across) * (DEFAULT_CARD_HEIGHT + 24), `![${name}](${image})`);
+      } catch { missed++; }
+    }
+    setAdding(missed ? `${missed === 1 ? "One picture" : `${missed} pictures`} couldn’t be added. Use JPG, PNG or WebP files up to 12 MB.` : "");
+  };
+  useEffect(() => {
+    // Pasted anywhere but into a field, a picture goes to the middle of the view.
+    const pasted = (event: ClipboardEvent) => {
+      const files = [...(event.clipboardData?.files ?? [])];
+      if (!files.some(file => file.type.startsWith("image/")) || isTextEntry(event.target)) return;
+      event.preventDefault();
+      void addPictures(files, centreOfView(viewportRef.current, sizeRef.current));
+    };
+    window.addEventListener("paste", pasted);
+    return () => window.removeEventListener("paste", pasted);
+  });
 
   const onSurfacePointerDown = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
@@ -1007,7 +1042,7 @@ export function DeskCanvas({
     }) },
     { actions: [...(shelf ? [{ label: "Set aside on the shelf", onSelect: () => { shelf.aside(menuIds); onSelectionChange(EMPTY_SELECTION); } }] : []), { label: "Remove from Board", destructive: true, shortcut: "Delete", onSelect: () => { store.remove(menuIds); onSelectionChange(EMPTY_SELECTION); } }] }
   ] : [
-    { actions: [{ label: "New fragment", shortcut: "N", onSelect: () => createMaterial("fragment", contextMenu.world) }, { label: "New card…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "create" }) }, ...(selection.size ? [{ label: "Collect selection in stack", onSelect: () => collectSelection(true) }] : [])] },
+    { actions: [{ label: "New fragment", shortcut: "N", onSelect: () => createMaterial("fragment", contextMenu.world) }, { label: "Add pictures…", onSelect: () => choosePictures(contextMenu.world) }, { label: "New card…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "create" }) }, ...(selection.size ? [{ label: "Collect selection in stack", onSelect: () => collectSelection(true) }] : [])] },
     { actions: [{ label: selection.size > 1 ? "Tidy up selected cards" : `Tidy up this ${surfaceName}`, shortcut: "Shift T", disabled: cards.length < 2, onSelect: straighten }] },
     { actions: [{ label: "Undo arrangement", shortcut: "Ctrl Z", disabled: !store.canUndo, onSelect: () => { void store.undo(); } }, { label: "Redo arrangement", shortcut: "Ctrl Shift Z", disabled: !store.canRedo, onSelect: () => { void store.redo(); } }] },
     { actions: [{ label: "Fit Board", shortcut: "0", onSelect: fit }, { label: "Actual size", shortcut: "1", onSelect: () => zoom(1 / viewport.scale) }, { label: gridVisible ? "Hide dot grid" : "Show dot grid", onSelect: () => setGridVisible(current => !current) }] }
@@ -1103,6 +1138,8 @@ export function DeskCanvas({
         onPointerUp={endGesture}
         onPointerCancel={(event) => { if (gesture.current.kind !== "none" && gesture.current.pointerId === event.pointerId) cancelGesture(); }}
         onLostPointerCapture={(event) => { if (gesture.current.kind !== "none" && gesture.current.pointerId === event.pointerId) cancelGesture(); }}
+        onDragOver={event => { if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; } }}
+        onDrop={event => { if (!event.dataTransfer.files.length) return; event.preventDefault(); void addPictures([...event.dataTransfer.files], toWorld(event)); }}
         onKeyDown={onKeyDown}
         onContextMenu={event => openContextMenu(event)}
         onKeyDownCapture={event => {
@@ -1265,7 +1302,7 @@ export function DeskCanvas({
               <button type="button" onClick={firstDesk.onOpenLibrarian}>Open Librarian</button>
               <button type="button" onClick={firstDesk.onPrepareSession} disabled={firstDesk.preparing}>{firstDesk.preparing ? "Preparing…" : "Prepare Session 1"}</button>
             </div>
-            <small>Or double-click anywhere, or press <kbd>N</kbd>.</small>
+            <small>Or double-click anywhere, press <kbd>N</kbd>, or drop in pictures and maps.</small>
           </div>
         ) : cards.length === 0 ? (
           <div className={styles.emptyDesk}>
@@ -1305,15 +1342,19 @@ export function DeskCanvas({
         onZoomOut={() => zoom(1 / 1.2)} onZoomIn={() => zoom(1.2)}
         onResetZoom={() => zoom(1 / viewport.scale)} onFitBoard={fit}
         onFitSelection={fitSelected}
-        availableToolActions={["Fragment", "Character", "Place", "Faction", "Artifact", "Event", "Thread", "Note", "Source", ...(selection.size ? ["Section", "Stack"] : [])]} onToolAction={(mode, action) => {
+        availableToolActions={["Fragment", "Picture", "Character", "Place", "Faction", "Artifact", "Event", "Thread", "Note", "Source", ...(selection.size ? ["Section", "Stack"] : [])]} onToolAction={(mode, action) => {
           if (mode === "compose") { collectSelection(action === "Stack"); return; }
           const point = centreOfView(viewportRef.current, sizeRef.current);
           if (action === "Fragment") { captureAt(point); return; }
+          if (action === "Picture") { choosePictures(point); return; }
           const kind = action.toLowerCase() as RepresentationKind;
           const cardId = store.capture(point.x, point.y, "", kind);
           onSelectionChange(only(cardId));
           if (kind === "note") onEditingChange(cardId); else onFocusChange(cardId);
         }} />
+      <input ref={node => { pictures.current.input = node; }} type="file" hidden multiple accept="image/png,image/jpeg,image/webp" aria-label="Pictures to add"
+        onChange={event => { void addPictures([...event.target.files ?? []], pictures.current.at); event.target.value = ""; }} />
+      {adding ? <div className={styles.addingPictures} role="status"><span>{adding}</span>{adding.endsWith("…") ? null : <button type="button" onClick={() => setAdding("")}>Close</button>}</div> : null}
       <span className={styles.spatialAnnouncement} role="status" aria-live="polite">{announcement}</span>
     </div>
   );

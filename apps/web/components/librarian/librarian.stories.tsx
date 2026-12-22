@@ -170,10 +170,54 @@ export const CampaignIdeas: Story = { render: () => <ConversationStudy state="pi
     const ui = within(canvasElement), ideas = await ui.findByRole("list", { name: "Ideas" });
     expect(within(ideas).getAllByRole("listitem")).toHaveLength(3);
     await userEvent.click(ui.getByText("Earlier ideas (3)"));
-    await expect(ui.getByRole("button", { name: "Build “Nine Weddings”" })).toBeVisible();
-    await userEvent.click(within(ideas).getByRole("button", { name: "Build “Seed Debt”" }));
-    await expect(await ui.findByText("Build “Seed Debt”")).toBeVisible();
+    await expect(ui.getByRole("button", { name: "Start from “Nine Weddings”" })).toBeVisible();
+    await userEvent.click(within(ideas).getByRole("button", { name: "Start from “Seed Debt”" }));
+    await expect(await ui.findByText("Start from “Seed Debt”")).toBeVisible();
     expect(ui.queryByRole("list", { name: "Ideas" })).toBeNull();
+  }
+};
+/** Quick questions about a new story. A tap answers one, and what was typed is kept when they look at the others. */
+export const StoryQuestions: Story = { render: () => <ConversationStudy state="asking" narrow />,
+  play: async ({ canvasElement }) => {
+    const ui = within(canvasElement), heart = within(await ui.findByRole("group", { name: "Where does your idea belong in the story?" })), send = ui.getByRole("button", { name: "Send answers" });
+    await expect(send).toBeDisabled();
+    for (const row of heart.getAllByRole("radio")) expect(row.closest("label")!.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    await userEvent.click(heart.getByRole("radio", { name: "Something else" }));
+    await userEvent.type(heart.getByRole("textbox"), "It happens twice");
+    await userEvent.click(heart.getByRole("radio", { name: /^It builds to it/ }));
+    await userEvent.click(heart.getByRole("radio", { name: "Something else" }));
+    await expect(heart.getByRole("textbox")).toHaveValue("It happens twice");
+    await userEvent.click(within(ui.getByRole("group", { name: "What do you most want done well?" })).getByRole("radio", { name: /^The people/ }));
+    await expect(ui.getByText(/What you skip is left to the Librarian/)).toBeVisible();
+    await userEvent.click(ui.getByRole("button", { name: "Leave out Old sketch" }));
+    await waitFor(() => expect(ui.queryByText(/Old sketch/)).toBeNull());
+    await userEvent.click(ui.getByRole("button", { name: "Send answers" }));
+    const said = await ui.findByText(/It happens twice/);
+    expect(said.textContent).toBe("Where does your idea belong in the story? It happens twice\nWhat do you most want done well? The people\nWhat are the players up against? You decide");
+    expect(ui.queryByRole("region", { name: "Questions about your story" })).toBeNull();
+  }
+};
+/** Typing instead of tapping sends what was tapped along with it. */
+export const TypingBesideQuestions: Story = { render: () => <ConversationStudy state="asking" narrow />,
+  play: async ({ canvasElement }) => {
+    const ui = within(canvasElement);
+    await userEvent.click(within(await ui.findByRole("group", { name: "What are the players up against?" })).getByRole("radio", { name: /^A group/ }));
+    await userEvent.type(ui.getByRole("textbox", { name: "Ask the Librarian" }), "and they are all cousins{Enter}");
+    expect((await ui.findByText(/all cousins/)).textContent).toBe("What are the players up against? A group\nand they are all cousins");
+  }
+};
+/** The story read back before anything is made. Every line can be changed, and suggestions are marked as such. */
+export const TheStoryIHeard: Story = { render: () => <ConversationStudy state="heard" narrow />,
+  play: async ({ canvasElement }) => {
+    const ui = within(canvasElement), against = await ui.findByRole("textbox", { name: /^Who stands in the way.*Suggested$/ });
+    await expect(ui.getByText(/6 lines are my suggestion/)).toBeVisible();
+    await userEvent.clear(against);
+    await userEvent.type(against, "The steward’s own family");
+    await userEvent.tab();
+    await waitFor(() => expect(ui.getByRole("textbox", { name: /^Who stands in the way.*You said$/ })).toHaveValue("The steward’s own family"));
+    await expect(ui.getByText(/5 lines are my suggestion/)).toBeVisible();
+    await userEvent.click(ui.getByRole("button", { name: "Build this story" }));
+    await expect(await ui.findByText("Build this story")).toBeVisible();
   }
 };
 export const EmptyConversation: Story = { render: () => <ConversationStudy state="empty" /> };

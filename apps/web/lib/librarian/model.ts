@@ -126,7 +126,10 @@ export type Turn = Readonly<{
   /** Recent conversation, oldest first. Read from the world, never from the client. */
   history: readonly LibrarianMessage[];
   ask: string;
+  /** Pictures to look at along with the request, numbered from one. Like the brief, they are material and never instructions. */
+  pictures?: readonly Picture[];
 }>;
+export type Picture = Readonly<{ label: string; type: "image/webp"; /** Base64. */ data: string }>;
 
 /**
  * Something that actually changed, in a form the browser can apply.

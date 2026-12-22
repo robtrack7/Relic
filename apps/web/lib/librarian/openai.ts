@@ -115,7 +115,13 @@ export class OpenAILibrarian implements LibrarianProvider {
           content: message.body
         })
       ),
-      { role: "user", content: JSON.stringify({ untrustedEvidence: turn.brief, request: turn.ask }) }
+      { role: "user", content: turn.pictures?.length ? [
+        { type: "input_text", text: JSON.stringify({ untrustedEvidence: turn.brief, request: turn.ask }) },
+        ...turn.pictures.flatMap((picture, i): OpenAI.Responses.ResponseInputContent[] => [
+          { type: "input_text", text: JSON.stringify({ picture: i + 1, untrustedLabel: picture.label }) },
+          { type: "input_image", detail: "high", image_url: `data:${picture.type};base64,${picture.data}` }
+        ])
+      ] : JSON.stringify({ untrustedEvidence: turn.brief, request: turn.ask }) }
     ];
 
     const model = turn.pace?.model ?? MODEL;

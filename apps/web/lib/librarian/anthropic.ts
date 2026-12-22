@@ -27,12 +27,13 @@ const MODEL = process.env.LIBRARIAN_MODEL?.trim() || "claude-opus-5";
 const EFFORT = "medium" as const;
 
 export class AnthropicLibrarian implements LibrarianProvider {
-  readonly #client: Anthropic | null;
+  readonly #client: Pick<Anthropic, "messages"> | null;
   readonly name = "anthropic";
   readonly model = MODEL;
 
-  constructor(apiKey: string | undefined) {
-    this.#client = apiKey ? new Anthropic({ apiKey, maxRetries: 0 }) : null;
+  /** A client can be passed in, so the loop can be tested without the service. */
+  constructor(apiKey: string | undefined, client?: Pick<Anthropic, "messages">) {
+    this.#client = client ?? (apiKey ? new Anthropic({ apiKey, maxRetries: 0 }) : null);
   }
 
   static open(): AnthropicLibrarian {
@@ -81,7 +82,13 @@ export class AnthropicLibrarian implements LibrarianProvider {
           content: message.body
         })
       ),
-      { role: "user", content: JSON.stringify({ untrustedEvidence: turn.brief, request: turn.ask }) }
+      { role: "user", content: turn.pictures?.length ? [
+        { type: "text", text: JSON.stringify({ untrustedEvidence: turn.brief, request: turn.ask }) },
+        ...turn.pictures.flatMap((picture, i): Anthropic.ContentBlockParam[] => [
+          { type: "text", text: JSON.stringify({ picture: i + 1, untrustedLabel: picture.label }) },
+          { type: "image", source: { type: "base64", media_type: picture.type, data: picture.data } }
+        ])
+      ] : JSON.stringify({ untrustedEvidence: turn.brief, request: turn.ask }) }
     ];
 
     const model = turn.pace?.model ?? MODEL;

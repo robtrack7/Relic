@@ -13,7 +13,8 @@ import {closeJob,currentJob,resumeJob} from "@/lib/librarian/job";
 import {running} from "@/lib/librarian/running";
 import {openChat,readChat} from "@/lib/librarian/chats";
 import {readSuggestions} from "@/lib/librarian/notes";
-import {openCampaign,pitchView} from "@/lib/librarian/campaign/store";
+import {readAnswers} from "@/lib/librarian/campaign/brief";
+import {editStory,openCampaign,pitchView,storyView} from "@/lib/librarian/campaign/store";
 import {resolveSagaName,applyStep,beginTask,cancelTask,recentSteps,undoTask} from "@/lib/librarian/tasks";
 import { currentWorld, deskRepository, OWNER_COOKIE } from "@/lib/world/store";
 
@@ -95,6 +96,7 @@ export async function GET(request: Request) {
     chat,
     suggestions,
     campaign: pitchView(campaign),
+    asking: storyView(campaign),
     steps:await recentSteps(view.worldId),
     job:await currentJob(view.worldId,view.compositionId),
     acceptInk:(await settings(db(),view.worldId))?.acceptInk!==false,
@@ -120,6 +122,10 @@ export async function PATCH(request:Request){
     // The conversation is read again next, so let the work finish its last sentence first.
     if(work)await Promise.race([work.ended,new Promise(resolve=>setTimeout(resolve,3000))]);
     return Response.json({cancelled});
+  }
+  if(payload.action==="story"){
+    const asking=await editStory(db(),world,payload.id,payload);
+    return asking?Response.json({asking}):bad("That story is no longer open.",409);
   }
   if(payload.action==="close-job")return Response.json({closed:await closeJob(world,owner,payload.id)});
   if(payload.action==="undo")return Response.json(await undoTask(world,owner,payload.id));
@@ -157,6 +163,8 @@ export async function POST(request: Request) {
     mode:"auto"|"autonomous"|"collaborative";
     taskId:string;
     chatId:string;
+    /** Taps on the question cards. */
+    answers:unknown;
     /** Carry on with the unfinished job named by taskId. Nothing new is asked. */
     resume:boolean;
     model:string;
@@ -205,7 +213,7 @@ export async function POST(request: Request) {
     const settledEvents = reviews.flatMap(r => r.entries.filter(e => e.decision === "accepted")
       .map(e => ({ session: r.number, order: e.order, title: e.title }))).sort((a,b) => a.order - b.order);
     const provider = librarian();
-    return runTurn({ settledEvents, task, repository: deskRepository(), provider, vantage, ask, resume, chat: chat.id, pace: chosenPace(provider.name, input.model, input.effort) });
+    return runTurn({ settledEvents, task, repository: deskRepository(), provider, vantage, ask, resume, chat: chat.id, ...(Array.isArray(input.answers) ? { answers: readAnswers(input.answers) } : {}), pace: chosenPace(provider.name, input.model, input.effort) });
   })().catch(async error=>{
     await cancelTask(world,owner,task.id);
     throw error;

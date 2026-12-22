@@ -668,7 +668,7 @@ export function CanvasChrome({
   }, [onSearchRequest, showTopFrame]);
 
   const menuItems = openMenu === "create"
-    ? ["Fragment", "Character", "Place", "Faction", "Artifact", "Event", "Thread", "Note", "Source"]
+    ? ["Fragment", "Picture", "Character", "Place", "Faction", "Artifact", "Event", "Thread", "Note", "Source"]
     : openMenu === "compose"
       ? ["Section", "Stack", "Text note", "Decorative connector", "Board link"]
       : ["Select", "Hand"];
@@ -763,7 +763,7 @@ export function CanvasChrome({
                   onToolChange?.("select");
                 }}
               >
-                <span className={styles.menuIdentity}><CanvasGlyph name={item === "Fragment" ? "fragment" : item === "Note" || item === "Text note" ? "compose" : item === "Source" ? "image" : item === "Character" ? "person" : item === "Place" ? "place" : item === "Hand" ? "hand" : item === "Select" ? "select" : item === "Faction" ? "faction" : item === "Thread" ? "thread" : item === "Board link" ? "link" : "selection"} />{item}</span>
+                <span className={styles.menuIdentity}><CanvasGlyph name={item === "Fragment" ? "fragment" : item === "Note" || item === "Text note" ? "compose" : item === "Source" || item === "Picture" ? "image" : item === "Character" ? "person" : item === "Place" ? "place" : item === "Hand" ? "hand" : item === "Select" ? "select" : item === "Faction" ? "faction" : item === "Thread" ? "thread" : item === "Board link" ? "link" : "selection"} />{item}</span>
                 {openMenu === "select" ? <kbd aria-hidden="true">{item === "Hand" ? "H" : "V"}</kbd> : item === "Fragment" ? <kbd aria-hidden="true">N</kbd> : <CanvasGlyph name="chevron" />}
               </Button>
             ))}
