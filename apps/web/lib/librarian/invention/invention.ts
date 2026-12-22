@@ -107,21 +107,22 @@ export function objections(written:Written,settled:string,known:Known):Objection
 }
 
 /** Each piece of new work is read before it is saved, and sent back at most once for the same thing. */
-export function reading({settled,known,seed}:{/** Everything the GM and the world have already said. */settled:string;known:Known;seed:string}):(tools:readonly LibrarianTool[])=>LibrarianTool[]{
+export function reading({settled,known,seed,ownCards=false}:{/** The cards being written up were just made here, so what they say is invention too. */ownCards?:boolean;/** Everything the GM and the world have already said. */settled:string;known:Known;seed:string}):(tools:readonly LibrarianTool[])=>LibrarianTool[]{
   let sent=0,taken="";
   const back=new Map<string,Set<string>>();
   return tools=>tools.map((tool):LibrarianTool=>!WRITING.has(tool.name)?tool:{...tool,async run(input,callId){
     // Changing something that exists is the GM's idea, not an invention.
-    if(input.subject!==undefined&&input.name===undefined)return tool.run(input,callId);
-    const written=writtenIn(prose(input),tool.name),wrong=objections(written,settled+taken,known),before=back.get(tool.name)??new Set<string>(),fresh=wrong.filter(w=>!before.has(w.about));
+    if(!ownCards&&input.subject!==undefined&&input.name===undefined)return tool.run(input,callId);
+    // Several cards are written up at once, each with its own second chance.
+    const piece=`${tool.name} ${input.subject??""}`,written=writtenIn(prose(input),tool.name),wrong=objections(written,settled+taken,known),before=back.get(piece)??new Set<string>(),fresh=wrong.filter(w=>!before.has(w.about));
     // Once a piece comes back clean, the next one starts with a clean slate.
-    if(!wrong.length)back.delete(tool.name);
+    if(!wrong.length)back.delete(piece);
     if(!fresh.length){
       // What is kept is part of the world from here on, and the rest of the work may speak of it.
       taken+="\n"+written.names.join("\n");
       return tool.run(input,callId);
     }
-    back.set(tool.name,new Set([...before,...fresh.map(w=>w.about)]));
+    back.set(piece,new Set([...before,...fresh.map(w=>w.about)]));
     return {again:true,told:`Not saved yet. ${fresh.map(w=>w.told).join(" ")} If it helps: ${spark(seed+sent++)}. Then send the whole call again. If the GM did ask for this, or it is already in this world, send it again unchanged.`};
   }});
 }

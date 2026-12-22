@@ -1,25 +1,20 @@
 // @vitest-environment node
-import {randomBytes,randomUUID} from "node:crypto";
+import {randomUUID} from "node:crypto";
 import {afterAll,describe,expect,it,vi} from "vitest";
 import {drawCampaign} from "@/lib/librarian/campaign/lay";
 import {amendPlan,EMPTY,readPlan,renamed,SIZES,tidy,wayGaps,worldGaps,type Size} from "@/lib/librarian/campaign/plan";
 import {plainAct} from "@/lib/librarian/campaign/run";
 import {FULLY,PITCHES,pitchSchema,waySchema,waySteps,worldSchema,worldSteps} from "@/lib/librarian/campaign/steps";
-import {campaignOf,openCampaign,runningCampaign,type Campaign} from "@/lib/librarian/campaign/store";
-import {openChat} from "@/lib/librarian/chats";
+import {campaignOf,runningCampaign,type Campaign} from "@/lib/librarian/campaign/store";
 import {commonplaceName,IMAGES} from "@/lib/librarian/invention/habits";
-import {resumeJob} from "@/lib/librarian/job";
-import type {LibrarianEvent,LibrarianProvider,LibrarianTool,Turn,WireEvent} from "@/lib/librarian/model";
-import {beginTask,undoTask,type Task} from "@/lib/librarian/tasks";
-import {runTurn} from "@/lib/librarian/turn";
+import {undoTask} from "@/lib/librarian/tasks";
 import {diff} from "@/lib/story/canvas";
 import {emptyDoc} from "@/lib/story/model";
 import {readStory,saveStory} from "@/lib/story/store";
 import {closeDb,db} from "@/lib/world/db";
 import {asWorldObjectId} from "@/lib/world/model";
-import {PostgresDeskRepository} from "@/lib/world/postgres-store";
-import {createWorld,ownerDigest} from "@/lib/world/world-access";
 import {IDEAS,WAY,WORLD} from "@/lib/librarian/campaign/samples";
+import {begin,scene,writer} from "./campaign-support";
 import {MEMORY_REPOSITORY} from "./support";
 // A whole campaign is made, played and taken back in one test.
 vi.setConfig({testTimeout:40_000});
@@ -107,58 +102,6 @@ describe("answers that need no reading",()=>{
     expect(plainAct(null,"More ideas",false)).toBeNull();
   });
 });
-
-type Use=(name:string,input:Record<string,unknown>)=>Promise<string>;
-/** Answers each step by the tool it is offered. `fail` stops it at a step, once. */
-function writer(answers:Partial<Record<"chat"|"world_behind_it"|"way_in",(use:Use,turn:Turn)=>Promise<void>>>={},fail?:string){
-  const turns:{step:string;turn:Turn}[]=[];
-  let failed=false;
-  const provider={ready:true,name:"openai",model:"test",async *converse(turn:Turn,tools:readonly LibrarianTool[]){
-    const events:LibrarianEvent[]=[];
-    const use:Use=async(name,input)=>{
-      const tool=tools.find(t=>t.name===name);
-      if(!tool)return "no tool called "+name;
-      const outcome=await tool.run(input,randomUUID());
-      if(outcome.effect)events.push({type:"acted",note:outcome.told,effect:outcome.effect});
-      return outcome.told;
-    };
-    const step=["pitch","world_behind_it","way_in","leave_item"].find(name=>tools.some(t=>t.name===name))??"chat";
-    turns.push({step,turn});
-    if(fail===step&&!failed){failed=true;yield {type:"failed",message:"The Librarian stopped mid-sentence."};return;}
-    if(step==="pitch")await use("pitch",{pitches:IDEAS});
-    else if(step==="world_behind_it")await (answers.world_behind_it??(u=>u("world_behind_it",WORLD)))(use,turn);
-    else if(step==="way_in")await (answers.way_in??(u=>u("way_in",WAY)))(use,turn);
-    else if(step==="leave_item"){
-      // Writing up a place names the people in it, which must not count as a change to them.
-      const here=[...turn.ask.matchAll(/\[(\d+)\] ([^:\n]+):/g)].filter(m=>WORLD.people.some(p=>p.name===m[2])).map(m=>Number(m[1]));
-      for(const [,line] of turn.ask.matchAll(/^\d+\. NOW · .+\n {3}(\[.+)$/gm)){
-        const [,n,name]=/^\[(\d+)\] ([^:]+):/.exec(line!)!;
-        const place=WORLD.places.some(p=>p.name===name);
-        for(let twice=0;twice<2;twice++)await use(place?"build_place":"build_character",place?{subject:Number(n),narrative:`${name}, in full.`,secrets:"What only the GM knows.",here}:{subject:Number(n),narrative:`${name}, in full.`,goals:"What they want.",template:"relic-character"});
-      }
-    }else await answers.chat?.(use,turn);
-    yield* events;
-    yield {type:"done",body:"Ready."};
-  }} as unknown as LibrarianProvider;
-  return {provider,turns};
-}
-async function scene(){
-  const token=randomBytes(32).toString("hex"),owner=ownerDigest(token)!,world=await createWorld(db(),token,"Orrin");
-  const repository=PostgresDeskRepository.open(db()),{compositionId}=await repository.openDesk(world),chat=(await openChat(world)).id;
-  const vantage={compositionId,focusCardId:null,selectedCardIds:[],here:null,sessionId:null};
-  async function say(provider:LibrarianProvider,ask:string,options:{mode?:Task["mode"];resume?:string}={}){
-    const resume=options.resume?await resumeJob(world,owner,options.resume,compositionId):null;
-    const task:Task={id:options.resume??randomUUID(),owner,world,mode:resume?.mode??options.mode??"auto"};
-    if(!resume)await beginTask(task,compositionId,ask);
-    const events:WireEvent[]=[];
-    for await(const event of (await runTurn({repository,provider,vantage,ask,task,resume,chat}))!)events.push(event);
-    await db()`update librarian_tasks set status='finished' where id=${task.id} and status='running'`;
-    return {task,events,body:events.flatMap(e=>e.type==="done"?[e.body]:e.type==="failed"?["failed: "+e.message]:[])[0]??""};
-  }
-  const cards=async()=>(await repository.openDesk(world)).cards,story=async()=>(await readStory(db(),world,"")).doc;
-  return {world,owner,repository,chat,say,cards,story,open:()=>openCampaign(db(),world,chat)};
-}
-const begin=(input:Record<string,unknown>={})=>({chat:async(use:Use)=>{await use("start_campaign",{just_build:false,...input});}});
 
 describe.skipIf(MEMORY_REPOSITORY)("making a campaign",()=>{
   it("asks what is open, offers three ideas, and builds the one chosen so it can be played and taken back",async()=>{

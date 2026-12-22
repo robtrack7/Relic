@@ -107,7 +107,7 @@ export function Librarian({
   /** A request finished or a proposal was decided, whether or not the world changed. */
   onChanged?: () => void;
   /** Words to begin the next request with, put there by something outside the carriage. */
-  opener?: {text:string}|null;
+  opener?: {text:string;/** The GM has already asked, by pressing something elsewhere. */send?:boolean}|null;
   /** Moves on when a proposal was decided outside the carriage. */
   pulse?: number;
   /** Where the GM is looking. Asked for at send time, never held as state. */
@@ -247,11 +247,12 @@ export function Librarian({
   // Decided elsewhere, so what is listed here is out of date.
   const heard = useRef(pulse);
   useEffect(() => { if (heard.current !== pulse) { heard.current = pulse; if (!requestPending.current) setLoaded(false); } }, [pulse]);
-  const begun = useRef<typeof opener>(null);
+  const begun = useRef<typeof opener>(null), [handed, setHanded] = useState<string | null>(null);
   useEffect(() => {
     if (!opener || !open || begun.current === opener) return;
     begun.current = opener;
     setView("conversation");
+    if (opener.send) { setHanded(opener.text); return; }
     setDraft(opener.text);
     requestAnimationFrame(() => { const input = field.current; input?.focus({ preventScroll: true }); input?.setSelectionRange(input.value.length, input.value.length); });
   }, [opener, open]);
@@ -502,6 +503,12 @@ export function Librarian({
     },
     [speak,mode,picked,story, compositionId, focusCardId, here, loaded, ready, request, scope, selectedCardIds, sessionId]
   );
+
+  useEffect(() => {
+    if (!handed || !loaded || !ready || requestPending.current) return;
+    setHanded(null);
+    void ask(handed);
+  }, [handed, loaded, ready, turn, ask]);
 
   if (!open && !carriage) {
     return <CarriageLauncher side="right" label="Librarian" variant="librarian" controls="carriage-librarian" onOpen={() => onOpenChange(true)} />;

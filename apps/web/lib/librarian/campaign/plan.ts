@@ -124,7 +124,7 @@ export function renamed(plan:Plan,change:unknown,worn:(name:string)=>boolean):Pl
 /** Everywhere something can be found: places, and people who can be asked. */
 export const spots=(plan:Plan)=>[...plan.places.map(p=>p.name),...plan.people.map(p=>p.name),...plan.powers.map(p=>p.name)];
 const number=(n:number)=>["none","one","two","three","four","five","six","seven","eight","nine","ten"][n]??String(n);
-const short=(what:string,have:number,[least]:Range)=>have<least?[`${what}: there ${have===1?"is one":have?`are ${number(have)}`:"are none"} and it needs at least ${number(least)}.`]:[];
+export const short=(what:string,have:number,[least]:Range)=>have<least?[`${what}: there ${have===1?"is one":have?`are ${number(have)}`:"are none"} and it needs at least ${number(least)}.`]:[];
 
 /** What the world behind the story still lacks, each said so that it can be put right. */
 export function worldGaps(plan:Plan,size:Size):string[]{
@@ -137,11 +137,18 @@ export function worldGaps(plan:Plan,size:Size):string[]{
     ...plan.people.flatMap(p=>!meant(p.place,places)?[`person “${p.name}”: place must be the exact name of one of your places.`]:!p.want?[`person “${p.name}” wants nothing yet.`]:[])
   ];
 }
+/** What a set of scenes needs before anyone could run it. */
+export function sceneGaps(plan:Plan):string[]{
+  const places=plan.places.map(p=>p.name),titles=plan.scenes.map(s=>s.title),follows=new Map<string,number>();
+  plan.scenes.forEach((s,i)=>s.after.forEach(a=>{const from=meant(a,titles.slice(0,i));if(from)follows.set(from,(follows.get(from)??0)+1);}));
+  return [
+    ...plan.scenes.flatMap(s=>!meant(s.place,places)?[`scene “${s.title}”: place must be the exact name of one of your places.`]:!s.happens?[`scene “${s.title}” needs happens.`]:[]),
+    ...(plan.scenes.length>=3&&![...follows.values()].some(n=>n>1)?["The scenes run in a single line. Give the players a real choice: two scenes that both come after the same one, each with only."]:[])
+  ];
+}
 /** What the way in still lacks. */
 export function wayGaps(plan:Plan,size:Size):string[]{
-  const shape=SIZES[size],all=spots(plan),places=plan.places.map(p=>p.name),opening=new Set(plan.scenes.flatMap(s=>[s.place,...s.cast]).flatMap(n=>meant(n,all)??[]));
-  const follows=new Map<string,number>(),titles=plan.scenes.map(s=>s.title);
-  plan.scenes.forEach((s,i)=>s.after.forEach(a=>{const from=meant(a,titles.slice(0,i));if(from)follows.set(from,(follows.get(from)??0)+1);}));
+  const shape=SIZES[size],all=spots(plan),opening=new Set(plan.scenes.flatMap(s=>[s.place,...s.cast]).flatMap(n=>meant(n,all)??[]));
   return [
     ...short("secrets",plan.secrets.length,shape.secrets),...short("chapters",plan.chapters.length,shape.chapters),...short("scenes",plan.scenes.length,shape.scenes),
     ...plan.secrets.flatMap(s=>{
@@ -150,8 +157,7 @@ export function wayGaps(plan:Plan,size:Size):string[]{
     }),
     ...(plan.secrets.length&&plan.scenes.length&&!plan.secrets.some(s=>s.clues.some(c=>opening.has(meant(c.at,all)??"")))?["No clue can be found in the opening scenes: put one where a scene happens, or with someone in it."]:[]),
     ...plan.chapters.flatMap(c=>!c.question||!c.change?[`chapter “${c.title}” needs a question and a change.`]:c.ways.length<2?[`chapter “${c.title}” needs at least two ways through.`]:[]),
-    ...plan.scenes.flatMap(s=>!meant(s.place,places)?[`scene “${s.title}”: place must be the exact name of one of your places.`]:!s.happens?[`scene “${s.title}” needs happens.`]:[]),
-    ...(plan.scenes.length>=3&&![...follows.values()].some(n=>n>1)?["The scenes run in a single line. Give the players a real choice: two scenes that both come after the same one, each with only."]:[]),
+    ...sceneGaps(plan),
     ...(size==="evening"&&plan.scenes.length&&!plan.scenes.some(s=>s.ending)?["Mark the last scene as the ending."]:[])
   ];
 }
@@ -171,7 +177,7 @@ export function tidy(plan:Plan):Plan{
       return {...p,place:meant(p.place,names)??home,...(with_?{side:with_}:{}),...(to&&to!==p.name?{tie:{to,how:tie.how}}:{})};
     }),
     secrets:plan.secrets.map(s=>({...s,clues:s.clues.map(c=>({...c,at:meant(c.at,all)??home}))})),
-    chapters:plan.chapters.map((c,i)=>plan.chapters.some(x=>x.state==="now")||i?c:{...c,state:"now" as const}),
+    chapters:plan.chapters.map((c,i)=>plan.chapters.some(x=>x.state!=="ahead")||i?c:{...c,state:"now" as const}),
     scenes:plan.scenes.map((s,i)=>{
       const after=[...new Set(s.after.flatMap(a=>meant(a,titles.slice(0,i))??[]))];
       return {...s,place:meant(s.place,names)??home,cast:[...new Set(s.cast.flatMap(c=>meant(c,living)??[]))],after:after.length||!i?after:[titles[i-1]!]};

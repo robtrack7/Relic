@@ -17,11 +17,12 @@ export const firstName=(name:string)=>parts(name)[0]??"";
 /** The word of a name that a model would have chosen. */
 export const commonplaceName=(name:string)=>parts(name).find(w=>NAMES.has(w)||SOUNDS.test(w));
 
-/** An `ordinary` thing is only too much when it comes up about once in every hundred and fifty words. */
-type Image=Readonly<{what:string;is:RegExp;ordinary?:boolean}>;
-const image=(what:string,words:string,ordinary=false):Image=>({what,ordinary,is:new RegExp(`\\b(?:${words})\\b`,"gi")});
+/** `rare` is how far a habit has gone: at "once" a single mention is too many. An "ordinary" thing is only too much when it comes up about once in every hundred and fifty words. */
+type Image=Readonly<{what:string;is:RegExp;rare?:"once"|"ordinary"}>;
+const image=(what:string,words:string,rare?:Image["rare"]):Image=>({what,rare,is:new RegExp(`\\b(?:${words})\\b`,"gi")});
 export const IMAGES:readonly Image[]=[
-  image("bells","bell(?!ow|y|ies|ig|e\\b|es\\b)-?\\w*|belfry|belfries|chimes?|tolling"),
+  // A passing mention spreads: the next piece reads it as part of the world.
+  image("bells","bell(?!ow|y|ies|ig|e\\b|es\\b)-?\\w*|belfry|belfries|chimes?|tolling","once"),
   image("drowned or flooded places","drown(?:ed|ing)?|sunken|flood(?:s|ed|ing|waters?)?|submerged|waterlogged"),
   image("lighthouses and lanterns","lighthouses?|lanterns?|lamplight|lamplighters?"),
   image("tides and salt","tides?|tidal|salt-\\w+|brine|silt\\w*"),
@@ -37,7 +38,7 @@ export const IMAGES:readonly Image[]=[
   image("thorns and briars","thorns?|briars?|brambles?"),
   image("masks and mirrors","mirrors?|masks?"),
   // One paper is a clue. A dozen, and every mystery is solved in an office.
-  image("paperwork","ledgers?|contracts?|registr(?:y|ies|ars?)|archiv(?:es?|ists?)|clerks?|inventor(?:y|ies)|audit(?:s|ors?)?|amendments?|invoices?|paperwork",true)
+  image("paperwork","ledgers?|contracts?|registr(?:y|ies|ars?)|archiv(?:es?|ists?)|clerks?|inventor(?:y|ies)|audit(?:s|ors?)?|amendments?|invoices?|paperwork","ordinary")
 ];
 /** Text that names something carries far more weight than a word in passing. */
 export type Written=Readonly<{names:readonly string[];people:readonly string[];body:string}>;
@@ -48,8 +49,8 @@ const count=(text:string,is:RegExp)=>text.match(is)?.length??0;
 /** The images a piece leans on. */
 export function leansOn({names,body}:Written):{what:string;is:RegExp;in?:string}[]{
   const length=body.split(/\s+/).length;
-  return IMAGES.flatMap(({what,is,ordinary})=>{
-    const often=ordinary?Math.max(OFTEN,length/150):OFTEN,named=ordinary?undefined:names.find(name=>count(name,is));
+  return IMAGES.flatMap(({what,is,rare})=>{
+    const often=rare==="once"?1:rare?Math.max(OFTEN,length/150):OFTEN,named=rare==="ordinary"?undefined:names.find(name=>count(name,is));
     return named?[{what,is,in:named}]:count(body,is)>=often?[{what,is}]:[];
   });
 }

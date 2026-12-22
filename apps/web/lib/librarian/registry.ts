@@ -28,6 +28,7 @@ import {stageTools} from "./stage";
 import {placeTool} from "./place";
 import {connectTool} from "./ties";
 import {layStoryTool,planTool} from "./campaign/lay";
+import {turnTool} from "./campaign/next";
 import type {LibrarianTool,Vantage} from "./model";
 import {preparedHash} from "./reverse";
 
@@ -69,6 +70,7 @@ export function allTools(hands:Hands,world:WorldId,sql:Sql,shared?:SharedReceipt
     boardTool(hands,world),
     layStoryTool(world,sql),
     planTool(world,sql),
+    turnTool(world,sql),
     ...artTools(hands,world,sql),
     sagaTool(hands,world,sql,shared),
     ...stageTools(hands,world)

@@ -77,7 +77,9 @@ describe("reading new work",()=>{
   });
   it("minds an image in a name, or one the piece leans on, and not a passing word",()=>{
     expect(about({name:"The Bellwater Gallery",overview:"A long room."},"",known(),"build_place")).toEqual(["bells"]);
-    expect(about({name:"The Long Room",overview:"There is a bell by the door."},"",known(),"build_place")).toEqual([]);
+    expect(about({name:"The Long Room",overview:"There is a lantern by the door."},"",known(),"build_place")).toEqual([]);
+    // Bells are the exception: once is enough, because the next piece picks them up.
+    expect(about({name:"The Long Room",overview:"There is a bell by the door."},"",known(),"build_place")).toEqual(["bells"]);
     expect(about({name:"The Long Room",overview:"A bell. Another bell answers. The bells never stop."},"",known(),"build_place")).toEqual(["bells"]);
     expect(about({name:"The Bellwater Gallery"},"a gallery with a cracked bell",known(),"build_place")).toEqual([]);
   });
@@ -104,6 +106,13 @@ describe("reading new work",()=>{
     const {runs,tool}=saves(),[read]=reading({settled:"",known:known(),seed:"s"})([tool]);
     await read!.run({subject:3,narrative:"bell bell bell"});
     expect(runs).toHaveLength(1);
+  });
+  it("reads the writing-up of cards it has just made, each on its own",async()=>{
+    const {runs,tool}=saves(),[read]=reading({settled:"",known:known(),seed:"s",ownCards:true})([tool]);
+    expect(await read!.run({subject:3,narrative:"A bell rings."})).toMatchObject({again:true});
+    expect(await read!.run({subject:4,narrative:"A bell rings."})).toMatchObject({again:true});
+    await read!.run({subject:3,narrative:"A door slams."});
+    expect(runs).toEqual([{subject:3,narrative:"A door slams."}]);
   });
   it("does not trouble the GM with it",async()=>{
     const {tool}=saves(),tools=reading({settled:"",known:known(),seed:"s"})([tool]);

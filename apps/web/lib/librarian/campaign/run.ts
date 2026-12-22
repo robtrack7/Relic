@@ -7,7 +7,7 @@
  * and then writes the opening in full. A stop at any point can be continued.
  */
 import {db} from "@/lib/world/db";
-import type {CompositionId,WorldId} from "@/lib/world/model";
+import type {CompositionId,ObjectRef,WorldId} from "@/lib/world/model";
 import type {Catalogue} from "../context";
 import {chance,pick} from "../invention/chance";
 import {hand,leastAlike,objections,sayHand,spark,startOf,type Known} from "../invention/invention";
@@ -15,16 +15,19 @@ import {runJob,viewOf,type Job,type JobItem} from "../job";
 import type {LibrarianEvent,LibrarianProvider,LibrarianTool,Turn} from "../model";
 import type {Pace} from "../models";
 import type {Task} from "../tasks";
-import {layDown,opening} from "./lay";
+import {layDown,opening,toolOf} from "./lay";
+import {amendNext,layNext,nextGaps,nextSchema,nextSteps,NOTHING_NEXT,notYet,playable,shortYet,stillHere,turnTo,whatHappened,type NextPart} from "./next";
 import {amendPlan,EMPTY,isSize,renamed,sayPlan,SIZES,tidy,wayGaps,words,worldGaps,type Plan,type Size} from "./plan";
 import {FULLY,PITCHES,pitchSchema,waySchema,waySteps,worldSchema,worldSteps} from "./steps";
-import {beginCampaign,changeCampaign,type Campaign,type Pitch,type Question} from "./store";
+import {beginCampaign,campaignOf,changeCampaign,type Campaign,type Pitch,type Question} from "./store";
 
 export type Act=
   | Readonly<{do:"start";wish:string;size:Size|null;just:boolean;questions:readonly Question[]}>
   /** The questions were answered, or passed over. */
   | Readonly<{do:"pitch";wish:string;size:Size|null;just?:boolean}>
   | Readonly<{do:"more";steer?:string}>
+  /** What comes after the last session played. */
+  | Readonly<{do:"next";steer?:string}>
   | Readonly<{do:"build";pitches:readonly number[];change?:string}>;
 
 const SIZE_QUESTION:Question={ask:"How big should it be?",options:[SIZES.evening.label,SIZES.short.label,SIZES.full.label]};
@@ -76,6 +79,19 @@ export function campaignTools(campaign:Campaign|null,{ask,spoken}:{ask:string;/*
     }}];
 }
 
+/** Offered once a campaign is on the table. */
+export function nextTool(choose:(act:Act)=>void):LibrarianTool{
+  return {name:"prepare_next_session",writes:false,note:()=>"Preparing the next session",
+    description:"Use this by itself when the GM wants the next session or the next chapter of the campaign being played: prepared, written, planned or simply what comes next. Relic then reads what really happened, writes the scenes that follow, with any new people and places they need, and puts them into the next session. Use it instead of adding scenes one by one, even when they say what the players mean to do. Not for a question about it, and not for a new campaign.",
+    schema:{type:"object",additionalProperties:false,properties:{wants:{type:"string",maxLength:1500,description:"What the GM said they want in it, in their own terms. Leave out when they only asked for the next one."}}},
+    async run(input){const steer=words(input.wants,1500);choose({do:"next",...(steer?{steer}:{})});return {told:"Relic is taking it from here.",effect};}};
+}
+/** Asked for in so many words, so nobody needs to read it. */
+export const saysNext=(ask:string)=>/^(please )?(prepare|write|plan|make|build) (me )?(the |our |my )?next (session|chapter)( please)?$/.test(plain(ask));
+
+/** The same with something said about it, such as "plan what comes next, they want to chase him". Only sure once there is something to carry on from. */
+export const asksNext=(ask:string)=>/^(ok |okay |now |please |can you |could you |lets |let s )*(prepare|prep|write|plan|make|build|draft|do) (me |us |up |out )?((the |our |my )?next (session|chapter|part|one)|what (comes|happens|follows|goes) ?(next|after|now)?)( |$)/.test(plain(ask));
+
 /** What is still being talked over, for the model to read. */
 export function sayOpen(campaign:Campaign|null):string{
   if(campaign?.stage==="asking")return `\nA new campaign is being talked over. The GM asked for: ${campaign.wish}\nThey were just asked: ${campaign.asked.map(q=>`${q.ask} (${q.options.join(", ")})`).join(" ")}\nUnless they are asking you something, use start_campaign now. Relic keeps their words.`;
@@ -104,7 +120,7 @@ export function plainAct(campaign:Campaign|null,ask:string,just:boolean):Act|nul
 }
 
 export type Work=Readonly<{
-  provider:LibrarianProvider;turn:Turn;world:WorldId;composition:CompositionId;task:Task;chat?:string;campaign:Campaign|null;
+  provider:LibrarianProvider;turn:Turn;world:WorldId;composition:CompositionId;task:Task;chat?:string;campaign:Campaign|null;/** The one being played, when there is one. */running?:Campaign|null;
   /** Every tool this screen offers, as the checklist uses them, and all of Relic's own for laying the plan down. */
   tools:readonly LibrarianTool[];own:readonly LibrarianTool[];sources:Catalogue;known:Known;/** How the GM likes to work. */notes:string;
   /** The world as it stands, without anything dealt. */brief:string;settled:string;goal:string;job?:Job|null;
@@ -159,21 +175,68 @@ async function* think(work:Work,campaign:Campaign,steer?:string):AsyncGenerator<
 }
 
 const STAGES=["What is really going on","Secrets, clues and the opening","Everything on the table"] as const;
-const isStage=(item:JobItem)=>(STAGES as readonly string[]).includes(item.title);
+const AGAIN=["What happened, and what follows","Everything on the table"] as const;
 
-async function* build(work:Work,campaign:Campaign):AsyncGenerator<LibrarianEvent,void>{
-  const {task,sources}=work,size=campaign.size??"evening",resumed=work.job;
-  let job:Job=resumed??{items:STAGES.map(title=>({title,status:"open",tries:0}))},now=campaign,plan=campaign.plan??EMPTY;
+/** Whether a checklist belongs to a next session, rather than to a new campaign. */
+export const carriesOn=(job?:Job|null)=>job?.items[0]?.title===AGAIN[0];
+
+type Progress=(stage:number,note:string)=>Promise<LibrarianEvent[]>;
+type Ready=Readonly<{/** Everyone and everywhere still to be written in full. */items:readonly {title:string;ref:ObjectRef;gist:string}[];brief:string}>;
+/**
+ * Runs the steps of a campaign as a checklist that can be stopped and carried on,
+ * then has each card they put down written up in full. `steps` skips what is
+ * already done, and hands back nothing when the writing-up had already begun.
+ */
+async function* carry(work:Work,stages:readonly string[],steps:(at:Progress)=>AsyncGenerator<LibrarianEvent,Ready|undefined>,closing:(job:Job)=>string|undefined):AsyncGenerator<LibrarianEvent,void>{
+  const {task,sources}=work;
+  let job:Job=work.job??{items:stages.map(title=>({title,status:"open",tries:0}))};
   const save=()=>db()`update librarian_tasks set job=${db().json(job as never)},moved_at=now() where id=${task.id} and world_id=${work.world} and status='running'`;
   const show=(running=true):LibrarianEvent=>({type:"job",job:viewOf(task.id,work.goal,running,job)});
-  const at=async(n:number,note:string)=>{job={items:job.items.map((item,i)=>i<n&&isStage(item)?{...item,status:"done"}:item),...(job.brief?{brief:job.brief}:{}),now:[n]};await save();return [show(),{type:"consulting",note}] as LibrarianEvent[];};
+  const at:Progress=async(n,note)=>{job={items:job.items.map((item,i)=>i<n&&stages.includes(item.title)?{...item,status:"done"}:item),...(job.brief?{brief:job.brief}:{}),now:[n]};await save();return [show(),{type:"consulting",note}];};
   const beat=setInterval(()=>{void db()`update librarian_tasks set moved_at=now() where id=${task.id} and status='running'`.catch(()=>{});},30_000);
-  const dealt=sayHand(hand(work.world,campaign.id,{...work.known,size:99},14)),settled=work.settled+campaign.wish+campaign.chosen;
-  /** Names and images nobody asked for, each objected to once. */
-  const said=new Set<string>(),tired=(names:readonly string[],people:readonly string[],body:string)=>objections({names:[...names],people:[...people],body},settled,work.known).filter(o=>!said.has(o.about)&&said.add(o.about)).map(o=>o.told);
-  const worn=(name:string)=>objections({names:[name],people:[name],body:""},settled,work.known).length>0;
-  let sent=0;
   try{
+    const ready=yield* steps(at);
+    if(ready){
+      job={items:[...stages.map((title):JobItem=>({title,status:"done",tries:0})),...ready.items.map(({title,ref,gist}):JobItem=>({title,status:"open",tries:0,made:[{ref,gist}]}))],brief:ready.brief};
+      await save();
+      yield show();
+    }
+  }catch(error){
+    if(work.turn.signal?.aborted)job={...job,paused:"Stopped."};
+    else if(error instanceof Unfinished)job={...job,paused:error.message};
+    else{console.error("Campaign step failed",task.id,error instanceof Error?error.message:error);job={...job,paused:"Something went wrong."};}
+    job={items:job.items,...(job.brief?{brief:job.brief}:{}),paused:job.paused};
+    await db()`update librarian_tasks set job=${db().json(job as never)},moved_at=now() where id=${task.id} and world_id=${work.world}`;
+    yield show(false);
+    yield {type:"done",body:`${job.paused} What is done so far is kept. Press Continue to carry on.`};
+    return;
+  }finally{clearInterval(beat);}
+  const written=new Set<string>();
+  // Each card is written up once. Sent twice, the second would only wait in Review.
+  const once=(tool:LibrarianTool):LibrarianTool=>tool.name==="search_world"?tool:{...tool,async run(input,callId){
+    const subject=sources.resolve(input.subject)?.objectId;
+    if(subject&&written.has(subject))return {told:"That one is already written in full. Go on to the next.",already:true};
+    const outcome=await tool.run(input,callId);
+    if(subject&&outcome.effect)written.add(subject);
+    return outcome;
+  }};
+  yield* runJob({...work,tools:work.tools.filter(t=>["build_place","build_character","search_world"].includes(t.name)).map(once),resume:{goal:work.goal,job},closing});
+}
+
+/** Names and images nobody asked for, each objected to once. */
+function objecting(work:Work,campaign:Campaign){
+  const settled=work.settled+campaign.wish+campaign.chosen,said=new Set<string>();
+  return {
+    tired:(names:readonly string[],people:readonly string[],body:string)=>objections({names:[...names],people:[...people],body},settled,work.known).filter(o=>!said.has(o.about)&&said.add(o.about)).map(o=>o.told),
+    worn:(name:string)=>objections({names:[name],people:[name],body:""},settled,work.known).length>0
+  };
+}
+
+async function* build(work:Work,campaign:Campaign):AsyncGenerator<LibrarianEvent,void>{
+  const {sources}=work,size=campaign.size??"evening",{tired,worn}=objecting(work,campaign);
+  const dealt=sayHand(hand(work.world,campaign.id,{...work.known,size:99},14));
+  let now=campaign,plan=campaign.plan??EMPTY,sent=0;
+  yield* carry(work,STAGES,async function*(at){
     if(!plan.truth||!plan.people.length){
       yield* await at(0,"Working out what is really going on");
       let world=EMPTY;
@@ -192,7 +255,7 @@ async function* build(work:Work,campaign:Campaign):AsyncGenerator<LibrarianEvent
     if(!plan.scenes.length||!plan.chapters.length){
       yield* await at(1,"Planting secrets and planning the opening");
       let way:Plan={...plan,secrets:[],chapters:[],scenes:[]};
-      yield* step(work,{name:"way_in",soul:waySteps(size),schema:waySchema(size),room:16000,ask:`The GM asked for: ${campaign.wish}\n\n${sayPlan(plan,size)}\n\nPlaces: ${plan.places.map(p=>`${p.name}: ${p.what}`).join("\n")}\n\nPeople: ${plan.people.map(p=>`${p.name}, at ${p.place}${p.side?`, with ${p.side}`:""}: ${p.who} Wants ${p.want}`).join("\n")}`,
+      yield* step(work,{name:"way_in",soul:waySteps(size),schema:waySchema(size),room:16000,ask:`The GM asked for: ${campaign.wish}\n\n${sayPlan(plan,size)}\n\n${sayPeople(plan)}`,
         take(input){
           const {secrets,chapters,scenes}=amendPlan(renamed(way,input,worn),input);
           way={...way,secrets,chapters,scenes};
@@ -204,35 +267,52 @@ async function* build(work:Work,campaign:Campaign):AsyncGenerator<LibrarianEvent
       plan=tidy(size==="evening"?way:{...way,scenes:way.scenes.map(({ending:_,...s})=>s)});
       now=await changeCampaign(db(),now,{plan});
     }
-    if(!now.made.laid){
-      yield* await at(2,"Putting everyone and everything on the table");
-      now=yield* layDown({tools:work.own,campaign:now,plan,sources,sql:db(),world:work.world,signal:work.turn.signal});
-      now=await changeCampaign(db(),now,{stage:"running"});
-      const next=opening(plan,now.made,SIZES[size].full);
-      job={items:[...STAGES.map((title):JobItem=>({title,status:"done",tries:0})),...next.map(({title,ref,gist}):JobItem=>({title,status:"open",tries:0,made:[{ref,gist}]}))],brief:`${FULLY}\n\n${sayPlan(plan,size)}`};
-      await save();
-      yield show();
+    if(now.made.laid)return;
+    yield* await at(2,"Putting everyone and everything on the table");
+    now=yield* layDown({tools:work.own,campaign:now,plan,sources,sql:db(),world:work.world,signal:work.turn.signal});
+    now=await changeCampaign(db(),now,{stage:"running"});
+    return {items:opening(plan,now.made,SIZES[size].full),brief:`${FULLY}\n\n${sayPlan(plan,size)}`};
+  },done=>closing(now,plan,done,sources.cite));
+}
+const sayPeople=(plan:Plan)=>`Places: ${plan.places.map(p=>`${p.name}: ${p.what}`).join("\n")}\n\nPeople: ${plan.people.map(p=>`${p.name}, at ${p.place}${p.side?`, with ${p.side}`:""}: ${p.who} Wants ${p.want}`).join("\n")}`;
+
+/**
+ * Writes the next session from what really happened: the chapter it plays as it
+ * stands now, new scenes, and only the people and places they need.
+ */
+async function* carryOn(work:Work,campaign:Campaign,steer=""):AsyncGenerator<LibrarianEvent,void>{
+  const {sources,task}=work,size=campaign.size??"evening",{tired,worn}=objecting(work,campaign),sql=db();
+  let now=await stillHere(sql,work.world,campaign);
+  yield* carry(work,AGAIN,async function*(at){
+    if(now.made.next?.task!==task.id){
+      yield* await at(0,"Reading what happened, and writing what follows");
+      const was=now.plan!,played=await whatHappened(sql,work.world,now),open=playable(was),dealt=sayHand(hand(work.world,task.id,{...work.known,size:99},8));
+      let part:NextPart={...NOTHING_NEXT};
+      yield* step(work,{name:"next_session",soul:nextSteps(size,open.length>0),schema:nextSchema(open.map(c=>c.title)),room:16000,
+        ask:[steer&&`The GM asked for: ${steer}`,`What has happened\n${played.told}`,sayPlan(was,size),sayPeople(was),
+          open.length?`The chapter this session can play:\n${open.map(c=>`- ${c.title}${c.state==="now"?" (being played)":""}`).join("\n")}`:"Every chapter in the plan has been played. What comes next is yours to write.",
+          played.unplayed.length?`Scenes that were planned and never played:\n${played.unplayed.map(s=>`- ${s.title}${s.cast.length?` (${s.cast.join(", ")})`:""}: ${s.happens}`).join("\n")}`:"",played.waiting,dealt].filter(Boolean).join("\n\n"),
+        take(input){
+          part=amendNext(was,part,input,worn);
+          const sore=tired([part.chapter?.title??"",...part.places.map(p=>p.name),...part.scenes.map(s=>s.title)],part.people.map(p=>p.name),[...part.scenes.map(s=>s.happens+s.beats.join(" ")),...part.places.map(p=>p.what),...part.people.map(p=>p.who)].join("\n"));
+          return [...nextGaps(was,part,played),...sore];
+        }});
+      if(!part.scenes.length||!part.chapter)throw new Unfinished("The next session came back incomplete.");
+      const next=turnTo(was,part,played),turned=await toolOf(work.own,"turn_chapter").run({campaign:now.id,revision:now.revision,plan:next.plan,next:{task:task.id,after:played.last,chapter:next.chapter,kept:next.kept,fresh:next.fresh}},`campaign ${now.id} next ${task.id}`);
+      if(!turned.effect)throw new Unfinished(turned.told);
+      now=(await campaignOf(sql,work.world,{id:now.id}))!;
     }
-  }catch(error){
-    if(work.turn.signal?.aborted)job={...job,paused:"Stopped."};
-    else if(error instanceof Unfinished)job={...job,paused:error.message};
-    else{console.error("Campaign step failed",campaign.id,error instanceof Error?error.message:error);job={...job,paused:"Something went wrong."};}
-    job={items:job.items,...(job.brief?{brief:job.brief}:{}),paused:job.paused};
-    await db()`update librarian_tasks set job=${db().json(job as never)},moved_at=now() where id=${task.id} and world_id=${work.world}`;
-    yield show(false);
-    yield {type:"done",body:`${job.paused} What is done so far is kept. Press Continue to carry on.`};
-    return;
-  }finally{clearInterval(beat);}
-  const finished=now,written=new Set<string>();
-  // Each card is written up once. Sent twice, the second would only wait in Review.
-  const once=(tool:LibrarianTool):LibrarianTool=>tool.name==="search_world"?tool:{...tool,async run(input,callId){
-    const subject=sources.resolve(input.subject)?.objectId;
-    if(subject&&written.has(subject))return {told:"That one is already written in full. Go on to the next.",already:true};
-    const outcome=await tool.run(input,callId);
-    if(subject&&outcome.effect)written.add(subject);
-    return outcome;
-  }};
-  yield* runJob({...work,tools:work.tools.filter(t=>["build_place","build_character","search_world"].includes(t.name)).map(once),resume:{goal:work.goal,job},closing:done=>closing(finished,plan,done,sources.cite)});
+    if(now.made.next?.laid)return;
+    yield* await at(1,"Putting what is new on the table");
+    now=yield* layNext({tools:work.own,campaign:now,sources,sql,world:work.world,signal:work.turn.signal});
+    return {items:opening(now.plan!,{...now.made,fresh:await shortYet(sql,work.world,now)},SIZES[size].full),brief:`${FULLY}\n\n${sayPlan(now.plan!,size)}`};
+  },done=>{
+    if(done.items.some(i=>i.status==="open"))return;
+    const plan=now.plan!,kept=new Set(now.made.next?.kept),first=plan.scenes.find(s=>!kept.has(s.title)),chapter=plan.chapters.find(c=>c.title===now.made.next?.chapter),review=done.items.filter(i=>i.status==="review").length;
+    return [`${now.made.session?`“${now.made.session}” is ready to run`:"The next session is ready"}${first?`, starting with “${first.title}”`:""}.`,
+      chapter?.question??"",kept.size?`${new Intl.ListFormat("en").format([...kept].map(t=>`“${t}”`))} still ${kept.size===1?"fits, so it comes":"fit, so they come"} along.`:"",
+      review?`${review===1?"1 change is":`${review} changes are`} waiting in Review.`:"",...done.items.filter(i=>i.status==="left").map(i=>`${i.title}: ${i.note}`)].filter(Boolean).join("\n\n");
+  });
 }
 
 /** What there is now, and where to begin. */
@@ -252,7 +332,15 @@ export function closing(campaign:Campaign,plan:Plan,job:Job,cite:Catalogue["cite
 export async function* runCampaign(work:Work,act:Act|{do:"resume"}):AsyncIterable<LibrarianEvent>{
   let {campaign}=work;
   const world=work.world;
-  if(act.do==="resume"){if(campaign)yield* build(work,campaign);return;}
+  if(act.do==="resume"){if(campaign)yield* carriesOn(work.job)?carryOn(work,campaign,saysNext(work.goal)?"":work.goal):build(work,campaign);return;}
+  if(act.do==="next"){
+    if(!work.running?.plan)return;
+    const early=await notYet(db(),world,work.running);
+    if(early){yield {type:"done",body:early};return;}
+    await db()`update librarian_tasks set mode='auto' where id=${work.task.id} and world_id=${world} and mode='collaborative'`;
+    yield* carryOn(work,work.running,act.steer);
+    return;
+  }
   try{
     if(act.do==="start"||act.do==="pitch"){
       const questions=act.do==="pitch"||act.just?[]:[...(act.size?[]:[SIZE_QUESTION]),...act.questions];

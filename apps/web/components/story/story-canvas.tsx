@@ -91,6 +91,8 @@ export type StoryCanvasProps = {
   onAsk?: (opening: string) => void;
   sketch?: Sketch;
   built?: JustBuilt;
+  /** Scenes that have just arrived some other way, such as a campaign's next session. They come into view. */
+  show?: readonly string[];
   /** Something to tell the GM once. */
   message?: Readonly<{ text: string }> | null;
 };
@@ -125,7 +127,7 @@ function useCalm() {
   return [calm, useCallback((to: boolean) => { set(to); try { localStorage.setItem(CALM, to ? "1" : "0"); } catch { /* the same */ } }, [])] as const;
 }
 
-export function StoryCanvas({ open, world, focus, viewKey, onPrepare, onOpenEntity, onCorrect, onAttend, onAsk, sketch, built, message, plan }: StoryCanvasProps) {
+export function StoryCanvas({ open, world, focus, viewKey, onPrepare, onOpenEntity, onCorrect, onAttend, onAsk, sketch, built, show, message, plan }: StoryCanvasProps) {
   const story = useStory(open, world);
   const { doc, entities, sessions, apply, current, say, notice } = story;
   const { viewport, setViewport, navigate } = useSpatialCamera();
@@ -334,7 +336,7 @@ export function StoryCanvas({ open, world, focus, viewKey, onPrepare, onOpenEnti
     if (view.current.scale < 0.5 || a.x < room.left || a.y < room.top - 40 || b.x > size.width - room.right || b.y > size.height - room.bottom) navigate(frame(rects));
   };
   /** So does what the Librarian has just built or changed. */
-  const builtKey = built?.ids.filter(id => byId.has(id)).join();
+  const builtKey = (built?.ids ?? show)?.filter(id => byId.has(id)).join();
   useEffect(() => {
     if (builtKey && size.width && !inside) bring(rectsFor(builtKey.split(",")));
   // Only when the work itself is new.
@@ -1049,7 +1051,7 @@ export function StoryCanvas({ open, world, focus, viewKey, onPrepare, onOpenEnti
         </div>
 
         {now && nowX !== undefined && !empty ? (
-          <div className={styles.now} style={{ transform: `translate(${Math.round(nowX * scale + viewport.x)}px, calc(var(--workspace-top) + 74px))` }}>
+          <div className={styles.now} style={{ transform: `translate(${Math.round(nowX * scale + viewport.x)}px, calc(var(--workspace-top) + max(74px, var(--story-heading, 0px) + 12px)))` }}>
             {isBack ? <span className={styles.nowWas} aria-hidden="true" style={{ left: Math.round((now!.x - nowX) * scale) }}>Now</span> : null}
             <button type="button" className={styles.nowPill} data-back={isBack || undefined} title={isBack ? undefined : "Drag back to see the story as it stood"} onContextMenu={event => { event.preventDefault(); event.stopPropagation(); openMenu({ x: event.clientX, y: event.clientY }, "The past", [{ actions: [{ label: past ? "Unfold the past" : "Fold the past into sessions", disabled: !past && !scenes.some(s => s.state === "happened" && s.session !== undefined), onSelect: () => apply(d => past ? unfoldPast(d) : foldPast(d, newId)) }] }]); }} onPointerDown={event => take({ kind: "now", from: nowX }, event)}
               onKeyDown={event => { const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key]; if (!step) return; event.preventDefault(); event.stopPropagation(); const marks = [...new Set(timed.flatMap(s => s.state === "happened" && s.session ? [s.session] : []))].sort((a, b) => a - b), at = isBack ? looking! : marks.at(-1) ?? 0, to = marks[marks.indexOf(at) + step]; if (to === undefined || to === marks.at(-1)) { setBack(null); return; } setBack({ session: to, x: Math.max(...timed.flatMap(s => { const b = stands.get(s.id); return b && (s.session ?? 0) <= to && s.state === "happened" ? [b.x + b.width] : []; })) + 20 }); }}>

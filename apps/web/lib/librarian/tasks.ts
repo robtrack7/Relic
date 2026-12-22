@@ -117,13 +117,13 @@ function needsReview(mode:Task["mode"],name:string,{input,before}:Proposal,/** A
   }));
 }
 
-/** A campaign lays down short cards and then writes them up. The first writing-up is part of the same work, unless the GM has touched the card since. */
+/** A campaign lays down short cards and then writes them up. The first writing-up is part of the same work, even sessions later, unless the GM has touched the card since. */
 async function campaignCard(task:string,name:string,{input,before}:Proposal){
   const subject=before[0];
   if(!["build_place","build_character"].includes(name)||input.subject===undefined||subject?.maturity!=="pencil")return false;
   // Compared with the card as it was laid down. Writing up a place names the people in it without changing them.
-  const [laid]=await db()<{after:EntitySnapshot}[]>`select a as after from campaigns c join librarian_steps s on s.task_id=c.task_id,jsonb_array_elements(s.changes->'after') a
-    where c.task_id=${task} and s.status='saved' and s.operation='capture' and a->>'objectId'=${subject.objectId}
+  const [laid]=await db()<{after:EntitySnapshot}[]>`select a as after from campaigns c join librarian_tasks t on t.world_id=c.world_id join librarian_steps s on s.task_id=t.id,jsonb_array_elements(s.changes->'after') a
+    where (c.task_id=${task} or c.made->'next'->>'task'=${task}) and s.status='saved' and s.operation='capture' and a->>'objectId'=${subject.objectId}
     order by s.seq desc limit 1`;
   return laid?.after.document.version===subject.document.version&&isDeepStrictEqual(laid.after.representation?.mechanics??null,plainCopy(subject.representation?.mechanics??null));
 }

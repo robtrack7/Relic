@@ -7,6 +7,7 @@ import { useEntityVisits } from "@/components/entities/use-entity-visits";
 import deskStyles from "@/components/desk/desk.module.css";
 import { WorldBar, type WorldNavigationRequest } from "@/components/desk/world-bar";
 import { useStoryCarriage } from "@/components/librarian/story-carriage";
+import { takeAsked } from "@/components/librarian/asked";
 import { HistoryEditor } from "@/components/narrative/history-editor";
 import { SearchField } from "@/components/ui/search-field";
 import { WorkspaceNavigation } from "@/components/workspace/workspace-navigation";
@@ -52,7 +53,7 @@ export function StorySurface({ workspace, open, world, focus, records = [], prep
 
   /* The Librarian's sketch is answered here, on the canvas, where it can be seen. */
   const [asking, setAsking] = useState(false);
-  const [opener, setOpener] = useState<{ text: string } | null>(null);
+  const [opener, setOpener] = useState<{ text: string; send?: boolean } | null>(null);
   const [pulse, setPulse] = useState(0);
   const [message, setMessage] = useState<{ text: string } | null>(null);
   const [working, setWorking] = useState(false);
@@ -89,6 +90,8 @@ export function StorySurface({ workspace, open, world, focus, records = [], prep
     if (effect.kind === "story" && effect.sketch) { setBuilding(null); setAdded({ ids: effect.sketch.items.map(i => i.id) }); }
     else if (effect.kind === "story" && effect.shaped) { setBuilding(null); setAdded({ ids: Object.keys(effect.shaped.revisions), changed: true }); }
   }, []);
+  // Settlement asked for the next session, and sent the GM here to watch it being written.
+  useEffect(() => { const text = takeAsked(); if (text) { setAsking(true); setOpener({ text, send: true }); } }, []);
   // A picture finished painting: the cast on the canvas wears it.
   useEffect(() => { window.addEventListener("relic:art", refresh); return () => window.removeEventListener("relic:art", refresh); }, [refresh]);
 
@@ -127,6 +130,7 @@ export function StorySurface({ workspace, open, world, focus, records = [], prep
         <StoryCanvas plan={campaign && savePlan ? { open: planning && !correcting, toggle: () => { setCorrecting(null); setPlanning(on => !!correcting || !on); } } : undefined} open={open} world={world} focus={focus} viewKey={world ? workspace.worldId : undefined} onAttend={setAbout} onAsk={world ? talk : undefined}
           onPrepare={prepareScene} onOpenEntity={visits.open} onCorrect={inspectEvent && reviseEvent ? correct : undefined} message={message}
           sketch={offered ? { id: offered.id, plan: offered.plan, busy: working || refreshing || !waiting, onBuild: () => void build(offered), onChange: () => talk("Change the plan: "), onDrop: () => void answer("skip", offered.id) } : undefined}
+          show={added?.ids}
           built={taken ? { ids: taken.ids, changed: taken.changed, busy: working || refreshing, onUndo: () => void takeBack(taken.task), onAgain: () => void takeBack(taken.task, () => talk("Try it another way: ")), onKeep: () => { setAdded(null); setBuilding(null); } } : undefined} />
       </WorkspaceShell>
     </div>

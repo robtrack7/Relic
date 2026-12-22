@@ -29,3 +29,16 @@ export const WAY={
     {title:"The Last Cart",place:"Toll House",cast:["Osk Tamrel","Tibbet Harrun"],happens:"Everyone arrives at the gate with the first snow.",beats:["Both sides ask who you believe."],after:["The Stacked Planks","The Locked Office"],ending:true}
   ]
 };
+/** What follows, once the steward has got away. */
+export const NEXT={
+  chapter:{title:"What the Road Owes",question:"Who pays the menders now that the steward is gone?",change:"The road answers to somebody new.",ways:["Bring the steward back","Open the stores without him"]},
+  keep:[{title:"The Locked Office",now:"The steward’s clerk still has the key.",fits:"yes"}],
+  places:[{name:"Drovers Rest",what:"A long stable where carts wait out the snow."}],
+  people:[{name:"Ilka Varn",who:"A carter who saw which way he went.",want:"Her load delivered.",place:"Drovers Rest",tie:{to:"Pell Dunnic",how:"knows"}}],
+  clues:[{secret:"Where the money went",clue:"Ilka was paid in the court town’s coin",at:"Ilka Varn"}],
+  scenes:[
+    {title:"Snow at the Stable",place:"Drovers Rest",cast:["Ilka Varn"],happens:"Forty carters are out of hay, and they all ask you what now.",beats:["A horse goes down.","Ilka offers a trade."],after:[]},
+    {title:"The Stores Stand Open",place:"Upper Yard",cast:["Tibbet Harrun"],happens:"The menders are handing out grain that isn’t theirs.",beats:["Someone takes too much."],after:["Snow at the Stable"],only:"they go to the yard"},
+    {title:"Tracks Over the Pass",place:"East Bridge",cast:["Osk Tamrel"],happens:"The steward is stuck on the far side with the strongbox.",beats:["The planks shift."],after:["Snow at the Stable"],only:"they follow him"}
+  ]
+};

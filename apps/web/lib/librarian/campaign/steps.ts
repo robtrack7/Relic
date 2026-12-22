@@ -7,11 +7,11 @@
 import {RELATIONSHIP_TYPES} from "@/lib/world/relationship-types";
 import {SIZES,type Size} from "./plan";
 
-const text=(description:string,maxLength=600)=>({type:"string",maxLength,description});
-const list=(items:object,[minItems,maxItems]:readonly [number,number],description?:string)=>({type:"array",items,minItems,maxItems,...(description?{description}:{})});
-const shape=(properties:Record<string,unknown>,required=Object.keys(properties))=>({type:"object",additionalProperties:false,properties,required});
+export const text=(description:string,maxLength=600)=>({type:"string",maxLength,description});
+export const list=(items:object,[minItems,maxItems]:readonly [number,number],description?:string)=>({type:"array",items,minItems,maxItems,...(description?{description}:{})});
+export const shape=(properties:Record<string,unknown>,required=Object.keys(properties))=>({type:"object",additionalProperties:false,properties,required});
 
-const STYLE=`
+export const STYLE=`
 Write plainly and exactly, in short sentences, for a GM who will read this once before play. No purple prose, no rhetorical questions, no "not just X but Y".
 What the GM asked for comes first, in their own terms. What the world already holds comes next: use the people and places it has, by their exact names. Only then use what you were dealt.`;
 
@@ -45,17 +45,20 @@ ${size==="evening"?"Keep it small enough for one evening. Everything here should
 Use names exactly the same way everywhere. Never decide what the players do or how it ends.`+STYLE;
 };
 const TIES=RELATIONSHIP_TYPES.filter(t=>["Social","Politics"].includes(t.group)).map(t=>t.label).join(", ");
+const one=text("Its name",120);
+export const placeShape=shape({name:one,what:text("What it is, what goes on there, and one thing about it found nowhere else. Two to four sentences.",700)});
+export const personShape=shape({name:one,who:text("Who they are, how they are with people, and what they know or hide. Two or three sentences.",700),want:text("What they want right now. Begin with “to”.",250),place:text("Where they are found: the exact name of one of your places",120),
+  side:text("The exact name of the power they belong to or serve. Leave out for nobody.",120),tie:shape({to:text("The exact name of another person or a power",120),how:text(`How they stand to them. Prefer one of: ${TIES}`,60)})},["name","who","want","place","tie"]);
 export const worldSchema=(size:Size)=>{
-  const s=SIZES[size],one=text("Its name",120);
+  const s=SIZES[size];
   return shape({
     title:text("The campaign's name, two to five words",60),
     premise:text("What the players know at the start, safe to read aloud. Two or three sentences.",700),
     truth:text("What is really going on. Four to eight sentences.",2000),
     history:list(shape({title:text("Two to five words",60),when:text("How long ago",60),what:text("What happened and what it changed. Two or three sentences.",700),left:text("What of it can still be found today. One or two sentences.",400),at:text("Where that is: the exact name of one of your places, people or powers",120)}),s.history),
     powers:list(shape({name:one,kind:{type:"string",enum:["character","faction"],description:"character: one being with a will. faction: a group."},who:text("Who they are and what they are like to deal with. Two or three sentences.",700),want:text("What they want, and why. Begin with “to”.",300),method:text("How they go about it, and what they will not do",300),moves:list(text("One thing they do, in one sentence",200),[3,5]),place:text("Where they are found: the exact name of one of your places",120)}),s.powers),
-    places:list(shape({name:one,what:text("What it is, what goes on there, and one thing about it found nowhere else. Two to four sentences.",700)}),s.places),
-    people:list(shape({name:one,who:text("Who they are, how they are with people, and what they know or hide. Two or three sentences.",700),want:text("What they want right now. Begin with “to”.",250),place:text("Where they are found: the exact name of one of your places",120),
-      side:text("The exact name of the power they belong to or serve. Leave out for nobody.",120),tie:shape({to:text("The exact name of another person or a power",120),how:text(`How they stand to them. Prefer one of: ${TIES}`,60)})},["name","who","want","place","tie"]),s.people)
+    places:list(placeShape,s.places),
+    people:list(personShape,s.people)
   });
 };
 
@@ -70,14 +73,16 @@ export const waySteps=(size:Size)=>{
 - beats: two to four things that can happen in a scene, each a moment the GM can use or skip. Someone acts on what they want. A fight is one beat among others, and there is always another way.
 Never decide what the players do. Leave every outcome open.`+STYLE;
 };
+export const chapterShape=(title:object)=>shape({title,question:text("What this chapter turns on",250),change:text("What is different afterwards, whichever way it goes",300),ways:list(text("One way through, and where it leads",200),[2,4])});
+export const sceneShape=shape({title:text("Two to six words anyone might say, unlike the others",80),place:text("The exact name of one of the places",120),cast:list(text("An exact name",120),[0,5],"Who matters in this scene, not everyone nearby"),happens:text("What the players walk into, what is at stake and what it could change. Two to four sentences.",700),
+  beats:list(text("One moment, in one sentence",170),[2,4]),after:list(text("The exact title of an earlier scene",80),[0,3]),only:text("The choice that leads here, when another scene follows the same one. A few words that finish “Only if”.",140),ending:{type:"boolean",description:"True for the scene where it all comes to a head"}},
+  ["title","place","cast","happens","beats","after"]);
 export const waySchema=(size:Size)=>{
   const s=SIZES[size];
   return shape({
     secrets:list(shape({name:text("What it is about, two to six words",80),truth:text("The answer, in one or two sentences",500),clues:list(shape({clue:text("What is found, and what it points to",300),at:text("The exact name of the place, person or power where it is found",120)}),[3,5])}),s.secrets),
-    chapters:list(shape({title:text("Two to six words",80),question:text("What this chapter turns on",250),change:text("What is different afterwards, whichever way it goes",300),ways:list(text("One way through, and where it leads",200),[2,4])}),s.chapters),
-    scenes:list(shape({title:text("Two to six words anyone might say, unlike the others",80),place:text("The exact name of one of the places",120),cast:list(text("An exact name",120),[0,5],"Who matters in this scene, not everyone nearby"),happens:text("What the players walk into, what is at stake and what it could change. Two to four sentences.",700),
-      beats:list(text("One moment, in one sentence",170),[2,4]),after:list(text("The exact title of an earlier scene",80),[0,3]),only:text("The choice that leads here, when another scene follows the same one. A few words that finish “Only if”.",140),ending:{type:"boolean",description:"True for the scene where it all comes to a head"}},
-      ["title","place","cast","happens","beats","after"]),s.scenes)
+    chapters:list(chapterShape(text("Two to six words",80)),s.chapters),
+    scenes:list(sceneShape,s.scenes)
   });
 };
 

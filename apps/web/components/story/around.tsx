@@ -15,6 +15,14 @@ export function Pin({ point, children }: { point: Point; children: (anchor: Reac
 }
 export const beneath = (at: Element): Point => { const r = at.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.bottom }; };
 
+/** Tells the canvas how far the heading reaches down, so that the Now marker starts below it. */
+function measured(node: HTMLElement | null) {
+  if (!node) return;
+  const canvas = node.parentElement!, seen = new ResizeObserver(() => canvas.style.setProperty("--story-heading", `${node.offsetHeight}px`));
+  seen.observe(node);
+  return () => seen.disconnect();
+}
+
 export const StoryHeading = memo(function StoryHeading({ name, pressures, plan, onRename, onPressure, onEditPressure }: {
   /** Opens the plan behind the story, when there is one. */
   plan?: { open: boolean; toggle: () => void };
@@ -22,7 +30,7 @@ export const StoryHeading = memo(function StoryHeading({ name, pressures, plan, 
 }) {
   const [text, setText] = useState<string | null>(null);
   return (
-    <div className={styles.heading}>
+    <div ref={measured} className={styles.heading}>
       <label className={styles.name} data-value={(text ?? name) || "Untitled story"}>
         <span className={styles.unseen}>Story name</span>
         <input value={text ?? name} maxLength={120} spellCheck={false} placeholder="Untitled story" onChange={event => setText(event.target.value)}

@@ -138,7 +138,7 @@ function describe(known: Known) {
 }
 
 export type Asking = Readonly<{ provider: LibrarianProvider; world: WorldId; meter?: Meter; pace?: Pace; signal?: AbortSignal; /** How the GM likes to work, as notesFor says it. */ notes?: string }>;
-async function ask({ provider, world, meter, pace, signal, notes = "" }: Asking, brief: unknown, request: string): Promise<Raw | null> {
+export async function ask({ provider, world, meter, pace, signal, notes = "" }: Asking, brief: unknown, request: string): Promise<Raw | null> {
   let body = "";
   for await (const event of provider.converse({ worldId: world, meter, signal: signal ?? AbortSignal.timeout(180_000), history: [], soul: SOUL + notes, brief: JSON.stringify(brief), ask: request, pace: { effort: "medium", maxOutput: 16_000, ...pace } }, [])) {
     if (event.type === "failed") throw new Error(event.message);

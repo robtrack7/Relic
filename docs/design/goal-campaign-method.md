@@ -167,3 +167,16 @@ History is saved as pencil events, tied to where it left its mark and gathered i
 - **Also found:** writing up a place counted as a change to the people in it, which left some of them waiting in Review.
 - `build_saga` is no longer offered. Old ones can still be read and undone.
 - 849 app tests and 228 Storybook tests pass.
+
+### 6. A campaign that keeps moving (done)
+- **After play:** once the session has been read, it is held against the plan (`campaign/after`). Clues found, moves made, new plans, a finished power, a finished chapter and a reshaped one are each their own change in Settlement, under "Your campaign plan". Each can be accepted, set aside or reverted, and none becomes an event.
+- **What comes next:** `campaign/next` writes the next session from what was accepted, recapped or noted. "Write the next session" in Settlement starts it, and so does asking in words, such as "plan what comes next, they want to chase him". It adds only what its scenes need, and one Undo takes it all back.
+- **In the app with Luna:** a one-shot about a wedding was built, played (from a written transcript that skipped a planned scene and let the villain get away), settled and carried on. The next session took about 40 seconds and a cent. It opened where the players left off, with a fork down the road they had chosen.
+- **Found by playing it:**
+  - Luna copied the reference numbers in an example, and ticked off a clue nobody had found, five times out of five. The examples hold no real ones now, and five out of five were right.
+  - Someone who fled was given the players' plans as his own. His moves are now his.
+  - A planned scene was kept although its villain had left. The model now says where everyone in it is before it decides.
+  - "The smugglers' road" and "Smugglers’ Road" became two places.
+  - Undo compared rows by the order of their keys, and refused.
+  - Writing up a card the campaign had just made was never read for habits, which is how bells came back. A single uninvited bell is now sent back, in any piece.
+- 861 app tests and 229 Storybook tests pass.

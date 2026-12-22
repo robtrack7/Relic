@@ -24,6 +24,8 @@ import { reviewEntries, type Review } from "./session-review";
 import { editChange, type AfterPlay, type BeatMatch, type ChangeStatus, type Mutation, type Path, type Quote, type StoryChange } from "./story-change";
 import { readStoryItems, updateStoryItem, type StoryItem } from "./story-store";
 import { importedTranscripts } from "./transcript-store";
+import { readAgainstPlan, takeStep, untake, type PlanMark } from "@/lib/librarian/campaign/after";
+import { campaignOf, runningCampaign, savePlanIn } from "@/lib/librarian/campaign/store";
 
 type Part = { ids: string[]; state: "waiting" | "done" | "failed"; told: string };
 type Run = { id: string; session_id: string; state: "reading" | "ready" | "failed" | "superseded"; parts: Part[]; recap: string; beats: BeatMatch[]; paths: Path[]; message: string | null; stalled: boolean };
@@ -39,6 +41,8 @@ type Applied = Readonly<{
   event?: { id: string; covers: readonly string[] };
   scene?: { before: StoryItem; revision: number; covers?: readonly string[] };
   pressures: readonly { id: string; by: number }[];
+  /** Where the plan was, a step at a time. */
+  plan?: { campaign: string; marks: readonly PlanMark[] };
 }>;
 
 /** Why a change could not be saved, or taken back, in words for the GM. */
@@ -86,7 +90,7 @@ async function quotesFor(sql: Sql, world: WorldId, session: string, ids: readonl
 
 const MOST_THINGS = 90;
 async function knownTo(sql: Sql, world: WorldId, session: string, evidence: readonly Evidence[]): Promise<Known> {
-  const [rows, ties, { doc, sessions }, settled] = await Promise.all([
+  const [rows, ties, { doc, sessions }, settled, campaign] = await Promise.all([
     sql<{ id: string; name: string; kind: string; document: EntityDocument | null; body: string | null; facts: { name: string; value: string }[] }[]>`
       select distinct on(o.id) o.id,trim(r.label) as name,r.kind,d.document,f.body,
         coalesce((select jsonb_agg(jsonb_build_object('name',c.claim_kind,'value',left(c.value,160)) order by c.recorded_at) from claims c where c.subject_id=o.id and c.lifecycle='active' and c.object_value is null),'[]') as facts
@@ -95,8 +99,11 @@ async function knownTo(sql: Sql, world: WorldId, session: string, evidence: read
     sql<{ claim: string; from: string; kind: string; to: string }[]>`select c.id as claim,c.subject_id as "from",c.claim_kind as kind,c.object_value as "to"
       from claims c join world_objects o on o.id=c.subject_id where o.world_id=${world} and c.lifecycle='active' and c.object_value is not null order by c.recorded_at`,
     readStory(sql, world, ""),
-    sql<{ title: string }[]>`select c.title from settlement_changes c join settlement_runs r on r.id=c.run_id where r.session_id=${session} and c.status='settled' order by c.decided_at`
+    sql<{ title: string }[]>`select c.title from settlement_changes c join settlement_runs r on r.id=c.run_id where r.session_id=${session} and c.status='settled' and not c.mutations @> '[{"do":"plan"}]' order by c.decided_at`,
+    runningCampaign(sql, world)
   ]);
+  // What a power in the plan does next is decided with the plan, not twice.
+  const planned = new Set(Object.values(campaign?.made.pressures ?? {}));
   // Those the table spoke of first. A long world would otherwise crowd them out.
   const heard = evidence.map(e => e.said).join("\n").toLowerCase(), spoken = (name: string) => name.toLowerCase().split(/[^\p{L}\p{N}]+/u).some(word => word.length > 3 && heard.includes(word)) ? 1 : 0;
   const things = [...rows].sort((a, b) => spoken(b.name) - spoken(a.name)).slice(0, MOST_THINGS), here = new Map(things.map(t => [t.id, { id: t.id, name: t.name }]));
@@ -112,7 +119,7 @@ async function knownTo(sql: Sql, world: WorldId, session: string, evidence: read
     scenes: doc.story.scenes.filter(s => !s.record && !s.sheet && s.state !== "happened" && s.kind !== "gap").sort((a, b) => Number(prepared.has(b.id)) - Number(prepared.has(a.id))).slice(0, 60)
       .map(s => { const thread = doc.story.threads.find(t => t.id === s.thread && t.name); return { id: s.id, title: s.title, text: s.text.replace(/\s+/g, " ").slice(0, 240), prepared: prepared.has(s.id), ...(thread ? { thread: { id: thread.id, name: thread.name } } : {}) }; }),
     threads: doc.story.threads.filter(t => t.name).map(({ id, name }) => ({ id, name })),
-    pressures: doc.story.pressures.map(({ id, name, next, filled, steps }) => ({ id, name, next, filled, steps })),
+    pressures: doc.story.pressures.filter(p => !planned.has(p.id)).map(({ id, name, next, filled, steps }) => ({ id, name, next, filled, steps })),
     settled: settled.map(s => s.title)
   };
 }
@@ -183,7 +190,9 @@ export async function read(sql: Sql, world: WorldId, run: string, asking: Asking
     if (!now) return;
     if (!now.parts.some(p => p.state === "done")) { await sql`update settlement_runs set state='failed',moved_at=now(),message=${trouble ?? "The Librarian couldn’t read this session. Try again in a moment."} where id=${run}`; return; }
     await onceEach(sql, run);
+    const told = now.parts.flatMap(p => p.told ? [p.told] : []);
     if (!trouble) try { await conclude(sql, world, session, run, asking, known, now.parts); } catch (error) { trouble = error instanceof BudgetError ? error.message : "The recap and next paths couldn’t be written. Try again to add them."; }
+    if (!trouble) try { await followPlan(sql, world, session, run, asking, told); } catch (error) { trouble = error instanceof BudgetError ? error.message : "The campaign plan couldn’t be brought up to date. Try again to add what changed in it."; }
     await sql`update settlement_runs set state='ready',moved_at=now(),message=${trouble} where id=${run} and state='reading'`;
   } catch {
     await sql`update settlement_runs set state='failed',moved_at=now(),message='The Librarian couldn’t read this session. Try again in a moment.' where id=${run} and state='reading'`;
@@ -206,7 +215,7 @@ const eventIn = ({ about, thread }: Extract<Mutation, { do: "scene" }>): Mutatio
 
 async function conclude(sql: Sql, world: WorldId, session: string, run: string, asking: Asking, known: Known, parts: readonly Part[]) {
   const [changes, beats] = await Promise.all([
-    sql<(Found & { id: string; position: number })[]>`select id,position,title,detail,evidence,mutations from settlement_changes where run_id=${run} and status<>'superseded' order by position`,
+    sql<(Found & { id: string; position: number })[]>`select id,position,title,detail,evidence,mutations from settlement_changes where run_id=${run} and status<>'superseded' and not mutations @> '[{"do":"plan"}]' order by position`,
     sql<{ id: string; body: string }[]>`select id,body from session_beats where session_id=${session} and lifecycle='active' order by position,id`
   ]);
   const rest = await finish(asking, known, parts.flatMap(p => p.told ? [p.told] : []), changes, beats);
@@ -226,6 +235,26 @@ async function conclude(sql: Sql, world: WorldId, session: string, run: string, 
     // Read again after a part failed: a path the GM already took stays theirs.
     const [now] = await tx<{ paths: Path[] }[]>`select paths from settlement_runs where id=${run} for update`;
     await tx`update settlement_runs set recap=${rest.recap},beats=${tx.json(rest.beats as never)},paths=${tx.json([...(now?.paths ?? []).filter(p => p.taken && p.taken !== "dismissed"), ...rest.paths] as never)},moved_at=now() where id=${run}`;
+  });
+}
+
+/** What was played, held against the campaign's plan. Each step of it waits for the GM like any other change. */
+async function followPlan(sql: Sql, world: WorldId, session: string, run: string, asking: Asking, told: readonly string[]) {
+  const campaign = await runningCampaign(sql, world);
+  if (!campaign?.plan || !campaign.size || campaign.stage !== "running") return;
+  const [changes, decided] = await Promise.all([
+    sql<Pick<Found, "title" | "evidence">[]>`select title,evidence from settlement_changes where run_id=${run} and status<>'superseded' and not mutations @> '[{"do":"plan"}]' order by position`,
+    sql<{ mutations: Mutation[] }[]>`select c.mutations from settlement_changes c join settlement_runs r on r.id=c.run_id where r.session_id=${session} and c.status='settled' and c.mutations @> '[{"do":"plan"}]'`
+  ]);
+  if (!changes.length) return;
+  const steps = await readAgainstPlan(asking, { campaign: campaign.id, size: campaign.size, plan: campaign.plan, decided: decided.flatMap(d => d.mutations.flatMap(m => m.do === "plan" ? [m.step] : [])) }, told, changes);
+  if (!steps) throw new Error("No reading of the plan");
+  await sql.begin(async tx => {
+    // Read again after something failed: these take the place of the last ones still waiting.
+    await tx`update settlement_changes set status='superseded',version=version+1 where run_id=${run} and status in ('pending','attention') and mutations @> '[{"do":"plan"}]'`;
+    const [{ last } = { last: 0 }] = await tx<{ last: number }[]>`select coalesce(max(position),0)::int as last from settlement_changes where run_id=${run}`;
+    for (const [n, c] of steps.entries()) await tx`insert into settlement_changes(id,run_id,position,title,detail,evidence,mutations)
+      values(${randomUUID()},${run},${last + n + 1},${c.title},${c.detail},${tx.json(c.evidence as string[])},${tx.json(c.mutations as never)})`;
   });
 }
 
@@ -343,6 +372,17 @@ async function apply(tx: TransactionSql, world: WorldId, session: string, change
     claims.push({ id: claimId, version });
   }
 
+  let planned: Applied["plan"];
+  for (const m of change.mutations) if (m.do === "plan") {
+    const campaign = await campaignOf(tx, world, { id: m.campaign });
+    if (!campaign?.plan) throw new Stuck("The campaign plan is no longer here.");
+    const taken = takeStep(campaign.plan, m.step);
+    if ("stuck" in taken) throw new Stuck(taken.stuck);
+    const saved = await savePlanIn(tx, world, campaign.id, campaign.revision, taken.plan);
+    if ("refused" in saved) throw new Stuck(saved.refused);
+    planned = { campaign: campaign.id, marks: [...planned?.marks ?? [], taken.mark] };
+  }
+
   let happened: Applied["event"], settled: Applied["scene"];
   if (event) happened = await record(tx, world, session, change, event.about?.id);
   if (scene) {
@@ -360,7 +400,7 @@ async function apply(tx: TransactionSql, world: WorldId, session: string, change
     ...canvas, ...(happened && event?.thread ? { on: { ...canvas.on, [happened.id]: event.thread.id } } : {}),
     pressures: canvas.pressures.map(p => { const m = moved.find(x => x.pressure === p.id); if (!m) return p; const filled = Math.min(p.steps, Math.max(0, p.filled + m.by)); pressures.push({ id: p.id, by: filled - p.filled }); return { ...p, filled }; })
   }));
-  return { objects, claims, replaced, ended, pressures, ...(happened ? { event: happened } : {}), ...(settled ? { scene: settled } : {}) };
+  return { objects, claims, replaced, ended, pressures, ...(happened ? { event: happened } : {}), ...(settled ? { scene: settled } : {}), ...(planned ? { plan: planned } : {}) };
 }
 
 /** Change how the canvas reads without disturbing where anything is. */
@@ -451,6 +491,12 @@ export async function revertChange(sql: Sql, world: WorldId, session: string, id
       // A card nobody has touched since it was put down goes with what it shows.
       await tx`update composition_items set lifecycle='archived',version=version+1 where object_id=any(${objects}::uuid[]) and lifecycle='active'`;
       await tx`update world_objects set lifecycle='archived',version=version+1 where id=any(${objects}::uuid[])`;
+    }
+    if (applied.plan) {
+      const campaign = await campaignOf(tx, world, { id: applied.plan.campaign }), back = campaign?.plan && untake(campaign.plan, applied.plan.marks);
+      if (!campaign || !back) throw new Stuck("This part of the plan has been changed since. Nothing was reverted.");
+      const saved = await savePlanIn(tx, world, campaign.id, campaign.revision, back);
+      if ("refused" in saved) throw new Stuck(saved.refused);
     }
     if (applied.pressures.some(p => p.by)) await redraw(tx, world, canvas => ({ ...canvas, pressures: canvas.pressures.map(p => { const by = applied.pressures.find(x => x.id === p.id)?.by ?? 0; return { ...p, filled: Math.min(p.steps, Math.max(0, p.filled - by)) }; }) }));
     await tx`update settlement_changes set status='reverted',applied=null,reason=null,version=version+1,decided_at=now() where id=${id}`;

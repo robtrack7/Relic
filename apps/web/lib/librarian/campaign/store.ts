@@ -9,7 +9,8 @@ import {EMPTY,isSize,mergePlan,nextMove,readPlan,sayPlan,words,type Plan,type Si
 export type Pitch=Readonly<{title:string;truth:string;wants:string;play:string;/** Which time of asking it came from. */round:number}>;
 export type Question=Readonly<{ask:string;options:readonly string[]}>;
 /** Names and titles from the plan, and what each became. */
-export type Made=Readonly<{objects:Readonly<Record<string,ObjectRef>>;scenes:Readonly<Record<string,string>>;pressures:Readonly<Record<string,string>>;/** Those that are new, rather than here already. */fresh?:readonly string[];/** Everything is on the table. */laid?:true;session?:string}>;
+export type Made=Readonly<{objects:Readonly<Record<string,ObjectRef>>;scenes:Readonly<Record<string,string>>;pressures:Readonly<Record<string,string>>;/** Those that are new, rather than here already. */fresh?:readonly string[];/** Everything is on the table. */laid?:true;session?:string;
+  /** The session last written from what was played: by which request, after which session, and what was new in it. */next?:Readonly<{task:string;after:number;chapter:string;kept:readonly string[];fresh:readonly string[];laid?:true}>}>;
 export type Campaign=Readonly<{id:string;chat:string|null;task:string|null;stage:"asking"|"pitching"|"building"|"running"|"dropped";size:Size|null;wish:string;asked:readonly Question[];pitches:readonly Pitch[];chosen:string;plan:Plan|null;made:Made;revision:number}>;
 /** What the browser is shown while an idea is still being chosen. */
 export type PitchView=Readonly<{id:string;size:string;pitches:readonly Pitch[]}>;

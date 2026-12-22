@@ -11,32 +11,45 @@ import type {Sql,TransactionSql} from "postgres";
 import {clearBelow,foldScenes,GAP_X,nameThread,putPressure} from "@/lib/story/actions";
 import {arrange,tallness} from "@/lib/story/arrange";
 import {diff} from "@/lib/story/canvas";
-import {CARD_WIDTH,linkId,THREAD_COLOURS,type Link,type Scene,type StoryDoc} from "@/lib/story/model";
+import {CARD_WIDTH,linkId,THREAD_COLOURS,type Link,type Scene,type StoryDoc,type Thread} from "@/lib/story/model";
 import {readStory,saveStoryIn,StoryRefused} from "@/lib/story/store";
 import {cardRef,type ObjectRef,type WorldId} from "@/lib/world/model";
 import type {Catalogue} from "../context";
 import type {LibrarianEvent,LibrarianTool} from "../model";
-import {amendPlan,meant,nextMove,tidy,type Plan,type Power} from "./plan";
+import {amendPlan,meant,nextMove,tidy,type Plan,type PlanScene,type Power} from "./plan";
+import {drawNext} from "./next";
 import {campaignOf,changeCampaign,runningCampaign,savePlanIn,type Campaign,type Made} from "./store";
 
 const STEP=CARD_WIDTH+GAP_X;
 export const BEFORE="Before the story";
 /** History shares names with the places it happened to, so it is kept apart from them. */
 export const past=(title:string)=>`history/${title}`;
-const same=(a:string,b:string)=>a.trim().toLowerCase()===b.trim().toLowerCase();
+/** “The Smugglers’ Road” is the smugglers' road. */
+const plain=(s:string)=>s.toLowerCase().replace(/[’'`]/g,"").replace(/[^\p{L}\p{N}]+/gu," ").trim().replace(/^(?:the|an?) (?=.)/,"");
+export const sameName=(a:string,b:string)=>plain(a)===plain(b);
 const stop=(s:string)=>/[.!?…]$/.test(s)?s:`${s}.`;
+
+/** The campaign's own line on the canvas, or a new one in a colour nobody uses. */
+export function threadFor(doc:StoryDoc,plan:Plan,made:Made):Thread{
+  const mine=new Set(Object.values(made.scenes)),id=doc.story.scenes.find(s=>mine.has(s.id)&&s.thread)?.thread,used=new Set(doc.story.threads.map(t=>t.colour));
+  return doc.story.threads.find(t=>t.id===id)??{id:randomUUID(),name:plan.title.slice(0,80),colour:THREAD_COLOURS.find(c=>!used.has(c))??"slate"};
+}
+/** Planned scenes as they stand on the canvas, with the lines between them. */
+export function sceneCards(list:readonly PlanScene[],made:Made,thread:string){
+  const scenes:Record<string,string>={},drawn:Scene[]=[],links:Link[]=[];
+  for(const s of list){
+    const id=scenes[s.title]=randomUUID();
+    drawn.push({id,kind:s.ending?"anchor":"scene",title:s.title,text:s.happens,state:"planned",maker:"librarian",thread,beats:s.beats.map(title=>({id:randomUUID(),title})),
+      entities:[...new Set([s.place,...s.cast])].flatMap(name=>made.objects[name]?[{entityId:made.objects[name].objectId as string}]:[])});
+    for(const a of s.after)if(scenes[a])links.push({id:linkId(scenes[a],id),from:scenes[a],to:id,...(s.only?{condition:s.only}:{})});
+  }
+  return {scenes,drawn,links};
+}
 
 /** The plan drawn on a copy of the story: what came before, the opening, and the road ahead as open questions. */
 export function drawCampaign(doc:StoryDoc,plan:Plan,made:Made):{doc:StoryDoc;scenes:Record<string,string>;pressures:Record<string,string>}{
-  const used=new Set(doc.story.threads.map(t=>t.colour)),thread={id:randomUUID(),name:plan.title.slice(0,80),colour:THREAD_COLOURS.find(c=>!used.has(c))??"slate"};
-  const scenes:Record<string,string>={},pressures:Record<string,string>={},drawn:Scene[]=[],links:Link[]=[];
-  const join=(from:string,to:string,condition?:string)=>links.push({id:linkId(from,to),from,to,...(condition?{condition}:{})});
-  for(const s of plan.scenes){
-    const id=scenes[s.title]=randomUUID();
-    drawn.push({id,kind:s.ending?"anchor":"scene",title:s.title,text:s.happens,state:"planned",maker:"librarian",thread:thread.id,beats:s.beats.map(title=>({id:randomUUID(),title})),
-      entities:[...new Set([s.place,...s.cast])].flatMap(name=>made.objects[name]?[{entityId:made.objects[name].objectId as string}]:[])});
-    for(const a of s.after)if(scenes[a])join(scenes[a],id,s.only);
-  }
+  const thread=threadFor(doc,plan,made),{drawn,links,scenes}=sceneCards(plan.scenes,made,thread.id),pressures:Record<string,string>={};
+  const join=(from:string,to:string)=>links.push({id:linkId(from,to),from,to});
   // Chapters nobody has reached stay questions. They are written when play gets there.
   let open=drawn.filter(s=>!links.some(l=>l.from===s.id)).map(s=>s.id);
   for(const c of plan.chapters.filter(c=>c.state==="ahead")){
@@ -66,14 +79,14 @@ export function layStoryTool(world:WorldId,sql:Sql):LibrarianTool{
     async run(input){
       const tx=sql as unknown as TransactionSql,campaign=await campaignOf(tx,world,{id:String(input.campaign)});
       if(!campaign?.plan)throw Error("There is no plan to draw");
-      const open=await readStory(sql,world,""),drawn=drawCampaign(open.doc,campaign.plan,campaign.made),patch=diff(open.doc,drawn.doc,open.revisions,open.canvasRevision);
+      const open=await readStory(sql,world,""),drawn=input.next?{...drawNext(open.doc,campaign.plan,campaign.made),pressures:campaign.made.pressures}:drawCampaign(open.doc,campaign.plan,campaign.made),patch=diff(open.doc,drawn.doc,open.revisions,open.canvasRevision);
       if(!patch)throw Error("The plan has nothing to draw");
       let saved;
       try{saved=await tx.savepoint(sp=>saveStoryIn(sp,world,patch));}catch(error){if(error instanceof StoryRefused)throw Error(error.message);throw error;}
       if(!("saved" in saved))throw Error("The story changed in the meantime");
       await changeCampaign(tx,campaign,{made:{...campaign.made,scenes:drawn.scenes,pressures:drawn.pressures}});
-      const first=Object.values(drawn.scenes)[0]!;
-      return {told:"Drew the opening on the Story canvas.",effect:{kind:"story",storyId:first,revision:saved.revisions[first]??0,shaped:{before:open.doc,revisions:saved.revisions,canvasRevision:saved.canvasRevision,canvasBefore:open.canvasRevision}}};
+      const first=drawn.scenes[campaign.plan.scenes[0]!.title]!;
+      return {told:input.next?"Drew what comes next on the Story canvas.":"Drew the opening on the Story canvas.",effect:{kind:"story",storyId:first,revision:saved.revisions[first]??0,shaped:{before:open.doc,revisions:saved.revisions,canvasRevision:saved.canvasRevision,canvasBefore:open.canvasRevision}}};
     }};
 }
 
@@ -105,7 +118,7 @@ export function planTool(world:WorldId,sql:Sql):LibrarianTool{
 }
 
 /** Who and what from the plan becomes a card, and what the card says to begin with. */
-function cards(plan:Plan){
+export function cards(plan:Plan){
   const power=(p:Power)=>({kind:p.kind,name:p.name,key:p.name,text:`${stop(p.who)}\n\nWants: ${stop(p.want)}\n\nWorks by: ${stop(p.method)}`});
   return [
     ...plan.places.map(p=>({kind:"place",name:p.name,key:p.name,text:p.what||p.name})),...plan.powers.map(power),
@@ -123,33 +136,49 @@ export function tiesOf(plan:Plan):{from:string;kind:string;to:string}[]{
   ];
 }
 
-/** Lays the whole plan down. Anything already there by name is used as it is, so it can be run again after a stop. */
-export async function* layDown({tools,campaign,plan,sources,sql,world,signal}:{tools:readonly LibrarianTool[];campaign:Campaign;plan:Plan;sources:Catalogue;sql:Sql;world:WorldId;signal?:AbortSignal}):AsyncGenerator<LibrarianEvent,Campaign>{
-  const tool=(name:string)=>{const found=tools.find(t=>t.name===name);if(!found)throw Error(`${name} is not here`);return found;};
-  const key=(step:string)=>`campaign ${campaign.id} ${campaign.revision} ${step}`;
+export function toolOf(tools:readonly LibrarianTool[],name:string):LibrarianTool{
+  const found=tools.find(t=>t.name===name);
+  if(!found)throw Error(`${name} is not here`);
+  return found;
+}
+
+type Laying=Readonly<{tools:readonly LibrarianTool[];signal?:AbortSignal;/** Names each step, so one that was already taken isn't taken twice. */key:(step:string)=>string}>;
+/** A short card for each, unless the world already has one of that name. */
+export async function* layCards({tools,campaign,list,sql,world,signal,key}:Laying&{campaign:Campaign;list:ReturnType<typeof cards>;sql:Sql;world:WorldId}):AsyncGenerator<LibrarianEvent,Campaign>{
   let made:Made=campaign.made,now=campaign;
   const there=await sql<{id:string;label:string;kind:string}[]>`select o.id,r.label,r.kind from world_objects o join representations r on r.object_id=o.id where o.world_id=${world} and o.lifecycle='active' and r.lifecycle='active'`;
   const objects:Record<string,ObjectRef>={...made.objects};
-  for(const card of cards(plan)){
+  for(const card of list){
     signal?.throwIfAborted();
     if(objects[card.key])continue;
-    const old=there.find(o=>o.kind===card.kind&&same(o.label,card.name));
+    const old=there.find(o=>o.kind===card.kind&&sameName(o.label,card.name));
     if(old){objects[card.key]={objectId:old.id,label:old.label,kind:old.kind} as ObjectRef;continue;}
-    const outcome=await tool("capture").run({kind:card.kind,name:card.name,text:card.text},key(card.key)),fresh=outcome.effect?.kind==="cards"?outcome.effect.cards[0]:undefined;
+    const outcome=await toolOf(tools,"capture").run({kind:card.kind,name:card.name,text:card.text},key(card.key)),fresh=outcome.effect?.kind==="cards"?outcome.effect.cards[0]:undefined;
     if(!fresh)throw Error(outcome.told);
     objects[card.key]=cardRef(fresh);
     made={...made,objects,fresh:[...made.fresh??[],card.key]};
     now=await changeCampaign(sql,now,{made});
     yield {type:"acted",note:outcome.say??outcome.told,effect:outcome.effect!};
   }
-  now=await changeCampaign(sql,now,{made:{...made,objects}});
-  const n=(name:string)=>sources.cite(objects[name]!),ties=tiesOf(plan).filter(t=>objects[t.from]&&objects[t.to]&&objects[t.from]!.objectId!==objects[t.to]!.objectId);
+  return changeCampaign(sql,now,{made:{...made,objects}});
+}
+/** The ties the plan gives them, or only those of the ones named. */
+export async function* layTies({tools,made:{objects},plan,only,sources,signal,key}:Laying&{made:Made;plan:Plan;only?:ReadonlySet<string>;sources:Catalogue}):AsyncGenerator<LibrarianEvent,void>{
+  const n=(name:string)=>sources.cite(objects[name]!),ties=tiesOf(plan).filter(t=>(!only||only.has(t.from))&&objects[t.from]&&objects[t.to]&&objects[t.from]!.objectId!==objects[t.to]!.objectId);
   for(let i=0;i<ties.length;i+=40){
     signal?.throwIfAborted();
-    const outcome=await tool("connect").run({ties:ties.slice(i,i+40).map(t=>({from:n(t.from),kind:t.kind,to:n(t.to)}))},key(`ties ${i}`));
+    const outcome=await toolOf(tools,"connect").run({ties:ties.slice(i,i+40).map(t=>({from:n(t.from),kind:t.kind,to:n(t.to)}))},key(`ties ${i}`));
     if(outcome.effect)yield {type:"acted",note:outcome.told,effect:outcome.effect};
   }
-  const tidied=await tool("arrange").run({by:"ties",subjects:Object.keys(objects).map(n)},key("arrange"));
+}
+
+/** Lays the whole plan down. Anything already there by name is used as it is, so it can be run again after a stop. */
+export async function* layDown({tools,campaign,plan,sources,sql,world,signal}:{tools:readonly LibrarianTool[];campaign:Campaign;plan:Plan;sources:Catalogue;sql:Sql;world:WorldId;signal?:AbortSignal}):AsyncGenerator<LibrarianEvent,Campaign>{
+  const tool=(name:string)=>toolOf(tools,name);
+  const key=(step:string)=>`campaign ${campaign.id} ${campaign.revision} ${step}`;
+  const now=yield* layCards({tools,campaign,list:cards(plan),sql,world,signal,key}),n=(name:string)=>sources.cite(now.made.objects[name]!);
+  yield* layTies({tools,made:now.made,plan,sources,signal,key});
+  const tidied=await tool("arrange").run({by:"ties",subjects:Object.keys(now.made.objects).map(n)},key("arrange"));
   if(tidied.effect)yield {type:"acted",note:tidied.told,effect:tidied.effect};
   signal?.throwIfAborted();
   const drawn=await tool("lay_story").run({campaign:campaign.id},key("story"));

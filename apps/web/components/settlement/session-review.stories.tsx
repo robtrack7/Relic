@@ -119,6 +119,27 @@ export const WorldChanges: Story = {
     await expect(await ui.findByText("Reverted. Nothing from this is in the story.")).toBeVisible();
   }
 };
+const PLANNED: AfterPlay = { ...READ, changes: [{ ...CHANGES[2]!, id: "c" },
+  { id: "p1", version: 1, status: "pending", title: "The players found 2 clues.", detail: "", evidence: ["voice:1:0:1"], mutations: [{ do: "plan", campaign: "x", step: { kind: "clue", secret: "Who opened the sluice", clue: "Wet boots by the door of a man who says he slept" } }, { do: "plan", campaign: "x", step: { kind: "clue", secret: "Who opened the sluice", clue: "The key has been filed" } }] },
+  { id: "p2", version: 1, status: "pending", title: "Nobody warned the Watch, so they send their second boat.", detail: "", evidence: [], mutations: [{ do: "plan", campaign: "x", step: { kind: "move", power: "The Watch", move: "They close the river to everyone without a pass." } }] },
+  { id: "p3", version: 1, status: "pending", title: "The mill has burned, so nobody can hold it any more.", detail: "", evidence: [], mutations: [{ do: "plan", campaign: "x", step: { kind: "reshape", chapter: "Who Holds the Mill", question: "Where do forty families go now?", change: "The valley has a new centre.", ways: ["Rebuild on the hill", "Take the families downriver"] } }] }] };
+/** A campaign is being played: its plan follows what happened, apart from the story, and the next session can be written. */
+export const CampaignPlanMoves: Story = {
+  args: { afterPlay: PLANNED, port: scripted(PLANNED), carryOn: true },
+  play: async ({ canvasElement }) => {
+    const ui = within(canvasElement), plan = within(ui.getByRole("region", { name: "Your campaign plan" })), about = (name: RegExp) => within(plan.getByRole("group", { name }));
+    await expect(plan.getByText("3 waiting for you")).toBeVisible();
+    await expect(plan.getAllByText("Clue found")).toHaveLength(2);
+    await expect(ui.getByText(/3 changes still wait for you here/)).toBeVisible();
+    await userEvent.click(about(/Nobody warned/).getByRole("button", { name: "Accept" }));
+    await expect(await plan.findByText("In the plan")).toBeVisible();
+    // Only what happened is told in the story.
+    await expect(within(ui.getByText("In the story", { selector: "h2" }).closest("aside")!).queryByText(/Nobody warned/)).toBeNull();
+    await userEvent.click(about(/Nobody warned/).getByRole("button", { name: "Revert" }));
+    await expect(await plan.findByText("Reverted. The plan is as it was.")).toBeVisible();
+    await expect(ui.getByRole("button", { name: "Write the next session" })).toBeEnabled();
+  }
+};
 /** Nothing yet: paste, see what was found, and read it in one step. */
 export const AddTranscript: Story = {
   args: { afterPlay: NOTHING, port: scripted(NOTHING), captures: [], initial: [] },
