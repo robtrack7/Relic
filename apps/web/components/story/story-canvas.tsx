@@ -17,6 +17,7 @@ import { anchorRole, CARD_HEIGHT, CARD_WIDTH, GAP_WORDS, isLoose, linkState, pai
 import type { Orbiter } from "@/lib/story/orbit";
 import { sketchInto, type SketchPlan } from "@/lib/story/sketch";
 import type { OpenStory } from "@/lib/story/store";
+import { offerTies, type OfferedTie } from "@/lib/story/ties";
 import { beatDots, boxFor, crowdedBelow, FOLD_HEIGHT, heightsOf, INSIDE, levelOf, makeWay, nowLine, pathOf, preparedFor, sessionAt, stacksOf, toSettle, wayMid, type Box, type Stack } from "@/lib/story/view";
 import { AfterSession, beneath, Following, HowItWent, Pin, SheetFrame, Shelf, StoryHeading, type Answer } from "./around";
 import { Line } from "./beats";
@@ -24,7 +25,7 @@ import { ColourPicker, ColourRow } from "./colour";
 import { FarView, linkTints, StoryMap, useRest, viewRect } from "./far";
 import { isTyping, useHands, type After, type Growing, type Words } from "./hands";
 import { along, curveBetween, LinkLine } from "./links";
-import { Ask, CreateMenu, EntityFinder, PressureEditor, type Made } from "./menus";
+import { Ask, CreateMenu, EntityFinder, Newcomer, PressureEditor, type Made } from "./menus";
 import { OPEN_WIDTH, OpenCard } from "./open-card";
 import { KindGlyph } from "./orbit";
 import { Picture } from "./picture";
@@ -60,6 +61,7 @@ type Overlay =
   | { kind: "colour"; point: Point; ids: readonly string[]; thread: string }
   | { kind: "mix"; point: Point }
   | { kind: "find"; point: Point; sceneId: string; beatId?: string }
+  | { kind: "newcomer"; point: Point; made: Entity; ties: readonly OfferedTie[] }
   | { kind: "part"; point: Point; sceneId: string; beatId?: string; entityId: string }
   | { kind: "pressure"; point: Point; id: string }
   | { kind: "saga"; point: Point; id: string; thread?: string }
@@ -266,7 +268,7 @@ export function StoryCanvas({ open, world, focus, viewKey, onPrepare, onOpenEnti
   const unsettled = useMemo(() => later ? null : toSettle(doc, sessions), [doc, later, sessions]);
 
   /* ——— Where the GM is standing ——— */
-  const inset = () => { const css = stage.current && getComputedStyle(stage.current), px = (name: string) => parseFloat(css?.getPropertyValue(name) || "") || 0; return { left: px("--workspace-left-inset") + 92, right: px("--workspace-right-inset") + 24, top: 168, bottom: sketch || built ? 168 : 96 }; };
+  const inset = () => { const css = stage.current && getComputedStyle(stage.current), px = (name: string) => parseFloat(css?.getPropertyValue(name) || "") || 0; return { left: px("--workspace-left-inset") + 92, right: px("--workspace-right-inset") + px("--workspace-focus-inset") + 24, top: 168, bottom: sketch || built ? 168 : 96 }; };
   const gutter = () => Math.min(260, Math.max(96, ...doc.story.threads.map(t => t.name.length * 6.6))) + (doc.layout.sagas?.length ? 150 + doc.layout.sagas.length * 8 : 0);
   const frame = (rects: readonly Rect[]) => {
     const room = inset(), bounds = boundsOf(rects);
@@ -583,6 +585,13 @@ export function StoryCanvas({ open, world, focus, viewKey, onPrepare, onOpenEnti
       ...(scene?.record ? [] : [{ actions: [{ label: beatId ? "Take out of this beat" : "Take out of this scene", destructive: true, onSelect: () => apply(d => unlinkEntity(d, sceneId, who.id, beatId)) }] }])
     ]);
   };
+  /** A picture or a name takes the GM to who or what it is, beside the story. Everything else is in their menu. */
+  const openWho = (sceneId: string, beatId: string | undefined, who: Orbiter, at: Element) => {
+    if (who.members || !onOpenEntity) return entityMenu(sceneId, beatId, who, at);
+    void story.present(who.id).then(() => onOpenEntity(who.id));
+    // The panel opens beside the canvas, so the scene they came from stays in sight.
+    if (!inside) setTimeout(() => reveal(boxOf(sceneId)), 420);
+  };
   const follow = (id: string) => { setBack(null); setFollowing(id); pick([]); const on = current().story.scenes.filter(s => s.entities.some(e => e.entityId === id)).map(s => s.id); if (on.length) fit(on); };
   const onContextMenu = (event: React.MouseEvent) => {
     // Holding a finger on a scene brings out what is linked to it instead.
@@ -881,7 +890,7 @@ export function StoryCanvas({ open, world, focus, viewKey, onPrepare, onOpenEnti
   const closeCreate = useCallback((restore: boolean) => { setOverlay(was => was?.kind === "create" ? null : was); if (restore) surface.current?.focus({ preventScroll: true }); }, []);
 
   const hands = useHands({
-    done, beatMenu, pick: entityMenu,
+    done, beatMenu, pick: openWho, more: entityMenu,
     focus: (id: string) => { if (!pressing.current) pick([id]); },
     measure: (id: string, height: number) => { if (heights.current[id] !== height) { heights.current[id] = height; remeasured(n => n + 1); } },
     link: (sceneId: string, beatId: string | undefined, at: HTMLElement) => setOverlay({ kind: "find", point: beneath(at), sceneId, beatId }),
@@ -986,7 +995,7 @@ export function StoryCanvas({ open, world, focus, viewKey, onPrepare, onOpenEnti
 
           {opened && opening.id ? (b => <OpenCard scene={opened} x={b.x} y={b.y} width={b.width} height={b.height} entities={entities} onGrown={opening.measure} onClose={() => { opening.close(); focusCard(opened.id); }}
             onWords={words => apply(d => editWords(d, opened.id, words))} onBeat={(title, from) => apply(d => addBeat(d, opened.id, { id: newId(), title, ...(from ? { from } : {}) }, from))} onRetitle={(beat, title) => apply(d => editBeat(d, opened.id, beat, { title }))} onDrop={beat => apply(d => removeBeat(d, opened.id, beat))}
-            onLink={at => setOverlay({ kind: "find", point: beneath(at), sceneId: opened.id })} onPick={(who, at) => entityMenu(opened.id, undefined, who, at)} onInside={() => goInside(opened.id)} />)(boxOf(opening.id)) : null}
+            onLink={at => setOverlay({ kind: "find", point: beneath(at), sceneId: opened.id })} onPick={(who, at) => openWho(opened.id, undefined, who, at)} onMore={(who, at) => entityMenu(opened.id, undefined, who, at)} onInside={() => goInside(opened.id)} />)(boxOf(opening.id)) : null}
 
           {ghost && draft ? <SceneCard key={ghost.id} scene={ghost} x={draft.at.x} y={draft.at.y} entities={entities} hands={hands} ask={draft.ask} role="Anchor" editing busy /> : null}
           {offers?.at.map((p, i) => offers.done.includes(i) || draft?.offer === i ? null : <button key={OFFERS[i]} type="button" className={styles.offer} style={{ transform: `translate(${p.x}px, ${p.y}px)`, animationDelay: `${i * 45}ms` }} onClick={() => takeOffer(i)}>{OFFERS[i]}…</button>)}
@@ -1050,7 +1059,7 @@ export function StoryCanvas({ open, world, focus, viewKey, onPrepare, onOpenEnti
         <SceneRoom doc={doc} scene={room} entities={entities} sessions={sessions} preparing={preparing} onBack={comeOut} onGo={goInside}
           onWords={words => apply(d => editWords(d, room.id, words))} onBeat={(title, where) => apply(d => addBeat(d, room.id, { id: newId(), title, ...(where.from ? { from: where.from } : {}) }, where.after ?? where.from))}
           onBeatWords={(beat, words) => apply(d => editBeat(d, room.id, beat, words))} onMoveBeat={(beat, to) => apply(d => moveBeat(d, room.id, beat, to))} onBeatMenu={(beat, point) => beatMenu(room.id, beat, point)}
-          onLink={(at, beatId) => setOverlay({ kind: "find", point: beneath(at), sceneId: room.id, beatId })} onPick={(who, at, beatId) => entityMenu(room.id, beatId, who, at)} onPicture={at => setOverlay({ kind: "picture", point: beneath(at), sceneId: room.id })}
+          onLink={(at, beatId) => setOverlay({ kind: "find", point: beneath(at), sceneId: room.id, beatId })} onPick={(who, at, beatId) => openWho(room.id, beatId, who, at)} onMore={(who, at, beatId) => entityMenu(room.id, beatId, who, at)} onPicture={at => setOverlay({ kind: "picture", point: beneath(at), sceneId: room.id })}
           onCast={(entityId, beatId) => apply(d => linkEntity(d, room.id, { entityId }, beatId))} onPrepare={onPrepare && !room.sheet ? () => void prepare(room.id) : undefined} />
       ) : (
         <>
@@ -1086,7 +1095,10 @@ export function StoryCanvas({ open, world, focus, viewKey, onPrepare, onOpenEnti
           switch (overlay.kind) {
             case "mix": return <FloatingSurface open onClose={() => setOverlay({ kind: "create" })} triggerRef={anchor} label="Mix a colour" role="dialog" placement="top" align="center" width={262}><ColourPicker name="New thread" value={colour} onChange={setNextColour} /></FloatingSurface>;
             case "colour": { const { ids, thread } = overlay, known = threadOf(doc, thread); return <FloatingSurface open onClose={closeOverlay} triggerRef={anchor} label="Thread colour" role="dialog" placement="bottom" align="center" width={262}><ColourPicker name={known?.name} value={known?.colour} onChange={c => apply(d => { const first = threadOf(d, thread) ? setColour(d, d.story.scenes.find(s => s.thread === thread)?.id ?? ids[0]!, c, thread) : ids.length > 1 ? nameThread(d, { id: thread, name: "", colour: c }) : setColour(d, ids[0]!, c, thread); return ids.length > 1 ? setThread(first, ids, threadOf(first, thread)) : first; }, `colour:${thread}`)} /></FloatingSurface>; }
-            case "find": { const { sceneId, beatId } = overlay, here = new Set((beatId ? scene?.beats.find(b => b.id === beatId)?.entities : scene?.entities)?.map(e => e.entityId)); const put = (id: string) => { setOverlay(null); apply(d => linkEntity(d, sceneId, { entityId: id }, beatId)); }; return <EntityFinder triggerRef={anchor} entities={entities} here={here} title={beatId ? "Who or what is in this beat?" : "Who or what is here?"} onClose={closeOverlay} onPick={e => put(e.id)} onCreate={(name, kind) => put(story.create(name, kind).id)} />; }
+            case "find": { const { sceneId, beatId } = overlay, here = new Set((beatId ? scene?.beats.find(b => b.id === beatId)?.entities : scene?.entities)?.map(e => e.entityId)); const put = (id: string) => { setOverlay(null); apply(d => linkEntity(d, sceneId, { entityId: id }, beatId)); }; return <EntityFinder triggerRef={anchor} entities={entities} here={here} title={beatId ? "Who or what is in this beat?" : "Who or what is here?"} onClose={closeOverlay} onPick={e => put(e.id)}
+              onCreate={(name, kind, line) => { const made = story.create(name, kind, line), cast = (scene?.entities ?? []).flatMap(e => entities.get(e.entityId) ?? []); put(made.id); if (world?.settle) setOverlay({ kind: "newcomer", point: overlay.point, made, ties: offerTies(made, cast) }); }} />; }
+            case "newcomer": { const { made, ties } = overlay; return <Newcomer triggerRef={anchor} made={made} ties={ties} entities={entities} onClose={closeOverlay}
+              onSettle={async (desk, chosen) => { if (await story.settle({ id: made.id, desk, ties: chosen.map(({ from, to, kind }) => ({ from, to, kind })) }, desk ? `${made.name} is on the Desk.` : `${made.name} is connected.`)) setOverlay(was => was === overlay ? null : was); }} />; }
             case "part": { const { sceneId, beatId, entityId } = overlay, links = beatId ? scene?.beats.find(b => b.id === beatId)?.entities : scene?.entities; return <Ask triggerRef={anchor} label={`Why ${entities.get(entityId)?.name ?? "they"} matters here`} initial={links?.find(e => e.entityId === entityId)?.part} placeholder="Been here before" onClose={closeOverlay} onSave={part => apply(d => linkEntity(d, sceneId, { entityId, part: part || undefined }, beatId))} />; }
             case "pressure": { const p = doc.story.pressures.find(x => x.id === overlay.id); return p ? <PressureEditor triggerRef={anchor} pressure={p} onClose={restore => { closeOverlay(restore); if (!current().story.pressures.find(x => x.id === p.id)?.name.trim()) apply(d => removePressure(d, p.id)); }} onChange={next => apply(d => putPressure(d, next), `pressure:${p.id}`)} onRemove={() => { setOverlay(null); apply(d => removePressure(d, p.id)); }} /> : null; }
             case "stack": { const { id } = overlay, known = doc.layout.folds.find(f => f.id === id); return <Ask triggerRef={anchor} label="Name of the stack" initial={known && known.name !== said(known.members.length) ? known.name : ""} placeholder="The Spire, floor by floor" onClose={closeOverlay} onSave={name => apply(d => renameFold(d, id, name || said(known?.members.length ?? 0)))} />; }

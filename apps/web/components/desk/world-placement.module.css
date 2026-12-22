@@ -13,7 +13,6 @@
 /* Selection is the tray plus Lift Selected (D36, D39): the object is pulled
    slightly up, never outlined. Keyboard focus keeps its own ring. */
 .placement:focus-visible::after { position: absolute; inset: calc(-1 * max(4px, 4px / var(--canvas-scale, 1))); z-index: 2; border: max(2px, calc(2px / var(--canvas-scale, 1))) solid var(--focus-ring); border-radius: 18px; content: ""; pointer-events: none; }
-.placement[data-trayed] .resizeHandle { right: -40px; bottom: 0; }
 .placement[data-selected]:focus-visible { outline: none; }
 .placement[data-selected] > div { position: relative; z-index: 1; }
 .placement[data-receded] { opacity: .6; } /* §5 5C: unrelated cards rest at 60% */
@@ -34,8 +33,10 @@
 .writingFrame { width:100%; grid-template-columns:minmax(0,1fr); height: 100%; min-height: 0; grid-template-rows: minmax(0, 1fr) auto; }
 .writing .editor { min-height: 0; height: 100%; resize: none; padding: 6px 8px; font-size: 15px; line-height: 1.45; }
 .titleEditor { position: absolute; z-index: 4; box-sizing: border-box; min-height: 44px; padding: 4px 0; border: 0; border-bottom: 1px solid var(--workflow-accent); outline: none; background: var(--paper-tint, var(--card)); color: var(--ink); font: 600 28px/1 var(--font-editorial); letter-spacing: -.018em; }
-.resizeHandle { position: absolute; right: -34px; bottom: -34px; z-index: 4; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 12px; background: transparent; color: var(--ink-quiet); cursor: nwse-resize; }
-.resizeHandle span { display: block; width: 12px; height: 12px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; opacity: .72; }
+/* A grip in the card's own corner, the same size on screen at any zoom. Its arc follows the corner. */
+.resizeHandle { position: absolute; right: 0; bottom: 0; z-index: 4; width: 28px; height: 28px; min-height: 0; padding: 0; border: 0; border-radius: 0 0 12px; background: transparent; color: var(--ink-quiet); cursor: nwse-resize; transform: scale(calc(1 / var(--canvas-scale, 1))); transform-origin: 100% 100%; }
+.resizeHandle::after { content: ""; position: absolute; inset: -8px 0 0 -8px; }
+.resizeHandle span { position: absolute; right: 5px; bottom: 5px; display: block; width: 11px; height: 11px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; border-bottom-right-radius: 9px; opacity: .8; }
 .resizeHandle:hover span, .resizeHandle:focus-visible span { opacity: 1; color: var(--workflow-ink); }
 .resizeHandle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 @media (prefers-reduced-motion: reduce) { .placement { transition: none; } }

@@ -4,13 +4,16 @@ import type { Outcome } from "@/lib/story/actions";
 import { diff, merge, type Patch } from "@/lib/story/canvas";
 import { commit, redo, startHistory, undo, type History } from "@/lib/story/history";
 import type { Entity, EntityKind, StoryDoc, StorySession } from "@/lib/story/model";
+import type { Settling } from "@/lib/story/newcomer";
 import type { OpenStory, Saved } from "@/lib/story/store";
 
 /** The world behind the canvas. Storybook has none, and the canvas works the same without it. */
 export type StoryWorld = {
   save: (patch: Patch) => Promise<Saved>;
   read: () => Promise<OpenStory>;
-  create: (id: string, name: string, kind: EntityKind) => Promise<boolean>;
+  create: (id: string, name: string, kind: EntityKind, line?: string) => Promise<boolean>;
+  /** Ties someone new to the cast and brings them to the Desk. Says what was left alone, or nothing. */
+  settle?: (newcomer: Settling) => Promise<string | null>;
 };
 
 const QUIET_MS = 500, RETRY_MS = 5000;
@@ -97,16 +100,22 @@ export function useStory(open: OpenStory, world?: StoryWorld) {
   }, [put]);
 
   /** Someone new goes into the world straight away, so the save that mentions them always comes after. */
-  const create = useCallback((name: string, kind: EntityKind): Entity => {
+  const create = useCallback((name: string, kind: EntityKind, about?: string): Entity => {
     const made: Entity = { id: crypto.randomUUID(), name, kind };
     making.current.set(made.id, made);
     setEntities(now => [...now, made]);
     line.current = line.current.then(async () => {
-      if (server.current && !await server.current.create(made.id, name, kind)) setNotice(`${name} couldn’t be added to the world. Try again.`);
+      if (server.current && !await server.current.create(made.id, name, kind, about)) setNotice(`${name} couldn’t be added to the world. Try again.`);
       making.current.delete(made.id);
     }).catch(() => setNotice(OFFLINE));
     return made;
   }, []);
+  /** Anything that needs a newcomer to exist waits for them. Everyone else is there already. */
+  const present = useCallback(async (id: string) => { if (making.current.has(id)) await line.current; }, []);
+  const settle = useCallback(async (newcomer: Settling, done: string) => {
+    await present(newcomer.id);
+    try { const told = await server.current?.settle?.(newcomer); setNotice(told ?? done); return true; } catch { setNotice("Couldn’t reach the world, so nothing was connected. Try again."); return false; }
+  }, [present]);
 
   useEffect(() => {
     if (!notice || notice === OFFLINE) return;
@@ -116,7 +125,7 @@ export function useStory(open: OpenStory, world?: StoryWorld) {
 
   return {
     doc: history.present, entities: useMemo(() => new Map(entities.map(e => [e.id, e])), [entities]), sessions,
-    apply, create, flush, refresh, notice, say: setNotice,
+    apply, create, present, settle, flush, refresh, notice, say: setNotice,
     current: useCallback(() => live.current.present, []),
     undo: useCallback(() => put(undo(live.current)), [put]),
     redo: useCallback(() => put(redo(live.current)), [put])

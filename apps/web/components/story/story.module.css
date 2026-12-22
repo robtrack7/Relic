@@ -1,5 +1,6 @@
 /* The Story canvas. Motion is translate, scale and opacity only. */
-.stage { position: absolute; inset: 0; overflow: hidden; background: var(--paper); color: var(--ink); font-family: var(--font-ui); }
+/* --story-right: everything standing on the right, the Librarian and Focus alike. */
+.stage { --story-right: calc(var(--workspace-right-inset, 0px) + var(--workspace-focus-inset, 0px)); position: absolute; inset: 0; overflow: hidden; background: var(--paper); color: var(--ink); font-family: var(--font-ui); }
 .surface { position: absolute; inset: 0; overflow: hidden; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; }
 .surface[data-tool="hand"], .surface[data-tool="hand"] .card { cursor: grab; }
 .surface[data-tool="connect"] .card { cursor: crosshair; }
@@ -191,7 +192,7 @@
 .nowPill[data-back], .nowPill[data-back]:hover { background: var(--workflow-ink); color: var(--on-workflow); }
 .nowWas { position: absolute; top: 0; translate: -50% 0; padding: 4px 11px; border: 1px solid var(--rule-strong); border-radius: 999px; background: var(--paper); color: var(--ink-quiet); font: 500 12px/16px var(--font-ui); pointer-events: none; }
 .nowPill:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.past { position: absolute; z-index: 7; left: calc((var(--workspace-left-inset, 0px) + 100% - var(--workspace-right-inset, 0px)) / 2); bottom: calc(var(--workspace-edge) + 78px); display: flex; align-items: center; gap: 14px; width: max-content; max-width: min(560px, 80%); padding: 7px 7px 7px 18px; border: 1px solid var(--chrome-rule); border-radius: 999px; background: var(--chrome-surface); box-shadow: var(--chrome-lift); translate: -50% 0; font: 400 13px/18px var(--font-ui); color: var(--ink-quiet); }
+.past { position: absolute; z-index: 7; left: calc((var(--workspace-left-inset, 0px) + 100% - var(--story-right, 0px)) / 2); bottom: calc(var(--workspace-edge) + 78px); display: flex; align-items: center; gap: 14px; width: max-content; max-width: min(560px, 80%); padding: 7px 7px 7px 18px; border: 1px solid var(--chrome-rule); border-radius: 999px; background: var(--chrome-surface); box-shadow: var(--chrome-lift); translate: -50% 0; font: 400 13px/18px var(--font-ui); color: var(--ink-quiet); }
 
 /* What if */
 .sheet { position: absolute; left: 0; top: 0; z-index: 3; border: 1px solid var(--rule); border-radius: 18px; background: var(--canvas-surface); box-shadow: 0 2px 4px rgb(26 22 18 / 5%), 0 36px 56px -30px rgb(26 22 18 / 45%); }
@@ -255,7 +256,7 @@
 /* Around the canvas */
 /* Scenes slip away beneath the story's name instead of running into it. */
 .fade { position: absolute; z-index: 5; inset: 0 0 auto; height: calc(var(--workspace-top) + 72px); background: linear-gradient(var(--paper) 72%, transparent); pointer-events: none; }
-.heading { position: absolute; z-index: 6; left: calc(var(--workspace-left-inset, 0px) + 104px); right: calc(var(--workspace-right-inset, 0px) + 180px); top: calc(var(--workspace-top) + 4px); display: flex; align-items: flex-start; justify-content: space-between; gap: 40px; pointer-events: none; transition: left 240ms var(--ease-standard), right 240ms var(--ease-standard); }
+.heading { position: absolute; z-index: 6; left: calc(var(--workspace-left-inset, 0px) + 104px); right: calc(var(--story-right, 0px) + 180px); top: calc(var(--workspace-top) + 4px); display: flex; align-items: flex-start; justify-content: space-between; gap: 40px; pointer-events: none; transition: left 240ms var(--ease-standard), right 240ms var(--ease-standard); }
 .heading > * { pointer-events: auto; }
 .name { position: relative; display: inline-grid; flex: none; min-width: 60px; max-width: 46%; margin-left: -8px; font: 600 31px/38px var(--font-editorial); }
 .name::after { content: attr(data-value) " "; grid-area: 1 / 1; visibility: hidden; overflow: hidden; padding: 0 8px; white-space: pre; }
@@ -275,26 +276,26 @@
 .dots button[data-on]::before { background: var(--ink); }
 .dots button:hover::before { scale: 1.3; }
 .dots button:focus-visible { border-radius: 4px; outline: 2px solid var(--focus-ring); }
-.dock { position: absolute; z-index: 6; bottom: var(--workspace-edge); left: calc((var(--workspace-left-inset, 0px) + 100% - var(--workspace-right-inset, 0px)) / 2); translate: -50% 0; transition: left 240ms var(--ease-standard); }
-.corner { position: absolute; z-index: 6; right: calc(var(--workspace-right-inset, 0px) + var(--workspace-edge)); bottom: var(--workspace-edge); display: grid; justify-items: end; gap: 12px; transition: right 240ms var(--ease-standard); }
+.dock { position: absolute; z-index: 6; bottom: var(--workspace-edge); left: calc((var(--workspace-left-inset, 0px) + 100% - var(--story-right, 0px)) / 2); translate: -50% 0; transition: left 240ms var(--ease-standard); }
+.corner { position: absolute; z-index: 6; right: calc(var(--story-right, 0px) + var(--workspace-edge)); bottom: var(--workspace-edge); display: grid; justify-items: end; gap: 12px; transition: right 240ms var(--ease-standard); }
 .map { width: 284px; overflow: hidden; border: 1px solid var(--chrome-rule); border-radius: 18px; background: var(--chrome-surface); box-shadow: var(--chrome-lift); }
 .map svg { display: block; width: 100%; height: 68px; cursor: grab; touch-action: none; }
 .map svg:active { cursor: grabbing; }
 .map svg:focus-visible { border-radius: 17px; outline: 2px solid var(--focus-ring); outline-offset: -3px; }
-.notice { position: absolute; z-index: 9; bottom: calc(var(--workspace-edge) + 78px); left: calc((var(--workspace-left-inset, 0px) + 100% - var(--workspace-right-inset, 0px)) / 2); width: max-content; max-width: min(460px, 80%); margin: 0; padding: 9px 16px; border: 1px solid var(--chrome-rule); border-radius: 18px; background: var(--chrome-surface); box-shadow: var(--lift-raised); color: var(--ink); font: 400 13px/18px var(--font-ui); opacity: 0; translate: -50% 0; transition: opacity 160ms ease-out; pointer-events: none; }
+.notice { position: absolute; z-index: 9; bottom: calc(var(--workspace-edge) + 78px); left: calc((var(--workspace-left-inset, 0px) + 100% - var(--story-right, 0px)) / 2); width: max-content; max-width: min(460px, 80%); margin: 0; padding: 9px 16px; border: 1px solid var(--chrome-rule); border-radius: 18px; background: var(--chrome-surface); box-shadow: var(--lift-raised); color: var(--ink); font: 400 13px/18px var(--font-ui); opacity: 0; translate: -50% 0; transition: opacity 160ms ease-out; pointer-events: none; }
 .notice[data-shown] { opacity: 1; }
 /* Said above the bar it is about, never across its buttons. */
 .past ~ .notice { bottom: calc(var(--workspace-edge) + 134px); }
 .bar { position: absolute; left: 0; top: 0; z-index: 8; }
-.following { position: absolute; z-index: 7; left: calc((var(--workspace-left-inset, 0px) + 100% - var(--workspace-right-inset, 0px)) / 2); top: calc(var(--workspace-top) + 62px); display: flex; align-items: center; gap: 11px; padding: 5px 6px 5px 5px; border: 1px solid var(--chrome-rule); border-radius: 999px; background: var(--chrome-surface); box-shadow: var(--chrome-lift); color: var(--ink-quiet); font: 400 13px/18px var(--font-ui); translate: -50% 0; white-space: nowrap; }
+.following { position: absolute; z-index: 7; left: calc((var(--workspace-left-inset, 0px) + 100% - var(--story-right, 0px)) / 2); top: calc(var(--workspace-top) + 62px); display: flex; align-items: center; gap: 11px; padding: 5px 6px 5px 5px; border: 1px solid var(--chrome-rule); border-radius: 999px; background: var(--chrome-surface); box-shadow: var(--chrome-lift); color: var(--ink-quiet); font: 400 13px/18px var(--font-ui); translate: -50% 0; white-space: nowrap; }
 .following strong { color: var(--ink); font: 600 17px/20px var(--font-editorial); }
 .following .portrait { cursor: grab; touch-action: none; }
 .close { display: grid; place-items: center; width: 30px; height: 30px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; box-shadow: none; color: var(--ink-quiet); }
 .close:hover { background: var(--chrome-hover); color: var(--ink); }
 .close:focus-visible { outline: 2px solid var(--focus-ring); }
-.settle { position: absolute; z-index: 7; left: calc((var(--workspace-left-inset, 0px) + 100% - var(--workspace-right-inset, 0px)) / 2); bottom: calc(var(--workspace-edge) + 78px); display: flex; align-items: center; gap: 28px; width: max-content; max-width: min(760px, calc(100% - var(--workspace-left-inset, 0px) - var(--workspace-right-inset, 0px) - 80px)); padding: 13px 14px 14px 22px; border: 1px solid var(--chrome-rule); border-radius: 20px; background: var(--chrome-surface); box-shadow: var(--chrome-lift); translate: -50% 0; }
+.settle { position: absolute; z-index: 7; left: calc((var(--workspace-left-inset, 0px) + 100% - var(--story-right, 0px)) / 2); bottom: calc(var(--workspace-edge) + 78px); display: flex; align-items: center; gap: 28px; width: max-content; max-width: min(760px, calc(100% - var(--workspace-left-inset, 0px) - var(--story-right, 0px) - 80px)); padding: 13px 14px 14px 22px; border: 1px solid var(--chrome-rule); border-radius: 20px; background: var(--chrome-surface); box-shadow: var(--chrome-lift); translate: -50% 0; }
 /* Where the story map would be beneath it, as when the Librarian is open, it stands above the map instead. */
-:has(> .corner > .map) > .settle { bottom: calc(var(--workspace-edge) + 78px + clamp(0px, (1330px - 100cqi + var(--workspace-left-inset, 0px) + var(--workspace-right-inset, 0px)) * 999, 70px)); }
+:has(> .corner > .map) > .settle { bottom: calc(var(--workspace-edge) + 78px + clamp(0px, (1330px - 100cqi + var(--workspace-left-inset, 0px) + var(--story-right, 0px)) * 999, 70px)); }
 .settle h2 { margin: 0; font: 600 21px/26px var(--font-editorial); }
 .settle p { margin: 1px 0 0; color: var(--ink-quiet); font: 400 13.5px/19px var(--font-reading); }
 .settle .choices { flex: none; }
@@ -306,7 +307,7 @@
 .shelfTab[data-ready] { border-color: var(--orange); }
 .shelfTab:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .shelfTab span { color: var(--ink-quiet); }
-.tray { position: absolute; z-index: 5; left: calc(var(--workspace-left-inset, 0px) + 92px); right: calc(var(--workspace-right-inset, 0px) + var(--workspace-edge)); bottom: calc(var(--workspace-edge) + 72px); border: 1px solid var(--chrome-rule); border-radius: 20px; background: var(--chrome-surface); box-shadow: var(--chrome-lift); }
+.tray { position: absolute; z-index: 5; left: calc(var(--workspace-left-inset, 0px) + 92px); right: calc(var(--story-right, 0px) + var(--workspace-edge)); bottom: calc(var(--workspace-edge) + 72px); border: 1px solid var(--chrome-rule); border-radius: 20px; background: var(--chrome-surface); box-shadow: var(--chrome-lift); }
 .tray[data-ready] { border-color: var(--orange); }
 .trayRow { display: flex; align-items: center; gap: 14px; overflow-x: auto; padding: 16px 18px; scrollbar-width: thin; scrollbar-color: var(--rule-strong) transparent; }
 .trayRow p { margin: 0; color: var(--ink-quiet); font: 400 14px/20px var(--font-reading); }
@@ -332,7 +333,7 @@
 :global(:root[data-relic-motion="reduced"]) :is(.card, .slot, .heading, .dock, .corner, .shelf) { transition-duration: 1ms; }
 :global(:root[data-relic-motion="reduced"]) :is(.card[data-pressed], .slot[data-dragging] .card) { scale: 1; rotate: none; }
 :global(:root[data-relic-motion="reduced"]) :is(.offer, .peek) { animation: none; }
-@media (max-width: 1180px) { .pressures { gap: 6px 20px; } .pressure { width: auto; max-width: 260px; } .pressure small { display: none; } .heading { right: calc(var(--workspace-right-inset, 0px) + 160px); } }
+@media (max-width: 1180px) { .pressures { gap: 6px 20px; } .pressure { width: auto; max-width: 260px; } .pressure small { display: none; } .heading { right: calc(var(--story-right, 0px) + 160px); } }
 .pin { position: fixed; width: 1px; height: 1px; pointer-events: none; }
 
 /* What the Librarian would add, standing where it would go */

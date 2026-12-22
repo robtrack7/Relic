@@ -1,0 +1,130 @@
+# Goal: campaigns worth running, and a tidier Desk and Story
+
+## Context
+
+The full loop works. Two things need attention next: a set of rough edges you found on the Desk, Story canvas and Library, and the quality of the campaigns themselves. You noticed they all feel eerily alike, "always a bell".
+
+**You're right about the sameness.** I counted across the worlds on this computer:
+
+| Found | Where |
+|---|---|
+| Bells | 5 of 6 Greenmarch worlds. No opening request mentioned one |
+| A character called Mara | 3 of 6 Greenmarch worlds |
+| "The Bellwater Gallery" | Invented separately in 2 worlds, once each with Luna and Terra |
+| "Sister Caldris" | 2 worlds |
+| Drowned, sunken or flooded places | Every Greenmarch world |
+
+**It probably isn't watermarking.** Text watermarks nudge individual word choices in patterns too faint to notice; they don't add bells. The better explanation is that models trained in similar ways settle on the same favourite answers. A [Cornell study](https://news.cornell.edu/stories/2026/10/who-elias-lighthouse-keeper-ai-fiction-tells-same-old-story) of 20,000 AI stories found the same 11 words in 88% of them, and "Mara" in 16.7%. The cause isn't proven.
+
+**Relic makes it worse, and that part is my doing:**
+- Its instructions to the Librarian mention "Mara", "The Drowned Gate, a flooded entrance hall", "a rising flood" and "something waking" (`playbooks.ts`, `job.ts`, `after-play.ts`).
+- Each world has one endless conversation. The last 40 messages are resent with every request, so old images keep feeding new work.
+- `build_saga` writes a whole campaign in one reply at one size. The premise mostly repeated the request, and "the last run" has no history events at all.
+
+**Done when** the same request gives clearly different campaigns, a full campaign has real history and secrets that pay off, a one-shot fits one evening, and Luna does it for cents.
+
+## My view on the campaign skill
+
+Yes to a method, no to example campaigns: a small model copies examples, which is how Mara got in. Telling it to "be original" or "no bells" is also weak. So Relic should do what models are bad at (chance, names, remembering what was used, checking), and Luna should do what it is good at (writing one well-described piece at a time).
+
+You didn't pick answers to my four questions, so this plan uses my recommendations. **Change any of these:**
+
+| Choice | Planned |
+|---|---|
+| How much is written up front | Whole arc in outline, opening chapter in full, later chapters written as play reaches them |
+| Check-in | Up to three clickable questions, then three pitches to choose from. "Just build it" skips both |
+| Open shelf | A slim bar in the bottom row, the height of the zoom pill (52px) |
+| Desk shelf | One shelf shared by Story, Desk and Boards |
+| Librarian memory | A chat menu, automatic summaries, and one short notes page you can edit |
+
+## Increments
+
+Work starts on a new branch from `main`, `feat/campaign-method`. Each increment ends with tests, a check in the app, a commit and a push.
+
+### 1 · Desk, Story and Library fixes
+- **Card toolbar:** lines up with the card's outer edges again. The 10px inset is in `CanvasSelectionToolbar` (`canvas-controls.tsx`).
+- **Zoomed out:** the toolbar has a 124px minimum, so it outgrows small cards. It will match the card's width, dropping buttons in order. When a card is too small, it becomes a small separate pill centred beneath it.
+- **Resize handle:** sits on the card's bottom-right corner instead of floating outside it (`world-placement.module.css`). Hidden when cards are too small to resize.
+- **Orbit, opening:** clicking a picture **or its name** opens that person or place in the Focus panel beside the story. Today the name isn't clickable and closes the orbit, and "Open" only runs a Library search. The panel is the Desk's own (`EntityFocusVisit`, `WorkspaceShell` `focusPanel`), with "Show on Desk". Follow, "Why are they here?" and remove move to right-click and a small "…" button.
+- **Orbit, creating:** "+" can already create someone, but only shows it once you type. "New" will always be visible, with kind, name and one optional line about them. They are saved to the Library and linked to the scene. A prompt then offers **Put on the Desk**, with suggested connections to the scene's place and people for you to confirm.
+- **Library gap:** the list stops at 1040px while the details panel stays at the far right (`library.module.css`). The list will fill the space up to the panel.
+
+### 2 · One shelf
+- The Shelf button stretches into the slim bar. Ideas become chips, and pictures become thumbnails that enlarge on hover. It scrolls sideways when full and never covers the tools or minimap.
+- It appears on the Desk and Boards with the same contents. "23 cards · Saved" moves to make room.
+- An idea dropped on the Desk becomes a note card; on the Story canvas it becomes a scene, as now. A Desk card can be set aside on the shelf: it leaves that board but stays in the world. Dropped on a scene, it is linked to it.
+- Reuses the Story canvas's saved layout and merging (`lib/story/canvas.ts`, `store.ts`).
+
+### 3 · Librarian chats and memory
+Your chat menu is the right idea, and Relic's own rule (LBR-005) already asks for it: chats you can start, reopen and search, with summaries that never count as world facts. None of that is built yet.
+
+- **Chat menu** at the top of the Librarian: New chat, recent chats, search, rename and archive. Chats name themselves from your first request. They belong to the world, so the same chat follows you between Desk, Story and Prepare. Today's conversation becomes the first one.
+- **New chat starts clean.** It knows the world, the campaign plan and your notes, but nothing said in other chats. "Continue in a new chat" carries over a short summary instead.
+- **Summaries are automatic.** In a long chat, recent messages stay word for word and older ones are condensed for the model. You can still read all of it, and there is no button to manage.
+- **Notes for the Librarian**, the lightweight memory document: one short page for how you like to work, such as "no undead" or "we play three hours". One list for this world and one for all your worlds. The Librarian can suggest a line, and you approve it.
+- **Where things are remembered:** facts go into the world, story intentions into the campaign plan, and preferences into the notes. A hidden memory would drift away from what your cards say.
+- **Big jobs skip the chat.** Each piece gets the plan and what it needs, not the conversation around it.
+- A running job carries on if you switch chats, and Undo still works. Needs a migration: `librarian_chats`, a chat for each message, and the notes.
+
+### 4 · Break the sameness
+This applies to **everything** the Librarian invents, not only campaigns.
+- **Clean instructions:** remove every story image and name from what the model is sent. A test keeps them out.
+- **Relic draws the ingredients:** for whatever you left open, Relic picks at random from decks I'll write: how people live, what is scarce, what kind of power rules, what sort of problem it is, where wonder comes from, the mood. Your own words always win.
+- **Relic makes the names:** each culture gets its own sound rules, and names used in your other worlds are skipped. The model picks from that list.
+- **Several ideas before one:** Luna writes six pitches, including unlikely ones, and Relic keeps the three least alike. Asking for a spread like this made creative writing 1.6 to 2.1 times more varied in [one study](https://arxiv.org/abs/2510.01171v3).
+- **A check afterwards:** Relic compares new work with common AI habits and with your other worlds. A repeated name or image you didn't ask for sends that piece back once, with a different ingredient. It happens after writing because naming a trope in the instructions invites it.
+
+### 5 · The campaign method
+New `lib/librarian/campaign/`, replacing `build_saga`. Each step sends Luna only the instructions it needs.
+
+1. **Brief:** keeps your words, and settles the size: one evening, a short arc, or a full campaign.
+2. **Pitches:** three, each with what is really going on, who wants what, and what the players will do. Pick one, mix them, or ask for more.
+3. **Foundation:** the private plan everything else is written from.
+   - **The truth** behind events, and three to five turning points in history, each leaving something players can find today.
+   - **Powers:** what each wants, how it acts, and its next move if nobody interferes.
+   - **Secrets:** each with at least three clues in different places.
+   - **Chapters:** a question, a change and at least two ways through. Situations, never a fixed ending.
+4. **Check:** Relic, not the model, tests that list and asks only for what is missing.
+5. **Build:** the existing checklist runner (`job.ts`) makes it real with `build_place`, `build_character`, `connect`, pressures, scenes and preparation. Progress, Stop, Continue and one Undo work as they do now.
+
+| | One evening | Full campaign |
+|---|---|---|
+| History | One past event that matters tonight | Three to five turning points |
+| Powers | One or two | Three to five, each building on its own |
+| Story | Four or five scenes with an ending in reach | Three to six chapters, the first in full |
+| Ready to play | All of it | Session one |
+
+History is saved as pencil events, tied to where it left its mark and gathered in a "Before the story" stack on the Story canvas. The plan can be opened and edited from the Story canvas.
+
+### 6 · A campaign that keeps moving
+- When a session is settled, the Librarian proposes how the plan changes: powers make their next move, found clues are ticked off, and a chapter the players bypassed is reshaped rather than forced. You accept or decline each, as you do now.
+- "Prepare the next session" writes the next chapter in full from what really happened. Extends `after-play.ts` and `prepare.ts`.
+
+### 7 · Prove it
+- **Before and after:** four different requests plus one repeated four times, on the current version and the new one. Scored on shared names, repeated images, history, clue coverage and connections.
+- **Luna alone, or with Terra** writing only the foundation. If Terra is clearly better there, I'll show you both and the price.
+- **Your eyes:** unlabelled pitches from old and new, for you to judge. Numbers can show variety but not whether it's good.
+- One full campaign and one one-shot built in the app, played through to a second session.
+
+## Limits
+- **Spending:** at most $3, from the $7.94 left of your earlier $10. My estimate is 5 to 15 cents for a full campaign, plus about 1.4 cents a picture.
+- **Existing worlds** are left as they are.
+- **One product rule changes:** SGA-004 says to build "the smallest useful starting world". I'd change it to the size you ask for, with small as the default.
+- **Not included:** phone layouts, importing published adventures, copying a named author or setting.
+
+## Verification
+- **Tests:** toolbar and handle at 25% to 200% zoom, orbit click and keyboard use, creating and connecting from the orbit, shelf moves between views, prompt cleanliness, name lists, the sameness check, the foundation check, undo of a whole campaign, a new chat carrying nothing over, summaries, and chats staying within their own world.
+- **Each increment:** typecheck, app tests and Storybook, run side by side (790 and 215 passing now).
+- **In the app:** your four screenshots before and after, in light and dark, at 1024 and full width.
+- **Real-model tests:** extend `tests/librarian-evals.test.ts` with sameness and structure scores.
+- **Catalogue:** update only entries whose behaviour changes. Progress is logged in `docs/design/goal-campaign-method.md`.
+
+## Progress log
+
+### 1. Desk, Story and Library fixes (done)
+- The card toolbar is exactly the card's width. Below 124px on screen it becomes a centred pill beneath the card, and the resize handle hides. The handle now sits in the card's corner.
+- Orbit pictures and names open Focus beside the story. "…" and right-click hold everything else. The canvas, its controls and the pressure note give way to the panel.
+- "Show on Desk" goes to `/?show=<id>`, which brings the card in if the Desk doesn't hold it.
+- "New" is always offered from a scene. A newcomer is saved with one line, then offered the Desk and connections to the scene's cast (`lib/story/newcomer.ts`, `ties.ts`). A recorded location is never replaced.
+- The Library list fills the space up to Focus.
+- 795 app tests and 217 Storybook tests pass.

@@ -10,7 +10,7 @@ const { story } = ironshoreDoc();
 const scene = (id: string) => story.scenes.find(s => s.id === id) as (typeof story.scenes)[number];
 
 const entities = new Map(ENTITIES.map(e => [e.id, e]));
-const hands: Hands = { done: fn(), focus: fn(), measure: fn(), pick: fn(), link: fn(), beat: fn(), retitle: fn(), beatMenu: fn(), growing: fn() };
+const hands: Hands = { done: fn(), focus: fn(), measure: fn(), pick: fn(), more: fn(), link: fn(), beat: fn(), retitle: fn(), beatMenu: fn(), growing: fn() };
 
 type Args = { scene: string; wait: number; stagger: number; travel: number; distance: number; bounce: number };
 
@@ -86,7 +86,7 @@ export const OpensAfterResting: Story = {
     await userEvent.hover(mara);
     await pause(400);
     await expect(orbit(canvasElement)).toHaveAttribute("data-phase", "open");
-    await expect(mara).toHaveAttribute("data-on");
+    await expect(mara.closest("[data-side]")).toHaveAttribute("data-on");
     await waitFor(() => expect(within(mara).getByText("Been here before")).toBeVisible());
     fireEvent.pointerLeave(orbit(canvasElement) as HTMLElement);
     await userEvent.unhover(mara);
@@ -99,12 +99,30 @@ export const WorksFromTheKeyboard: Story = {
     const card = within(canvasElement).getByRole("button", { name: /The lower door/ });
     card.focus();
     await userEvent.keyboard("e");
-    const stars = () => within(orbit(canvasElement) as HTMLElement).getAllByRole("button");
+    const stars = () => within(orbit(canvasElement) as HTMLElement).getAllByRole("button").filter(b => !/^More about/.test(b.getAttribute("aria-label") ?? ""));
     await waitFor(() => expect(stars()[0]).toHaveFocus(), { timeout: 1500 });
     await userEvent.keyboard("{ArrowRight}");
     await expect(stars()[1]).toHaveFocus();
     await userEvent.keyboard("{Escape}");
     await expect(card).toHaveFocus();
     await waitFor(() => expect(orbit(canvasElement)).toBeNull(), { timeout: 1500 });
+  }
+};
+
+/** The picture and the name are one target, and "More" keeps everything else that can be done. */
+export const TheNameOpensThemToo: Story = {
+  args: { wait: 300 },
+  play: async ({ canvasElement }) => {
+    const card = within(canvasElement).getByRole("button", { name: /The lower door/ });
+    await userEvent.click(card);
+    await waitFor(() => expect(orbit(canvasElement)).toHaveAttribute("data-phase", "open"), { timeout: 1500 });
+    const inside = within(orbit(canvasElement) as HTMLElement);
+    await pause(700);
+    (hands.pick as ReturnType<typeof fn>).mockClear();
+    await userEvent.click(inside.getByText("Mara Veyra"));
+    await expect(hands.pick).toHaveBeenCalledWith("door", undefined, expect.objectContaining({ id: "mara" }), expect.anything());
+    await expect(orbit(canvasElement)).toHaveAttribute("data-phase", "open");
+    await userEvent.click(await inside.findByRole("button", { name: "More about Mara Veyra" }));
+    await expect(hands.more).toHaveBeenCalledWith("door", undefined, expect.objectContaining({ id: "mara" }), expect.anything());
   }
 };

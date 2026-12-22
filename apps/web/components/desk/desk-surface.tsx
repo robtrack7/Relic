@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { createSessionAction, setCardFaceAction } from "@/app/actions";
-import { cardRef, cardTitle } from "@/lib/world/model";
+import { asWorldObjectId, cardRef, cardTitle } from "@/lib/world/model";
 import { add, EMPTY_SELECTION, only, type Selection } from "@/lib/desk/selection";
 import type { Effect } from "@/lib/librarian/model";
 import type {
@@ -56,7 +56,8 @@ export function DeskSurface({
   proposals,
   onApplyProposal,
   onDismissProposal,
-  initialLibraryQuery = null
+  initialLibraryQuery = null,
+  initialShow = null
 }: {
   workspace: Workspace;
   initial: DeskView;
@@ -73,6 +74,8 @@ export function DeskSurface({
   onDismissProposal?: (proposalId: string) => void;
   /** Opens the Library on arrival with this query (from Narrative's search or rail). */
   initialLibraryQuery?: string | null;
+  /** A record to look at on arrival. Its card comes in when this composition doesn't hold it. */
+  initialShow?: string | null;
 }) {
   const store = useDesk(initial);
   const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION);
@@ -459,6 +462,15 @@ export function DeskSurface({
     const [cardId] = await store.pullIn([ref], controls.current?.landing() ?? { x: 0, y: 0 });
     if (cardId) locate(cardId);
   };
+
+  const shown = useRef<string | null>(null);
+  useEffect(() => {
+    if (!initialShow || shown.current === initialShow) return;
+    shown.current = initialShow;
+    window.history.replaceState(window.history.state, "", window.location.pathname);
+    // The Canvas settles where it was left first, then goes to the card.
+    requestAnimationFrame(() => void revealRef({ objectId: asWorldObjectId(initialShow) } as ObjectRef));
+  });
 
   const captureFromChrome = () => {
     // Placed just below the newest card so the stack view stays readable and

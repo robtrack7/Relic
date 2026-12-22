@@ -827,13 +827,16 @@ export function shouldShowMinimap(
  * (Figma `Selection Toolbar` 21:401), so the card's rounded corners sit over it.
  */
 export const TRAY_OVERLAP = 14;
+/** Room for Focus and the menu, on screen. A card narrower than this can't carry a tray. */
+export const TRAY_MIN = 124;
 
 /**
  * The one card-action toolbar (D39).
  *
- * `attach` hangs it beneath one card as a tray: the tray sits just inside
- * the card's sides, the card overlaps its top 14px, and the visible band is 40px
- * (Compact, Desk cards) or 54px (Regular, expanded cards). The tray has to be
+ * `attach` hangs it beneath one card as a tray: the tray is exactly as wide as
+ * the card, the card overlaps its top 14px, and the visible band is 40px
+ * (Compact, Desk cards) or 54px (Regular, expanded cards). A card too small on
+ * screen to carry a tray gets a pill of its own, centred just beneath it. The tray has to be
  * painted *behind* the card, so the host renders it before the world layer.
  * Without `attach` it floats above the selection.
  */
@@ -866,12 +869,14 @@ export function CanvasSelectionToolbar({ bounds, viewportSize, children, insets,
   };
 
   if (attach) {
-    // Stepped in from the card's sides, so it reads as something drawn out from under it.
-    // A very small card still gets a tray wide enough for Focus and the menu.
-    const overlap = TRAY_OVERLAP * scale, inset = bounds.width >= 180 ? 10 : Math.min(0, (bounds.width - 124) / 2);
+    if (bounds.width < TRAY_MIN) return <div role="toolbar" aria-label="Selection actions" className={styles.selectionToolbar}
+      ref={toolbar} data-placement="pill" data-size="compact"
+      style={{ left: bounds.x + (bounds.width - TRAY_MIN) / 2, top: bounds.y + bounds.height + 8, width: TRAY_MIN }}
+      {...stop}>{children}</div>;
+    const overlap = TRAY_OVERLAP * scale;
     return <div role="toolbar" aria-label="Selection actions" className={styles.selectionToolbar}
       ref={toolbar} data-placement="tray" data-size={size}
-      style={{ left: bounds.x + inset, top: bounds.y + bounds.height - overlap, width: bounds.width - inset * 2, "--tray-overlap": `${overlap}px` } as CSSProperties}
+      style={{ left: bounds.x, top: bounds.y + bounds.height - overlap, width: bounds.width, "--tray-overlap": `${overlap}px` } as CSSProperties}
       {...stop}>{children}</div>;
   }
 

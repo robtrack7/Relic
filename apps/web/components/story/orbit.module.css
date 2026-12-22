@@ -11,7 +11,7 @@
 /* The journey out and back. */
 .star {
   position: absolute; left: -23px; top: -23px; width: 46px; height: 46px; min-height: 0; padding: 0; border: 0; border-radius: 50%;
-  background: none; box-shadow: none; color: inherit; cursor: grab; outline: none; touch-action: none;
+  background: none; box-shadow: none; color: inherit; outline: none; touch-action: none;
   translate: var(--x) var(--y); scale: .42; will-change: translate, scale;
   transition: translate 250ms cubic-bezier(.55, 0, .7, .2), scale 250ms cubic-bezier(.55, 0, .7, .2), opacity 90ms linear 150ms;
 }
@@ -22,6 +22,15 @@
 .orbit[data-arrangement="fan"] .star { opacity: 0; scale: .2; }
 .orbit[data-arrangement="fan"][data-phase="open"] .star { opacity: 1; scale: 1; transition: translate var(--travel) var(--spring) var(--delay), scale var(--travel) var(--spring) var(--delay), opacity 120ms linear var(--delay); }
 .star[data-on] { z-index: 2; }
+.who { position: absolute; inset: 0; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; box-shadow: none; color: inherit; cursor: pointer; outline: none; touch-action: none; }
+/* Sits on the shoulder of the picture it belongs to, on the side away from its words. */
+.more { position: absolute; z-index: 1; left: 34px; top: -14px; display: grid; place-items: center; width: 24px; height: 24px; min-height: 0; padding: 0; border: 1px solid var(--rule-strong); border-radius: 50%; background: var(--canvas-surface); box-shadow: var(--lift); color: var(--ink-quiet); cursor: pointer; animation: arrive 140ms ease-out; }
+.more::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; }
+.star[data-side="right"] .more { left: -12px; }
+.more svg { width: 14px; height: 14px; }
+.more:hover { border-color: var(--ink); color: var(--ink); }
+.more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+@keyframes arrive { from { opacity: 0; } }
 
 /* Making room for the one under the pointer. */
 .seat { position: absolute; inset: 0; translate: var(--ax) var(--ay); transition: translate 380ms var(--spring), opacity 180ms ease-out; }
@@ -37,15 +46,16 @@
 .disc[data-person] img { object-position: 50% 12%; }
 .disc svg { width: 32px; height: 32px; }
 .star[data-on] .disc { scale: 1; border-color: var(--ink); }
-.star:active { cursor: grabbing; }
-.star:focus-visible .disc { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.who:active { cursor: grabbing; }
+:is(.who, .add):focus-visible .disc { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
-.words { text-shadow: 0 0 2px var(--paper), 0 0 4px var(--paper); position: absolute; display: grid; width: max-content; max-width: 150px; pointer-events: none; opacity: 0; text-align: center; transition: opacity 80ms linear, translate 380ms var(--spring); }
-.orbit[data-phase="open"] .words { opacity: 1; transition: opacity 220ms ease-out calc(var(--delay) + var(--travel) * .34), translate 380ms var(--spring); }
+.words { text-shadow: 0 0 2px var(--paper), 0 0 4px var(--paper); position: absolute; display: grid; width: max-content; max-width: 150px; pointer-events: none; opacity: 0; cursor: pointer; text-align: center; transition: opacity 80ms linear, translate 380ms var(--spring); }
+.orbit[data-phase="open"] .words { opacity: 1; pointer-events: auto; transition: opacity 220ms ease-out calc(var(--delay) + var(--travel) * .34), translate 380ms var(--spring); }
 .orbit[data-phase="open"] .star[data-receded] .words { opacity: 0; transition-delay: 0ms; transition-duration: 120ms, 380ms; }
 .name { font: 600 15px/18px var(--font-editorial); }
 .part { display: none; font: 400 12px/16px var(--font-ui); color: var(--ink-quiet); }
 .star[data-on] .part { display: block; }
+.words:hover .name { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .star[data-side="top"] .words { left: 50%; bottom: calc(100% + 6px); translate: -50% 0; }
 .star[data-side="bottom"] .words { left: 50%; top: calc(100% + 6px); translate: -50% 0; }
 .star[data-side="right"] .words { left: calc(100% + 9px); top: 50%; translate: 0 -50%; text-align: left; }

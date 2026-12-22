@@ -133,13 +133,16 @@ describe("selection toolbar placement", () => {
     expect(toolbar.style.top).toBe(`${284 - TRAY_OVERLAP * 0.5}px`);
   });
 
-  it("attaches even when the card is narrower than the actions; the tray clips", () => {
+  it("becomes a centred pill beneath a card too small to carry a tray", () => {
     render(
       <CanvasSelectionToolbar attach bounds={{ x: 200, y: 200, width: 90, height: 60 }} viewportSize={{ width: 1440, height: 900 }}>
         <button type="button">Open Focus</button>
       </CanvasSelectionToolbar>
     );
-    expect(screen.getByRole("toolbar", { name: "Selection actions" }).dataset.placement).toBe("tray");
+    const toolbar = screen.getByRole("toolbar", { name: "Selection actions" });
+    expect(toolbar.dataset.placement).toBe("pill");
+    expect(Number.parseFloat(toolbar.style.left) + Number.parseFloat(toolbar.style.width) / 2).toBe(245);
+    expect(Number.parseFloat(toolbar.style.top)).toBeGreaterThan(260);
   });
 });
 

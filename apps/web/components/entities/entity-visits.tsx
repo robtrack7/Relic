@@ -10,18 +10,18 @@ import { useSurfaceTransition } from "@/components/ui/use-surface-transition";
 import { useSharedArrival } from "@/lib/motion/use-shared-arrival";
 import styles from "./entity-workspace.module.css";
 
-export function EntityFocusVisit({ worldId, objectId, seed, active, open = active, page, onPageChange, onClose, onBuilder, onFollow, canBack, onBack, canForward, onForward, builderEntityId, origin, asOf, follow }: {
+export function EntityFocusVisit({ worldId, objectId, seed, active, open = active, page, onPageChange, onClose, onBuilder, onFollow, canBack, onBack, canForward, onForward, builderEntityId, origin, asOf, follow, onShowOnDesk }: {
   worldId: string; objectId: string; seed?: EntityContent; active: boolean;
   /** Still visible but closing (the dock withdraws around the last Focus). Defaults to `active`. */
   open?: boolean; page: FocusPageId;
-  onPageChange: (page: FocusPageId) => void; onClose: () => void; onBuilder: () => void; onFollow: (id: string) => void; canBack?: boolean; onBack?: () => void; canForward?: boolean; onForward?: () => void; builderEntityId?: string | null; origin?: string; asOf?: string; follow?: FocusFollowing;
+  onPageChange: (page: FocusPageId) => void; onClose: () => void; onBuilder: () => void; onFollow: (id: string) => void; canBack?: boolean; onBack?: () => void; canForward?: boolean; onForward?: () => void; builderEntityId?: string | null; origin?: string; asOf?: string; follow?: FocusFollowing; onShowOnDesk?: () => void;
 }) {
   const { session, entity, status } = useEntitySession(worldId, objectId, seed);
   useEffect(() => { if (!active) void session.flush(); }, [active, session]);
   const visit = useRef<HTMLDivElement>(null);
   // The object's picture and name travel in from its card, and back to it on close.
   useSharedArrival(visit, objectId, { shown: open && !!entity, returnOnClose: true });
-  return <div ref={visit} className={styles.visit} hidden={!active} inert={!active}>{entity ? <EntityFocus entity={entity} session={session} page={page} onPageChange={onPageChange} onClose={onClose} onBuilder={onBuilder} onFollow={onFollow} canBack={canBack} onBack={onBack} canForward={canForward} onForward={onForward} builderEntityId={builderEntityId} origin={origin} asOf={asOf} follow={follow}/> : <aside className={styles.focus} aria-label="Opening Focus"><div className={styles.loading}>{status === "loading" ? "Opening the world record…" : <EntityRecovery session={session}/>}</div></aside>}</div>;
+  return <div ref={visit} className={styles.visit} hidden={!active} inert={!active}>{entity ? <EntityFocus entity={entity} session={session} page={page} onPageChange={onPageChange} onClose={onClose} onBuilder={onBuilder} onFollow={onFollow} canBack={canBack} onBack={onBack} canForward={canForward} onForward={onForward} builderEntityId={builderEntityId} origin={origin} asOf={asOf} follow={follow} onShowOnDesk={onShowOnDesk}/> : <aside className={styles.focus} aria-label="Opening Focus"><div className={styles.loading}>{status === "loading" ? "Opening the world record…" : <EntityRecovery session={session}/>}</div></aside>}</div>;
 }
 export function EntityBuilderVisit({ worldId, objectId, seed, active, onClose, onFollow, onAsk }: {
   worldId: string; objectId: string; seed?: EntityContent; active: boolean; onClose: () => void; onFollow: (id: string) => void; onAsk?: (passage: string) => void;

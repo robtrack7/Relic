@@ -13,11 +13,11 @@ import { prepareSceneIn } from "@/lib/story/prepare";
 import { buildSketch } from "@/lib/story/sketch-store";
 import { readStory, saveStoryIn, StoryRefused } from "@/lib/story/store";
 import { richPlainText, richText, type EntityDocument } from "@/lib/world/entity-document";
-import { beside, clusterAt, middleOf } from "@/lib/desk/arrange";
 import { asCaptureId, asCardId, asClaimId, asCompositionId, asWorldObjectId, type Capture, type WorldId } from "@/lib/world/model";
 import { PostgresDeskRepository } from "@/lib/world/postgres-store";
 import { relationshipCardinality, relationshipTypeFor } from "@/lib/world/relationship-types";
 import type { WriteResult } from "@/lib/world/repository";
+import { putOnDesk } from "@/lib/world/to-desk";
 import { readReviews, saveReviewIn } from "./review-store";
 import { reviewEntries, type Review } from "./session-review";
 import { editChange, type AfterPlay, type BeatMatch, type ChangeStatus, type Mutation, type Path, type Quote, type StoryChange } from "./story-change";
@@ -257,24 +257,8 @@ const offDesk = (sql: Sql | TransactionSql, world: WorldId, session: string) => 
 export async function toDesk(sql: Sql, world: WorldId, session: string): Promise<Decided> {
   return decide(() => sql.begin(async tx => {
     await tx`select id from worlds where id=${world} for update`;
-    const wanted = await offDesk(tx, world, session), [desk] = await tx<{ id: string }[]>`select id from compositions where world_id=${world} and kind='desk'`;
-    if (!wanted.length || !desk) return;
-    const at = new Map((await tx<{ id: string; x: number; y: number; width: number; height: number }[]>`select object_id as id,x,y,width,height from composition_items where composition_id=${desk.id} and lifecycle='active'`).map(({ id, ...rect }) => [id, rect]));
-    const ties = await tx<{ a: string; b: string; line: string | null }[]>`select subject_id as a,object_value as b,relationship_id as line from claims where lifecycle='active' and object_value is not null and (subject_id=any(${wanted.map(w => w.id)}::uuid[]) or object_value=any(${wanted.map(w => w.id)}::uuid[])) order by claim_kind<>'location',recorded_at`;
-    const placements = wanted.map(({ id }) => {
-      const anchor = ties.flatMap(t => t.a === id ? [t.b] : t.b === id ? [t.a] : []).flatMap(other => at.get(other) ?? [])[0], taken = [...at.values()];
-      const layout = anchor ? beside(anchor, taken) : clusterAt(1, middleOf(taken), taken)[0]!;
-      at.set(id, layout);
-      return { cardId: asCardId(randomUUID()), objectId: asWorldObjectId(id), layout };
-    });
-    wrote(await PostgresDeskRepository.within(tx).referenceObjects({ compositionId: asCompositionId(desk.id), placements }), "The Desk changed while these were being added. Try again.");
-    // What they are tied to is drawn from the start, by the newcomer's own card.
-    const drawn = new Set<string>();
-    for (const { cardId, objectId } of placements) {
-      const lines = ties.flatMap(t => t.line && !drawn.has(t.line) && (t.a === objectId || t.b === objectId) && at.has(t.a) && at.has(t.b) ? [t.line] : []);
-      for (const line of lines) drawn.add(line);
-      if (lines.length) await tx`update composition_items set presentation=jsonb_set(presentation,'{semanticEdges}',${tx.json(lines)}) where id=${cardId}`;
-    }
+    const wanted = await offDesk(tx, world, session);
+    if (!await putOnDesk(tx, world, wanted.map(w => w.id))) throw new Stuck("The Desk changed while these were being added. Try again.");
   }));
 }
 

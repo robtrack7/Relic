@@ -3,6 +3,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import type { inspectEvent as Inspect, reviseEvent as Revise } from "@/app/narrative/actions";
 import { ProfileControl, WorkspaceTopbar } from "@/components/canvas/canvas-controls";
+import { useEntityVisits } from "@/components/entities/use-entity-visits";
 import deskStyles from "@/components/desk/desk.module.css";
 import { WorldBar, type WorldNavigationRequest } from "@/components/desk/world-bar";
 import { useStoryCarriage } from "@/components/librarian/story-carriage";
@@ -88,12 +89,12 @@ export function StorySurface({ workspace, open, world, focus, records = [], prep
 
   const librarian = useStoryCarriage(workspace, { view: "story", id }, (id && labels.get(id)) || undefined, undefined, { opener, pulse, onEffect, onChanged: refresh });
   const correct = useCallback((scene: Scene) => setCorrecting(records.find(r => r.id === scene.id) ?? null), [records]);
-  const openEntity = useCallback((entityId: string) => router.push(`/?library=${encodeURIComponent(open.entities.find(e => e.id === entityId)?.name ?? "")}`), [open.entities, router]);
+  const visits = useEntityVisits({ worldId: workspace.worldId, origin: "Story", onShowOnDesk: entityId => router.push(`/?show=${entityId}`), onClosed: refresh, onAsk: talk });
 
   return (
     <div className={deskStyles.liveShell}>
       <WorkspaceShell ariaLabel="Relic story" minCenterWidth={720} rightOpen={asking} onRightOpenChange={setAsking} rightCarriage={world ? librarian : undefined}
-        leftOpen={!!correcting} onLeftOpenChange={on => { if (!on) setCorrecting(null); }}
+        {...visits.shell} leftOpen={!!correcting} onLeftOpenChange={on => { if (!on) setCorrecting(null); }}
         leftCarriage={correcting && inspectEvent && reviseEvent ? {
           id: "record", label: "Record", title: "Correct the record", variant: "neutral", defaultWidth: 320, footer: false,
           content: <HistoryEditor key={correcting.id} event={correcting} close={() => setCorrecting(null)} inspectEvent={inspectEvent} reviseEvent={reviseEvent} />
@@ -116,7 +117,7 @@ export function StorySurface({ workspace, open, world, focus, records = [], prep
           </form>}
           actions={<ProfileControl label="GM" />} />}>
         <StoryCanvas open={open} world={world} focus={focus} viewKey={world ? workspace.worldId : undefined} onAttend={setAbout} onAsk={world ? talk : undefined}
-          onPrepare={prepareScene} onOpenEntity={openEntity} onCorrect={inspectEvent && reviseEvent ? correct : undefined} message={message}
+          onPrepare={prepareScene} onOpenEntity={visits.open} onCorrect={inspectEvent && reviseEvent ? correct : undefined} message={message}
           sketch={offered ? { id: offered.id, plan: offered.plan, busy: working || refreshing || !waiting, onBuild: () => void build(offered), onChange: () => talk("Change the plan: "), onDrop: () => void answer("skip", offered.id) } : undefined}
           built={taken ? { ids: taken.ids, changed: taken.changed, busy: working || refreshing, onUndo: () => void takeBack(taken.task), onAgain: () => void takeBack(taken.task, () => talk("Try it another way: ")), onKeep: () => { setAdded(null); setBuilding(null); } } : undefined} />
       </WorkspaceShell>

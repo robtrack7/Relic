@@ -246,7 +246,7 @@ export const SceneCard = memo(function SceneCard({ scene, x, y, entities, hands,
     <div className={styles.slot} data-lifted={lifted || undefined} data-dragging={dragging || undefined} data-faded={faded || undefined} data-sheet={scene.sheet || undefined} data-level={level}
       style={{ transform: `translate(${x}px, ${y}px)`, width: titles ? TITLE_WIDTH : CARD_WIDTH }}>
       <Orbit label={`In ${name}`} entities={orbiters} card={size} phase={phase} tuning={tuning} takeFocus={byKey} onEnter={enter} onLeave={leave}
-        onPick={(entity, at) => hands.pick(id, undefined, entity, at)} onAdd={editable ? at => hands.link(id, undefined, at) : undefined}
+        onPick={(entity, at) => hands.pick(id, undefined, entity, at)} onMore={(entity, at) => hands.more(id, undefined, entity, at)} onAdd={editable ? at => hands.link(id, undefined, at) : undefined}
         onClose={restore => { dismissed.current = true; close(); if (restore) card.current?.focus({ preventScroll: true }); }} />
       <div ref={card} className={styles.card} data-scene={id} data-kind={kind} data-state={state} data-loose={loosePicture || undefined}
         data-selected={selected || undefined} data-target={target || undefined} data-pressed={phase === "pressed" || undefined} data-edit={editing || undefined}

@@ -20,7 +20,7 @@ import {
   type Size,
   type Viewport
 } from "@/lib/desk/viewport";
-import { CanvasChrome, CanvasGlyph, CanvasSelectionToolbar, ToolbarSpacer, type MinimapMode, type PersistentCanvasTool } from "@/components/canvas/canvas-controls";
+import { CanvasChrome, CanvasGlyph, CanvasSelectionToolbar, ToolbarSpacer, TRAY_MIN, type MinimapMode, type PersistentCanvasTool } from "@/components/canvas/canvas-controls";
 import { Button, IconButton } from "@/components/ui/control";
 import { SpatialCollection } from "@/components/canvas/spatial-collection";
 import { SectionToken } from "@/components/canvas/section-token";
@@ -1145,8 +1145,8 @@ export function DeskCanvas({
               }
               onPointerDown={onCardPointerDown(card.cardId)}
               onContextMenu={event => openContextMenu(event, card.cardId)}
-              onResizeStart={event => beginResize(card, event)}
-              onResizeKeyDown={event => {
+              onResizeStart={card.layout.width * viewport.scale < TRAY_MIN ? undefined : event => beginResize(card, event)}
+              onResizeKeyDown={card.layout.width * viewport.scale < TRAY_MIN ? undefined : event => {
                 const step = event.shiftKey ? 32 : 8;
                 const dx = event.key === "ArrowRight" ? step : event.key === "ArrowLeft" ? -step : 0;
                 const dy = event.key === "ArrowDown" ? step : event.key === "ArrowUp" ? -step : 0;

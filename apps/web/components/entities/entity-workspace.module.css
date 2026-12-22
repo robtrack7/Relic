@@ -59,6 +59,9 @@
 .identityLine { margin: 5px 0 0; color: var(--ink-quiet); font: italic 17px/1.35 var(--font-editorial); }
 .focusFooter { display: flex; align-items: center; justify-content: space-between; flex: none; min-height: 57px; padding: 8px 20px; border-top: 1px solid var(--chrome-rule); background: var(--chrome-surface); gap: 12px; }
 .builderAction { display: inline-flex; align-items: center; gap: 10px; min-height: 40px; padding: 7px 10px; color: var(--workflow-ink); border: 0; border-radius: var(--radius-control); background: transparent; cursor: pointer; font: 600 12px/1.4 var(--font-ui); }
+.showOnDesk { min-height: 40px; margin-left: auto; padding: 7px 10px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--ink); cursor: pointer; font: 500 12px/1.4 var(--font-ui); }
+.showOnDesk:hover { background: var(--chrome-hover); }
+.showOnDesk:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .builderAction:hover { background: var(--chrome-hover); }
 .saveStatus { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-quiet); white-space: nowrap; font-size: 11px; }
 .saveStatus[data-state=error], .saveStatus[data-state=conflict] { color: var(--destructive); }
