@@ -49,6 +49,8 @@ export const Chats: Story = { render: () => <ConversationStudy state="chats" />,
     await waitFor(() => expect(menu.getByRole("button", { name: /^Rival guilds/ })).toBeVisible());
     await userEvent.click(menu.getByRole("button", { name: "Archived · 1" }));
     await waitFor(() => expect(menu.getByRole("button", { name: /Names for the salt families/ })).toBeVisible());
+    // Its colours are only true once it has finished fading in.
+    await waitFor(() => expect(ui.getByRole("dialog", { name: "Chats" }).getAnimations({ subtree: true }).filter(a => a.playState === "running")).toHaveLength(0));
   }
 };
 export const SwitchingChats: Story = { render: () => <ConversationStudy state="chats" />,
