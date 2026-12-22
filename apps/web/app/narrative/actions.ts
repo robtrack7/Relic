@@ -2,19 +2,29 @@
 
 import { revalidatePath } from "next/cache";
 import { correctHistory, historicalImpact } from "@/lib/narrative/history";
+import { savePlanIn, wholePlan } from "@/lib/librarian/campaign/store";
 import { readPatch, UUID } from "@/lib/story/canvas";
 import type { EntityKind } from "@/lib/story/model";
+import { makeNewcomer, settleNewcomer, type Settling } from "@/lib/story/newcomer";
 import { prepareScene } from "@/lib/story/prepare";
 import { readStory, saveStory, WORLD_KIND, type OpenStory, type Saved } from "@/lib/story/store";
 import { db } from "@/lib/world/db";
-import { asWorldObjectId } from "@/lib/world/model";
-import { currentWorld, deskRepository } from "@/lib/world/store";
+import { relationshipTypeFor } from "@/lib/world/relationship-types";
+import { currentWorld } from "@/lib/world/store";
 import { worldForStory } from "./read";
 
 /** Everything the GM changed on the canvas since the last save. The canvas already shows it, so nothing is re-rendered. */
 export async function saveStoryPatch(raw: unknown): Promise<Saved> {
   const patch = readPatch(raw);
   return patch ? saveStory(db(), await currentWorld(), patch) : { refused: "That change couldn’t be read, so it wasn’t saved." };
+}
+
+/** The GM's own changes to the plan behind the campaign. */
+export async function saveCampaignPlan(id: string, revision: number, raw: unknown): Promise<{ revision: number } | { refused: string }> {
+  const plan = wholePlan(raw);
+  if (typeof id !== "string" || !UUID.test(id) || !Number.isInteger(revision) || !plan?.title || !plan.truth) return { refused: "That change couldn’t be read, so it wasn’t saved." };
+  const world = await currentWorld();
+  return db().begin(tx => savePlanIn(tx, world, id, revision, plan));
 }
 
 /** The story as the world holds it now, for a canvas that has fallen behind. */
@@ -24,10 +34,18 @@ export async function openStory(): Promise<OpenStory> {
 }
 
 /** Someone or something named on the canvas joins the Library in pencil. */
-export async function createStoryEntity(id: string, name: string, kind: EntityKind): Promise<boolean> {
-  if (typeof id !== "string" || !UUID.test(id) || typeof name !== "string" || !name.trim() || name.length > 120 || !Object.hasOwn(WORLD_KIND, kind)) return false;
-  const made = await deskRepository().createEntity({ worldId: await currentWorld(), objectId: asWorldObjectId(id), kind: WORLD_KIND[kind], label: name.trim() });
-  return made.state === "ok";
+export async function createStoryEntity(id: string, name: string, kind: EntityKind, line?: string): Promise<boolean> {
+  if (typeof id !== "string" || !UUID.test(id) || typeof name !== "string" || !name.trim() || name.length > 120 || !Object.hasOwn(WORLD_KIND, kind) || (line !== undefined && (typeof line !== "string" || line.length > 300))) return false;
+  return makeNewcomer(db(), await currentWorld(), { id, name: name.trim(), kind, line: line?.trim() || undefined });
+}
+
+/** Ties someone just made to the scene's cast and brings them to the Desk, as the GM ticked it. */
+export async function settleStoryEntity(raw: Settling): Promise<string | null> {
+  const ok = (id: unknown) => typeof id === "string" && UUID.test(id);
+  if (!raw || !ok(raw.id) || !Array.isArray(raw.ties) || raw.ties.length > 8 || !raw.ties.every(t => t && ok(t.from) && ok(t.to) && t.from !== t.to && [t.from, t.to].includes(raw.id) && typeof t.kind === "string" && relationshipTypeFor(t.kind))) return "That couldn’t be read, so nothing was connected.";
+  const told = await settleNewcomer(db(), await currentWorld(), { id: raw.id, desk: raw.desk === true, ties: raw.ties });
+  revalidatePath("/", "layout");
+  return told;
 }
 
 /** Puts a scene in the next session. Says what went wrong, or nothing when it worked. */

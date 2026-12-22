@@ -1,5 +1,5 @@
 /* Inside one scene. Arriving brings it forward; nothing else moves on its own. */
-.room { position: absolute; inset: 0; z-index: 5; overflow: hidden auto; outline: none; background: var(--paper); padding: calc(var(--workspace-top) + 6px) calc(var(--workspace-right-inset, 0px) + 24px) 110px calc(var(--workspace-left-inset, 0px) + 104px); animation: arrive 340ms var(--ease-standard); transition: padding 240ms var(--ease-standard); scrollbar-width: thin; scrollbar-color: var(--rule-strong) transparent; }
+.room { position: absolute; inset: 0; z-index: 5; overflow: hidden auto; outline: none; background: var(--paper); padding: calc(var(--workspace-top) + 6px) calc(var(--story-right, 0px) + 24px) 110px calc(var(--workspace-left-inset, 0px) + 104px); animation: arrive 340ms var(--ease-standard); transition: padding 240ms var(--ease-standard); scrollbar-width: thin; scrollbar-color: var(--rule-strong) transparent; }
 @keyframes arrive { from { opacity: 0; scale: .965; } }
 .head { display: flex; align-items: flex-start; gap: 22px; }
 .words { flex: 1 1 340px; min-width: 240px; }

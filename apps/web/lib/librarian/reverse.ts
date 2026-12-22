@@ -7,6 +7,8 @@
 import {createHash} from "node:crypto";
 import type {TransactionSql} from "postgres";
 import type {WorldId} from "@/lib/world/model";
+import type {Plan} from "./campaign/plan";
+import {savePlanIn} from "./campaign/store";
 
 /** `at` is where the Librarian left the card. */
 export type CardMark=Readonly<{id:string;version:number;at?:Readonly<{x:number;y:number}>}>;
@@ -17,6 +19,7 @@ export type Reversal=
   | Readonly<{kind:"art";object:string}>
   /** Only ties were added. They are taken away with every other tie the request made. */
   | Readonly<{kind:"tied"}>
+  | Readonly<{kind:"planned";campaign:string;/** What saving it left the plan at. */revision:number;before:Plan}>
   | Readonly<{kind:"noted";capture:string;object:string}>
   | Readonly<{kind:"prepared";session:string;started:boolean;scenes:readonly string[];hash:string;/** Context entries that came with the scenes. */brought?:readonly string[];
     /** Beats added to scenes that were there before, reminders, and the brief when there was none. */beats?:readonly string[];noted?:readonly string[];brief?:string}>;
@@ -35,7 +38,7 @@ export function uncounted<T>(value:T):T{
 export class Kept extends Error {}
 
 /** Versions this undo itself has moved on, so an earlier step in the same request still matches. */
-export type Moved={cards:Map<string,number>;pictures:Map<string,number>};
+export type Moved={cards:Map<string,number>;pictures:Map<string,number>;plans?:Map<string,number>};
 
 export async function preparedHash(tx:TransactionSql,scenes:readonly string[],beats:readonly string[]=[]){
   const rows=[
@@ -73,6 +76,13 @@ export async function reverse(tx:TransactionSql,world:WorldId,step:Reversal,move
   const expected=(card:CardMark)=>moved.cards.get(card.id)??card.version;
   const left=(card:CardMark)=>tx`(i.version=${expected(card)} or (i.x=${card.at?.x??null}::float8 and i.y=${card.at?.y??null}::float8))`;
   if(step.kind==="tied")return;
+  if(step.kind==="planned"){
+    const back=await savePlanIn(tx,world,step.campaign,moved.plans?.get(step.campaign)??step.revision,step.before);
+    if("refused" in back)throw new Kept("The campaign plan changed after this. It was preserved.");
+    // An earlier change in the same request is one save further back.
+    (moved.plans??=new Map()).set(step.campaign,back.revision);
+    return;
+  }
   if(step.kind==="moved"){
     for(const card of step.cards){
       const [row]=await tx<{version:number}[]>`update composition_items i set x=${card.x},y=${card.y},version=i.version+1

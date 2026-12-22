@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/control";
 import type { Review, ReviewEntry } from "@/lib/narrative/session-review";
 import type { Capture, SessionSummary, Workspace } from "@/lib/world/model";
 import type { settleEvents } from "@/app/settlement/actions";
-import type { AfterPlay } from "@/lib/narrative/story-change";
+import { isOpen, isPlan, type AfterPlay } from "@/lib/narrative/story-change";
+import { askOnArrival, NEXT_SESSION } from "@/components/librarian/asked";
 import { SettlementShell } from "./settlement-surface";
 import { overWire, useAfterPlay, type AfterPlayPort } from "./use-after-play";
 import { NextPaths, WorldUpdates } from "./world-updates";
@@ -24,7 +25,9 @@ function catchUp(was: readonly ReviewEntry[], mine: readonly ReviewEntry[], now:
   return [...now.map(e => edited.get(e.id) ?? e), ...mine.filter(e => !here.has(e.id) && !before.has(e.id))];
 }
 
-export function SessionReview({ beats=[],decisions=[],inked={},reviewBeat,passages=[], subjects = [], workspace, session, captures, initial, revision, save, afterPlay = NOTHING_READ, port, initialRecap = "", history = [] }: {
+export function SessionReview({ carryOn = false, beats=[],decisions=[],inked={},reviewBeat,passages=[], subjects = [], workspace, session, captures, initial, revision, save, afterPlay = NOTHING_READ, port, initialRecap = "", history = [] }: {
+  /** A campaign is being played, and what follows this session has not been written. */
+  carryOn?: boolean;
   /** What the Librarian made of the session, and how to ask for more. */
   afterPlay?: AfterPlay; port?: AfterPlayPort;
   beats?:readonly import("@/lib/world/model").Beat[];
@@ -53,10 +56,11 @@ export function SessionReview({ beats=[],decisions=[],inked={},reviewBeat,passag
   });
   const { view } = updates, answered = new Set(view.changes.flatMap(c => c.wrote ?? []));
   // A planned scene that was played stands on the Story canvas itself, not in this review. It happened all the same.
-  const settled = view.changes.filter(c => c.status === "settled"), played = settled.filter(c => c.mutations.some(m => m.do === "scene"));
+  const settled = view.changes.filter(c => c.status === "settled" && !isPlan(c)), played = settled.filter(c => c.mutations.some(m => m.do === "scene"));
   // Passages to cite, and the session a path went into, are read by the page itself.
   const outside = view.transcripts.map(t => t.id).join() + "|" + view.paths.filter(p => p.session).length, had = useRef(outside);
   useEffect(() => { if (had.current !== outside) { had.current = outside; router.refresh(); } }, [outside, router]);
+  const undecided = view.changes.filter(isOpen).length;
   const dirty = recap !== saved.recap || JSON.stringify(saved.entries) !== JSON.stringify(draft);
   useEffect(() => {
     if (!dirty) return;
@@ -198,13 +202,18 @@ export function SessionReview({ beats=[],decisions=[],inked={},reviewBeat,passag
       {settled.map(c => <p className={styles.told} key={c.id}>{c.title}</p>)}
       {accepted.filter(entry => !answered.has(entry.id)).map(entry => <p className={styles.told} key={entry.id}>{entry.title}</p>)}
       {!accepted.length && !played.length && <p className={styles.told}>No events accepted for this session.</p>}
+      {!dirty && carryOn && <section className={styles.onward} aria-label="The next session">
+        <p className={styles.told}>The Librarian can write your next session from what really happened, with its scenes, clues and anyone new.{undecided ? ` ${undecided === 1 ? "1 change still waits" : `${undecided} changes still wait`} for you here, and only what you accept is counted.` : ""}</p>
+        <Button variant="primary" disabled={busy || view.state === "reading"} onClick={() => { askOnArrival(NEXT_SESSION); router.push("/narrative"); }}>Write the next session</Button>
+        <Button variant="quiet" disabled={busy} onClick={prepareNext}>{next ? "Prepare " + next.title : "Prepare it yourself"}</Button>
+      </section>}
       <NextPaths state={updates} />
       {reviewBeat&&beats.length>0&&<>
         <h3>Prepared beats</h3>
         <p className={styles.told}>Save each decision separately. Only accepted events change the story.</p>
         {beats.map(beat=><BeatDecision key={beat.id} beat={beat} inked={inked[beat.id]} initial={decisions.find(d=>d.beat===beat.id)} match={view.beats.find(m=>m.beat===beat.id)} evidence={[...accounts,...evidence]} targets={workspace.sessions.filter(s=>s.state==="planned"||s.state==="ready")} save={reviewBeat}/>)}
       </>}
-      {!dirty && <Button variant="secondary" disabled={busy} onClick={prepareNext}>{next ? "Prepare " + next.title : "Prepare next session"}</Button>}
+      {!dirty && !carryOn && <Button variant="secondary" disabled={busy} onClick={prepareNext}>{next ? "Prepare " + next.title : "Prepare next session"}</Button>}
     </aside>
   </SettlementShell>;
 }

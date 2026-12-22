@@ -126,9 +126,13 @@
 /* Attached tray (Figma Selection Toolbar · Tray, D39). Painted behind the card,
    which overlaps its top --tray-overlap; buttons sit centred in the band below.
    Width is the card's; content that does not fit is clipped, never scrolled. */
-.selectionToolbar[data-placement="tray"] { z-index: auto; max-width: none; max-height: none; overflow: hidden; gap: 2px; padding: calc(var(--tray-overlap, 14px) + 4px) 4px 4px; border: 1px solid var(--chrome-rule); border-top: 0; border-radius: 0 0 var(--radius-inset) var(--radius-inset); background: var(--chrome-surface); box-shadow: var(--lift); scrollbar-width: none; animation: trayOut var(--motion-disclosure) var(--motion-ease) both; }
+.selectionToolbar[data-placement="tray"] { z-index: auto; max-width: none; max-height: none; overflow: hidden; gap: 2px; padding: calc(var(--tray-overlap, 14px) + 4px) 4px 4px; border: 1px solid var(--chrome-rule); border-top: 0; border-radius: 0 0 clamp(6px, var(--tray-overlap, 14px), 18px) clamp(6px, var(--tray-overlap, 14px), 18px); background: var(--chrome-surface); box-shadow: var(--lift); scrollbar-width: none; animation: trayOut var(--motion-disclosure) var(--motion-ease) both; }
 .selectionToolbar[data-placement="tray"][data-size="regular"] { gap: 4px; padding: calc(var(--tray-overlap, 14px) + 5px) 5px 5px; }
 .selectionToolbar[data-placement="tray"] > * { flex-shrink: 0; }
+/* Too small a card to carry a tray: a pill of its own, clear of the card. */
+.selectionToolbar[data-placement="pill"] { z-index: auto; box-sizing: border-box; max-width: none; max-height: none; overflow: hidden; gap: 2px; padding: 3px 5px; border-radius: 999px; container-type: inline-size; }
+.selectionToolbar[data-placement="pill"] button { border-radius: 999px; color: var(--ink-quiet); }
+.selectionToolbar[data-placement="pill"] button:hover { color: var(--ink); }
 /* A narrow card keeps Focus and More; the marks between step aside in
    priority order (all of them stay in More). Clipping is the last resort. */
 .selectionToolbar[data-placement="tray"] { container-type: inline-size; }

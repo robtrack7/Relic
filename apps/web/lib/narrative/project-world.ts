@@ -14,7 +14,7 @@ import type { Saga, StoryBeat } from "./model";
  */
 type StorySource=Pick<DeskCard,"objectId"|"representation"|"links"|"claims"|"maturity"|"body">;
 const cardTitle=(event:StorySource)=>event.representation?.label?.trim()||event.body.trim().split("\n")[0];
-export function projectWorldSaga(workspace: Workspace, cards: readonly StorySource[]): Saga | null {
+export function projectWorldSaga(workspace: Pick<Workspace, "name" | "sessions">, cards: readonly StorySource[]): Saga | null {
   const threads = uniqueObjects(cards.filter(card => card.representation?.kind === "thread"));
   const events = uniqueObjects(cards.filter(card => card.representation?.kind === "event"));
   if (!threads.length || !events.length) return null;

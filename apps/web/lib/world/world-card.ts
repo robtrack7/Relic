@@ -109,7 +109,7 @@ export function worldCardView(card: CardRecord, claims: readonly Claim[], links:
     default: {
       // Who it came from is noted by the GM, settled or not: it is attribution, not an assertion.
       const heard = card.claims.find(item => item.claimKind === "heard_from")?.value ?? null;
-      return { ...identity, family: family === "note" ? "note" : "fragment", image: media, text: objectProse(card).trim(), context: heard };
+      return { ...identity, family: family === "note" ? "note" : "fragment", image: media, text: objectProse(card).trim() || (family === "note" ? card.representation?.label?.trim() ?? "" : ""), context: heard };
     }
   }
 }

@@ -21,7 +21,7 @@ const STEP = BEAT.width + BEAT.gap;
  * Inside a scene: everything in it at a size to work with, and doors to the
  * scenes on either side. It is the same story, only closer.
  */
-export function SceneRoom({ doc, scene, entities, sessions, preparing, onBack, onGo, onWords, onBeat, onBeatWords, onMoveBeat, onBeatMenu, onLink, onPick, onPicture, onCast, onPrepare }: {
+export function SceneRoom({ doc, scene, entities, sessions, preparing, onBack, onGo, onWords, onBeat, onBeatWords, onMoveBeat, onBeatMenu, onLink, onPick, onMore, onPicture, onCast, onPrepare }: {
   doc: StoryDoc; scene: Scene; entities: ReadonlyMap<string, Entity>; sessions: readonly StorySession[]; preparing?: boolean;
   onBack: () => void; onGo: (id: string) => void;
   onWords: (words: { title: string; text: string }) => void;
@@ -31,6 +31,7 @@ export function SceneRoom({ doc, scene, entities, sessions, preparing, onBack, o
   onBeatMenu: (beatId: string, point: { x: number; y: number }) => void;
   onLink: (at: HTMLElement, beatId?: string) => void;
   onPick: (entity: Linked, at: HTMLElement, beatId?: string) => void;
+  onMore: (entity: Linked, at: HTMLElement, beatId?: string) => void;
   onPicture: (at: HTMLElement) => void;
   onCast: (entityId: string, beatId: string) => void;
   onPrepare?: () => void;
@@ -122,7 +123,7 @@ export function SceneRoom({ doc, scene, entities, sessions, preparing, onBack, o
           {cast.slice(0, 4).map(e => (
             <figure key={e.id} onPointerDown={event => take(event, { kind: "cast", entity: e, x: event.clientX, y: event.clientY })} {...drag}>
               <span data-plain={!e.image || undefined}>{e.image ? <Picture src={e.image} width={248} height={284} /> : <KindGlyph kind={e.kind} />}</span>
-              <figcaption><button type="button" onClick={event => onPick(e, event.currentTarget)}>{e.name}</button>{e.part}</figcaption>
+              <figcaption><button type="button" onClick={event => onPick(e, event.currentTarget)} onContextMenu={event => { event.preventDefault(); event.stopPropagation(); onMore(e, event.currentTarget); }}>{e.name}</button>{e.part}</figcaption>
             </figure>
           ))}
           {locked ? null : <button type="button" className={styles.more} aria-label="Link someone or something" title="Who or what is here?" onClick={event => onLink(event.currentTarget)}>
@@ -133,7 +134,7 @@ export function SceneRoom({ doc, scene, entities, sessions, preparing, onBack, o
           <figure className={styles.place}>
             {locked ? picture ? <Picture src={picture} width={640} height={440} /> : null
               : <button type="button" data-empty={!picture || undefined} aria-label={picture ? "Change the picture" : "Add a picture"} title={picture ? "Change the picture" : undefined} onClick={event => onPicture(event.currentTarget)}>{picture ? <Picture src={picture} width={640} height={440} /> : "Add a picture"}</button>}
-            {place ? <figcaption><button type="button" onClick={event => onPick(place, event.currentTarget)}>{place.name}</button></figcaption> : null}
+            {place ? <figcaption><button type="button" onClick={event => onPick(place, event.currentTarget)} onContextMenu={event => { event.preventDefault(); event.stopPropagation(); onMore(place, event.currentTarget); }}>{place.name}</button></figcaption> : null}
           </figure>
         ) : null}
       </header>
@@ -164,7 +165,7 @@ export function SceneRoom({ doc, scene, entities, sessions, preparing, onBack, o
                 onContextMenu={event => { if (locked) return; event.preventDefault(); onBeatMenu(beat.id, { x: event.clientX, y: event.clientY }); }}>
                 {locked ? <strong className={styles.beatTitle}>{beat.title}</strong> : <Keep multiline className={styles.beatTitle} label="Beat" value={beat.title} onKeep={title => title && onBeatWords(beat.id, { title })} />}
                 {locked ? <span className={styles.beatText}>{beat.text}</span> : <Keep multiline className={styles.beatText} label={`More about ${beat.title}`} placeholder="Anything more" value={beat.text ?? ""} onKeep={text => onBeatWords(beat.id, { text })} />}
-                {who.length ? <div className={styles.who}>{who.map(e => <button key={e.id} type="button" className={canvas.portrait} title={e.part ? `${e.name}. ${e.part}` : e.name} aria-label={e.name} onClick={event => onPick(e, event.currentTarget, beat.id)}>{e.image ? <Picture src={e.image} width={52} /> : <KindGlyph kind={e.kind} />}</button>)}</div> : null}
+                {who.length ? <div className={styles.who}>{who.map(e => <button key={e.id} type="button" className={canvas.portrait} title={e.part ? `${e.name}. ${e.part}` : e.name} aria-label={e.name} onClick={event => onPick(e, event.currentTarget, beat.id)} onContextMenu={event => { event.preventDefault(); event.stopPropagation(); onMore(e, event.currentTarget, beat.id); }}>{e.image ? <Picture src={e.image} width={52} /> : <KindGlyph kind={e.kind} />}</button>)}</div> : null}
                 {locked ? null : <>
                   <button type="button" className={styles.next} aria-label={`What follows ${beat.title}`} title="What happens next" onClick={() => setAdding(beat.from ? { from: beat.id } : { after: beat.id })} />
                   <button type="button" className={styles.branch} aria-label={`Branch from ${beat.title}`} title="Another way it could go" onClick={() => setAdding({ from: beat.id })} />
@@ -178,7 +179,7 @@ export function SceneRoom({ doc, scene, entities, sessions, preparing, onBack, o
           {notes.map(({ e, x, pays, beat }) => (
             <div key={e.id} className={styles.clue} data-picture={e.image ? "" : undefined} style={{ left: x, top: noteTop }}>
               {e.image ? <Picture src={e.image} width={356} height={176} /> : null}
-              <button type="button" onClick={event => onPick(e, event.currentTarget, beat?.id)}>{e.name}</button>
+              <button type="button" onClick={event => onPick(e, event.currentTarget, beat?.id)} onContextMenu={event => { event.preventDefault(); event.stopPropagation(); onMore(e, event.currentTarget, beat?.id); }}>{e.name}</button>
               {pays ? <span>Pays off in <button type="button" onClick={() => onGo(pays.id)}>{pays.title}</button></span> : e.part ? <span>{e.part}</span> : null}
             </div>
           ))}

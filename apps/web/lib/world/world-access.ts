@@ -54,6 +54,7 @@ export async function recoverWorkspace(sql: Sql, key: string, replacement: strin
     const [match] = await tx`delete from workspace_recovery where recovery_digest=${digest} returning owner_digest`;
     if (!match) return false;
     await tx`update ai_workspaces set owner_digest=${next} where owner_digest=${match.owner_digest}`;
+    await tx`update librarian_notes set owner_digest=${next} where owner_digest=${match.owner_digest}`;
     const moved = await tx`update world_access set owner_digest=${next} where owner_digest=${match.owner_digest} returning world_id`;
     return moved.length > 0;
   });

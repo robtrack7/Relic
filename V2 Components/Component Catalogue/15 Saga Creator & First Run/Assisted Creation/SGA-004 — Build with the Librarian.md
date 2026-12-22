@@ -17,7 +17,7 @@ Parent: [[SYS-15 — Saga Creator & First Run]]
 
 ## Purpose
 
-Lets the GM begin from any fragment of an idea and use the ordinary Librarian to build a small playable starting world directly on the Desk.
+Lets the GM begin from any fragment of an idea and use the ordinary Librarian to build something ready to run: one evening, a few sessions or a full campaign.
 
 ## Entry
 
@@ -29,11 +29,19 @@ When invoked from an empty Desk, lightweight helper copy may ask: `What are you 
 
 ## Questioning
 
-Ask only questions whose answers materially improve the starting Saga. No fixed interview. `Build from this` should always let the GM move forward once enough direction exists.
+Ask only questions whose answers materially change the Saga: at most three, each with answers to click, and none the GM has already settled. No fixed interview. `Just build it` skips the questions and the ideas.
 
 ## Agentic workflow
 
-`Build from this` is an explicit trigger under [[LBR-013 — Human-Initiated Agentic Work]]. The bounded task may interpret the brief, retrieve World-scoped canon, propose World Objects/Relationships, arrange a useful Desk, and seed Session 1.
+Asking for something to run is an explicit trigger under [[LBR-013 — Human-Initiated Agentic Work]]. Relic runs the steps and the model writes what each one asks for:
+
+1. **Brief.** The GM's own words, and the size.
+2. **Ideas.** Three unlike each other, each saying what is really going on, who wants what and what the players will do. The GM picks one, mixes them, changes one or asks for more.
+3. **Plan.** Private to the GM: the truth, what happened before and what it left behind, who is moving and what they do if nobody interferes, secrets with at least three clues in different places, and chapters that ask a question and never fix an ending.
+4. **Check.** Relic checks the plan and asks only for what is missing.
+5. **Build.** Records, ties, the opening on the Story canvas and a session, as one task with progress, Stop, Continue and a single Undo.
+
+The plan opens beside the Story canvas and can be edited there.
 
 ## Direction
 
@@ -41,4 +49,4 @@ The GM can redirect the proposed world conversationally: remove NPCs, change ton
 
 ## Scope
 
-Generate the **smallest useful starting world**, not an entity quota. A Saga can begin with one Place, one Character, one Thread, and a Session hook.
+Build **the size the GM asks for, and one evening when they don't say**. Only the opening is written in full. Later chapters stay open questions until play reaches them. Someone or somewhere already in the World is used as it is, never remade.

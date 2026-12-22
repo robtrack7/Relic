@@ -222,7 +222,7 @@ export function shapeTool(world:WorldId,hands:Hands,sql:Sql):LibrarianTool{
       threads:many({type:"object",additionalProperties:false,properties:{thread:text(80,"Exact name of a thread already there"),name:text(80,"A new name"),colour:{type:"string",enum:[...THREAD_COLOURS]}},required:["thread"]},8,"Rename or recolour threads. The GM’s word for a colour goes to the nearest one here."),
       sagas:many({type:"object",additionalProperties:false,properties:{name:text(80),threads:many(text(80),12)},required:["name","threads"]},4),
       pressures:many({type:"object",additionalProperties:false,properties:{name:text(60,"What is building, in a few words. An existing one’s exact name changes it"),next:text(80,"What happens if nobody acts, in up to ten words, such as: Sails for the Spire if nobody stops it"),
-        steps:{type:"integer",description:"How many steps until it happens, 4 to 8"},filled:{type:"integer",description:"Steps already taken. Usually 0"}},required:["name"]},6,"Things to track that grow while nobody acts: a rival’s grip, a flood, a ritual"),
+        steps:{type:"integer",description:"How many steps until it happens, 4 to 8"},filled:{type:"integer",description:"Steps already taken. Usually 0"}},required:["name"]},6,"Things to track that grow while nobody acts: a rival’s influence, a deadline, a shortage"),
       folds:many({type:"object",additionalProperties:false,properties:{name:text(80),scenes:many(text(180),40)},required:["scenes"]},4,"Scenes to stack together"),
       unfold:many(text(80),4,"Names of stacks to open")
     }},

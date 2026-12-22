@@ -6,7 +6,14 @@ import {runJob,type Job} from "./job";
 import {taskResponse} from "./task-response";
 import {saysUndo,taskTools,undoLast,type Task} from "./tasks";
 import {transcriptTool} from "./transcripts";
+import {condense,nameFrom,remembered} from "./chats";
+import {noteTool,notesFor} from "./notes";
 import {meter} from "./budget";
+import {alreadyNamed,hand,reading,sayHand} from "./invention/invention";
+import {notYet} from "./campaign/next";
+import {campaignTools,carriesOn,nextTool,plainAct,runCampaign,asksNext,saysNext,sayOpen,type Act,type Work} from "./campaign/run";
+import {campaignBrief,campaignOf,openCampaign,runningCampaign} from "./campaign/store";
+import {saysJustDoIt} from "./sketch";
 import {db} from "@/lib/world/db";
 import { handTools } from "./hands";
 import { ART, PLAYBOOKS, WORK } from "./playbooks";
@@ -47,8 +54,11 @@ export async function runTurn({
   allowEdits = false,
   settledEvents = [],
   pace,
-  resume
+  resume,
+  chat
 }: {
+  /** The chat this is said in. Without one, the conversation is the whole world's. */
+  chat?: string;
   pace?: Pace;
   /** A job to carry on with, rather than a new request. */
   resume?: { goal: string; job: Job } | null;
@@ -63,9 +73,17 @@ export async function runTurn({
   const view = await repository.openComposition(vantage.compositionId);
   if (!view) return null;
 
-  const [workspace, history] = await Promise.all([
+  // A chat is its recent words and a summary of the older ones. Nothing said in another chat comes with it.
+  const before = chat ? await remembered(view.worldId, chat) : null;
+  const [workspace, history, notes, known, campaign, plan, running] = await Promise.all([
+
     repository.openWorld(view.worldId),
-    repository.librarianHistory(view.worldId)
+    repository.librarianHistory(view.worldId, 40, chat && before ? { chat, after: before.after } : undefined),
+    task ? notesFor(view.worldId) : "",
+    task ? alreadyNamed(db(), task.world) : null,
+    task ? resume ? carriesOn(resume.job) ? runningCampaign(db(), task.world) : campaignOf(db(), task.world, { task: task.id }) : openCampaign(db(), task.world, chat) : null,
+    task ? campaignBrief(db(), task.world) : "",
+    task ? runningCampaign(db(), task.world) : null
   ]);
 
   /*
@@ -96,36 +114,58 @@ export async function runTurn({
   const brief = buildBrief({ workspace, view, prep, vantage, cite: sources.cite }) +
     (story?"\n"+story.brief:task?await pressureBrief(db(),task.world):"") +
     (settledEvents.length ? "\nSettled events in story order (recent selection, GM only)\n" +
-      JSON.stringify(settledEvents.slice(-24).map(e => ({ ...e, title: e.title.slice(0, 500) }))) : "");
+      JSON.stringify(settledEvents.slice(-24).map(e => ({ ...e, title: e.title.slice(0, 500) }))) : "") +
+    plan + (before?.told ?? "");
 
   const screen = screenOf(vantage, prep);
-  const tools = task ? offered(screen, [
+  const all = task ? offered(screen, [
     searchTool(repository, view.worldId, sources.cite),
     transcriptTool(view.worldId, named?.sessionId),
+    noteTool(view.worldId),
     ...taskTools({repository,compositionId:view.compositionId,catalogue:sources,here:vantage.here,prep},{...task,storyTarget:story?.target,storyThread:story?.thread})
-  ]) : [
+  ]).filter(tool => tool.name !== "change_plan" || plan) : [
     searchTool(repository, view.worldId, sources.cite),
     ...handTools({ repository, compositionId: view.compositionId, catalogue: sources, here: vantage.here, prep })
   ];
 
+  // Names and ideas for whatever is left open are dealt by Relic, and new work is read before it is saved.
+  const deals = task && known && all.some(t => t.writes) && screen !== "settlement" ? (round: number) => brief + sayHand(hand(view.worldId, task.id + round, known)) : undefined;
+  const said = [ask, resume?.goal, resume?.job.brief, notes, brief, ...history.filter(m => m.speaker === "gm").map(m => m.body)].join("\n");
+  // At the table there is no time to write anything twice.
+  const readBy = (ownCards: boolean) => reading({ settled: said, known: known!, seed: task!.id, ownCards }), reads = deals && readBy(false);
+  const tools = deals && screen !== "stage" ? reads!(all) : all;
+
   // Who the Librarian is, how it works, and the one playbook for the screen the GM is on.
   const soul = task
-    ? SOUL + `\nMode ${task.mode}.` + WORK + PLAYBOOKS[screen] + (tools.some(t => t.name === "make_artwork") ? ART : "")
+    ? SOUL + `\nMode ${task.mode}.` + WORK + PLAYBOOKS[screen] + (tools.some(t => t.name === "make_artwork") ? ART : "") + notes
     : allowEdits ? SOUL : SOUL + "\nRead-only request. Only retrieve and explain. For edits, offer a draft and tell the GM to enable Allow edits for this request.";
-  const turn={worldId:view.worldId,soul,brief,history,ask,...(pace?{pace}:{})};
+  // A campaign is made by Relic, step by step. The Librarian only hears that one is wanted, and which idea was chosen.
+  const makes = Boolean(task && takesJobs(screen));
+  const inPlay = running?.stage === "running";
+  let act = makes && !resume ? plainAct(campaign, ask, saysJustDoIt(ask)) ?? (inPlay && saysNext(ask) ? { do: "next" } : inPlay && asksNext(ask) && !await notYet(db(), view.worldId, running!) ? { do: "next", steer: ask } : null) : null as Act | null;
+  const talk = makes && !resume ? campaignTools(campaign, { ask, spoken: history.some(m => m.speaker === "gm") || Boolean(before?.told) }, chosen => { act = chosen; }).concat(inPlay ? [nextTool(chosen => { act = chosen; })] : []) : [];
+  const turn={worldId:view.worldId,soul,brief:(deals?.(0)??brief)+(makes?sayOpen(campaign):""),history,ask,...(pace?{pace}:{})};
   const metered={...turn,...(task?{meter:meter(db(),view.worldId,"assistant",task.id),signal:task.signal}:{})};
-  const conversation=task&&!resume&&saysUndo(ask)
+  const campaigning=(): Work => {
+    const reads=deals&&readBy(true),own=taskTools({repository,compositionId:view.compositionId,catalogue:sources,here:vantage.here,prep},{...task!,mode:task!.mode==="collaborative"?"auto":task!.mode}),offers=[searchTool(repository,view.worldId,sources.cite),...offered(screen,own)];
+    return {provider,turn:metered,world:view.worldId,composition:view.compositionId,task:task!,chat,campaign,running,tools:reads?reads(offers):offers,own,sources,known:known!,notes,brief,settled:said,goal:resume?.goal??ask,job:resume?.job,dealt:deals,reads:reads||undefined};
+  };
+  const usual=task&&!resume&&saysUndo(ask)
     // Relic can do this itself, exactly, so no model is asked.
     ?takeBack(task)
     :task
     // Collaborative work waits for the GM piece by piece, so there is nothing to run ahead with.
     ?resume||task.mode!=="collaborative"&&takesJobs(screen)
-      ?runJob({provider,turn:metered,tools,task,sources,resume,untouched:async spots=>{
+      ?runJob({dealt:deals,reads,provider,turn:metered,tools:[...tools,...talk],task,sources,resume,untouched:async spots=>{
         const now=(await repository.openComposition(view.compositionId))?.cards??[];
         return [...spots].every(([id,at])=>now.some(card=>card.objectId===id&&card.layout.x===at.x&&card.layout.y===at.y));
       }})
-      :taskResponse(provider,metered,tools)
+      :taskResponse(provider,metered,[...tools,...talk])
     :provider.converse(turn,allowEdits?tools:tools.filter(tool=>!tool.writes));
+  const conversation=resume&&campaign?runCampaign(campaigning(),{do:"resume"}):(async function*(){
+    if(!act)for await(const event of usual){if(act)break;yield event;}
+    if(act)yield* runCampaign(campaigning(),act);
+  })();
 
   return (async function* stream(): AsyncIterable<WireEvent> {
     // What was done, kept so that a turn which acted without speaking still
@@ -171,8 +211,11 @@ export async function runTurn({
         ask,
         answer: body,
         sources: cited,
-        spend
+        spend,
+        ...(chat ? { chat: { id: chat, name: nameFrom(resume?.goal ?? ask) } } : {})
       });
+      // Nobody waits for this. Until it is done, the older words are simply sent whole.
+      if (chat && task) void condense(provider, view.worldId, chat).catch(() => {});
       yield {
         type: "done",
         body,

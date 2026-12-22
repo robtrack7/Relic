@@ -28,7 +28,9 @@ describe("the tools each screen offers", () => {
     expect(names("stage")).not.toContain("sketch_story");
     expect(names("story")).toEqual(expect.arrayContaining(["sketch_story", "shape_story", "prepare_from_story", "make_artwork"]));
     expect(names("story")).not.toContain("arrange");
-    expect(names("desk")).toEqual(expect.arrayContaining(["make_board", "arrange", "build_saga", "make_artwork"]));
+    expect(names("desk")).toEqual(expect.arrayContaining(["make_board", "arrange", "change_plan", "make_artwork"]));
+    // A campaign is made by Relic, step by step, never in one reply.
+    expect(names("desk")).not.toContain("build_saga");
     expect(names("desk")).not.toContain("encounter");
     expect(names("settlement")).not.toContain("capture");
   });
@@ -100,15 +102,17 @@ describe.skipIf(MEMORY_REPOSITORY)("the Librarian's new hands", () => {
     // One that can't be prepared leaves nothing half done.
     expect((await tool("prepare_from_story").run({ scenes: ["The tide turns", "Something is missing"] })).told).toMatch(/Nothing was prepared/);
     expect(await db()`select id from sessions where world_id=${s.world}`).toHaveLength(0);
-    expect((await tool("prepare_from_story").run({ title: "Low water", scenes: ["the tide turns", "The ferry"] })).told).toMatch(/Put “The tide turns”, “The ferry” into Low water/);
+    expect((await tool("prepare_from_story").run({ title: "Low water", brief: "Get across before dark.", scenes: ["the tide turns", "The ferry"] })).told).toMatch(/Put “The tide turns”, “The ferry” into Low water/);
     const [row] = await db()<{ composition_id: string }[]>`select composition_id from sessions where world_id=${s.world}`;
     const prep = await s.repository.openPrep(asCompositionId(row!.composition_id));
     expect(prep!.scenes.map(x => x.title)).toEqual(["The tide turns", "The ferry"]);
     expect((await tool("prepare_from_story").run({ scenes: ["The ferry"] })).told).toMatch(/already in Low water/);
     // It is ready to run, and still only a possibility.
-    expect((await tool("prepare_from_story").run({ scenes: ["Maybe"] })).told).toMatch(/Put “Maybe” into Low water/);
+    expect((await tool("prepare_from_story").run({ brief: "Something else.", scenes: ["Maybe"] })).told).toMatch(/Put “Maybe” into Low water/);
     expect((await s.repository.openPrep(asCompositionId(row!.composition_id)))!.scenes[2]).toMatchObject({ title: "Maybe", purpose: "Only if they pay." });
     expect((await readStory(db(), s.world, "")).doc.story.scenes.find(x => x.id === c)).toMatchObject({ state: "possible" });
+    // A brief is only filled in when there is none.
+    expect((await s.repository.openPrep(asCompositionId(row!.composition_id)))!.session.intent).toBe("Get across before dark.");
     // One added later stands after the scene it follows, not at the end of the evening.
     await tool("sketch_story").run({ title: "On", scenes: [{ title: "The far bank", text: "Mud.", follows: [{ scene: "The tide turns" }] }] });
     await tool("prepare_from_story").run({ scenes: ["The far bank"] });

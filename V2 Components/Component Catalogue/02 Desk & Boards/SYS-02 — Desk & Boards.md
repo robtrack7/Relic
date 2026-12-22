@@ -22,6 +22,14 @@ The persistent Canvas Tool Cluster contains:
 
 Decorative connectors and semantic Relationships are intentionally separate.
 
+## The world's shelf
+
+One shelf, with the same contents on the Desk, Boards and Story canvas. It holds ideas, pictures, events with no place in time and records set aside from a board. It is a slim bar in the bottom row and is not the [[DSK-033 — Pinned Reference Shelf]].
+
+- An idea dropped on a board becomes a note card. On the Story canvas it becomes a scene.
+- A card set aside leaves that board and stays in the world. Dropped on a scene, it is linked to it.
+- Removing a record's last card archives the record, unless it is on the shelf or in a scene.
+
 ## Catalogue
 
 ### Boards

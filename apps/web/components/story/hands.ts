@@ -13,6 +13,7 @@ export type Hands = {
   focus: (id: string) => void;
   measure: (id: string, height: number) => void;
   pick: (sceneId: string, beatId: string | undefined, entity: Orbiter, at: HTMLElement) => void;
+  more: (sceneId: string, beatId: string | undefined, entity: Orbiter, at: HTMLElement) => void;
   link: (sceneId: string, beatId: string | undefined, at: HTMLElement) => void;
   beat: (sceneId: string, title: string, where: { after?: string; from?: string }, more: boolean) => void;
   retitle: (sceneId: string, beatId: string, title: string) => void;

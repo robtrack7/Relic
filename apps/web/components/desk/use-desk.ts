@@ -863,7 +863,7 @@ export function useDesk(initial: DeskView) {
    * placed twice, so the gesture stays idempotent whichever route reached it.
    */
   const pullIn = useCallback(
-    async (refs: readonly ObjectRef[], centre: Point): Promise<readonly CardId[]> => {
+    async (refs: readonly ObjectRef[], centre: Point, /** Exactly there, even over something else: the GM let go of it here. */ exactly = false): Promise<readonly CardId[]> => {
       if (refs.length === 0) return [];
 
       const here = new Map(cardsRef.current.map((card) => [card.objectId as string, card.cardId]));
@@ -877,7 +877,7 @@ export function useDesk(initial: DeskView) {
       const spots = clusterAt(
         wanted.length,
         centre,
-        cardsRef.current.map((card) => card.layout)
+        exactly ? [] : cardsRef.current.map((card) => card.layout)
       );
 
       const placements = wanted.map((ref, index) => ({

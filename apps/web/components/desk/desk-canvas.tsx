@@ -20,7 +20,7 @@ import {
   type Size,
   type Viewport
 } from "@/lib/desk/viewport";
-import { CanvasChrome, CanvasGlyph, CanvasSelectionToolbar, ToolbarSpacer, type MinimapMode, type PersistentCanvasTool } from "@/components/canvas/canvas-controls";
+import { CanvasChrome, CanvasGlyph, CanvasSelectionToolbar, ToolbarSpacer, TRAY_MIN, type MinimapMode, type PersistentCanvasTool } from "@/components/canvas/canvas-controls";
 import { Button, IconButton } from "@/components/ui/control";
 import { SpatialCollection } from "@/components/canvas/spatial-collection";
 import { SectionToken } from "@/components/canvas/section-token";
@@ -50,6 +50,7 @@ import { DeskCard } from "./desk-card";
 import { ObjectProposalPreview } from "@/components/world-objects/object-proposal";
 import { previewObjectProposal, type CanvasObjectProposal, type ObjectProposalReviewAction } from "@/lib/world/object-proposal";
 import type { SurfaceControlsRef } from "./surface-controls";
+import type { ShelfDrop } from "./desk-shelf";
 import type { DeskStore } from "./use-desk";
 import styles from "./desk.module.css";
 import { DeskContextMenu, type DeskMenuGroup } from "./desk-context-menu";
@@ -94,6 +95,8 @@ type Props = {
   proposals?: readonly CanvasObjectProposal[];
   onApplyProposal?: ObjectProposalReviewAction;
   onDismissProposal?: (proposalId: string) => void;
+  /** The world's shelf: a card dropped there leaves this board, not the world. */
+  shelf?: ShelfDrop;
   /**
    * The world's first Desk (SGA-003): nothing captured and no Session yet.
    * The empty prompt then offers the starting actions instead of the
@@ -129,7 +132,8 @@ export function DeskCanvas({
   onApplyProposal,
   onDismissProposal,
   firstDesk,
-  lens
+  lens,
+  shelf
 }: Props) {
   const surface = useRef<HTMLDivElement>(null);
   const { viewport, setViewport, navigate, stop: stopCamera } = useSpatialCamera();
@@ -263,6 +267,10 @@ export function DeskCanvas({
   useEffect(() => {
     controls.current = {
       landing: () => centreOfView(viewportRef.current, sizeRef.current),
+      at: ({ clientX, clientY }) => {
+        const node = surface.current, rect = node?.getBoundingClientRect();
+        return rect && node!.contains(document.elementFromPoint(clientX, clientY)) ? screenToWorld(viewportRef.current, { x: clientX - rect.left, y: clientY - rect.top }) : undefined;
+      },
       reveal: (cardId) => {
         const card = cardsRef.current.find((c) => c.cardId === cardId);
         if (!card) return;
@@ -530,12 +538,31 @@ export function DeskCanvas({
           active.lastWorld = world;
           active.moved = true;
           store.nudge(active.ids, dx, dy);
-          if (!active.collectionId) setDropCollection(hitCollection(world, collectionsRef.current, cardsRef.current, new Set(active.ids))?.id ?? null);
+          const shelving = !active.collectionId && !!shelf?.over(event);
+          shelf?.hover(shelving ? active.ids : null);
+          if (!active.collectionId) setDropCollection(shelving ? null : hitCollection(world, collectionsRef.current, cardsRef.current, new Set(active.ids))?.id ?? null);
         }
       }
     },
-    [onSelectionChange, store, toWorld]
+    [onSelectionChange, shelf, store, toWorld]
   );
+
+  const cancelGesture = useCallback(() => {
+    const active = gesture.current;
+    gesture.current = { kind: "none" };
+    liftEpoch.current += 1;
+    setInteracting("none");
+    setResizePreview(null);
+    touches.current.clear();
+    if (active.kind === "drag" && active.moved) {
+      store.nudge(active.ids, active.startWorld.x - active.lastWorld.x - (active.liftOffset?.x ?? 0), active.startWorld.y - active.lastWorld.y - (active.liftOffset?.y ?? 0));
+      store.cancelMove();
+    } else if (active.kind === "marquee") onSelectionChange(active.base);
+    if (active.kind !== "none" && surface.current?.hasPointerCapture(active.pointerId)) surface.current.releasePointerCapture(active.pointerId);
+    setMarquee(null);
+    shelf?.hover(null);
+    setLiftedCards(new Set()); setFrozenOrigins(undefined); setDropCollection(null);
+  }, [onSelectionChange, shelf, store]);
 
   const endGesture = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
@@ -560,6 +587,12 @@ export function DeskCanvas({
         setResizePreview(null);
         return;
       }
+      if (active.kind === "drag" && active.moved && !active.collectionId && shelf?.over(event)) {
+        gesture.current = active;
+        cancelGesture();
+        shelf.aside(active.ids);
+        return;
+      }
       if (active.kind === "drag" && active.moved) {
         const destination = active.collectionId ? undefined : hitCollection(toWorld(event), collectionsRef.current, cardsRef.current, new Set(active.ids));
         if (active.collectionId || destination || active.ids.some(id => collectionFor(collectionsRef.current, id))) {
@@ -580,24 +613,8 @@ export function DeskCanvas({
       }
       setLiftedCards(new Set()); setFrozenOrigins(undefined); setDropCollection(null);
     },
-    [store, toWorld, resizePreview, onPress]
+    [store, toWorld, resizePreview, onPress, shelf, cancelGesture]
   );
-
-  const cancelGesture = useCallback(() => {
-    const active = gesture.current;
-    gesture.current = { kind: "none" };
-    liftEpoch.current += 1;
-    setInteracting("none");
-    setResizePreview(null);
-    touches.current.clear();
-    if (active.kind === "drag" && active.moved) {
-      store.nudge(active.ids, active.startWorld.x - active.lastWorld.x - (active.liftOffset?.x ?? 0), active.startWorld.y - active.lastWorld.y - (active.liftOffset?.y ?? 0));
-      store.cancelMove();
-    } else if (active.kind === "marquee") onSelectionChange(active.base);
-    if (active.kind !== "none" && surface.current?.hasPointerCapture(active.pointerId)) surface.current.releasePointerCapture(active.pointerId);
-    setMarquee(null);
-    setLiftedCards(new Set()); setFrozenOrigins(undefined); setDropCollection(null);
-  }, [onSelectionChange, store]);
 
   useEffect(() => {
     window.addEventListener("blur", cancelGesture);
@@ -936,7 +953,7 @@ export function DeskCanvas({
       return { label: `${owner ? "Hide" : "Show"} ${relationshipPhrase(link.claimKind, link.direction)} · ${link.other.label}`, disabled: !owner && !otherHere,
         onSelect: () => { if (menuCard) void store.setRelationshipVisible(owner?.cardId ?? menuCard.cardId, relationshipId, !owner); } };
     }) },
-    { actions: [{ label: "Remove from Board", destructive: true, shortcut: "Delete", onSelect: () => { store.remove(menuIds); onSelectionChange(EMPTY_SELECTION); } }] }
+    { actions: [...(shelf ? [{ label: "Set aside on the shelf", onSelect: () => { shelf.aside(menuIds); onSelectionChange(EMPTY_SELECTION); } }] : []), { label: "Remove from Board", destructive: true, shortcut: "Delete", onSelect: () => { store.remove(menuIds); onSelectionChange(EMPTY_SELECTION); } }] }
   ] : [
     { actions: [{ label: "New fragment", shortcut: "N", onSelect: () => createMaterial("fragment", contextMenu.world) }, { label: "Create world material…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "create" }) }, ...(selection.size ? [{ label: "Collect selection in stack", onSelect: () => collectSelection(true) }, { label: "Arrange selected cards", onSelect: tidySelection }] : [])] },
     { actions: [{ label: "Undo arrangement", shortcut: "Ctrl Z", disabled: !store.canUndo, onSelect: () => { void store.undo(); } }, { label: "Redo arrangement", shortcut: "Ctrl Shift Z", disabled: !store.canRedo, onSelect: () => { void store.redo(); } }] },
@@ -1145,8 +1162,8 @@ export function DeskCanvas({
               }
               onPointerDown={onCardPointerDown(card.cardId)}
               onContextMenu={event => openContextMenu(event, card.cardId)}
-              onResizeStart={event => beginResize(card, event)}
-              onResizeKeyDown={event => {
+              onResizeStart={card.layout.width * viewport.scale < TRAY_MIN ? undefined : event => beginResize(card, event)}
+              onResizeKeyDown={card.layout.width * viewport.scale < TRAY_MIN ? undefined : event => {
                 const step = event.shiftKey ? 32 : 8;
                 const dx = event.key === "ArrowRight" ? step : event.key === "ArrowLeft" ? -step : 0;
                 const dy = event.key === "ArrowDown" ? step : event.key === "ArrowUp" ? -step : 0;

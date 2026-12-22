@@ -27,6 +27,8 @@ import {storyPrepTool} from "./story-prep";
 import {stageTools} from "./stage";
 import {placeTool} from "./place";
 import {connectTool} from "./ties";
+import {layStoryTool,planTool} from "./campaign/lay";
+import {turnTool} from "./campaign/next";
 import type {LibrarianTool,Vantage} from "./model";
 import {preparedHash} from "./reverse";
 
@@ -66,6 +68,9 @@ export function allTools(hands:Hands,world:WorldId,sql:Sql,shared?:SharedReceipt
     placeTool(hands,world,sql),
     connectTool(hands,world),
     boardTool(hands,world),
+    layStoryTool(world,sql),
+    planTool(world,sql),
+    turnTool(world,sql),
     ...artTools(hands,world,sql),
     sagaTool(hands,world,sql,shared),
     ...stageTools(hands,world)
@@ -75,18 +80,18 @@ export function allTools(hands:Hands,world:WorldId,sql:Sql,shared?:SharedReceipt
 const pictures=["find_artwork","attach_artwork","make_artwork"];
 const making=["capture","build_character","build_place","connect",...pictures];
 const OFFERED:Record<Screen,readonly string[]>={
-  desk:["place","arrange","clear","attend","deepen","assert","rewrite","make_board","build_saga","prepare_session","start_session","compose_story",...making],
-  prepare:["place","arrange","clear","attend","deepen","assert","rewrite","plan","make_board","prepare_session","start_session",...making],
+  desk:["place","arrange","clear","attend","deepen","assert","rewrite","make_board","change_plan","prepare_session","start_session","compose_story",...making],
+  prepare:["place","arrange","clear","attend","deepen","assert","rewrite","plan","make_board","change_plan","prepare_session","start_session",...making],
   stage:["attend","place","note_play","capture","build_character","roll_dice","cue","next_scene","encounter",...pictures],
-  story:["sketch_story","build_sketch","shape_story","compose_story","prepare_from_story","build_character","build_place","connect",...pictures],
+  story:["sketch_story","build_sketch","shape_story","compose_story","prepare_from_story","change_plan","build_character","build_place","connect",...pictures],
   settlement:["compose_story","find_artwork"]
 };
 
 /** Where a request may become a checklist. On Stage the GM needs one answer now, and Settlement is theirs to decide. */
 export const takesJobs=(screen:Screen)=>screen==="desk"||screen==="prepare"||screen==="story";
 
-/** The tools a screen offers. Searching and reading transcripts are offered everywhere by the turn itself. */
+/** The tools a screen offers. Searching and reading transcripts are offered everywhere by the turn itself, and suggesting a note everywhere but at the table. */
 export function offered(screen:Screen,tools:readonly LibrarianTool[]):LibrarianTool[]{
   const names=new Set(OFFERED[screen]);
-  return tools.filter(tool=>names.has(tool.name)||tool.name==="search_world"||tool.name==="search_transcripts");
+  return tools.filter(tool=>names.has(tool.name)||tool.name==="search_world"||tool.name==="search_transcripts"||tool.name==="suggest_note"&&screen!=="stage");
 }

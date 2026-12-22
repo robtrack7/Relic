@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { createSessionAction, setCardFaceAction } from "@/app/actions";
-import { cardRef, cardTitle } from "@/lib/world/model";
+import { asWorldObjectId, cardRef, cardTitle } from "@/lib/world/model";
 import { add, EMPTY_SELECTION, only, type Selection } from "@/lib/desk/selection";
 import type { Effect } from "@/lib/librarian/model";
 import type {
@@ -33,6 +33,7 @@ import type { FocusPageId } from "@/lib/world/entity-composition";
 import { PrepareCarriage, type PrepControls, type PrepLens } from "./prepare-carriage";
 import { StageCarriage } from "./stage-carriage";
 import type { SurfaceControls } from "./surface-controls";
+import { useDeskShelf } from "./desk-shelf";
 import { useDesk, type DeskStore } from "./use-desk";
 import { LiveSheetRoll } from "@/components/entities/shared-mechanics";
 import { WorkspaceShell } from "@/components/workspace/workspace-shell";
@@ -56,7 +57,8 @@ export function DeskSurface({
   proposals,
   onApplyProposal,
   onDismissProposal,
-  initialLibraryQuery = null
+  initialLibraryQuery = null,
+  initialShow = null
 }: {
   workspace: Workspace;
   initial: DeskView;
@@ -73,6 +75,8 @@ export function DeskSurface({
   onDismissProposal?: (proposalId: string) => void;
   /** Opens the Library on arrival with this query (from Narrative's search or rail). */
   initialLibraryQuery?: string | null;
+  /** A record to look at on arrival. Its card comes in when this composition doesn't hold it. */
+  initialShow?: string | null;
 }) {
   const store = useDesk(initial);
   const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION);
@@ -232,8 +236,10 @@ export function DeskSurface({
   const controls = useRef<SurfaceControls>({
     landing: () => (activeArrangement.current === "canvas" ? canvasControls : stackControls).current?.landing() ?? { x: 0, y: 0 },
     reveal: cardId => (activeArrangement.current === "canvas" ? canvasControls : stackControls).current?.reveal(cardId),
-    show: cardIds => (activeArrangement.current === "canvas" ? canvasControls : stackControls).current?.show(cardIds)
+    show: cardIds => (activeArrangement.current === "canvas" ? canvasControls : stackControls).current?.show(cardIds),
+    at: event => activeArrangement.current === "canvas" ? canvasControls.current?.at?.(event) : undefined
   });
+  const { shelf, element: shelfBar } = useDeskShelf({ store, controls, onLanded: ids => setSelection(new Set(ids)) });
   const prepControls = useRef<PrepControls | null>(null);
   // The Prep lens (PREP-003): tonight's context in front, the rest of the
   // Desk softened but still there. Dismissed for this visit only.
@@ -460,6 +466,15 @@ export function DeskSurface({
     if (cardId) locate(cardId);
   };
 
+  const shown = useRef<string | null>(null);
+  useEffect(() => {
+    if (!initialShow || shown.current === initialShow) return;
+    shown.current = initialShow;
+    window.history.replaceState(window.history.state, "", window.location.pathname);
+    // The Canvas settles where it was left first, then goes to the card.
+    requestAnimationFrame(() => void revealRef({ objectId: asWorldObjectId(initialShow) } as ObjectRef));
+  });
+
   const captureFromChrome = () => {
     // Placed just below the newest card so the stack view stays readable and
     // the canvas does not pile every card on one spot.
@@ -467,6 +482,16 @@ export function DeskSurface({
     setSelection(only(cardId));
     setEditing(cardId);
   };
+
+  const shelved = arrangement === "canvas" && !staging && !libraryOpen;
+  const status = (
+    <footer className={styles.workspaceStatus} data-above-shelf={shelved || undefined}>
+      <span className={styles.tally}>{store.cards.length} {store.cards.length === 1 ? "card" : "cards"}{selection.size > 0 ? " · " + selection.size + " selected" : ""}</span>
+      {selection.size > 0 ? <SendToComposition workspace={workspace} store={store} selection={selection} here={initial.compositionId} /> : null}
+      <SyncBadge store={store} />
+      {faceProblem ? <span className={styles.problem} role="alert">The card face could not be saved.</span> : null}
+    </footer>
+  );
 
   return (
     <div className={styles.liveShell} data-library-open={libraryOpen || undefined}>
@@ -558,7 +583,7 @@ export function DeskSurface({
               onInspect={cardId => setFocusId(cardId)} onPress={pressCard} onStep={stepCard} onFollow={follow} cardFace={{ value: cardFace, onChange: chooseCardFace }}
               editing={arrangement === "canvas" ? editing : null} onEditingChange={cardId => { const card = cardId ? store.byId.get(cardId) : null; if (card) openBuilder(card.objectId); else setEditing(cardId); }} focusId={focusId} onFocusChange={setFocusId}
               proposals={proposals} onApplyProposal={applyProposal} onDismissProposal={onDismissProposal}
-              neighbours={neighbours} controls={canvasControls} active={arrangement === "canvas"}
+              neighbours={neighbours} controls={canvasControls} shelf={staging ? undefined : shelf} active={arrangement === "canvas"}
               lens={prep && lensOn && lens?.count ? lens.objectIds : undefined}
               readingHistory={entityFocusId !== null && entityPages[entityFocusId] === "history"}
               firstDesk={initial.kind === "desk" && workspace.sessions.length === 0 ? { onOpenLibrarian: () => setLibrarianOpen(true), onPrepareSession: prepareFirstSession, preparing: preparingFirst } : undefined} /></BoardFaceContext.Provider>
@@ -577,12 +602,7 @@ export function DeskSurface({
               neighbours={neighbours} controls={stackControls} onCapture={captureFromChrome} />
           </div>
           <div hidden={!libraryOpen} inert={!libraryOpen}><Library navigator={libraryNavigator} sessions={workspace.sessions} boards={workspace.compositions.filter(item => item.kind === "board")} worldId={initial.worldId} activeEntityId={entityFocusId} onInspectEntity={id => openEntity(id)} onBuildEntity={openBuilder} onCreateEntity={() => { builderOrigin.current = { focusId: entityFocusId, page: "overview" }; setCreating(true); }} onCloseInspection={closeDetails} store={store} controls={controls} active={libraryOpen && !builderId && !creating} compositionName={initial.name ?? "this composition"} initialQuery={libraryQuery} onArrive={arrive} onClose={() => setLibraryOpen(false)} /></div>
-          <footer className={styles.workspaceStatus}>
-            <span className={styles.tally}>{store.cards.length} {store.cards.length === 1 ? "card" : "cards"}{selection.size > 0 ? " · " + selection.size + " selected" : ""}</span>
-            {selection.size > 0 ? <SendToComposition workspace={workspace} store={store} selection={selection} here={initial.compositionId} /> : null}
-            <SyncBadge store={store} />
-            {faceProblem ? <span className={styles.problem} role="alert">The card face could not be saved.</span> : null}
-          </footer>
+          {shelved ? shelfBar(status) : status}
         </div>
       </WorkspaceShell>
       </LiveSheetRoll.Provider>

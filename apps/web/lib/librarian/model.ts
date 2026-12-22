@@ -164,6 +164,8 @@ export type Effect =
   /** The checklist of a request with several parts, once it has one. */
   | Readonly<{ kind: "job"; job: import("./job").JobView }>
   | Readonly<{ kind: "stage" }>
+  /** The campaign plan changed. */
+  | Readonly<{ kind: "plan" }>
   /** A picture was asked for. It arrives on the card when it is painted. */
   | Readonly<{ kind: "art"; objectId: string }>;
 
@@ -225,6 +227,8 @@ export type ToolOutcome = Readonly<{
   ties?: import("./ties").Ties;
   /** Nothing needed doing: what was asked for is there. */
   already?: boolean;
+  /** Nothing was saved, and the same work was asked for once more. Between Relic and the model, so the GM is not told. */
+  again?: boolean;
   /** Nothing was saved. A later success at the same work replaces this in what the GM reads. */
   failed?: boolean;
 }>;

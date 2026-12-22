@@ -9,11 +9,11 @@ import styles from "./story.module.css";
 export const OPEN_WIDTH = 412;
 
 /** A scene opened where it stands: its words, its beats, who is in it. The story stays around it. */
-export function OpenCard({ scene, x, y, width, height, entities, onGrown, onWords, onClose, onBeat, onRetitle, onDrop, onLink, onPick, onInside }: {
+export function OpenCard({ scene, x, y, width, height, entities, onGrown, onWords, onClose, onBeat, onRetitle, onDrop, onLink, onPick, onMore, onInside }: {
   scene: Scene; x: number; y: number; width: number; height: number; entities: ReadonlyMap<string, Entity>;
   onGrown: (height: number) => void; onWords: (words: { title: string; text: string }) => void; onClose: () => void;
   onBeat: (title: string, from?: string) => void; onRetitle: (beatId: string, title: string) => void; onDrop: (beatId: string) => void;
-  onLink: (at: HTMLElement) => void; onPick: (entity: Entity & { part?: string }, at: HTMLElement) => void; onInside: () => void;
+  onLink: (at: HTMLElement) => void; onPick: (entity: Entity & { part?: string }, at: HTMLElement) => void; onMore: (entity: Entity & { part?: string }, at: HTMLElement) => void; onInside: () => void;
 }) {
   const inner = useRef<HTMLDivElement>(null);
   const [next, setNext] = useState("");
@@ -63,7 +63,7 @@ export function OpenCard({ scene, x, y, width, height, entities, onGrown, onWord
           })}
         </ol>
         <div className={styles.openedFoot}>
-          {others.slice(0, 5).map(e => <button key={e.id} type="button" className={styles.portrait} aria-label={e.name} title={e.part ? `${e.name}. ${e.part}` : e.name} onClick={event => onPick(e, event.currentTarget)}>{e.image ? <Picture src={e.image} width={72} /> : <KindGlyph kind={e.kind} />}</button>)}
+          {others.slice(0, 5).map(e => <button key={e.id} type="button" className={styles.portrait} aria-label={e.name} title={e.part ? `${e.name}. ${e.part}` : e.name} onClick={event => onPick(e, event.currentTarget)} onContextMenu={event => { event.preventDefault(); event.stopPropagation(); onMore(e, event.currentTarget); }}>{e.image ? <Picture src={e.image} width={72} /> : <KindGlyph kind={e.kind} />}</button>)}
           <button type="button" className={styles.portrait} data-add aria-label="Link someone or something" title="Who or what is here?" onClick={event => onLink(event.currentTarget)}>
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true"><path d="M10 5v10M5 10h10" /></svg>
           </button>

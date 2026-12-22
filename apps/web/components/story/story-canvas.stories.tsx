@@ -172,3 +172,26 @@ export const WhatIf: Story = {
     await waitFor(() => expect(root.queryByRole("button", { name: /^The bell is sold/ })).toBeNull());
   }
 };
+
+const settle = fn(async () => null);
+/** Naming someone new from a scene: the Library, the scene, then the Desk and their connections. */
+export const SomeoneNewFromAScene: Story = {
+  args: { world: { save: fn(async () => ({ refused: "" })), read: fn(async () => ironshore()), create: fn(async () => true), settle } },
+  play: async ({ canvasElement, args }) => {
+    const card = within(canvasElement).getByRole("button", { name: /^The lower door/ });
+    card.focus();
+    await userEvent.keyboard("e");
+    await userEvent.click(await within(canvasElement).findByRole("button", { name: "Link someone or something" }));
+    const page = within(document.body);
+    // Making someone is offered before a word is typed.
+    await userEvent.click(await page.findByRole("button", { name: "New person" }));
+    await userEvent.type(page.getByLabelText("Name"), "Oren Pell{Enter}");
+    await userEvent.type(page.getByLabelText(/^In one line/), "Keeps the key.{Enter}");
+    await expect(args.world?.create).toHaveBeenCalledWith(expect.any(String), "Oren Pell", "person", "Keeps the key.");
+    const next = within(await page.findByRole("dialog", { name: "Oren Pell is in the Library" }));
+    await expect(next.getByRole("checkbox", { name: "Put on the Desk" })).toBeChecked();
+    await userEvent.click(next.getByRole("button", { name: "Put on the Desk" }));
+    await waitFor(() => expect(settle).toHaveBeenCalledWith(expect.objectContaining({ desk: true, ties: [expect.objectContaining({ kind: "location" })] })));
+    await waitFor(() => expect(page.queryByRole("dialog", { name: "Oren Pell is in the Library" })).toBeNull());
+  }
+};

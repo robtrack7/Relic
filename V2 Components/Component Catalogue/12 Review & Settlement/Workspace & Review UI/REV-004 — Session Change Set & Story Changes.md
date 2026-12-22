@@ -85,6 +85,8 @@ Settled in any order, Story Changes stand in the order they happened at the tabl
 
 Records a Session made new can be put on the Desk in one step, beside what they are tied to and with those ties drawn.
 
+While a campaign is being played, the reading also proposes how its private plan follows: clues found, moves made or rethought by its powers, a chapter that is over, and a later chapter reshaped because it can no longer happen as written. These stand apart from Story Changes. Each is accepted, set aside or reverted by itself, and none becomes an Event.
+
 ## Relationships
 
 - [[REV-001 — Post-Session Processing Pipeline]]

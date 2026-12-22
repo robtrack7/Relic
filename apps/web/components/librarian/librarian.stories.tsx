@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { useMemo, useState } from "react";
 
 import "../../app/globals.css";
@@ -38,6 +38,47 @@ export const GroundedConversation: Story = { render: () => <ConversationStudy />
     const citation = await scene.findByRole("button", { name: "Open citation 1: Tide ledger · folio 9" });
     await userEvent.click(citation);
     await expect(scene.getByText("Source opened: Tide ledger · folio 9")).toBeVisible();
+  }
+};
+const panelOf = (canvasElement: HTMLElement) => within(canvasElement.ownerDocument.body);
+export const Chats: Story = { render: () => <ConversationStudy state="chats" />,
+  play: async ({ canvasElement }) => {
+    const ui = panelOf(canvasElement);
+    await userEvent.click(await ui.findByRole("button", { name: "What connects the missing crews to the quay?" }));
+    const menu = within(await ui.findByRole("dialog", { name: "Chats" }));
+    await waitFor(() => expect(menu.getByRole("button", { name: /^Rival guilds/ })).toBeVisible());
+    await userEvent.click(menu.getByRole("button", { name: "Archived · 1" }));
+    await waitFor(() => expect(menu.getByRole("button", { name: /Names for the salt families/ })).toBeVisible());
+    // Its colours are only true once it has finished fading in.
+    await waitFor(() => expect(ui.getByRole("dialog", { name: "Chats" }).getAnimations({ subtree: true }).filter(a => a.playState === "running")).toHaveLength(0));
+  }
+};
+export const SwitchingChats: Story = { render: () => <ConversationStudy state="chats" />,
+  play: async ({ canvasElement }) => {
+    const ui = panelOf(canvasElement);
+    await userEvent.click(await ui.findByRole("button", { name: "What connects the missing crews to the quay?" }));
+    await userEvent.type(await ui.findByRole("searchbox", { name: "Search chats" }), "rival");
+    await userEvent.click(await within(ui.getByRole("list", { name: "Chats found" })).findByRole("button", { name: /^Rival guilds/ }));
+    await expect(await ui.findByRole("button", { name: "Rival guilds for the harbour" })).toBeVisible();
+    await waitFor(() => expect(ui.queryByText(/The tide ledger places/)).toBeNull());
+    await userEvent.click(ui.getByRole("button", { name: "Rival guilds for the harbour" }));
+    await userEvent.click(await ui.findByRole("button", { name: /Continue in a new chat/ }));
+    await userEvent.click(await ui.findByText("Carried over from “Rival guilds for the harbour”"));
+    await expect(ui.getByText(/tracing three missing crews/)).toBeVisible();
+    await expect(ui.getByRole("button", { name: "New chat", expanded: false })).toBeVisible();
+  }
+};
+export const NotesForTheLibrarian: Story = { render: () => <ConversationStudy state="chats" />,
+  play: async ({ canvasElement }) => {
+    const ui = panelOf(canvasElement);
+    await userEvent.click(within(await ui.findByRole("group", { name: "Suggested note" })).getByRole("button", { name: "This world" }));
+    await waitFor(() => expect(ui.queryByRole("group", { name: "Suggested note" })).toBeNull());
+    await userEvent.click(ui.getByRole("button", { name: "What connects the missing crews to the quay?" }));
+    await userEvent.click(await ui.findByRole("button", { name: "Notes for the Librarian" }));
+    await waitFor(() => expect(ui.getByRole("textbox", { name: "This world" })).toHaveValue("Leave out undead"));
+    await userEvent.type(ui.getByRole("textbox", { name: "All your worlds" }), " Short scenes.");
+    await userEvent.click(ui.getByRole("button", { name: "Save" }));
+    await expect(await ui.findByText("Saved.")).toBeVisible();
   }
 };
 const titleReview=fn(async (_draft:Record<string,unknown>,_ink:boolean)=>{});
@@ -120,6 +161,18 @@ export const JobPaused: Story = { render: () => <ConversationStudy state="paused
     await expect(ui.getByRole("button", { name: "Continue" })).toBeEnabled();
     await userEvent.click(ui.getByRole("button", { name: "Leave the rest" }));
     await expect(ui.queryByRole("region", { name: "Checklist" })).toBeNull();
+  }
+};
+/** Three ideas to choose from. Those offered before are still there to go back to. */
+export const CampaignIdeas: Story = { render: () => <ConversationStudy state="pitches" narrow />,
+  play: async ({ canvasElement }) => {
+    const ui = within(canvasElement), ideas = await ui.findByRole("list", { name: "Ideas" });
+    expect(within(ideas).getAllByRole("listitem")).toHaveLength(3);
+    await userEvent.click(ui.getByText("Earlier ideas (3)"));
+    await expect(ui.getByRole("button", { name: "Build “Nine Weddings”" })).toBeVisible();
+    await userEvent.click(within(ideas).getByRole("button", { name: "Build “Seed Debt”" }));
+    await expect(await ui.findByText("Build “Seed Debt”")).toBeVisible();
+    expect(ui.queryByRole("list", { name: "Ideas" })).toBeNull();
   }
 };
 export const EmptyConversation: Story = { render: () => <ConversationStudy state="empty" /> };

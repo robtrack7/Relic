@@ -37,7 +37,7 @@ const easeAside = (seat: Seat, pointed: Seat | undefined) => {
  * under the pointer and making room are separate movements on the layers inside
  * it, so neither can interrupt the journey.
  */
-export function Orbit({ label, entities, card, phase, tuning = ORBIT_TUNING, arrangement = "orbit", takeFocus = false, owner, onEnter, onLeave, onClose, onPick, onAdd }: {
+export function Orbit({ label, entities, card, phase, tuning = ORBIT_TUNING, arrangement = "orbit", takeFocus = false, owner, onEnter, onLeave, onClose, onPick, onMore, onAdd }: {
   label: string;
   entities: readonly Orbiter[];
   card: { width: number; height: number };
@@ -53,6 +53,8 @@ export function Orbit({ label, entities, card, phase, tuning = ORBIT_TUNING, arr
   onClose: (restoreFocus: boolean) => void;
   /** Chosen with a click or Enter. A drag is the canvas's to handle. */
   onPick?: (entity: Orbiter, at: HTMLElement) => void;
+  /** What else can be done with them: the small button beside each, or a right-click. */
+  onMore?: (entity: Orbiter, at: HTMLElement) => void;
   onAdd?: (at: HTMLElement) => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
@@ -69,7 +71,7 @@ export function Orbit({ label, entities, card, phase, tuning = ORBIT_TUNING, arr
   if (phase === "rest" || count === 0) return null;
 
   const focusBy = (step: number) => {
-    const all = [...(root.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
+    const all = [...(root.current?.querySelectorAll<HTMLButtonElement>("button[data-star]") ?? [])];
     all[(all.indexOf(document.activeElement as HTMLButtonElement) + step + all.length) % all.length]?.focus({ preventScroll: true });
   };
   const reach = tuning.distance + 34;
@@ -98,25 +100,31 @@ export function Orbit({ label, entities, card, phase, tuning = ORBIT_TUNING, arr
         if (!seat) return null;
         const on = pointed === i;
         return (
-          <button key={entity.id} type="button" className={styles.star} style={common(seat, i)} data-side={seat.side} data-on={on || undefined} data-receded={(pointed !== null && !on) || undefined}
-            data-entity={entity.members ? undefined : entity.id} data-beat-owner={owner}
-            tabIndex={open ? 0 : -1} aria-label={entity.part ? `${entity.name}. ${entity.part}` : entity.name}
-            onClick={event => { setPointed(i); onPick?.(entity, event.currentTarget); }}
-            onPointerEnter={() => open && setPointed(i)} onPointerLeave={() => setPointed(now => now === i ? null : now)} onFocus={() => setPointed(i)}>
-            <span className={styles.seat}>
-              <span className={styles.disc} data-person={entity.kind === "person" || undefined}>
-                {entity.image ? <Picture src={entity.image} width={64} /> : <KindGlyph kind={entity.kind} />}
-              </span>
-              <span className={styles.words} aria-hidden="true">
-                <span className={styles.name}>{entity.name}</span>
-                {entity.part ? <span className={styles.part}>{entity.part}</span> : null}
-              </span>
-            </span>
-          </button>
+          <div key={entity.id} className={styles.star} style={common(seat, i)} data-side={seat.side} data-on={on || undefined} data-receded={(pointed !== null && !on) || undefined}
+            onPointerEnter={() => open && setPointed(i)} onPointerLeave={() => setPointed(now => now === i ? null : now)} onFocus={() => setPointed(i)}
+            onContextMenu={onMore ? event => { event.preventDefault(); event.stopPropagation(); onMore(entity, event.currentTarget); } : undefined}>
+            <div className={styles.seat}>
+              <button type="button" className={styles.who} data-star data-entity={entity.members ? undefined : entity.id} data-beat-owner={owner}
+                tabIndex={open ? 0 : -1} aria-label={entity.part ? `${entity.name}. ${entity.part}` : entity.name}
+                onClick={event => { setPointed(i); onPick?.(entity, event.currentTarget); }}>
+                <span className={styles.disc} data-person={entity.kind === "person" || undefined}>
+                  {entity.image ? <Picture src={entity.image} width={64} /> : <KindGlyph kind={entity.kind} />}
+                </span>
+                <span className={styles.words} aria-hidden="true">
+                  <span className={styles.name}>{entity.name}</span>{" "}
+                  {entity.part ? <span className={styles.part}>{entity.part}</span> : null}
+                </span>
+              </button>
+              {onMore && on && !entity.members ? <button type="button" className={styles.more} aria-label={`More about ${entity.name}`} title="More" tabIndex={open ? 0 : -1}
+                onPointerDown={event => event.stopPropagation()} onClick={event => onMore(entity, event.currentTarget)}>
+                <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="4.5" cy="10" r="1.5" /><circle cx="10" cy="10" r="1.5" /><circle cx="15.5" cy="10" r="1.5" /></svg>
+              </button> : null}
+            </div>
+          </div>
         );
       })}
       {onAdd && seats[count - 1] ? (
-        <button type="button" className={`${styles.star} ${styles.add}`} style={common(seats[count - 1] as Seat, count - 1)} tabIndex={open ? 0 : -1} aria-label="Link someone or something"
+        <button type="button" data-star className={`${styles.star} ${styles.add}`} style={common(seats[count - 1] as Seat, count - 1)} tabIndex={open ? 0 : -1} aria-label="Link someone or something"
           onPointerDown={event => event.stopPropagation()} onClick={event => onAdd(event.currentTarget)} onFocus={() => setPointed(null)}>
           <span className={styles.seat}><span className={styles.disc}><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true"><path d="M10 5v10M5 10h10" /></svg></span></span>
         </button>

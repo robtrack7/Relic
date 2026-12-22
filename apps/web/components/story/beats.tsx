@@ -88,7 +88,7 @@ export const Beats = memo(function Beats({ sceneId, beats, entities, hands, grow
         return (
           <div key={id} className={styles.spot} data-open={wideHere || undefined} style={{ translate: `${d.x + push(d.x)}px ${d.y}px` }}>
             {wideHere && fanned ? <div className={styles.fan}><Orbit label={`In ${title}`} arrangement="fan" card={FAN} phase={phase} entities={orbiters} owner={id} onEnter={enter} onLeave={() => { leave(); }}
-              onClose={() => { close(); setOpen(null); }} onPick={(entity, at) => hands.pick(sceneId, id, entity, at)} onAdd={locked ? undefined : at => hands.link(sceneId, id, at)} /></div> : null}
+              onClose={() => { close(); setOpen(null); }} onPick={(entity, at) => hands.pick(sceneId, id, entity, at)} onMore={(entity, at) => hands.more(sceneId, id, entity, at)} onAdd={locked ? undefined : at => hands.link(sceneId, id, at)} /></div> : null}
             {id === "new" || editing === id ? (
               <div ref={pill} className={styles.pill} data-editing>
                 <i aria-hidden="true" />

@@ -43,9 +43,9 @@ async function scene(){
   const vantage={compositionId,focusCardId:null,selectedCardIds:[],here:null,sessionId:null};
   async function run(provider:LibrarianProvider,options:{task?:Task;resume?:Awaited<ReturnType<typeof resumeJob>>;ask?:string}={}){
     const task=options.task??{id:randomUUID(),owner,world,mode:"auto" as const};
-    if(!options.resume)await beginTask(task,compositionId,options.ask??"Build the mill");
+    if(!options.resume)await beginTask(task,compositionId,options.ask??"Build the drowned mill");
     const events:WireEvent[]=[];
-    for await(const event of (await runTurn({repository,provider,vantage,ask:options.ask??"Build the mill",task,resume:options.resume}))!)events.push(event);
+    for await(const event of (await runTurn({repository,provider,vantage,ask:options.ask??"Build the drowned mill",task,resume:options.resume}))!)events.push(event);
     await db()`update librarian_tasks set status='finished' where id=${task.id} and status='running'`;
     return {task,events,body:events.flatMap(e=>e.type==="done"?[e.body]:[])[0]};
   }
@@ -111,13 +111,13 @@ describe.skipIf(MEMORY_REPOSITORY)("a request with several parts",()=>{
 
   it("leaves an item out after three tries, the last on its own, and finishes the rest",async()=>{
     const {run}=await scene();
-    const {provider,asked}=rounds(async use=>{await use("outline",{items:["The Drowned Mill","Something impossible","The lost bell"]});},
-      async use=>{await use("build_place",place("The Drowned Mill",{finishes:[1]}));await use("leave_item",{item:3,why:"The bell is already in the chapel."});});
+    const {provider,asked}=rounds(async use=>{await use("outline",{items:["The Drowned Mill","Something impossible","The lost charter"]});},
+      async use=>{await use("build_place",place("The Drowned Mill",{finishes:[1]}));await use("leave_item",{item:3,why:"The charter is already in the chapel."});});
     const {body}=await run(provider);
     expect(asked).toHaveLength(5);
     expect(asked.at(-1)!.ask).toMatch(/2\. NOW · Something impossible/);
     expect(body).toContain("Finished, apart from 2 items.");
-    expect(body).toContain("The lost bell: The bell is already in the chapel.");
+    expect(body).toContain("The lost charter: The charter is already in the chapel.");
     expect(body).toContain("Something impossible: The Librarian could not finish this.");
   });
 
@@ -132,7 +132,7 @@ describe.skipIf(MEMORY_REPOSITORY)("a request with several parts",()=>{
     expect(left).toMatchObject({task:task.id,running:false,items:[{status:"done"},{status:"open"}]});
     expect(await resumeJob(world,"someone else",task.id,compositionId)).toBeNull();
     const resume=await resumeJob(world,owner,task.id,compositionId);
-    expect(resume).toMatchObject({goal:"Build the mill",mode:"auto"});
+    expect(resume).toMatchObject({goal:"Build the drowned mill",mode:"auto"});
     expect(await resumeJob(world,owner,task.id,compositionId)).toBeNull();
     const second=rounds(async (use,turn)=>{
       expect(turn.ask).toMatch(/2\. NOW · The Wheel Pit/);
@@ -166,7 +166,7 @@ describe.skipIf(MEMORY_REPOSITORY)("a request with several parts",()=>{
         await use("connect",{ties:[{from:numbered(turn,"The Mill Crown"),kind:"is hidden in",to:numbered(turn,"The Wheel Pit")}]});
         expect(await use("capture",{name:"Another",text:"No."})).toBe("no tool called capture");
       });
-    const {body}=await run(provider,{ask:"Build the mill and what is under it"});
+    const {body}=await run(provider,{ask:"Build the drowned mill and what is under it"});
     expect(asked).toHaveLength(4);
     expect((await card("The Mill Crown")).links.map(l=>l.other.label)).toEqual(["The Wheel Pit"]);
     expect(body).toContain("Also done: Where the campaign could go.");
@@ -176,7 +176,7 @@ describe.skipIf(MEMORY_REPOSITORY)("a request with several parts",()=>{
     const {run,cards}=await scene();
     const {provider}=rounds(async use=>{await use("outline",{items:["The Drowned Mill","The Wheel Pit","The Loft"]});},
       async use=>{await use("build_place",place("The Drowned Mill",{finishes:[1]}));await use("build_place",place("The Wheel Pit",{subject:1}));await use("build_place",place("The Loft",{within:1}));});
-    const {body}=await run(provider,{ask:"Build the mill"});
+    const {body}=await run(provider,{ask:"Build the drowned mill"});
     expect(await cards()).toHaveLength(3);
     expect(body).toMatch(/Made in pencil: The Drowned Mill \[\d+\], The Wheel Pit \[\d+\], The Loft/);
     expect(body).not.toContain("Also done");

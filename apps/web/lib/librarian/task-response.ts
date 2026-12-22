@@ -19,6 +19,7 @@ export async function* taskResponse(provider:LibrarianProvider,turn:Turn,tools:r
       };
       try{
         const outcome=await tool.run(input,callId);
+        if(outcome.again)return outcome;
         // Proposals are counted, not repeated: one line says how many wait in Review.
         if(outcome.say)note(outcome.say,outcome.failed);
         else if(outcome.told.startsWith("Proposed for GM review."))proposals++;

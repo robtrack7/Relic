@@ -4,7 +4,7 @@ import { useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/control";
 import { Glyph } from "@/components/ui/glyph";
 import { readTranscript } from "@/lib/narrative/transcript";
-import { isOpen, sayMutation, type ChangeEdit, type Path, type Quote, type StoryChange } from "@/lib/narrative/story-change";
+import { isOpen, isPlan, sayMutation, type ChangeEdit, type Path, type Quote, type StoryChange } from "@/lib/narrative/story-change";
 import type { AfterPlayState } from "./use-after-play";
 import styles from "./settlement.module.css";
 import own from "./world-updates.module.css";
@@ -16,6 +16,7 @@ const listed = (names: readonly string[]) => new Intl.ListFormat("en", { type: "
 export function WorldUpdates({ state: { view, busy, problem, act } }: { state: AfterPlayState }) {
   const open = view.changes.filter(isOpen), ready = open.filter(c => c.status === "pending"), reading = view.state === "reading";
   const kept = view.changes.filter(c => c.status !== "declined"), aside = view.changes.filter(c => c.status === "declined");
+  const story = kept.filter(c => !isPlan(c)), plan = kept.filter(isPlan), undecided = (list: readonly StoryChange[]) => { const n = list.filter(isOpen).length; return n ? `${n} waiting for you` : "All decided"; };
   const something = view.unread > 0 || view.state !== "none", read = (again = false) => void act({ do: "read", again });
   const [adding, setAdding] = useState(!something);
   return <section className={own.updates} aria-label="World updates">
@@ -54,15 +55,20 @@ export function WorldUpdates({ state: { view, busy, problem, act } }: { state: A
     </div>}
 
     {view.state === "ready" && !view.changes.length && !view.parts.failed && <p className={styles.told}>The Librarian found nothing in this session that changes your world. Write down anything it missed below.</p>}
-    {kept.length > 0 && <section className={styles.group} aria-labelledby="story-changes">
-      <header className={own.groupHeader}><h3 id="story-changes">Changes</h3><span>{open.length ? `${open.length} waiting for you` : "All decided"}</span>
+    {story.length > 0 && <section className={styles.group} aria-labelledby="story-changes">
+      <header className={own.groupHeader}><h3 id="story-changes">Changes</h3><span>{undecided(story)}</span>
         {ready.length > 1 && !reading && <Button className={own.all} variant="secondary" density="compact" disabled={!!busy} onClick={() => void act({ do: "accept-all" })}>{busy === "accept-all" ? "Saving…" : `Accept all ${ready.length}`}</Button>}
       </header>
       {!!view.offDesk?.length && !reading && <div className={own.fresh}>
         <p><strong>New in your world:</strong> {inWords(view.offDesk.map(o => o.name))}</p>
         <Button variant="secondary" density="compact" disabled={!!busy} onClick={() => void act({ do: "desk" })}>{busy === "desk" ? "Adding…" : "Put on the Desk"}</Button>
       </div>}
-      <ul>{kept.map(c => <Change key={c.id} change={c} met={metBefore(kept, c)} quotes={view.quotes} busy={busy} act={act} />)}</ul>
+      <ul>{story.map(c => <Change key={c.id} change={c} met={metBefore(story, c)} quotes={view.quotes} busy={busy} act={act} />)}</ul>
+    </section>}
+    {plan.length > 0 && <section className={styles.group} aria-labelledby="plan-changes">
+      <header className={own.groupHeader}><h3 id="plan-changes">Your campaign plan</h3><span>{undecided(plan)}</span></header>
+      <p className={own.behind}>What your players found, and what everyone else does next. Only you see this.</p>
+      <ul>{plan.map(c => <Change key={c.id} change={c} met={NOBODY} quotes={view.quotes} busy={busy} act={act} />)}</ul>
     </section>}
     {aside.length > 0 && <details className={own.aside}><summary>{count(aside.length, "change")} set aside</summary>
       <ul>{aside.map(c => <li key={c.id}><span>{c.title}</span><Button variant="quiet" density="compact" disabled={!!busy} onClick={() => void act({ do: "restore", id: c.id, version: c.version })} aria-label={`Put back: ${c.title}`}>Put back</Button></li>)}</ul></details>}
@@ -99,6 +105,7 @@ function AddTranscript({ first, open, onOpen: setOpen, busy, disabled, able, onA
 
 const inWords = (names: readonly string[]) => names.length > 6 ? `${names.slice(0, 5).join(", ")} and ${names.length - 5} more` : new Intl.ListFormat("en-US").format(names);
 
+const NOBODY: ReadonlySet<string> = new Set();
 /** Whoever an earlier change here already brings in. Every change that needs them carries them, but the GM meets them once. */
 const metBefore = (all: readonly StoryChange[], change: StoryChange) => new Set(all.slice(0, all.indexOf(change)).flatMap(c => c.status === "reverted" ? [] : c.mutations.flatMap(m => m.do === "new" ? [m.object] : [])));
 
@@ -114,12 +121,12 @@ function Change({ change: c, met, quotes, busy, act }: { change: StoryChange; me
         {said.length > 1 && <details><summary>{count(said.length - 1, "more line")}</summary>{said.slice(1).map(q => <Said key={q.id} quote={q} />)}</details>}</div>}
       {c.status === "attention" && c.reason && <p role="alert" className={own.problem}>{c.reason}</p>}
       <div className={own.actions} role="group" aria-label={`Decide: ${c.title}`}>
-        {settled ? <><span className={styles.reviewed}><Glyph name="check" size={14} />In the story</span>
+        {settled ? <><span className={styles.reviewed}><Glyph name="check" size={14} />{isPlan(c) ? "In the plan" : "In the story"}</span>
           <Button variant="quiet" density="compact" disabled={!!busy} onClick={() => void go("revert")}>{busy === `revert:${c.id}` ? "Reverting…" : "Revert"}</Button></>
         : <><Button variant="primary" density="compact" disabled={!!busy} onClick={() => void go("accept")}>{busy === `accept:${c.id}` ? "Saving…" : c.status === "attention" ? "Try again" : "Accept"}</Button>
           <Button variant="secondary" density="compact" disabled={!!busy} onClick={() => setEditing(true)}>Edit</Button>
           <Button variant="quiet" density="compact" disabled={!!busy} onClick={() => void go("decline")}>Set aside</Button>
-          {c.status === "reverted" && <span className={styles.meta}>Reverted. Nothing from this is in the story.</span>}</>}
+          {c.status === "reverted" && <span className={styles.meta}>Reverted. {isPlan(c) ? "The plan is as it was." : "Nothing from this is in the story."}</span>}</>}
       </div></>}
   </li>;
 }

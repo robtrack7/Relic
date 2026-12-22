@@ -18,7 +18,18 @@ export type Mutation =
   | Readonly<{ do: "fact"; of: Named; name: string; value: string; was?: string }>
   /** A scene that was planned is what happened, and the account is what play made of it. */
   | Readonly<{ do: "scene"; scene: string; title: string; instead?: string; about?: Named; thread?: Named }>
-  | Readonly<{ do: "pressure"; pressure: string; name: string; by: number }>;
+  | Readonly<{ do: "pressure"; pressure: string; name: string; by: number }>
+  /** The campaign's plan follows what was played. Only the GM sees it, and nothing enters the story. */
+  | Readonly<{ do: "plan"; campaign: string; step: PlanStep }>;
+export type PlanStep =
+  | Readonly<{ kind: "move"; power: string; move: string }>
+  /** What a power does from here instead. */
+  | Readonly<{ kind: "moves"; power: string; moves: readonly string[] }>
+  /** A power that has what it wanted, or has lost it for good. */
+  | Readonly<{ kind: "finished"; power: string; how: string }>
+  | Readonly<{ kind: "clue"; secret: string; clue: string }>
+  | Readonly<{ kind: "over"; chapter: string }>
+  | Readonly<{ kind: "reshape"; chapter: string; question: string; change: string; ways: readonly string[] }>;
 
 export type ChangeStatus = "pending" | "settled" | "attention" | "declined" | "reverted";
 export type StoryChange = Readonly<{
@@ -60,6 +71,8 @@ export type AfterPlay = Readonly<{
   able: boolean;
 }>;
 
+/** A change to the plan alone, which adds nothing to the story. */
+export const isPlan = (c: Pick<StoryChange, "mutations">) => c.mutations.some(m => m.do === "plan");
 export const isOpen = (c: StoryChange) => c.status === "pending" || c.status === "attention";
 
 /** One line of a change, in the GM's words. */
@@ -72,6 +85,14 @@ export function sayMutation(m: Mutation): { label: string; text: string } {
     case "fact": return { label: "Now", text: `${m.of.name}, ${m.name}: ${m.value}${m.was ? ` (was ${m.was})` : ""}` };
     case "scene": return { label: "Scene", text: m.instead ? `“${m.title}” went another way: ${m.instead}` : `“${m.title}” happened` };
     case "pressure": return { label: "Pressure", text: `${m.name} ${m.by > 0 ? "builds" : "eases"} by ${Math.abs(m.by)}` };
+    case "plan": switch (m.step.kind) {
+      case "move": return { label: "Moves", text: `${m.step.power}: ${m.step.move}` };
+      case "finished": return { label: "Finished", text: `${m.step.power} has nothing left to do in this story.` };
+      case "moves": return { label: "Now plans", text: m.step.moves[0]?.startsWith(m.step.power) ? m.step.moves.join(" ") : `${m.step.power}: ${m.step.moves.join(" ")}` };
+      case "clue": return { label: "Clue found", text: `${m.step.clue} (${m.step.secret})` };
+      case "over": return { label: "Chapter", text: `“${m.step.chapter}” is finished` };
+      case "reshape": return { label: "Chapter ahead", text: `“${m.step.chapter}” becomes: ${m.step.question} ${m.step.ways.map(w => `Perhaps: ${w}`).join(" ")}` };
+    }
   }
 }
 const sayKind = (kind: string) => { const phrase = relationshipPhrase(kind, "out"); return phrase === "location" ? "is at" : phrase === "allegiance" ? "is loyal to" : phrase; };

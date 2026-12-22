@@ -24,7 +24,7 @@ The GM reviews the proposed Desk, obvious Relationships, concise Librarian summa
 
 ## Primary action
 
-In Supervised mode, `Use this starting world` settles the accepted [[SGA-006 — Starting World Change Set]] as one conceptual action. Removed/rejected proposals do not commit.
+`Build this` on an idea accepts the [[SGA-006 — Starting World Change Set]] as one conceptual action, in Pencil. When it is done the Librarian says who is moving, which session is ready and where it starts. Undo returns the GM to the ideas.
 
 ## Progressive detail
 

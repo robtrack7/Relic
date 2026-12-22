@@ -8,7 +8,7 @@ import type {Effect,Vantage} from "@/lib/librarian/model";
 /** The Desk remains the landing place for new cards outside a board. */
 export function useStoryCarriage(workspace:Workspace,story:NonNullable<Vantage["story"]>,label?:string,sessionId?:SessionId,canvas?:{
   /** Words to begin the next request with. */
-  opener?:{text:string}|null;
+  opener?:{text:string;send?:boolean}|null;
   /** Moves on when the canvas decided something the Librarian should know about. */
   pulse?:number;
   onEffect?:(effect:Effect)=>void;

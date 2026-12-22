@@ -11,9 +11,10 @@ import {PostgresDeskRepository} from "@/lib/world/postgres-store";
 import {asBeatId,asCompositionId,asSceneId,asSessionId} from "@/lib/world/model";
 import {changeDefinition,readDefinitions} from "@/lib/mechanics/definitions";
 import {worldCardView} from "@/lib/world/world-card";
+import {taskResponse} from "@/lib/librarian/task-response";
 import {runTurn} from "@/lib/librarian/turn";
 import {ScriptedLibrarian} from "@/lib/librarian/scripted";
-import type {LibrarianProvider,WireEvent} from "@/lib/librarian/model";
+import type {LibrarianEvent,LibrarianProvider,WireEvent} from "@/lib/librarian/model";
 import {storyContext} from "@/lib/librarian/story";
 import {readStoryItems} from "@/lib/narrative/story-store";
 import {readThreads} from "@/lib/narrative/thread-store";
@@ -486,17 +487,14 @@ it.skipIf(MEMORY_REPOSITORY).each(["ambiguous","proposed","interrupted","failed"
     {use:"build_saga",input:reason==="failed"?{...saga,scenes:[]}:saga},
     {say:"I saved and started the campaign."}
   ]);
-  const events:WireEvent[]=[];
-  const stream=await runTurn({repository,task,ask:saga.premise,provider,vantage:{
-    compositionId:hands.compositionId,selectedCardIds:[],here:null,focusCardId:null,sessionId:null
-  }});
-  for await(const event of stream!)events.push(event);
+  // Nothing offers this any more, but proposals made with it are still accepted, retried and undone.
+  const events:LibrarianEvent[]=[];
+  for await(const event of taskResponse(provider,{worldId:world,soul:"",brief:"",history:[],ask:saga.premise},taskTools(hands,task)))events.push(event);
   expect(events.filter(e=>e.type==="text")).toHaveLength(0);
   const answer=events.find(e=>e.type==="done")?.body;
   expect(answer).not.toContain("started the campaign");
   expect(answer).toContain({ambiguous:"Which existing June",proposed:"1 proposal is waiting in Review",
     saved:"The final census, ready to run.",interrupted:"Saved The Forgetting",failed:"Couldn’t save The Forgetting"}[reason]);
-  expect((await repository.librarianHistory(world)).at(-1)?.body).toBe(answer);
   expect((await repository.openWorld(world)).sessions.map(s=>s.state)).toEqual(reason==="interrupted"||reason==="saved"?["ready"]:[]);
   if(reason==="interrupted"){
     expect(answer).toContain("interrupted");
