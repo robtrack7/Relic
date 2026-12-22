@@ -6,7 +6,7 @@ import { savePlanIn, wholePlan } from "@/lib/librarian/campaign/store";
 import { readPatch, UUID } from "@/lib/story/canvas";
 import type { EntityKind } from "@/lib/story/model";
 import { makeNewcomer, settleNewcomer, type Settling } from "@/lib/story/newcomer";
-import { prepareScene } from "@/lib/story/prepare";
+import { prepareScene, prepareStretch } from "@/lib/story/prepare";
 import { readStory, saveStory, WORLD_KIND, type OpenStory, type Saved } from "@/lib/story/store";
 import { db } from "@/lib/world/db";
 import { relationshipTypeFor } from "@/lib/world/relationship-types";
@@ -52,6 +52,16 @@ export async function settleStoryEntity(raw: Settling): Promise<string | null> {
 export async function prepareStoryScene(sceneId: string): Promise<string | null> {
   if (typeof sceneId !== "string" || !UUID.test(sceneId)) return "That scene can’t be prepared.";
   const result = await prepareScene(db(), await currentWorld(), sceneId);
+  if ("problem" in result) return result.problem;
+  revalidatePath("/session/[sessionId]", "page");
+  if (result.started) revalidatePath("/", "layout");
+  return null;
+}
+
+/** Puts everything the GM planned for the next session into it, in order. */
+export async function prepareStorySession(session: number): Promise<string | null> {
+  if (!Number.isSafeInteger(session) || session < 1) return "That session can’t be prepared.";
+  const result = await prepareStretch(db(), await currentWorld(), session);
   if ("problem" in result) return result.problem;
   revalidatePath("/session/[sessionId]", "page");
   if (result.started) revalidatePath("/", "layout");

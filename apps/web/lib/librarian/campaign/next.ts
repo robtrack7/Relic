@@ -8,6 +8,7 @@ import {readReviews} from "@/lib/narrative/review-store";
 import type {Link,StoryDoc} from "@/lib/story/model";
 import {CARD_WIDTH,linkId} from "@/lib/story/model";
 import {GAP_X,nameThread,removeScenes} from "@/lib/story/actions";
+import {plannedSessions} from "@/lib/story/arcs";
 import {arrange} from "@/lib/story/arrange";
 import {readStory} from "@/lib/story/store";
 import {richPlainText,type EntityDocument} from "@/lib/world/entity-document";
@@ -120,9 +121,11 @@ export async function whatHappened(sql:Sql,world:WorldId,campaign:Campaign):Prom
   }));
   const standing=new Map(doc.story.scenes.map(s=>[s.id,s])),mine=new Set(Object.values(campaign.made.scenes)),next=evenings.find(s=>s.state==="planned"||s.state==="ready");
   const waiting=(next?.scenes??[]).flatMap(id=>{const s=standing.get(id);return s&&!mine.has(id)?[`- ${s.title}: ${s.text.replace(/\s+/g," ").slice(0,300)}`]:[];});
+  const [plan]=plannedSessions(doc,evenings),there=new Set(next?.scenes),wanted=plan?[plan.name&&`The GM calls it “${plan.name}”.`,plan.aim&&`What the GM wants from it: ${plan.aim}`,
+    ...plan.scenes.flatMap(id=>{const s=standing.get(id);return s&&!mine.has(id)&&!there.has(id)?[`- They have already written “${s.title}” for it${s.text?`: ${s.text.replace(/\s+/g," ").slice(0,300)}`:""}. Build around it, and do not write it again.`]:[];})].filter(Boolean):[];
   return {told:said.join("\n\n"),last:last?.number??0,passed:(campaign.plan?.chapters??[]).filter(c=>c.state==="ahead"&&standing.get(campaign.made.scenes[c.title]??"")?.state==="happened").map(c=>c.title),titles:doc.story.scenes.map(s=>s.title),
     unplayed:(campaign.plan?.scenes??[]).filter(s=>{const there=standing.get(campaign.made.scenes[s.title]??"");return there&&there.state!=="happened";}),
-    waiting:waiting.length?`The GM has already put these into the next session. Build around them, and do not write them again:\n${waiting.join("\n")}`:""};
+    waiting:[waiting.length?`The GM has already put these into the next session. Build around them, and do not write them again:\n${waiting.join("\n")}`:"",wanted.length?`The GM has planned the next session. Follow this over your own ideas:\n${wanted.join("\n")}`:""].filter(Boolean).join("\n\n")};
 }
 
 /** Cards that still read as the short note they were laid down as. The rest have been written up, or changed by the GM. */

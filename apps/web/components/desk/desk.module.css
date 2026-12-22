@@ -2739,6 +2739,7 @@
 .switcherContent .nameField:focus-visible { outline: 2px solid var(--workflow-ink); outline-offset: 2px; }
 /* Detail and library surfaces clear the shell's persistent orientation controls. */
 .liveSurface { container-type: normal; }
+.liveSurface:has([data-canvas-map]) { --shelf-beside: 172px; }
 .objectProposalPlacement { position: absolute; z-index: 300; padding: 20px; border-radius: 14px; background: var(--paper); box-shadow: var(--lift-raised); }
 .liveSurface .inspector { z-index: 50; top: 80px; right: 20px; bottom: 20px; border-color: var(--chrome-rule); border-radius: var(--radius-surface); background: var(--chrome-surface); }
 .liveShell[data-library-open] .liveSurface::before { content:""; position:absolute; inset:0; z-index:49; background:var(--paper); }
@@ -2769,23 +2770,26 @@
 @media (prefers-reduced-motion: reduce) { .surfaceProjection { transition: none; } }
 
 /* Prep lens (Figma 64:361): tonight's context in front, the rest softened.
-   Centred over the Canvas between the carriages, just under the top bar. */
+   On the same centre line as search above it and the tools below, and level with
+   the panels. It steps aside only when an open panel would cover it. */
 .prepLens {
-  position: absolute; z-index: 30; top: calc(var(--workspace-content-top, 76px) + 2px);
-  left: calc((var(--workspace-left-inset, 0px) + 100% - var(--workspace-right-inset, 0px)) / 2);
-  display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 10px;
+  position: absolute; z-index: 30; top: var(--workspace-top, 76px); box-sizing: border-box; height: 44px;
+  left: clamp(var(--workspace-left-inset, 0px) + 190px, 50%, 100% - var(--workspace-right-inset, 0px) - 190px);
+  display: inline-flex; align-items: center; gap: 10px; padding: 4px;
   border: 1px solid var(--rule); border-radius: var(--radius-pill); background: var(--chrome-surface);
   box-shadow: var(--chrome-lift, var(--lift-raised)); color: var(--ink); transform: translateX(-50%); white-space: nowrap;
 }
-.prepLens > span:first-child { color: var(--workflow-ink); }
-.prepLensLabel { font: 500 13px/1.4 var(--font-ui); letter-spacing: -0.01em; }
-.prepLensMeta { color: var(--ink-faint); font: 400 11px/1.45 var(--font-ui); }
-.prepLens button {
-  display: grid; width: 24px; height: 24px; margin: -4px -6px -4px 0; place-items: center; padding: 0; border: 0;
-  border-radius: var(--radius-pill); background: none; color: var(--ink); cursor: pointer;
+.prepLens nav { display: flex; gap: 2px; }
+.prepLens :is(a, button) {
+  display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; height: 34px; min-height: 0; padding: 0 13px; border: 0;
+  border-radius: var(--radius-pill); background: none; box-shadow: none; color: var(--ink-quiet); font: 500 13px/18px var(--font-ui); text-decoration: none; cursor: pointer;
 }
-.prepLens button:hover { background: var(--state-hover, rgb(28 24 21 / 8%)); }
-.prepLens button:focus-visible { outline: 2px solid var(--workflow-accent); outline-offset: 1px; }
+.prepLens :is(a, button):hover { background: var(--state-hover, rgb(28 24 21 / 8%)); color: var(--ink); }
+.prepLens a[aria-current] { background: var(--workflow-ink); color: var(--on-workflow); }
+.prepLens button[aria-pressed="true"] { color: var(--workflow-ink); }
+.prepLens :is(a, button):focus-visible { outline: 2px solid var(--workflow-accent); outline-offset: 1px; }
+.prepLensLabel { padding: 0 2px; font: 500 13px/1.4 var(--font-ui); }
+.prepLens nav:only-child, .prepLens .prepLensLabel:last-child { margin-right: 12px; }
 
 /* Focus, centred in Stage (Figma 65:742): over the Canvas between the
    carriages, below the top bar. Empty space passes clicks to the Canvas. */

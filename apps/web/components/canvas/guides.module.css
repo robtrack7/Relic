@@ -1,0 +1,3 @@
+.guides { position: absolute; left: 0; top: 0; z-index: 900000; overflow: visible; pointer-events: none; }
+.guides path { fill: none; stroke: var(--orange); }
+.guides [data-gap] { opacity: .8; }

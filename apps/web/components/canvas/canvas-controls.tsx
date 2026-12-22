@@ -473,6 +473,7 @@ export function ContextualMinimap({
     <button
       type="button"
       className={styles.minimap}
+      data-canvas-map
       aria-label="Canvas minimap"
       title="Click or drag to move around the Board"
       onClick={(event) => { if (event.detail === 0) onNavigate({ x: boardBounds.x + boardBounds.width / 2, y: boardBounds.y + boardBounds.height / 2 }); }}
@@ -510,7 +511,6 @@ export function ContextualMinimap({
         onNavigate(center);
       }}
     >
-      <span className={styles.minimapLabel}>Canvas minimap</span>
       <span className={styles.minimapField} aria-hidden="true">
         {placements.map((placement) => (
           <i

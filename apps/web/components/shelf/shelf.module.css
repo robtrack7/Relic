@@ -1,42 +1,49 @@
-/* One slim bar in the bottom row, the height of the zoom pill, ending short of the tools in the middle. */
-.place { position: absolute; z-index: 6; left: calc(var(--workspace-left-inset, 0px) + var(--workspace-edge)); bottom: var(--workspace-edge); width: max(0px, var(--shelf-room, calc(50% - var(--workspace-left-inset, 0px) - var(--workspace-edge) - 145px))); height: 52px; container-type: inline-size; pointer-events: none; transition: left 240ms var(--ease-standard); }
-.shelf { position: absolute; left: 0; bottom: 0; display: flex; align-items: center; box-sizing: border-box; height: 52px; max-width: 100%; border: 1px solid var(--chrome-rule); border-radius: var(--radius-surface); background: var(--chrome-surface); box-shadow: var(--lift); color: var(--ink); pointer-events: auto; }
-.shelf[data-open] { width: 100%; }
-/* No room beside the tools, so it stands just above them. */
-@container (max-width: 279px) { .shelf[data-open] { bottom: 66px; width: 340px; max-width: none; } }
-@container (max-width: 119px) { .shelf:not([data-open]) { bottom: 66px; max-width: none; } }
-.shelf[data-ready] { border-color: var(--orange); }
-.tab { flex: none; display: flex; align-items: center; gap: 9px; align-self: stretch; min-height: 0; padding: 0 16px; border: 0; border-radius: inherit; background: transparent; box-shadow: none; color: var(--ink); font: 500 13px/18px var(--font-ui); white-space: nowrap; }
-.tab:hover { background: var(--chrome-hover); }
+/* Shut, a pill in the bottom row. Open, a strip just above that row, reaching from whatever panel is open on the left to whatever stands on the right.
+   --shelf-room: what is free beside the tools. --shelf-beside: what stands at the strip's right end, such as the map. */
+.place { position: absolute; z-index: 6; left: calc(var(--workspace-left-inset, 0px) + var(--workspace-edge)); right: calc(var(--workspace-right-inset, 0px) + var(--detail-panel-inset, 0px) + var(--workspace-edge)); bottom: var(--workspace-edge); height: var(--bottom-row, 52px); pointer-events: none; transition: left 240ms var(--ease-standard), right 240ms var(--ease-standard); }
+.nook { position: absolute; inset: auto auto 0 0; height: 1px; width: max(0px, var(--shelf-room, calc(50cqi - var(--workspace-left-inset, 0px) - var(--workspace-edge) - 145px))); visibility: hidden; }
+.tab, .tray { border: 1px solid var(--chrome-rule); border-radius: var(--radius-surface); background: var(--chrome-surface); box-shadow: var(--lift); color: var(--ink); pointer-events: auto; }
+.tab { position: absolute; left: 0; bottom: 0; display: flex; align-items: center; gap: 9px; box-sizing: border-box; height: 100%; min-height: 0; padding: 0 16px; font: 500 13px/18px var(--font-ui); white-space: nowrap; }
+.tab:hover, .tab[aria-expanded="true"] { background: var(--chrome-hover); }
+.tab[aria-expanded="true"] { border-color: var(--rule-strong); }
 .tab span { color: var(--ink-quiet); font-variant-numeric: tabular-nums; }
-.contents { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; height: 100%; }
-.contents input { flex: none; width: 104px; min-height: 36px; padding: 6px 11px; border: 1px solid var(--rule-strong); border-radius: 10px; background: var(--canvas-surface); box-shadow: none; color: var(--ink); font: 400 13px/18px var(--font-ui); transition: width 180ms var(--ease-standard); }
-.contents input:is(:focus, :not(:placeholder-shown)) { width: min(200px, 45%); }
+.tray { position: absolute; left: 0; right: var(--shelf-beside, 0px); bottom: calc(100% + 12px); display: flex; align-items: center; box-sizing: border-box; height: var(--shelf-height, 84px); padding-left: 12px; transform-origin: 0 100%; animation: unfold 200ms var(--ease-standard); transition: right 240ms var(--ease-standard); }
+/* No room beside the tools, so the pill stands just above them and the strip begins after it. */
+.place[data-tight] .tab { bottom: calc(100% + 12px); height: var(--bottom-row, 52px); }
+.place[data-tight] .tray { left: calc(var(--tab, 104px) + 8px); }
+.place[data-tight][data-open] .tab { height: var(--shelf-height, 84px); }
+.place[data-ready] :is(.tray, .tab) { border-color: var(--orange); }
+.contents { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 100%; }
+.contents input { flex: none; width: 132px; min-height: 40px; padding: 6px 12px; border: 1px solid var(--rule-strong); border-radius: 10px; background: var(--canvas-surface); box-shadow: none; color: var(--ink); font: 400 13px/18px var(--font-ui); transition: width 180ms var(--ease-standard); }
+.contents input:is(:focus, :not(:placeholder-shown)) { width: min(240px, 45%); }
 .contents input::placeholder { color: var(--ink-quiet); opacity: 1; }
-.picture { flex: none; display: grid; place-items: center; width: 36px; min-width: 36px; height: 36px; min-height: 36px; padding: 0; border: 0; border-radius: 10px; background: transparent; box-shadow: none; color: var(--ink-quiet); }
+.picture { flex: none; display: grid; place-items: center; width: 40px; min-width: 40px; height: 40px; min-height: 40px; padding: 0; border: 0; border-radius: 10px; background: transparent; box-shadow: none; color: var(--ink-quiet); }
 .picture:hover { background: var(--chrome-hover); color: var(--ink); }
-.row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 100%; overflow-x: auto; overflow-y: hidden; padding: 0 12px 0 8px; border-radius: 0 var(--radius-surface) var(--radius-surface) 0; scrollbar-width: none; mask-image: linear-gradient(90deg, transparent, #000 8px calc(100% - 14px), transparent); }
-.row p { margin: 0; color: var(--ink-quiet); font: 400 13px/18px var(--font-ui); white-space: nowrap; }
-.chip { flex: none; display: flex; align-items: center; gap: 8px; box-sizing: border-box; max-width: 168px; height: 38px; min-height: 38px; padding: 0 12px; border: 1px solid var(--rule-strong); border-radius: 10px; background: var(--canvas-note); box-shadow: none; color: var(--ink); font: 600 15px/19px var(--font-editorial); text-align: left; cursor: grab; touch-action: pan-x; }
-.chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 100%; overflow-x: auto; overflow-y: hidden; padding: 0 14px 0 10px; border-radius: 0 var(--radius-surface) var(--radius-surface) 0; scrollbar-width: none; mask-image: linear-gradient(90deg, transparent, #000 10px calc(100% - 16px), transparent); }
+.row p { margin: 0; color: var(--ink-quiet); font: 400 13px/18px var(--font-ui); }
+.chip { flex: none; display: flex; align-items: center; gap: 10px; box-sizing: border-box; max-width: 196px; height: 58px; min-height: 58px; padding: 0 14px; border: 1px solid var(--rule-strong); border-radius: 11px; background: var(--canvas-note); box-shadow: none; color: var(--ink); font: 600 15px/19px var(--font-editorial); text-align: left; cursor: grab; touch-action: pan-x; }
+.chip > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .chip:is([data-is="event"], [data-is="card"]) { background: var(--canvas-surface); }
-.chip > i { flex: none; display: grid; place-items: center; width: 26px; height: 26px; margin-left: -6px; overflow: hidden; border-radius: 7px; color: var(--ink-quiet); }
-.chip > i svg { width: 17px; height: 17px; }
+.chip > i { flex: none; display: grid; place-items: center; width: 42px; height: 42px; margin-left: -7px; overflow: hidden; border-radius: 7px; color: var(--ink-quiet); }
+.chip > i svg { width: 20px; height: 20px; }
 .chip img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 18%; }
-.chip[data-picture] { width: 60px; padding: 2px; background: var(--canvas-surface); }
+.chip[data-picture] { width: 88px; padding: 3px; background: var(--canvas-surface); }
 .chip[data-picture] img { border-radius: 7px; }
 .chip:hover { border-color: var(--ink); }
 .chip[data-arriving] { border-style: dashed; border-color: var(--orange); background: transparent; }
-.shelf :is(button, input):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.place :is(button, input):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .peek { position: absolute; bottom: calc(100% + 10px); width: 220px; margin: 0; overflow: hidden; border: 1px solid var(--chrome-rule); border-radius: 14px; background: var(--chrome-surface); box-shadow: var(--lift-raised); pointer-events: none; animation: rise 140ms var(--ease-standard); }
 .peek img { display: block; width: 100%; height: 160px; object-fit: cover; object-position: 50% 18%; }
 .peek figcaption { padding: 8px 12px 10px; font: 600 15px/19px var(--font-editorial); }
 .above { position: absolute; left: 0; bottom: calc(100% + 6px); display: grid; justify-items: start; gap: 8px; }
 .notice { width: max-content; max-width: min(340px, 80vw); margin: 0; padding: 9px 14px; border-radius: var(--radius-inset); background: var(--ink); color: var(--card-raised); box-shadow: var(--lift); font: 500 12px/1.5 var(--font-ui); }
+.place[data-open] .above { bottom: calc(100% + var(--shelf-height, 84px) + 18px); }
+.place[data-tight]:not([data-open]) .above { bottom: calc(100% + var(--bottom-row, 52px) + 18px); }
+@keyframes unfold { from { opacity: 0; transform: translateY(14px) scaleY(.7); } }
 @keyframes rise { from { opacity: 0; translate: 0 4px; } }
-@media (prefers-reduced-motion: reduce) { .place, .contents input { transition-duration: 1ms; } .peek { animation: none; } }
-:global(:root[data-relic-motion="reduced"]) :is(.place, .contents input) { transition-duration: 1ms; }
-:global(:root[data-relic-motion="reduced"]) .peek { animation: none; }
+@media (prefers-reduced-motion: reduce) { .place, .tray, .contents input { transition-duration: 1ms; } .peek, .tray { animation: none; } }
+:global(:root[data-relic-motion="reduced"]) :is(.place, .tray, .contents input) { transition-duration: 1ms; }
+:global(:root[data-relic-motion="reduced"]) :is(.peek, .tray) { animation: none; }
 
 /* The Desk's own: what is being carried off the shelf. */
 .held { position: fixed; z-index: 60; top: 0; left: 0; max-width: 200px; padding: 9px 14px; overflow: hidden; border: 1px solid var(--ink); border-radius: 10px; background: var(--canvas-note); box-shadow: var(--lift-raised); color: var(--ink); font: 600 15px/19px var(--font-editorial); text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }

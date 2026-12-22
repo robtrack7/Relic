@@ -24,7 +24,7 @@ export type OpenStory = Readonly<{
 export type Saved = { saved: true; revisions: Record<string, number>; canvasRevision: number } | { stale: true } | { refused: string };
 
 const KIND: Record<string, EntityKind> = { character: "person", place: "place", faction: "faction", artifact: "thing", source: "clue", note: "clue" };
-export const WORLD_KIND = { person: "character", place: "place", faction: "faction", thing: "artifact", clue: "note" } as const satisfies Record<EntityKind, string>;
+export { WORLD_KIND } from "./model";
 
 const strings = (v: unknown) => Array.isArray(v) ? v.filter((id): id is string => typeof id === "string") : [];
 
@@ -114,7 +114,7 @@ export async function readStory(sql: Sql, world: WorldId, name: string, events?:
       pressures: rows[0] ? canvas.pressures : named.filter(t => t.plan.evidence.length).map(t => ({ id: t.id, name: t.name, next: t.plan.question ?? "", steps: Math.min(10, t.plan.threshold), filled: Math.min(10, t.plan.threshold, t.plan.evidence.length) }))
     },
     layout: {
-      at: Object.fromEntries(Object.entries(canvas.at).filter(([id]) => here.has(id))), shelf, ...(kept.length ? { kept } : {}), cards: canvas.cards, ...(sagas.length ? { sagas } : {}), ...(canvas.whatIf ? { whatIf: canvas.whatIf } : {}), ...(canvas.asked ? { asked: canvas.asked } : {}),
+      at: Object.fromEntries(Object.entries(canvas.at).filter(([id]) => here.has(id))), shelf, ...(kept.length ? { kept } : {}), cards: canvas.cards, ...(sagas.length ? { sagas } : {}), ...(canvas.arcs ? { arcs: canvas.arcs } : {}), ...(canvas.whatIf ? { whatIf: canvas.whatIf } : {}), ...(canvas.asked ? { asked: canvas.asked } : {}),
       folds: canvas.folds.map(f => ({ ...f, members: f.members.filter(id => here.has(id)) })).filter(holds)
     }
   };

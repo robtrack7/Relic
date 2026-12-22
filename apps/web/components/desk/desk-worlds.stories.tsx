@@ -165,7 +165,7 @@ export const IronshorePrepare: Story = {
     await expect(carriage.getByText(`Readiness · ${readinessLine(readiness(prep!))}`)).toBeVisible();
     await expect(carriage.getByRole("button", { name: "Enter Stage" })).toBeEnabled();
     // The Prep lens over the Desk: tonight's nine in front, the Bell event softened.
-    await expect(await scene.findByText("Prep lens · 9 in Session 12 context")).toBeVisible();
+    await expect(await scene.findByText("Session 12 · 9 cards")).toBeVisible();
     await expect(canvasElement.querySelectorAll('[data-view="canvas"] [data-receded]').length).toBeGreaterThan(0);
   }
 };

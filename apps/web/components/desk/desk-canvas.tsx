@@ -10,6 +10,7 @@ import {
   fitToBounds,
   panBy,
   rectFromCorners,
+  rectsIntersect,
   screenToWorld,
   zoomAboutCentre,
   zoomBy,
@@ -23,6 +24,9 @@ import {
 import { CanvasChrome, CanvasGlyph, CanvasSelectionToolbar, ToolbarSpacer, TRAY_MIN, type MinimapMode, type PersistentCanvasTool } from "@/components/canvas/canvas-controls";
 import { Button, IconButton } from "@/components/ui/control";
 import { SpatialCollection } from "@/components/canvas/spatial-collection";
+import { Guides, useSnapping } from "@/components/canvas/guides";
+import { REACH, snapCorner, type Guide } from "@/lib/canvas/snap";
+import { align, distribute, tidy, type Edge, type Item, type Places } from "@/lib/canvas/tidy";
 import { SectionToken } from "@/components/canvas/section-token";
 import { useSpatialCamera } from "@/components/canvas/use-spatial-camera";
 import { collectionFor, collectionBounds, hitCollection, projectCollections } from "@/lib/desk/collections";
@@ -61,7 +65,7 @@ type Gesture =
   | { kind: "pinch"; pointerId: number; pointerIds: readonly number[]; lastMid: Point; lastDistance: number }
   | { kind: "marquee"; pointerId: number; origin: Point; base: Selection; additive: boolean }
   | { kind: "resize"; pointerId: number; cardId: CardId; startWorld: Point; original: Size }
-  | { kind: "drag"; pointerId: number; ids: readonly CardId[]; startWorld: Point; lastWorld: Point; moved: boolean; pressed?: CardId; collectionId?: string; liftOffset?: Point; before: readonly import("@/lib/world/model").DeskCard[] };
+  | { kind: "drag"; pointerId: number; ids: readonly CardId[]; startWorld: Point; lastWorld: Point; moved: boolean; pressed?: CardId; collectionId?: string; liftOffset?: Point; /** Where it was picked up, what it may line up with, and how far it has been put so far. */ held?: { base: Rect; others: readonly Rect[]; put: Point }; before: readonly import("@/lib/world/model").DeskCard[] };
 
 const NUDGE_COMMIT_MS = 350;
 const WHEEL_ZOOM_SENSITIVITY = 0.0022;
@@ -142,6 +146,10 @@ export function DeskCanvas({
   const insetsRef = useRef(toolbarInsets);
   insetsRef.current = toolbarInsets;
   const [marquee, setMarquee] = useState<Rect | null>(null);
+  const [guides, setGuides] = useState<readonly Guide[]>([]);
+  const snapping = useSnapping();
+  const snappingRef = useRef(snapping);
+  snappingRef.current = snapping;
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [interacting, setInteracting] = useState<Gesture["kind"]>("none");
   const [minimapMode, setMinimapMode] = useState<MinimapMode>("auto");
@@ -149,7 +157,7 @@ export function DeskCanvas({
   const [tool, setTool] = useState<PersistentCanvasTool>("select");
   const [connectionSource, setConnectionSource] = useState<CardId | null>(null);
   const [connectionTarget, setConnectionTarget] = useState<CardId | null>(null);
-  const [contextMenu, setContextMenu] = useState<{ point: Point; world: Point; cardId?: CardId; collectionId?: string; page?: "paper" | "create" | "organize" | "size" } | null>(null);
+  const [contextMenu, setContextMenu] = useState<{ point: Point; world: Point; cardId?: CardId; collectionId?: string; page?: "paper" | "create" | "organize" | "size" | "arrange" } | null>(null);
   const [renameRequests, setRenameRequests] = useState<ReadonlyMap<string, number>>(new Map());
   const contextReturn = useRef<HTMLElement | null>(null);
   const [resizePreview, setResizePreview] = useState<{ cardId: CardId; width: number; height: number } | null>(null);
@@ -186,6 +194,7 @@ export function DeskCanvas({
   viewportRef.current = viewport;
   const sizeRef = useRef(size);
   sizeRef.current = size;
+  const straightenRef = useRef(() => {});
   const nudgeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Disclosure and measured footprints belong to this Canvas, never to object state.
@@ -203,6 +212,13 @@ export function DeskCanvas({
   };
   const cardsRef = useRef(cards);
   cardsRef.current = cards;
+  /** What something held can line up with: the cards in view, and each stack as one thing. */
+  const neighboursOf = (ids: readonly CardId[]): Rect[] => {
+    const held = new Set(ids), stacks = collectionsRef.current.filter(group => group.collapsed), stacked = new Set(stacks.flatMap(group => group.cardIds)), v = viewportRef.current;
+    const view = { x: -v.x / v.scale, y: -v.y / v.scale, width: sizeRef.current.width / v.scale, height: sizeRef.current.height / v.scale };
+    return [...cardsRef.current.filter(card => !held.has(card.cardId) && !stacked.has(card.cardId)).map(card => card.layout),
+      ...stacks.flatMap(group => group.cardIds.some(id => held.has(id)) ? [] : collectionBounds(group, cardsRef.current) ?? [])].filter(rect => rectsIntersect(rect, view));
+  };
   const initialFootprints = useRef(store.cards.map(card => card.cardId));
   // Cards reach their full height as fonts and pictures arrive. Until the GM
   // touches the canvas, or two seconds pass, the opening view follows them.
@@ -499,9 +515,14 @@ export function DeskCanvas({
         }
         case "resize": {
           const world = toWorld(event);
-          setResizePreview({ cardId: active.cardId,
-            width: Math.round(Math.min(720, Math.max(180, active.original.width + world.x - active.startWorld.x))),
-            height: Math.round(Math.min(640, Math.max(120, active.original.height + world.y - active.startWorld.y))) });
+          const own = cardsRef.current.find(card => card.cardId === active.cardId)?.layout, how = snappingRef.current, scale = viewportRef.current.scale;
+          let width = active.original.width + world.x - active.startWorld.x, height = active.original.height + world.y - active.startWorld.y;
+          if (own) {
+            const snap = snapCorner({ x: own.x, y: own.y, width, height }, how.cards && !event.altKey ? neighboursOf([active.cardId]) : [], REACH / scale, how.dots && !event.altKey ? gridStep(scale) : undefined);
+            width += snap.dx; height += snap.dy;
+            setGuides(snap.guides);
+          }
+          setResizePreview({ cardId: active.cardId, width: Math.round(Math.min(720, Math.max(180, width))), height: Math.round(Math.min(640, Math.max(120, height))) });
           return;
         }
         case "marquee": {
@@ -532,15 +553,24 @@ export function DeskCanvas({
               setLiftedCards(new Set([id]));
             }
           }
-          const dx = world.x - active.lastWorld.x;
-          const dy = world.y - active.lastWorld.y;
-          if (dx === 0 && dy === 0) return;
           active.lastWorld = world;
           active.moved = true;
-          store.nudge(active.ids, dx, dy);
+          if (!active.held) {
+            const group = active.collectionId ? collectionsRef.current.find(item => item.id === active.collectionId) : undefined, held = new Set(active.ids);
+            const base = (group && collectionBounds(group, cardsRef.current)) || boundsOf(cardsRef.current.filter(card => held.has(card.cardId)).map(card => card.layout));
+            if (!base) return;
+            active.held = { base, others: neighboursOf(active.ids), put: { x: 0, y: 0 } };
+          }
+          const { base, others, put } = active.held, dx = world.x - active.startWorld.x, dy = world.y - active.startWorld.y, scale = viewportRef.current.scale;
           const shelving = !active.collectionId && !!shelf?.over(event);
+          const into = active.collectionId || shelving ? null : hitCollection(world, collectionsRef.current, cardsRef.current, new Set(active.ids))?.id ?? null;
+          // On its way into a collection or onto the shelf, where it lines up doesn't matter.
+          const snap = snappingRef.current.snap({ ...base, x: base.x + dx, y: base.y + dy }, others, scale, gridStep(scale), event.altKey || shelving || !!into);
+          const to = { x: dx + snap.dx, y: dy + snap.dy };
+          if (to.x !== put.x || to.y !== put.y) { store.nudge(active.ids, to.x - put.x, to.y - put.y); active.held.put = to; }
+          setGuides(snap.guides);
           shelf?.hover(shelving ? active.ids : null);
-          if (!active.collectionId) setDropCollection(shelving ? null : hitCollection(world, collectionsRef.current, cardsRef.current, new Set(active.ids))?.id ?? null);
+          if (!active.collectionId) setDropCollection(into);
         }
       }
     },
@@ -552,10 +582,11 @@ export function DeskCanvas({
     gesture.current = { kind: "none" };
     liftEpoch.current += 1;
     setInteracting("none");
+    setGuides([]);
     setResizePreview(null);
     touches.current.clear();
     if (active.kind === "drag" && active.moved) {
-      store.nudge(active.ids, active.startWorld.x - active.lastWorld.x - (active.liftOffset?.x ?? 0), active.startWorld.y - active.lastWorld.y - (active.liftOffset?.y ?? 0));
+      store.nudge(active.ids, -(active.held?.put.x ?? 0) - (active.liftOffset?.x ?? 0), -(active.held?.put.y ?? 0) - (active.liftOffset?.y ?? 0));
       store.cancelMove();
     } else if (active.kind === "marquee") onSelectionChange(active.base);
     if (active.kind !== "none" && surface.current?.hasPointerCapture(active.pointerId)) surface.current.releasePointerCapture(active.pointerId);
@@ -578,6 +609,7 @@ export function DeskCanvas({
       if (active.kind === "none" || active.pointerId !== event.pointerId) return;
       gesture.current = { kind: "none" };
       setInteracting("none");
+      setGuides([]);
       if (event.currentTarget.hasPointerCapture(event.pointerId)) {
         event.currentTarget.releasePointerCapture(event.pointerId);
       }
@@ -742,6 +774,8 @@ export function DeskCanvas({
         return;
       }
 
+      if (event.shiftKey && event.key.toLowerCase() === "t" && !event.metaKey && !event.ctrlKey && !event.altKey) { event.preventDefault(); straightenRef.current(); return; }
+
       const step = event.shiftKey ? 32 : 8;
       const delta =
         event.key === "ArrowLeft"
@@ -865,7 +899,7 @@ export function DeskCanvas({
   </>) : <>
     <span>{selectedCards.length} selected</span>
     <Button variant="quiet" onClick={() => selectedCollection ? void store.changeCollection({ kind: "collapse", id: selectedCollection.id, collapsed: !selectedCollection.collapsed }) : collectSelection(true)}>{selectedCollection ? selectedCollection.collapsed ? "Expand collection" : "Stack collection" : "Collect in stack"}</Button>
-    <IconButton label="Connect selected object" disabled><CanvasGlyph name="connect" /></IconButton>
+    <Button variant="quiet" aria-haspopup="menu" onClick={event => openContextMenu(event, undefined, undefined, "arrange")}>Arrange</Button>
     <IconButton label="More selection actions" aria-haspopup="menu" aria-expanded={Boolean(contextMenu)} onClick={event => openContextMenu(event, undefined, selectedCollection?.id)}><CanvasGlyph name="more" /></IconButton>
   </>;
   const collectSelection = (collapsed: boolean) => {
@@ -890,10 +924,28 @@ export function DeskCanvas({
     gesture.current = { kind: "drag", collectionId: id, ids: group.cardIds, pointerId: event.pointerId, startWorld: toWorld(event), lastWorld: toWorld(event), moved: false, before: store.cards.filter(card => group.cardIds.includes(card.cardId)) };
     setInteracting("drag");
   };
-  const tidySelection = () => {
-    void store.arrangeCards([...selection], new Map(selectedCards.map(card => [card.cardId, card.layout])));
+  /** What is being put in order: the chosen cards, or everything. A collection moves as one thing. */
+  const toOrder = (): (Item & { cardIds: readonly CardId[] })[] => {
+    const some = selection.size > 1, whole = collections.filter(group => group.cardIds.length && (!some || group.cardIds.every(id => selection.has(id))) && !(some && group.cardIds.length === selection.size));
+    const inside = new Set(whole.flatMap(group => group.cardIds)), stacked = new Set(collections.filter(group => group.collapsed).flatMap(group => group.cardIds));
+    return [...whole.flatMap(group => { const rect = collectionBounds(group, cards); return rect ? [{ id: group.id, rect, cardIds: group.cardIds }] : []; }),
+      ...cards.filter(card => (!some || selection.has(card.cardId)) && !inside.has(card.cardId) && !stacked.has(card.cardId)).map(card => ({ id: card.cardId as string, rect: card.layout, cardIds: [card.cardId] }))];
   };
-  const openContextMenu = (event: React.MouseEvent<HTMLElement>, cardId?: CardId, collectionId?: string) => {
+  const order = (how: (items: readonly Item[]) => Places, said: string) => {
+    const items = toOrder(), places = how(items);
+    const done = store.shiftCards(new Map(items.flatMap(item => { const to = places.get(item.id); return to ? item.cardIds.map(id => [id, { x: to.x - Math.round(item.rect.x), y: to.y - Math.round(item.rect.y) }] as const) : []; })));
+    setAnnouncement(done ? `${said} Ctrl+Z puts it back.` : "Already in order.");
+  };
+  const straighten = () => order(tidy, selection.size > 1 ? "Selection tidied." : "Board tidied.");
+  straightenRef.current = straighten;
+  const inRows = () => { void store.arrangeCards([...selection], new Map(selectedCards.map(card => [card.cardId, card.layout]))); };
+  const arrangeMenu = (back?: () => void): DeskMenuGroup[] => [
+    ...(back ? [{ actions: [{ label: "Back", keepOpen: true, onSelect: back }] }] : []),
+    { actions: [{ label: "Tidy up", shortcut: "Shift T", onSelect: straighten }, { label: "Lay out in rows", onSelect: inRows }] },
+    { label: "Line up", actions: ([["Left edges", "left"], ["Centres", "centre"], ["Right edges", "right"], ["Tops", "top"], ["Middles", "middle"], ["Bottoms", "bottom"]] as const).map(([label, edge]: readonly [string, Edge]) => ({ label, onSelect: () => order(items => align(items, edge), "Lined up.") })) },
+    ...(selection.size > 2 ? [{ label: "Space evenly", actions: [{ label: "Across", onSelect: () => order(items => distribute(items, "across"), "Spaced evenly.") }, { label: "Down", onSelect: () => order(items => distribute(items, "down"), "Spaced evenly.") }] }] : [])
+  ];
+  const openContextMenu = (event: React.MouseEvent<HTMLElement>, cardId?: CardId, collectionId?: string, page?: "arrange") => {
     if (editing) return;
     event.preventDefault(); event.stopPropagation();
     const node = event.currentTarget;
@@ -905,7 +957,7 @@ export function DeskCanvas({
       const group = collections.find(item => item.id === collectionId);
       if (group) onSelectionChange(new Set(group.cardIds));
     }
-    setContextMenu({ point, world: toWorld({ clientX: point.x, clientY: point.y }), cardId, collectionId });
+    setContextMenu({ point, world: toWorld({ clientX: point.x, clientY: point.y }), cardId, collectionId, page });
   };
   const beginResize = (card: import("@/lib/world/model").DeskCard, event: React.PointerEvent<HTMLElement>) => {
     if (event.button !== 0 || gesture.current.kind !== "none" || editing) return;
@@ -937,7 +989,7 @@ export function DeskCanvas({
   ] : contextMenu.page === "size" ? [
     { actions: [{ label: "Back", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: undefined }) }] },
     { label: "Card dimensions · this Board", actions: ([['Standard', DEFAULT_CARD_WIDTH, DEFAULT_CARD_HEIGHT], ['Wide', 360, 220], ['Large', 440, 300]] as const).map(([label, width, height]) => ({ label, onSelect: () => { if (menuCard) void store.resizeCard(menuCard.cardId, width, height); } })) }
-  ] : contextMenu.page === "organize" ? [
+  ] : contextMenu.page === "arrange" ? arrangeMenu(contextMenu.cardId ? () => setContextMenu({ ...contextMenu, page: undefined }) : undefined) : contextMenu.page === "organize" ? [
     { actions: [{ label: "Back", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: undefined }) }] },
     { label: "Add to collection", actions: collections.filter(group => !menuIds.every(id => group.cardIds.includes(id))).map(group => ({ label: group.title, onSelect: () => { void store.changeCollection({ kind: "transfer", id: group.id, cardIds: menuIds }); } })) }
   ] : menuCollection ? [
@@ -945,7 +997,7 @@ export function DeskCanvas({
     { actions: [{ label: "Paper tint…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "paper" }) }, { label: "Ungroup cards", onSelect: () => { void store.changeCollection({ kind: "dissolve", id: menuCollection.id }); } }] }
   ] : contextMenu.cardId ? [
     { actions: [{ label: "Open Focus", shortcut: "F", onSelect: () => onFocusChange(contextMenu.cardId!) }, { label: "Open in Builder", shortcut: "Enter", onSelect: () => onEditingChange(contextMenu.cardId!) }, { label: expandedCards.has(contextMenu.cardId) ? "Collapse card" : "Expand card", shortcut: "E", onSelect: () => toggleExpanded(contextMenu.cardId!) }, { label: "Connect to…", shortcut: "L", onSelect: () => { onSelectionChange(only(contextMenu.cardId!)); setConnectionSource(contextMenu.cardId!); setTool("connect"); } }] },
-    { label: "On this Board", actions: [{ label: "Bring to front", onSelect: () => bringForward(contextMenu.cardId!) }, { label: "Card size…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "size" }) }, { label: "Paper tint…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "paper" }) }, ...(menuIds.length > 1 ? [{ label: "Arrange selected cards", onSelect: tidySelection }] : []), { label: "Collect in stack", onSelect: () => collectSelection(true) }, { label: "Create Section", onSelect: () => collectSelection(false) }, ...(collections.length ? [{ label: "Add to collection…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "organize" as const }) }] : []), ...(menuIds.some(id => collectionFor(collections, id)) ? [{ label: "Take out of collection", onSelect: () => { void store.changeCollection({ kind: "transfer", id: null, cardIds: menuIds }); } }] : [])] },
+    { label: "On this Board", actions: [{ label: "Bring to front", onSelect: () => bringForward(contextMenu.cardId!) }, { label: "Card size…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "size" }) }, { label: "Paper tint…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "paper" }) }, ...(menuIds.length > 1 ? [{ label: "Arrange…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "arrange" }) }] : []), { label: "Collect in stack", onSelect: () => collectSelection(true) }, { label: "Create Section", onSelect: () => collectSelection(false) }, ...(collections.length ? [{ label: "Add to collection…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "organize" as const }) }] : []), ...(menuIds.some(id => collectionFor(collections, id)) ? [{ label: "Take out of collection", onSelect: () => { void store.changeCollection({ kind: "transfer", id: null, cardIds: menuIds }); } }] : [])] },
     { label: "Relationship visibility", actions: (menuCard?.links ?? []).filter(link => link.relationshipId).map(link => {
       const relationshipId = link.relationshipId!;
       const owner = cards.find(card => card.presentation?.semanticEdges?.includes(relationshipId));
@@ -955,7 +1007,8 @@ export function DeskCanvas({
     }) },
     { actions: [...(shelf ? [{ label: "Set aside on the shelf", onSelect: () => { shelf.aside(menuIds); onSelectionChange(EMPTY_SELECTION); } }] : []), { label: "Remove from Board", destructive: true, shortcut: "Delete", onSelect: () => { store.remove(menuIds); onSelectionChange(EMPTY_SELECTION); } }] }
   ] : [
-    { actions: [{ label: "New fragment", shortcut: "N", onSelect: () => createMaterial("fragment", contextMenu.world) }, { label: "Create world material…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "create" }) }, ...(selection.size ? [{ label: "Collect selection in stack", onSelect: () => collectSelection(true) }, { label: "Arrange selected cards", onSelect: tidySelection }] : [])] },
+    { actions: [{ label: "New fragment", shortcut: "N", onSelect: () => createMaterial("fragment", contextMenu.world) }, { label: "Create world material…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "create" }) }, ...(selection.size ? [{ label: "Collect selection in stack", onSelect: () => collectSelection(true) }] : [])] },
+    { actions: [{ label: selection.size > 1 ? "Tidy up selected cards" : `Tidy up this ${surfaceName}`, shortcut: "Shift T", disabled: cards.length < 2, onSelect: straighten }] },
     { actions: [{ label: "Undo arrangement", shortcut: "Ctrl Z", disabled: !store.canUndo, onSelect: () => { void store.undo(); } }, { label: "Redo arrangement", shortcut: "Ctrl Shift Z", disabled: !store.canRedo, onSelect: () => { void store.redo(); } }] },
     { actions: [{ label: "Fit Board", shortcut: "0", onSelect: fit }, { label: "Actual size", shortcut: "1", onSelect: () => zoom(1 / viewport.scale) }, { label: gridVisible ? "Hide dot grid" : "Show dot grid", onSelect: () => setGridVisible(current => !current) }] }
   ];
@@ -1189,6 +1242,7 @@ export function DeskCanvas({
 
           {onApplyProposal && onDismissProposal ? proposals.map(({ card, proposal }) => { const preview = previewObjectProposal(card, proposal); return <div key={proposal.id} className={styles.objectProposalPlacement} data-proposal-id={proposal.id} style={{ left: preview.layout.x, top: preview.layout.y, width: Math.max(360, preview.layout.width) }} onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}><ObjectProposalPreview card={card} proposal={proposal} onApply={onApplyProposal} onDismiss={() => onDismissProposal(proposal.id)}/></div>; }) : null}
 
+          <Guides guides={guides} scale={viewport.scale} />
           {marquee && marquee.width > 1 && marquee.height > 1 ? (
             <div
               className={styles.marquee}
@@ -1244,7 +1298,7 @@ export function DeskCanvas({
           onCancel={() => { changeTool("select"); surface.current?.focus(); }} onSaved={() => { changeTool("select"); surface.current?.focus(); }}/>
       </section> : null}
 
-      <CanvasChrome extraViewOptions={cardFace ? [{ label: "Cards on this board", options: BOARD_FACE_LABELS.map(([face, label]) => ({ label, radio: true, checked: cardFace.value === face, onSelect: () => cardFace.onChange(face) })) }] : undefined} activeTool={tool} onToolChange={changeTool} gridVisible={gridVisible} onGridVisibleChange={setGridVisible} showTopFrame={false} showCanvasControls={active} contextLabel={surfaceName} scale={viewport.scale} selectionCount={selection.size}
+      <CanvasChrome extraViewOptions={[snapping.options, ...(cardFace ? [{ label: "Cards on this board", options: BOARD_FACE_LABELS.map(([face, label]) => ({ label, radio: true, checked: cardFace.value === face, onSelect: () => cardFace.onChange(face) })) }] : [])]} activeTool={tool} onToolChange={changeTool} gridVisible={gridVisible} onGridVisibleChange={setGridVisible} showTopFrame={false} showCanvasControls={active} contextLabel={surfaceName} scale={viewport.scale} selectionCount={selection.size}
         placements={cards.map(card => ({ ...card.layout, id: card.cardId }))}
         viewport={viewport} viewportSize={size} selectedIds={[...selection]} minimapMode={minimapMode}
         onMinimapModeChange={setMinimapMode} onNavigate={(point) => navigate(centreOn(viewport, size, { ...point, width: 0, height: 0 }))}

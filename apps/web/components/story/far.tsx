@@ -99,7 +99,7 @@ export function linkTints({ story }: Pick<StoryDoc, "story">): Map<string, strin
   return new Map(story.links.flatMap(l => { const tint = colours.get(linkThread({ scenes: story.scenes, links: into.get(l.to) ?? [] }, l, byId) ?? ""); return tint ? [[l.id, tint] as const] : []; }));
 }
 
-const W = 284, H = 68, PAD = 12;
+const W = 284, H = 82, PAD = 12;
 
 /** The story's own lines and scenes, which stay put while the frame travels over them. */
 const MapStory = memo(function MapStory({ doc, spots, X, Y }: { doc: StoryDoc; spots: ReadonlyMap<string, Point>; X: (x: number) => number; Y: (y: number) => number }) {

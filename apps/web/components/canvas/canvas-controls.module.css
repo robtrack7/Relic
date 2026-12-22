@@ -71,8 +71,9 @@
 :global(html[data-relic-readable="true"]) .chromeRoot .searchControl, :global(html[data-relic-readable="true"]) .chromeRoot .contextControl { line-height: 1.6; }
 :global(html[data-relic-readable="true"]) :global(.surface) { font-size: 14px; line-height: 1.6; }
 .toolArea { position: absolute; z-index: 5; bottom: var(--workspace-edge); left: 50%; width: max-content; max-width: calc(100% - 2 * var(--workspace-edge)); transform: translateX(-50%); pointer-events: none; }
-.toolCluster { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 14px; padding: 6px; }
-.toolButton { flex: none; width: 50px !important; height: 50px; min-height: 50px !important; padding: 0 !important; border: 1px solid var(--chrome-rule) !important; border-radius: 50% !important; background: var(--chrome-surface) !important; box-shadow: var(--chrome-lift); color: var(--ink) !important; transition: background-color 160ms ease, transform 160ms ease, box-shadow 160ms ease !important; }
+/* Everything in the bottom row is as tall as this, so tops and bottoms line up. */
+.toolCluster { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 13px; min-height: var(--bottom-row, 52px); padding: 0 6px; }
+.toolButton { flex: none; width: var(--bottom-row, 52px) !important; height: var(--bottom-row, 52px); min-height: var(--bottom-row, 52px) !important; padding: 0 !important; border: 1px solid var(--chrome-rule) !important; border-radius: 50% !important; background: var(--chrome-surface) !important; box-shadow: var(--chrome-lift); color: var(--ink) !important; transition: background-color 160ms ease, transform 160ms ease, box-shadow 160ms ease !important; }
 .toolButton .glyph { width: 21px; height: 21px; }
 .toolButton:hover { transform: translateY(-2px); background: var(--card-raised) !important; box-shadow: var(--lift-raised); }
 .toolButton:active { transform: translateY(0); }
@@ -100,7 +101,7 @@
 .viewControls { display: flex; align-items: center; gap: 0; padding: 3px; flex-wrap: wrap; justify-content: flex-end; border: 1px solid var(--chrome-rule); border-radius: var(--radius-surface); background: var(--chrome-surface); box-shadow: var(--lift); }
 .viewControls button { min-width: 44px; width: 44px; min-height: 44px; border: 0; border-radius: var(--radius-pill); background: transparent; box-shadow: none; }
 .viewControls .zoomReadout { min-width: 52px; width: auto; padding: 0 5px; color: var(--ink-quiet); font-size: 12px; font-variant-numeric: tabular-nums; }
-.compactViewButton { width: 44px !important; height: 44px; min-height: 44px !important; padding: 0 !important; border: 1px solid var(--chrome-rule) !important; border-radius: var(--radius-pill) !important; background: var(--chrome-surface) !important; box-shadow: var(--lift); }
+.compactViewButton { width: var(--bottom-row, 52px) !important; height: var(--bottom-row, 52px); min-height: var(--bottom-row, 52px) !important; padding: 0 !important; border: 1px solid var(--chrome-rule) !important; border-radius: var(--radius-pill) !important; background: var(--chrome-surface) !important; box-shadow: var(--lift); }
 .compactViewButton:hover { background: var(--card-raised) !important; }
 .viewMeasure { position: absolute; right: 0; bottom: 0; display: flex; align-items: center; gap: 0; width: max-content; height: 50px; padding: 3px; visibility: hidden; pointer-events: none; }
 .measureButton { display: block; width: 44px; height: 44px; flex: none; }
@@ -109,9 +110,8 @@
 .controlDivider { width: 1px; height: 18px; margin: 0 3px; background: var(--chrome-rule); }
 .viewOptions { position: absolute; bottom: calc(100% + 12px); right: 0; width: 190px; pointer-events: auto; }
 .glyph { display: block; width: 18px; height: 18px; flex: none; }
-.minimapArea { position: absolute; z-index: 2; right: calc(var(--workspace-right-inset, 0px) + var(--detail-panel-inset, 0px) + var(--workspace-edge)); bottom: calc(var(--workspace-edge) + 62px); pointer-events: none; }
-.minimap { display: grid; width: var(--canvas-minimap-width, 160px); max-width: calc(100cqi - 2 * var(--workspace-edge)); height: var(--canvas-minimap-height, 106px); padding: 9px; grid-template-rows: auto minmax(0,1fr); gap: 7px; border: 1px solid var(--chrome-rule); border-radius: var(--radius-surface); background: var(--chrome-surface); box-shadow: var(--lift); color: var(--ink-quiet); text-align: left; touch-action: none; }
-.minimapLabel { font: 400 11px var(--font-ui); }
+.minimapArea { position: absolute; z-index: 2; right: calc(var(--workspace-right-inset, 0px) + var(--detail-panel-inset, 0px) + var(--workspace-edge)); bottom: calc(var(--workspace-edge) + 64px); pointer-events: none; transition: right 240ms var(--ease-standard); }
+.minimap { display: grid; width: var(--canvas-minimap-width, 160px); max-width: calc(100cqi - 2 * var(--workspace-edge)); height: var(--canvas-minimap-height, 84px); padding: 7px; border: 1px solid var(--chrome-rule); border-radius: var(--radius-surface); background: var(--chrome-surface); box-shadow: var(--lift); color: var(--ink-quiet); text-align: left; touch-action: none; }
 .minimapField { position: relative; overflow: hidden; border: 1px solid var(--chrome-rule); border-radius: var(--radius-inset); background: var(--paper); }
 .minimapPlacement, .minimapViewport { position: absolute; display: block; }
 .minimapPlacement { min-width: 2px; min-height: 2px; background: var(--chrome-rule); border: 1px solid var(--rule-strong); }
@@ -148,7 +148,6 @@
 @keyframes trayOut { from { clip-path: inset(0 0 calc(100% - var(--tray-overlap, 14px)) 0); } to { clip-path: inset(0 0 -12px 0); } }
 @media (prefers-reduced-motion: reduce) { .selectionToolbar[data-placement="tray"] { animation: none; } }
 /* Navigation follows a carriage edge; the primary tool dock stays viewport anchored. */
-:global([data-detail-open]) .minimapArea { right: calc(var(--workspace-right-inset, 0px) + min(440px, calc(100cqi - 40px)) + var(--workspace-edge) + 12px); }
 /* With a right carriage or Focus open the view controls slide left beside it and
    stay on the bottom band. If they would meet the tool dock they collapse to the
    compact view button (measured in CanvasControls) rather than jumping upward. */
@@ -204,5 +203,5 @@
 .profileWorlds > button:hover, .profileWorlds > button:focus-visible { background: var(--chrome-hover); }
 .profileWorlds > button small { color: var(--ink-quiet); font-size: 11px; }
 .profileWorlds > button[aria-checked="true"] { background: var(--carriage-context); color: var(--workflow-ink); }
-@media (prefers-reduced-motion: reduce) { .viewArea { transition: none; } }
-:global([data-relic-motion="reduced"]) .viewArea { transition: none; }
+@media (prefers-reduced-motion: reduce) { .viewArea, .minimapArea { transition: none; } }
+:global([data-relic-motion="reduced"]) :is(.viewArea, .minimapArea) { transition: none; }

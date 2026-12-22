@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Sql, TransactionSql } from "postgres";
 import { asBeatId, asCompositionId, asSceneId, asSessionId, asWorldObjectId, type SessionId, type WorldId } from "@/lib/world/model";
 import { PostgresDeskRepository } from "@/lib/world/postgres-store";
+import { plannedSessions } from "./arcs";
 import { readStory } from "./store";
 
 export type Prepared = { sessionId: SessionId; started: boolean } | { problem: string };
@@ -13,6 +14,30 @@ class Problem extends Error {}
 export async function prepareScene(sql: Sql, world: WorldId, sceneId: string): Promise<Prepared> {
   try {
     return await sql.begin(tx => prepareSceneIn(tx, world, sceneId)) as Prepared;
+  } catch (error) {
+    if (error instanceof Problem) return { problem: error.message };
+    throw error;
+  }
+}
+
+/** Everything planned for the next session, in the order it stands on the canvas. What is already in the session is left alone, and so is anything the GM has written about the evening. */
+export async function prepareStretch(sql: Sql, world: WorldId, session: number): Promise<Prepared> {
+  try {
+    return await sql.begin(async tx => {
+      const { doc, sessions } = await readStory(tx as unknown as Sql, world, ""), [stretch] = plannedSessions(doc, sessions);
+      if (!stretch || stretch.session !== session) throw new Problem("Only the next session can be prepared.");
+      if (!stretch.scenes.length) throw new Problem("There are no scenes in it yet.");
+      let made: { sessionId: SessionId; started: boolean } | undefined;
+      for (const id of stretch.scenes) {
+        const put = await prepareSceneIn(tx, world, id, stretch.name);
+        if ("problem" in put) throw new Problem(`${doc.story.scenes.find(s => s.id === id)?.title || "One scene"}: ${put.problem}`);
+        made = { sessionId: put.sessionId, started: made?.started || put.started };
+      }
+      await tx`update sessions set title=case when ${stretch.name ?? null}::text is not null and title ~ '^Session [0-9]+$' then ${stretch.name ?? null}::text else title end,
+        intent=case when coalesce(trim(intent),'')='' then ${stretch.aim?.slice(0, 500) ?? null}::text else intent end, version=version+1
+        where id=${made!.sessionId} and world_id=${world} and (${stretch.name ?? null}::text is not null and title ~ '^Session [0-9]+$' or ${stretch.aim ?? null}::text is not null and coalesce(trim(intent),'')='')`;
+      return made!;
+    }) as Prepared;
   } catch (error) {
     if (error instanceof Problem) return { problem: error.message };
     throw error;

@@ -30,6 +30,7 @@ import { EntityCreation } from "@/components/entities/entity-creation";
 import { entitySession, onEntityCommitted } from "@/components/entities/entity-session";
 import { readPlayPreference, usePlayPreference } from "@/components/desk/play-preferences";
 import type { FocusPageId } from "@/lib/world/entity-composition";
+import { PrepLensBar } from "./prep-lens";
 import { PrepareCarriage, type PrepControls, type PrepLens } from "./prepare-carriage";
 import { StageCarriage } from "./stage-carriage";
 import type { SurfaceControls } from "./surface-controls";
@@ -54,6 +55,7 @@ export function DeskSurface({
   workspace,
   initial,
   prep,
+  prepareSession,
   proposals,
   onApplyProposal,
   onDismissProposal,
@@ -69,6 +71,8 @@ export function DeskSurface({
    * this surface with a running order beside it, because Prep is the same world.
    */
   prep?: Prep | null;
+  /** Brings in everything the GM planned for a session on the Story canvas. */
+  prepareSession?: (session: number) => Promise<string | null>;
   /** Supplied only by an authorized proposal runtime; selection never starts model work. */
   proposals?: readonly CanvasObjectProposal[];
   onApplyProposal?: ObjectProposalExecutor;
@@ -541,7 +545,7 @@ export function DeskSurface({
         } : prep ? {
           id: "prepare", label: "Prepare", title: "Prepare", variant: "prepare", defaultWidth: 336,
           render: (carriage) => <PrepareCarriage initial={prep} selected={selectedRefs} controls={prepControls} onReveal={revealRef}
-            onLens={setLens} onEnterStage={() => router.refresh()} onCollapse={carriage.onCollapse} carriage={carriage} />
+            onLens={setLens} onEnterStage={() => router.refresh()} onAddPlanned={prepareSession} onCollapse={carriage.onCollapse} carriage={carriage} />
         } : {
           id: "stage", label: "Stage", title: "Stage", variant: "stage", defaultWidth: 312,
           status: "No active session", statusTone: "quiet",
@@ -588,12 +592,7 @@ export function DeskSurface({
               readingHistory={entityFocusId !== null && entityPages[entityFocusId] === "history"}
               firstDesk={initial.kind === "desk" && workspace.sessions.length === 0 ? { onOpenLibrarian: () => setLibrarianOpen(true), onPrepareSession: prepareFirstSession, preparing: preparingFirst } : undefined} /></BoardFaceContext.Provider>
           </div>
-          {prep && !staging && lensOn && lens?.count && arrangement === "canvas" && !libraryOpen ? <div className={styles.prepLens} role="status">
-            <Glyph name="focus" size={14} />
-            <span className={styles.prepLensLabel}>Prep lens · {lens.count} in Session {lens.sessionNumber} context</span>
-            <span className={styles.prepLensMeta}>others dimmed</span>
-            <button type="button" aria-label="Turn off the Prep lens" title="Show the whole Desk" onClick={() => setLensOn(false)}><Glyph name="close" size={14} /></button>
-          </div> : null}
+          {prep && !staging && arrangement === "canvas" && !libraryOpen ? <PrepLensBar sessionId={prep.session.id} sessionNumber={prep.session.number} on="desk" view={["card", "cards"]} count={lens?.count ?? 0} lit={lensOn} onLit={setLensOn} /> : null}
           {staging ? <div id="stage-focus-slot" className={styles.stageFocusSlot} /> : null}
           <div className={styles.surfaceProjection} hidden={arrangement !== "stack"} data-view="stack">
             <DeskStack store={store} surfaceName={surfaceName} selection={selection} onSelectionChange={setSelection}

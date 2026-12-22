@@ -1,6 +1,9 @@
 /* The Story canvas. Motion is translate, scale and opacity only. */
 /* --story-right: everything standing on the right, the Librarian and Focus alike. */
-.stage { --story-right: calc(var(--workspace-right-inset, 0px) + var(--workspace-focus-inset, 0px)); --shelf-room: calc((100% - var(--workspace-left-inset, 0px) - var(--story-right)) / 2 - var(--workspace-edge) - 145px); position: absolute; inset: 0; overflow: hidden; background: var(--paper); color: var(--ink); font-family: var(--font-ui); }
+.stage { --story-right: calc(var(--workspace-right-inset, 0px) + var(--workspace-focus-inset, 0px)); --detail-panel-inset: var(--workspace-focus-inset, 0px); --shelf-room: calc((100cqi - var(--workspace-left-inset, 0px) - var(--story-right)) / 2 - var(--workspace-edge) - 145px); position: absolute; inset: 0; overflow: hidden; background: var(--paper); color: var(--ink); font-family: var(--font-ui); }
+/* The open shelf stands between the bottom row and anything said above it, and ends where the map begins. */
+.stage[data-shelf-open] { --shelf-lift: 96px; }
+.stage:has(.map) { --shelf-beside: clamp(0px, (100cqi - var(--workspace-left-inset, 0px) - var(--story-right) - 690px) * 999, 296px); }
 .surface { position: absolute; inset: 0; overflow: hidden; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; }
 .surface[data-tool="hand"], .surface[data-tool="hand"] .card { cursor: grab; }
 .surface[data-tool="connect"] .card { cursor: crosshair; }
@@ -17,7 +20,9 @@
 .slot[data-dragging] { z-index: 9; }
 /* The scene stays clear while one of its beats is open beneath it. */
 .slot:has(> [data-fanned]) > .card { z-index: 5; box-shadow: var(--lift-raised); }
-.slot[data-faded] { opacity: .16; }
+/* Preparing a session: its bar stands above the story’s own name, and what it leaves out is only quieter. */
+.stage[data-preparing] { --story-lead: 54px; --faded: .38; }
+.slot[data-faded] { opacity: var(--faded, .16); }
 .card {
   position: relative; z-index: 1; box-sizing: border-box; width: 100%; min-height: 56px; padding: 12px 13px; border: 1px solid var(--rule-strong); border-radius: 12px;
   background: var(--canvas-surface); box-shadow: var(--lift); cursor: default; outline: none;
@@ -142,13 +147,13 @@
 .point[data-state="happened"]::after { background: currentColor; }
 .point[data-state="possible"]::after { border-style: dotted; }
 .openRow { position: absolute; left: 0; top: 0; z-index: 2; margin: 0; translate: calc(-100% - 6px) 14px; min-height: 30px; padding: 4px 13px; background: var(--canvas-surface); transform-origin: 0 0; white-space: nowrap; transition: opacity 220ms ease-out; }
-.point[data-faded], .openRow[data-faded] { opacity: .16; }
+.point[data-faded], .openRow[data-faded] { opacity: var(--faded, .16); }
 
 /* Lines keep one thin width at any zoom. */
 .links { position: absolute; left: 0; top: 0; z-index: 1; overflow: visible; pointer-events: none; }
 .links[data-sheet] { z-index: 3; }
 .link { transition: opacity 220ms ease-out; }
-.link[data-faded] { opacity: .16; }
+.link[data-faded] { opacity: var(--faded, .16); }
 .link path, .trail { fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; }
 .line { stroke: var(--ink-quiet); stroke-width: calc(1.3px * var(--unzoom, 1)); }
 .link[data-state="planned"] .line { stroke-dasharray: calc(6px * var(--unzoom, 1)) calc(5px * var(--unzoom, 1)); }
@@ -161,7 +166,7 @@
 
 /* Labels that keep their size whatever the zoom */
 .label { position: absolute; left: 0; top: 0; z-index: 3; width: 0; height: 0; transform-origin: 0 0; white-space: nowrap; transition: opacity 220ms ease-out; }
-.label[data-faded] { opacity: .16; }
+.label[data-faded] { opacity: var(--faded, .16); }
 .threadName { position: absolute; translate: -4px calc(-100% - 8px); min-height: 0; padding: 2px 4px; border: 0; border-radius: 6px; background: none; box-shadow: none; color: var(--ink); font: italic 500 19px/24px var(--font-editorial); white-space: nowrap; cursor: text; }
 .threadName:hover { background: var(--chrome-hover); }
 .threadName:focus-visible { outline: 2px solid var(--focus-ring); }
@@ -184,6 +189,7 @@
 .surface:has([data-orbit][data-phase="open"]) .now { opacity: .16; }
 .surface:has([data-orbit][data-phase="open"]) .nowPill { pointer-events: none; }
 .nowLine { position: absolute; left: -1px; top: 0; width: 2px; pointer-events: none; background-image: radial-gradient(circle, var(--ink-quiet) 1px, transparent 1.3px); background-size: 2px 7px; }
+.workIn { flex: none; margin-right: 14px; }
 .nowPill { position: absolute; top: 0; translate: -50% 0; min-height: 0; padding: 5px 13px; border: 0; border-radius: 999px; background: var(--ink); box-shadow: var(--lift); color: var(--paper); font: 600 12px/16px var(--font-ui); white-space: nowrap; cursor: ew-resize; pointer-events: auto; touch-action: none; }
 .nowPill:hover { background: var(--ink); }
 /* Looking back: the line is in the GM's hand, and Now keeps its place. */
@@ -191,8 +197,26 @@
 .nowLine[data-was] { opacity: .5; }
 .nowPill[data-back], .nowPill[data-back]:hover { background: var(--workflow-ink); color: var(--on-workflow); }
 .nowWas { position: absolute; top: 0; translate: -50% 0; padding: 4px 11px; border: 1px solid var(--rule-strong); border-radius: 999px; background: var(--paper); color: var(--ink-quiet); font: 500 12px/16px var(--font-ui); pointer-events: none; }
+/* Planned sessions: quieter than Now, and beneath the cards, so a line never gets in the way of a scene. */
+.arc { position: absolute; left: 0; top: calc(var(--workspace-top) + var(--story-lead, 0px) + max(74px, var(--story-heading, 0px) + 12px)); pointer-events: none; transition: opacity 220ms ease-out; }
+.arc > * { position: absolute; z-index: 5; left: 0; top: 0; }
+.arc > .arcLine { z-index: auto; top: 26px; width: 1px; background-image: linear-gradient(color-mix(in srgb, var(--ink) 46%, transparent) 60%, transparent 60%); background-size: 1px 12px; }
+.arcName { display: flex; justify-content: center; width: 0; }
+.arcName button, .arcPlan { flex: none; display: flex; align-items: baseline; gap: 8px; min-width: 0; min-height: 26px; padding: 4px 9px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--paper) 86%, transparent); box-shadow: none; color: var(--ink-quiet); font: 500 12px/18px var(--font-ui); white-space: nowrap; pointer-events: auto; }
+.arcName button:hover, .arcPlan:hover { background: var(--chrome-hover); color: var(--ink); }
+.arcName strong { color: var(--ink); font-weight: 600; }
+.arcName span { overflow: hidden; color: var(--ink); font: 600 15px/18px var(--font-editorial); text-overflow: ellipsis; }
+.arcName .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.arcName small { font-size: 12px; }
+.arcPlan { border: 1px dashed var(--rule-strong); }
+.arc > .arcGrip { top: 4px; width: 18px; min-width: 0; height: 18px; min-height: 0; margin-left: -9px; padding: 0; border: 1.5px solid var(--ink-quiet); border-radius: 50%; background: var(--paper); box-shadow: none; cursor: ew-resize; pointer-events: auto; touch-action: none; }
+.arc > .arcGrip[data-number] { top: 0; width: auto; min-width: 26px; height: 26px; margin-left: -13px; padding: 0 7px; border-radius: 999px; color: var(--ink); font: 600 12px/18px var(--font-ui); }
+.arcGrip::after { content: ""; position: absolute; inset: -9px; }
+.arcGrip:hover { border-color: var(--ink); background: var(--chrome-hover); }
+.arc :is(button):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.surface:has([data-orbit][data-phase="open"]) .arc { opacity: .16; }
 .nowPill:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.past { position: absolute; z-index: 7; left: calc((var(--workspace-left-inset, 0px) + 100% - var(--story-right, 0px)) / 2); bottom: calc(var(--workspace-edge) + 78px); display: flex; align-items: center; gap: 14px; width: max-content; max-width: min(560px, 80%); padding: 7px 7px 7px 18px; border: 1px solid var(--chrome-rule); border-radius: 999px; background: var(--chrome-surface); box-shadow: var(--chrome-lift); translate: -50% 0; font: 400 13px/18px var(--font-ui); color: var(--ink-quiet); }
+.past { position: absolute; z-index: 7; left: calc((var(--workspace-left-inset, 0px) + 100% - var(--story-right, 0px)) / 2); bottom: calc(var(--workspace-edge) + var(--shelf-lift, 0px) + 78px); display: flex; align-items: center; gap: 14px; width: max-content; max-width: min(560px, 80%); padding: 7px 7px 7px 18px; border: 1px solid var(--chrome-rule); border-radius: 999px; background: var(--chrome-surface); box-shadow: var(--chrome-lift); translate: -50% 0; font: 400 13px/18px var(--font-ui); color: var(--ink-quiet); }
 
 /* What if */
 .sheet { position: absolute; left: 0; top: 0; z-index: 3; border: 1px solid var(--rule); border-radius: 18px; background: var(--canvas-surface); box-shadow: 0 2px 4px rgb(26 22 18 / 5%), 0 36px 56px -30px rgb(26 22 18 / 45%); }
@@ -236,7 +260,7 @@
 /* Points: the whole campaign at once */
 .far { position: absolute; left: 0; top: 0; z-index: 2; overflow: visible; }
 .far g { outline: none; cursor: default; transition: opacity 220ms ease-out; }
-.far g[data-faded] { opacity: .16; }
+.far g[data-faded] { opacity: var(--faded, .16); }
 .far .hit { fill: transparent; }
 .far g:focus-visible .hit { stroke: var(--focus-ring); stroke-width: 2px; }
 .far .mark { fill: var(--paper); stroke: currentColor; stroke-width: 1.5px; }
@@ -256,7 +280,7 @@
 /* Around the canvas */
 /* Scenes slip away beneath the story's name instead of running into it. */
 .fade { position: absolute; z-index: 5; inset: 0 0 auto; height: calc(var(--workspace-top) + 72px); background: linear-gradient(var(--paper) 72%, transparent); pointer-events: none; }
-.heading { position: absolute; z-index: 6; left: calc(var(--workspace-left-inset, 0px) + 104px); right: calc(var(--story-right, 0px) + 180px); top: calc(var(--workspace-top) + 4px); display: flex; align-items: flex-start; justify-content: space-between; gap: 40px; container-type: inline-size; pointer-events: none; transition: left 240ms var(--ease-standard), right 240ms var(--ease-standard); }
+.heading { position: absolute; z-index: 6; left: calc(var(--workspace-left-inset, 0px) + 104px); right: calc(var(--story-right, 0px) + 180px); top: calc(var(--workspace-top) + var(--story-lead, 0px) + 4px); display: flex; align-items: flex-start; justify-content: space-between; gap: 40px; container-type: inline-size; pointer-events: none; transition: left 240ms var(--ease-standard), right 240ms var(--ease-standard); }
 .heading > * { pointer-events: auto; }
 .name { position: relative; display: inline-grid; flex: none; min-width: 60px; max-width: 46%; margin-left: -8px; font: 600 31px/38px var(--font-editorial); }
 .name::after { content: attr(data-value) " "; grid-area: 1 / 1; visibility: hidden; overflow: hidden; padding: 0 8px; white-space: pre; }
@@ -284,14 +308,14 @@
 .dock { position: absolute; z-index: 6; bottom: var(--workspace-edge); left: calc((var(--workspace-left-inset, 0px) + 100% - var(--story-right, 0px)) / 2); translate: -50% 0; transition: left 240ms var(--ease-standard); }
 .corner { position: absolute; z-index: 6; right: calc(var(--story-right, 0px) + var(--workspace-edge)); bottom: var(--workspace-edge); display: grid; justify-items: end; gap: 12px; transition: right 240ms var(--ease-standard); }
 /* A panel on the left can push the shelf up beside it, and then the map stands above the shelf. */
-.map { width: 284px; margin-bottom: clamp(0px, (690px - 100cqi + var(--workspace-left-inset, 0px)) * 999, 72px); overflow: hidden; border: 1px solid var(--chrome-rule); border-radius: 18px; background: var(--chrome-surface); box-shadow: var(--chrome-lift); }
-.map svg { display: block; width: 100%; height: 68px; cursor: grab; touch-action: none; }
+.map { width: 284px; margin-bottom: clamp(0px, (690px - 100cqi + var(--workspace-left-inset, 0px)) * 999, 72px + var(--shelf-lift, 0px)); overflow: hidden; border: 1px solid var(--chrome-rule); border-radius: 18px; background: var(--chrome-surface); box-shadow: var(--chrome-lift); }
+.map svg { display: block; width: 100%; height: 82px; cursor: grab; touch-action: none; }
 .map svg:active { cursor: grabbing; }
 .map svg:focus-visible { border-radius: 17px; outline: 2px solid var(--focus-ring); outline-offset: -3px; }
-.notice { position: absolute; z-index: 9; bottom: calc(var(--workspace-edge) + 78px); left: calc((var(--workspace-left-inset, 0px) + 100% - var(--story-right, 0px)) / 2); width: max-content; max-width: min(460px, 80%); margin: 0; padding: 9px 16px; border: 1px solid var(--chrome-rule); border-radius: 18px; background: var(--chrome-surface); box-shadow: var(--lift-raised); color: var(--ink); font: 400 13px/18px var(--font-ui); opacity: 0; translate: -50% 0; transition: opacity 160ms ease-out; pointer-events: none; }
+.notice { position: absolute; z-index: 9; bottom: calc(var(--workspace-edge) + var(--shelf-lift, 0px) + 78px); left: calc((var(--workspace-left-inset, 0px) + 100% - var(--story-right, 0px)) / 2); width: max-content; max-width: min(460px, 80%); margin: 0; padding: 9px 16px; border: 1px solid var(--chrome-rule); border-radius: 18px; background: var(--chrome-surface); box-shadow: var(--lift-raised); color: var(--ink); font: 400 13px/18px var(--font-ui); opacity: 0; translate: -50% 0; transition: opacity 160ms ease-out; pointer-events: none; }
 .notice[data-shown] { opacity: 1; }
 /* Said above the bar it is about, never across its buttons. */
-.past ~ .notice { bottom: calc(var(--workspace-edge) + 134px); }
+.past ~ .notice { bottom: calc(var(--workspace-edge) + var(--shelf-lift, 0px) + 134px); }
 .bar { position: absolute; left: 0; top: 0; z-index: 8; }
 .following { position: absolute; z-index: 7; left: calc((var(--workspace-left-inset, 0px) + 100% - var(--story-right, 0px)) / 2); top: calc(var(--workspace-top) + 62px); display: flex; align-items: center; gap: 11px; padding: 5px 6px 5px 5px; border: 1px solid var(--chrome-rule); border-radius: 999px; background: var(--chrome-surface); box-shadow: var(--chrome-lift); color: var(--ink-quiet); font: 400 13px/18px var(--font-ui); translate: -50% 0; white-space: nowrap; }
 .following strong { color: var(--ink); font: 600 17px/20px var(--font-editorial); }
@@ -299,9 +323,9 @@
 .close { display: grid; place-items: center; width: 30px; height: 30px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; box-shadow: none; color: var(--ink-quiet); }
 .close:hover { background: var(--chrome-hover); color: var(--ink); }
 .close:focus-visible { outline: 2px solid var(--focus-ring); }
-.settle { position: absolute; z-index: 7; left: calc((var(--workspace-left-inset, 0px) + 100% - var(--story-right, 0px)) / 2); bottom: calc(var(--workspace-edge) + 78px); display: flex; align-items: center; gap: 28px; width: max-content; max-width: min(760px, calc(100% - var(--workspace-left-inset, 0px) - var(--story-right, 0px) - 80px)); padding: 13px 14px 14px 22px; border: 1px solid var(--chrome-rule); border-radius: 20px; background: var(--chrome-surface); box-shadow: var(--chrome-lift); translate: -50% 0; }
+.settle { position: absolute; z-index: 7; left: calc((var(--workspace-left-inset, 0px) + 100% - var(--story-right, 0px)) / 2); bottom: calc(var(--workspace-edge) + var(--shelf-lift, 0px) + 78px); display: flex; align-items: center; gap: 28px; width: max-content; max-width: min(760px, calc(100% - var(--workspace-left-inset, 0px) - var(--story-right, 0px) - 80px)); padding: 13px 14px 14px 22px; border: 1px solid var(--chrome-rule); border-radius: 20px; background: var(--chrome-surface); box-shadow: var(--chrome-lift); translate: -50% 0; }
 /* Where the story map would be beneath it, as when the Librarian is open, it stands above the map instead. */
-:has(> .corner > .map) > .settle { bottom: calc(var(--workspace-edge) + 78px + clamp(0px, (1330px - 100cqi + var(--workspace-left-inset, 0px) + var(--story-right, 0px)) * 999, 70px)); }
+:has(> .corner > .map) > .settle { bottom: calc(var(--workspace-edge) + var(--shelf-lift, 0px) + 78px + clamp(0px, (1330px - 100cqi + var(--workspace-left-inset, 0px) + var(--story-right, 0px)) * 999, 70px)); }
 .settle h2 { margin: 0; font: 600 21px/26px var(--font-editorial); }
 .settle p { margin: 1px 0 0; color: var(--ink-quiet); font: 400 13.5px/19px var(--font-reading); }
 .settle .choices { flex: none; }

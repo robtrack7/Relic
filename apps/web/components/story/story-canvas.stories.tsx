@@ -195,3 +195,36 @@ export const SomeoneNewFromAScene: Story = {
     await waitFor(() => expect(page.queryByRole("dialog", { name: "Oren Pell is in the Library" })).toBeNull());
   }
 };
+/** Sessions pencilled in after Now. Each has a name and a purpose, and the next one can be prepared from here. */
+export const PlannedSessions: Story = {
+  args: { onPrepareSession: fn(async () => null) },
+  play: async ({ canvasElement, args }) => {
+    const root = within(canvasElement), page = within(document.body);
+    await userEvent.click(await root.findByRole("button", { name: "Plan Session 12" }));
+    await userEvent.click(await root.findByRole("button", { name: /^Session 12 \d+ scenes?$/ }));
+    await userEvent.type(await page.findByLabelText("Session 12", { selector: "input" }), "Below the light");
+    await userEvent.type(page.getByLabelText("What you want from it"), "They find out who is paying.");
+    await userEvent.click(page.getByRole("button", { name: "Prepare it" }));
+    await waitFor(() => expect(args.onPrepareSession).toHaveBeenCalledWith(12));
+    const name = await root.findByRole("button", { name: /^Session 12 Below the light/ });
+    const grip = root.getByRole("button", { name: /^End of Session 12/ }), before = grip.getBoundingClientRect().x;
+    grip.focus();
+    await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
+    await waitFor(() => expect(grip.getBoundingClientRect().x).toBeGreaterThan(before));
+    await userEvent.click(name);
+    await userEvent.click(await page.findByRole("button", { name: "Write it with the Librarian" }));
+    await expect(args.onAsk).toHaveBeenCalledWith("Write Session 12 from what I’ve planned for it. ");
+  }
+};
+/** One key puts the story in order, and one Undo puts it back. */
+export const TidyUp: Story = {
+  play: async ({ canvasElement }) => {
+    const door = () => canvasElement.querySelector('[data-scene="door"]')!.getBoundingClientRect();
+    const was = door();
+    canvasElement.querySelector<HTMLElement>('[data-scene="door"]')!.focus();
+    await userEvent.keyboard("{Shift>}t{/Shift}");
+    await within(canvasElement).findByText("Tidied. Ctrl+Z puts it back.");
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await waitFor(() => { expect(door().x).toBeCloseTo(was.x, 0); expect(door().y).toBeCloseTo(was.y, 0); });
+  }
+};

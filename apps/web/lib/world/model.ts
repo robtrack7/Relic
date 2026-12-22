@@ -662,6 +662,8 @@ export type ChecklistItem = Readonly<{
  */
 export type Prep = Readonly<{
   plans?: { id: string; title: string; revision:number; refs: ObjectRef[] }[];
+  /** What the GM marked out for this session on the Story canvas. */
+  planned?: { name?: string; aim?: string; scenes: readonly string[] };
   previous?: { sessionId: string; number: number; recap: string; events: string[] };
   session: Session;
   scenes: readonly Scene[];
