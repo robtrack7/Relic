@@ -125,7 +125,10 @@ async function campaignCard(task:string,name:string,{input,before}:Proposal){
   const [laid]=await db()<{after:EntitySnapshot}[]>`select a as after from campaigns c join librarian_tasks t on t.world_id=c.world_id join librarian_steps s on s.task_id=t.id,jsonb_array_elements(s.changes->'after') a
     where (c.task_id=${task} or c.made->'next'->>'task'=${task}) and s.status='saved' and s.operation='capture' and a->>'objectId'=${subject.objectId}
     order by s.seq desc limit 1`;
-  return laid?.after.document.version===subject.document.version&&isDeepStrictEqual(laid.after.representation?.mechanics??null,plainCopy(subject.representation?.mechanics??null));
+  // By what it says and not its version: undoing a write-up brings back the words, one version on.
+  // Connections and pictures don't count: Relic adds those itself, and writing up leaves them alone.
+  const says=(entity?:EntitySnapshot)=>plainCopy(entity?.document.blocks.filter(b=>b.kind!=="relationships"&&b.kind!=="media")??null);
+  return Boolean(laid)&&isDeepStrictEqual(says(laid?.after),says(subject))&&isDeepStrictEqual(laid?.after.representation?.mechanics??null,plainCopy(subject.representation?.mechanics??null));
 }
 
 /** The GM said to roll exactly these dice, alone or among other things. */

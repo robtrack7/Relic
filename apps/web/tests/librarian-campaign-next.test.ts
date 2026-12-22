@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {afterAll,describe,expect,it,vi} from "vitest";
 import {checkSteps,takeStep,untake} from "@/lib/librarian/campaign/after";
-import {amendNext,nextGaps,nextSchema,nextSteps,NOTHING_NEXT,turnTo} from "@/lib/librarian/campaign/next";
+import {amendNext,behind,drawNext,nextGaps,nextSchema,nextSteps,NOTHING_NEXT,turnTo} from "@/lib/librarian/campaign/next";
 import {amendPlan,EMPTY,tidy,type Plan} from "@/lib/librarian/campaign/plan";
 import {asksNext,saysNext} from "@/lib/librarian/campaign/run";
 import {sameName} from "@/lib/librarian/campaign/lay";
@@ -16,6 +16,7 @@ import {addTranscript} from "@/lib/narrative/transcript-store";
 import {closeDb,db} from "@/lib/world/db";
 import {asSessionId} from "@/lib/world/model";
 import {begin,scene,writer} from "./campaign-support";
+import {emptyDoc,linkId,type StoryDoc} from "@/lib/story/model";
 import {MEMORY_REPOSITORY,must} from "./support";
 vi.setConfig({testTimeout:40_000});
 afterAll(closeDb);
@@ -72,6 +73,21 @@ describe("the next session",()=>{
     expect(nextGaps(done,thin,played).join("\n")).toMatch(/two ways through[\s\S]*scenes: there are two[\s\S]*“The Last Cart”: that title is taken/);
     // While a chapter is open, the session plays one of the plan's own.
     expect(nextGaps(plan,take(plan,NEXT),played).join()).toContain("exactly one of “Before the Snow”, “The Thaw”");
+  });
+  it("keeps what is still to come after what is drawn now, however far play has run",()=>{
+    const scene=(id:string,state:"happened"|"possible",more={})=>({id,kind:state==="happened"?"scene" as const:"anchor" as const,state,title:id,text:"",beats:[],entities:[],...more});
+    const doc:StoryDoc={...emptyDoc(),story:{...emptyDoc().story,scenes:[scene("played","happened",{session:1,order:9}),scene("thaw","possible"),scene("end","possible")],links:[{id:linkId("thaw","end"),from:"thaw",to:"end"}]},layout:{...emptyDoc().layout,at:{played:{x:2000,y:0},thaw:{x:300,y:0},end:{x:500,y:0}}}} as StoryDoc;
+    const next=turnTo(plan,take(plan,{...NEXT,chapter:{...NEXT.chapter,title:"The Thaw"}}),{...played,unplayed:[]}),ahead:Plan={...next.plan,chapters:[...next.plan.chapters,{...plan.chapters[1]!,title:"The End"}]};
+    const {doc:drawn,scenes}=drawNext(doc,ahead,{objects:{},scenes:{"The Thaw":"thaw","The End":"end"},pressures:{},next:{task:"t",after:1,chapter:"The Thaw",kept:[],fresh:[]}} as never);
+    const at=(id:string)=>drawn.layout.at[id]!.x,fresh=NEXT.scenes.map(s=>at(scenes[s.title]!));
+    expect(Math.min(...fresh)).toBeGreaterThan(2000);
+    expect(at("end")).toBeGreaterThan(Math.max(...fresh));
+    expect(at("played")).toBe(2000);
+    // Undo puts the chapter back on the canvas, so which card it was isn't forgotten.
+    expect(scenes["The Thaw"]).toBe("thaw");
+  });
+  it("leaves behind a chapter the players have already been through",()=>{
+    expect(behind(plan,["The Thaw","Before the Snow"]).chapters.map(c=>c.state)).toEqual(["now","done"]);
   });
   it("turns the plan to the chapter it plays, and brings along what still fits",()=>{
     const next=turnTo(plan,take(plan,{...NEXT,chapter:{...NEXT.chapter,title:"the thaw"}}),played);
@@ -178,7 +194,9 @@ describe.skipIf(MEMORY_REPOSITORY)("a campaign after its first session",()=>{
     expect((await runningCampaign(s.sql,s.world))!.plan).toEqual(before.plan);
     expect(await s.sql`select 1 from sessions where world_id=${s.world} and state='planned'`).toHaveLength(0);
     // And asked for again, it is written again.
-    expect((await s.say(writer().provider,"Prepare the next session")).body).toContain("ready to run");
+    const redone=await s.say(writer().provider,"Prepare the next session");
+    expect(redone.body).toContain("ready to run");
+    expect(redone.body).not.toContain("Review");
   });
 
   it("carries on after a stop, and waits until something has been played",async()=>{

@@ -20,6 +20,7 @@ export const PITCHES=`You help a game master find an adventure worth running at 
 Make the six truly different from each other: a different trouble at the heart, different people behind it, different things for the players to do. Do not give the same idea in six costumes.
 Each has its own starting point below, for whatever the GM left open. It is a nudge: use the part that gives you an idea, and drop anything that fights with what they asked for or has to be forced in.
 Begin from a reason anybody would understand: love, money, fear, pride, duty, grief. Allow one strange thing at most, and let everything else follow from it sensibly. If the idea could not be told to a friend in one breath, make it simpler.
+Every idea is the adventure they asked for. If they named an occasion, a place, a kind of adventure or a mood, all of it is there, at the centre and in plain sight, in all six.
 Call people by what they are, not by name: nobody has been introduced yet.
 In odds, say how likely you would be to come up with this idea if asked only once, from 0 to 1. At least three of the six should be under 0.1. An unlikely idea still has to make sense and be good to play.
 
@@ -53,7 +54,7 @@ export const worldSchema=(size:Size)=>{
   const s=SIZES[size];
   return shape({
     title:text("The campaign's name, two to five words",60),
-    premise:text("What the players know at the start, safe to read aloud. Two or three sentences.",700),
+    premise:text("What the GM reads aloud to the players at the start. Two or three sentences: where they are, what is wrong there, and what someone asks of them or why they cannot stay out of it. Only what their characters could see or be told. Never mention the GM, the campaign, the evening or the request.",700),
     truth:text("What is really going on. Four to eight sentences.",2000),
     history:list(shape({title:text("Two to five words",60),when:text("How long ago",60),what:text("What happened and what it changed. Two or three sentences.",700),left:text("What of it can still be found today. One or two sentences.",400),at:text("Where that is: the exact name of one of your places, people or powers",120)}),s.history),
     powers:list(shape({name:one,kind:{type:"string",enum:["character","faction"],description:"character: one being with a will. faction: a group."},who:text("Who they are and what they are like to deal with. Two or three sentences.",700),want:text("What they want, and why. Begin with “to”.",300),method:text("How they go about it, and what they will not do",300),moves:list(text("One thing they do, in one sentence",200),[3,5]),place:text("Where they are found: the exact name of one of your places",120)}),s.powers),

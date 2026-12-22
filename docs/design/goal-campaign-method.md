@@ -179,4 +179,26 @@ History is saved as pencil events, tied to where it left its mark and gathered i
   - "The smugglers' road" and "Smugglers’ Road" became two places.
   - Undo compared rows by the order of their keys, and refused.
   - Writing up a card the campaign had just made was never read for habits, which is how bells came back. A single uninvited bell is now sent back, in any piece.
-- 861 app tests and 229 Storybook tests pass.
+- 861 app tests and 233 Storybook tests pass.
+
+### 7. Proof (done)
+- **Before and after, eight requests each on Luna:** the same "fantasy one-shot for tonight", four times, plus four different requests.
+
+| | Before | Now |
+|---|---|---|
+| The four identical requests | All four were "The Bell Beneath…", three with a Mara Venn | No person or place in common |
+| Names in more than one of the eight worlds | Mara in 5, Venn in 6, Caldus in 2 | Two minor names, in 2 each |
+| History | None | One past event for an evening, three or four otherwise |
+| Secrets with three or more clues | None | All of them |
+| Connections | 7 to 12 | 11 to 31 |
+| Time | 21 to 42 seconds | 2 to 3½ minutes |
+| Cost, without pictures | Half a cent | 3 cents |
+
+- **A full campaign, played to a second session:** built, prepared, run and settled from a transcript that skipped a whole chapter. The skipped chapter counted as played, a dead man's part ended, and the next chapter was rewritten around what the players had taken.
+- **Luna or Terra:** Terra's private plans hold together better, at 11 to 18 cents instead of 3 to 4. Luna stays the choice here. Samples of both, and unlabelled openings from before and after, are in `campaign-samples.md`.
+- **Found by reading and playing them:**
+  - One heist had left the birthday for a road, and openings mentioned "the GM". Every idea now keeps the occasion, place, kind and mood that were asked for, and an opening says what is wrong and what is asked of the players.
+  - A chapter still to come was left standing before the Now line. It moves after the new scenes.
+  - After Undo, asking again forgot the chapter's card, and sent a card to Review that nobody had touched.
+- **Still weak:** a "bit scary" request can come out as intrigue, and records and ledgers turn up more than they should.
+- 863 app tests and 233 Storybook tests pass.

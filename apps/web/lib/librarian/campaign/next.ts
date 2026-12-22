@@ -6,8 +6,8 @@
 import type {Sql,TransactionSql} from "postgres";
 import {readReviews} from "@/lib/narrative/review-store";
 import type {Link,StoryDoc} from "@/lib/story/model";
-import {linkId} from "@/lib/story/model";
-import {nameThread,removeScenes} from "@/lib/story/actions";
+import {CARD_WIDTH,linkId} from "@/lib/story/model";
+import {GAP_X,nameThread,removeScenes} from "@/lib/story/actions";
 import {arrange} from "@/lib/story/arrange";
 import {readStory} from "@/lib/story/store";
 import {richPlainText,type EntityDocument} from "@/lib/world/entity-document";
@@ -22,10 +22,13 @@ import {campaignOf,changeCampaign,savePlanIn,wholePlan,type Campaign,type Made} 
 export type NextPart=Readonly<{chapter?:Omit<Chapter,"state">;keep:readonly string[];clues:readonly Readonly<{secret:string;clue:Clue}>[]}&Pick<Plan,"places"|"people"|"scenes">>;
 export const NOTHING_NEXT:NextPart={keep:[],clues:[],places:[],people:[],scenes:[]};
 /** What was played, and what was only planned. */
-export type Played=Readonly<{told:string;/** Scenes of the last chapter that never happened. */unplayed:readonly PlanScene[];/** Titles already on the canvas. */titles:readonly string[];waiting:string;/** The last session played. */last:number}>;
+export type Played=Readonly<{told:string;/** Scenes of the last chapter that never happened. */unplayed:readonly PlanScene[];/** Titles already on the canvas. */titles:readonly string[];waiting:string;/** The last session played. */last:number;/** Chapters ahead that the players went through already, planned or not. */passed:readonly string[]}>;
 
 /** Chapters a session could still play. */
 export const playable=(plan:Plan)=>plan.chapters.filter(c=>c.state!=="done");
+
+/** A chapter ahead whose scene on the canvas has happened is behind the players now. */
+export const behind=(plan:Plan,passed:readonly string[]):Plan=>({...plan,chapters:plan.chapters.map(c=>c.state==="ahead"&&passed.includes(c.title)?{...c,state:"done"}:c)});
 
 const NEW_SCENES=[3,5] as const;
 export const nextSteps=(size:Size,chapters:boolean)=>`Part of ${size==="evening"?"this story":"this campaign"} has been played. Write the next session for the game master alone, from what really happened. Call next_session once with all of it. Use every name exactly as it is written below.
@@ -117,7 +120,7 @@ export async function whatHappened(sql:Sql,world:WorldId,campaign:Campaign):Prom
   }));
   const standing=new Map(doc.story.scenes.map(s=>[s.id,s])),mine=new Set(Object.values(campaign.made.scenes)),next=evenings.find(s=>s.state==="planned"||s.state==="ready");
   const waiting=(next?.scenes??[]).flatMap(id=>{const s=standing.get(id);return s&&!mine.has(id)?[`- ${s.title}: ${s.text.replace(/\s+/g," ").slice(0,300)}`]:[];});
-  return {told:said.join("\n\n"),last:last?.number??0,titles:doc.story.scenes.map(s=>s.title),
+  return {told:said.join("\n\n"),last:last?.number??0,passed:(campaign.plan?.chapters??[]).filter(c=>c.state==="ahead"&&standing.get(campaign.made.scenes[c.title]??"")?.state==="happened").map(c=>c.title),titles:doc.story.scenes.map(s=>s.title),
     unplayed:(campaign.plan?.scenes??[]).filter(s=>{const there=standing.get(campaign.made.scenes[s.title]??"");return there&&there.state!=="happened";}),
     waiting:waiting.length?`The GM has already put these into the next session. Build around them, and do not write them again:\n${waiting.join("\n")}`:""};
 }
@@ -143,8 +146,14 @@ export function drawNext(doc:StoryDoc,plan:Plan,made:Made):{doc:StoryDoc;scenes:
   const line=(a:string,b:string):Link=>({id:linkId(a,b),from:a,to:b}),opens=drawn.filter(s=>!links.some(l=>l.to===s.id)),ends=drawn.filter(s=>!links.some(l=>l.from===s.id));
   const base=nameThread(anchor?removeScenes(doc,new Set([anchor.id])):doc,thread);
   const joined=[...links,...(from?opens.map(s=>line(from,s.id)):[]),...ends.flatMap(s=>onward.map(to=>line(s.id,to)))];
-  return {doc:arrange({...base,story:{...base.story,scenes:[...base.story.scenes,...drawn],links:[...base.story.links,...joined]}},new Map(drawn.map((s,i)=>[s.id,i]))),
-    scenes:{...Object.fromEntries(Object.entries(made.scenes).filter(([,id])=>id!==anchor?.id)),...scenes}};
+  // Later chapters still to come stand after what is drawn now, where the past has grown over them.
+  const chapters=plan.chapters.flatMap(c=>c.state==="ahead"&&made.scenes[c.title]?[made.scenes[c.title]!]:[]),places=new Map([...drawn.map(s=>s.id),...chapters].map((id,i)=>[id,i]));
+  const drawing=arrange({...base,story:{...base.story,scenes:[...base.story.scenes,...drawn],links:[...base.story.links,...joined]}},places),reach=Math.max(...drawn.map(s=>drawing.layout.at[s.id]?.x??-Infinity));
+  const overgrown=chapters.filter(id=>drawing.story.scenes.some(s=>s.id===id&&s.state!=="happened")&&(drawing.layout.at[id]?.x??Infinity)<=reach),row=drawing.layout.at[drawn[0]!.id]!.y;
+  const whole=overgrown.reduce((now,id,i)=>({...now,layout:{...now.layout,at:{...now.layout.at,[id]:{x:reach+(CARD_WIDTH+GAP_X)*(i+1),y:row}}}}),drawing);
+  // The chapter's own card is still remembered, for when all this is taken back.
+  return {doc:whole,
+    scenes:{...made.scenes,...scenes}};
 }
 
 /** Relic's own step: the plan turns to the next chapter. Undo turns it back. */

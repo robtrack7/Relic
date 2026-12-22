@@ -16,7 +16,7 @@ import type {LibrarianEvent,LibrarianProvider,LibrarianTool,Turn} from "../model
 import type {Pace} from "../models";
 import type {Task} from "../tasks";
 import {layDown,opening,toolOf} from "./lay";
-import {amendNext,layNext,nextGaps,nextSchema,nextSteps,NOTHING_NEXT,notYet,playable,shortYet,stillHere,turnTo,whatHappened,type NextPart} from "./next";
+import {amendNext,behind,layNext,nextGaps,nextSchema,nextSteps,NOTHING_NEXT,notYet,playable,shortYet,stillHere,turnTo,whatHappened,type NextPart} from "./next";
 import {amendPlan,EMPTY,isSize,renamed,sayPlan,SIZES,tidy,wayGaps,words,worldGaps,type Plan,type Size} from "./plan";
 import {FULLY,PITCHES,pitchSchema,waySchema,waySteps,worldSchema,worldSteps} from "./steps";
 import {beginCampaign,campaignOf,changeCampaign,type Campaign,type Pitch,type Question} from "./store";
@@ -286,7 +286,7 @@ async function* carryOn(work:Work,campaign:Campaign,steer=""):AsyncGenerator<Lib
   yield* carry(work,AGAIN,async function*(at){
     if(now.made.next?.task!==task.id){
       yield* await at(0,"Reading what happened, and writing what follows");
-      const was=now.plan!,played=await whatHappened(sql,work.world,now),open=playable(was),dealt=sayHand(hand(work.world,task.id,{...work.known,size:99},8));
+      const played=await whatHappened(sql,work.world,now),was=behind(now.plan!,played.passed),open=playable(was),dealt=sayHand(hand(work.world,task.id,{...work.known,size:99},8));
       let part:NextPart={...NOTHING_NEXT};
       yield* step(work,{name:"next_session",soul:nextSteps(size,open.length>0),schema:nextSchema(open.map(c=>c.title)),room:16000,
         ask:[steer&&`The GM asked for: ${steer}`,`What has happened\n${played.told}`,sayPlan(was,size),sayPeople(was),
