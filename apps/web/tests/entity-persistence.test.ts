@@ -2,15 +2,15 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { asCardId, asWorldId, asWorldObjectId, emptyLayoutAt } from "@/lib/world/model";
-import { closeDb, db } from "@/lib/world/db";
-import { PostgresDeskRepository } from "@/lib/world/postgres-store";
+import { closeDb } from "@/lib/world/db";
+import { testRepository } from "./support";
 import { richText } from "@/lib/world/entity-document";
 import type { DeskRepository } from "@/lib/world/repository";
 
 let world = asWorldId(randomUUID());
 let repo: DeskRepository;
 
-beforeEach(() => { world = asWorldId(randomUUID()); repo = PostgresDeskRepository.open(db()); });
+beforeEach(() => { world = asWorldId(randomUUID()); repo = testRepository(); });
 afterAll(async () => { await closeDb(); });
 
 describe("entity-scoped authoring", () => {
@@ -86,6 +86,20 @@ describe("entity-scoped authoring", () => {
     if (saved.state !== "ok") return;
     expect(saved.data.representation?.label).toBe("Mara Vey");
     expect(saved.data.representation?.fields).toEqual({ role: "guide" });
+  });
+
+  it("persists image crop and card face preferences with the identity", async () => {
+    await repo.openDesk(world);
+    const objectId = asWorldObjectId(randomUUID());
+    await repo.createEntity({ worldId: world, objectId, kind: "character", label: "Mara" });
+    const initial = await repo.loadEntity(world, objectId);
+    if (!initial?.representation) throw new Error("entity representation was not created");
+    const saved = await repo.saveEntityIdentity({ worldId: world, objectId, observedVersion: initial.representation.version, label: "Mara", fields: {
+      image: "/world/mara-veyra.png", imageAlt: "Mara at the harbour", imagePosition: "18% 72%", composition: "full-art"
+    } });
+    expect(saved.state).toBe("ok");
+    const reloaded = await repo.loadEntity(world, objectId);
+    expect(reloaded?.representation?.fields).toMatchObject({ image: "/world/mara-veyra.png", imageAlt: "Mara at the harbour", imagePosition: "18% 72%", composition: "full-art" });
   });
 
   it("rejects document references outside the world, missing, or archived", async () => {

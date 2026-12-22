@@ -86,11 +86,13 @@ const FIVE_E: RulesetPresentation = {
   abbreviations: { strength: "STR", dexterity: "DEX", constitution: "CON", intelligence: "INT", wisdom: "WIS", charisma: "CHA" },
   deriveModifier: score => score >= 1 && score <= 30 ? Math.floor((score - 10) / 2) : null,
 };
+const PF2: RulesetPresentation = { vitals: ["hitpoints", "hp", "armorclass", "ac", "perception", "speed", "initiative"], attributes: ["str", "dex", "con", "int", "wis", "cha"], abbreviations: { strmodifier: "STR", dexmodifier: "DEX", conmodifier: "CON", intmodifier: "INT", wismodifier: "WIS", chamodifier: "CHA" } };
 const BLADES: RulesetPresentation = { vitals: ["stress", "harm", "trauma", "armor", "armour"], attributes: ["insight", "prowess", "resolve"] };
 const PBTA: RulesetPresentation = { vitals: ["harm", "hp", "armor", "armour"] };
 
 export const RULESET_PRESENTATION: Readonly<Record<string, RulesetPresentation>> = {
-  dd5e: FIVE_E, dnd5e: FIVE_E, "5e": FIVE_E, dd2024: FIVE_E, dnd2024: FIVE_E,
+  dd5e: FIVE_E, dd5e2014: FIVE_E, dd5e2024: FIVE_E, pathfinder2eremaster: PF2, pf2e: PF2, pathfinder2e: PF2,
+   dnd5e: FIVE_E, "5e": FIVE_E, dd2024: FIVE_E, dnd2024: FIVE_E,
   bladesinthedark: BLADES, blades: BLADES, scumandvillainy: BLADES,
   pbta: PBTA, poweredbytheapocalypse: PBTA, apocalypseworld: PBTA,
 };
@@ -103,6 +105,22 @@ export type StatVital = Readonly<{ kind: "resource"; resource: StatResource } | 
 export type StatAttribute = Readonly<{ field: StatField; display: string; modifier: number | null }>;
 export type StatGroup = Readonly<{ label: string; fields: readonly StatField[] }>;
 export type StatBlockLayout = Readonly<{ vitals: readonly StatVital[]; attributes: readonly StatAttribute[]; groups: readonly StatGroup[] }>;
+
+/** Training is kept as a number so a sheet can be calculated. People read it as a word. */
+const RANKS = [[0, "Untrained"], [2, "Trained"], [4, "Expert"], [6, "Master"], [8, "Legendary"]] as const;
+const TRAINED = [[0, "Not trained"], [1, "Trained"]] as const;
+export function trainingChoices(field: StatField): readonly (readonly [number, string])[] | null {
+  const own = field.group === "Training" && typeof field.value === "number";
+  const list = own && /Rank$/.test(field.id) ? RANKS : own && /Trained$/.test(field.id) ? TRAINED : null;
+  return list?.some(([value]) => value === field.value) ? list : null;
+}
+/** Older sheets carry the scale in the label: "fortitude rank (0/2/4/6/8)". */
+export function statLabel(label: string): string {
+  const plain = label.replace(/\s*\(0(?:\/\d+)+\)$/, "");
+  return plain.charAt(0).toUpperCase() + plain.slice(1);
+}
+/** Nothing recorded yet: no value, or training nobody has given. */
+export const unfilled = (field: StatField) => String(field.value).trim() === "" || (field.value === 0 && trainingChoices(field) !== null);
 
 const ATTRIBUTE_GROUPS = new Set(["attributes", "abilities", "abilityscores"]);
 const filled = (field: StatField) => String(field.value).trim() !== "";

@@ -30,10 +30,9 @@ import {
   type ObjectRef,
   type RepresentationKind
 } from "@/lib/world/model";
-import { closeDb, db } from "@/lib/world/db";
-import { PostgresDeskRepository } from "@/lib/world/postgres-store";
+import { closeDb } from "@/lib/world/db";
 import type { DeskRepository } from "@/lib/world/repository";
-import { must } from "./support";
+import { must, testRepository } from "./support";
 
 /**
  * What the Librarian is allowed to know, and what it may cite.
@@ -59,7 +58,7 @@ let repo: DeskRepository;
 
 beforeEach(() => {
   WORLD = asWorldId(randomUUID());
-  repo = PostgresDeskRepository.open(db());
+  repo = testRepository();
 });
 
 afterAll(async () => {
@@ -111,7 +110,8 @@ const nothing = (compositionId: CompositionId): Vantage => ({
   compositionId,
   focusCardId: null,
   selectedCardIds: [],
-  here: null
+  here: null,
+  sessionId: null
 });
 
 describe("what the Librarian can see", () => {
@@ -152,7 +152,8 @@ describe("what the Librarian can see", () => {
       focusCardId: elsewhere.cardId,
       // One that is here, and one that has never existed.
       selectedCardIds: [mara.cardId, randomUUID()],
-      here: null
+      here: null,
+      sessionId: null
     });
 
     expect(text).toContain("Nothing is focused.");
@@ -183,7 +184,8 @@ describe("what the Librarian can see", () => {
       compositionId: desk.compositionId,
       focusCardId: mara.cardId,
       selectedCardIds: [],
-  here: null
+      here: null,
+      sessionId: null
     });
 
     expect(text).toContain("# Open in the entity surface");
@@ -216,7 +218,8 @@ describe("what the Librarian can see", () => {
       compositionId: desk.compositionId,
       focusCardId: mara.cardId,
       selectedCardIds: [],
-  here: null
+      here: null,
+      sessionId: null
     });
 
     const guildNumber = sources
@@ -428,6 +431,7 @@ describe("a turn, end to end", () => {
     const stream = await runTurn({
       repository: repo,
       provider,
+      allowEdits: true,
       vantage: nothing(compositionId),
       ask
     });
@@ -602,6 +606,8 @@ describe("a turn, end to end", () => {
  * thing that must never happen is a confident figure over an unknown rate.
  */
 describe("what the Librarian costs", () => {
+  // The operator's own rates belong to their settings, never to what is expected here.
+  beforeEach(() => { delete process.env.LIBRARIAN_RATES; });
   const opus = (over: Partial<Spend> = {}): Spend => ({
     provider: "anthropic",
     model: "claude-opus-5",
@@ -642,7 +648,7 @@ describe("what the Librarian costs", () => {
   it("counts tokens for a model it cannot price, and refuses to invent the money", () => {
     const priced = reckon({
       turns: 1,
-      byModel: [{ ...opus({ input: 5_000 }), provider: "openai", model: "gpt-5.6-luna" }]
+      byModel: [{ ...opus({ input: 5_000 }), provider: "openai", model: "unpriced-model" }]
     });
 
     expect(priced.tokens).toBe(5_000);
@@ -659,7 +665,7 @@ describe("what the Librarian costs", () => {
       turns: 2,
       byModel: [
         opus({ input: 1_000_000 }),
-        { ...opus({ input: 1_000 }), provider: "openai", model: "gpt-5.6-luna" }
+        { ...opus({ input: 1_000 }), provider: "openai", model: "unpriced-model" }
       ]
     });
 
@@ -689,7 +695,7 @@ describe("what the Librarian costs", () => {
         output: 4
       });
       // And it reaches the models Relic has no published price for at all.
-      expect(ratesFor("gpt-5.6-luna")).not.toBeNull();
+      expect(ratesFor("unpriced-model")).not.toBeNull();
     } finally {
       delete process.env.LIBRARIAN_RATES;
     }
@@ -697,13 +703,13 @@ describe("what the Librarian costs", () => {
   });
 
   /*
-   * A typo in a cost estimate must not be able to stop the Librarian answering,
-   * so a malformed rate falls back rather than throwing.
+   * A malformed override must stay unpriced even for a known model.
    */
   it("ignores a rate it cannot read", () => {
-    for (const bad of ["5/25", "a/b/c/d", "5/6.25/0.5/25/9", "-1/0/0/0", ""]) {
+    for (const bad of ["5/25", "5//1/2", "1e3/2/3/4", "a/b/c/d", "5/6.25/0.5/25/9", "-1/0/0/0", ""]) {
       process.env.LIBRARIAN_RATES = bad;
-      expect(ratesFor("gpt-5.6-luna")).toBeNull();
+      expect(ratesFor("unpriced-model")).toBeNull();
+      if(bad)expect(ratesFor("claude-opus-5")).toBeNull();
     }
     delete process.env.LIBRARIAN_RATES;
   });
@@ -719,4 +725,13 @@ describe("what the Librarian costs", () => {
     expect(saySize(12_400)).toBe("12.4k");
     expect(saySize(2_500_000)).toBe("2.50M");
   });
+});
+
+it("withholds write tools unless the GM grants this request edit access", async () => {
+  const desk = await repo.openDesk(WORLD);
+  const provider = new ScriptedLibrarian([{use:"capture", input:{text:"Unauthorized note"}},{say:"Draft only."}]);
+  const stream = await runTurn({repository:repo,provider,vantage:nothing(desk.compositionId),ask:"What is here?"});
+  for await (const event of stream!) expect(event.type).not.toBe("acted");
+  expect(provider.heard).toEqual(["no tool called capture"]);
+  expect((await repo.openDesk(WORLD)).cards).toHaveLength(0);
 });

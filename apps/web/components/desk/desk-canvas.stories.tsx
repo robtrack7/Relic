@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, userEvent, within, waitFor } from "storybook/test";
 
+import {asCardId,asWorldObjectId,asRepresentationId,type DeskView} from "@/lib/world/model";
 import { DeskSurface } from "./desk-surface";
 import { OBJECT_DESK, OBJECT_WORKSPACE } from "@/components/world-objects/object-fixtures";
 import { mockWorldOperations } from "@/components/world-objects/object-workspace.stories";
@@ -48,11 +49,15 @@ export const InteractiveDesk: Story = {
     const mara = canvas.getByRole("article", { name: "character: Mara Veyra" });
     await userEvent.click(mara);
     await expect(mara).toHaveAttribute("data-selected", "true");
-    await userEvent.click(within(mara).getByRole("button", { name: "Expand card" }));
+    // Every single selected card wears the one tray (D39): Compact on the Desk…
+    const compact = canvas.getByRole("toolbar", { name: "Selection actions" });
+    await expect(compact).toHaveAttribute("data-placement", "tray");
+    await expect(compact).toHaveAttribute("data-size", "compact");
+    await userEvent.click(within(compact).getByRole("button", { name: "Expand card" }));
     await expect(mara).toHaveAttribute("data-disclosure", "expanded");
-    // An expanded selection carries its actions in the tray attached beneath it.
+    // …and Regular once the card is expanded.
     const tray = canvas.getByRole("toolbar", { name: "Selection actions" });
-    await expect(tray).toHaveAttribute("data-placement", "tray");
+    await expect(tray).toHaveAttribute("data-size", "regular");
     await userEvent.click(within(tray).getByRole("button", { name: "Collapse card" }));
     await expect(mara).toHaveAttribute("data-disclosure", "card");
   }
@@ -98,6 +103,17 @@ export const RegroupedCollection: Story = {
     const canvas = within(canvasElement);
     const surface = canvas.getByRole("application", { name: "Desk canvas" });
     const world = [...surface.querySelectorAll<HTMLElement>("[style]")].find(element => element.style.transform.includes("scale("))!;
+    // ResizeObserver centres the negative-coordinate fixture after mounting.
+    // Record the baseline only once the expanded collection fits on the Desk.
+    await waitFor(() => {
+      const frame = surface.getBoundingClientRect();
+      const rect = canvas.getByRole("region", { name: "Collection: Research collection" }).getBoundingClientRect();
+      expect(rect.width).toBeGreaterThan(0);
+      expect(rect.left).toBeGreaterThanOrEqual(frame.left);
+      expect(rect.top).toBeGreaterThanOrEqual(frame.top);
+      expect(rect.right).toBeLessThanOrEqual(frame.right);
+      expect(rect.bottom).toBeLessThanOrEqual(frame.bottom);
+    });
     const camera = world.style.transform;
     const authored = args.initial.cards.map(card => `translate(${card.layout.x}px, ${card.layout.y}px) rotate(0deg)`);
     for (let cycle = 0; cycle < 3; cycle++) {
@@ -114,6 +130,88 @@ export const RegroupedCollection: Story = {
       expect([...surface.querySelectorAll<HTMLElement>("[data-card-id]")].map(card => card.style.transform)).toEqual(authored);
       expect(world.style.transform).toBe(camera);
     }
+  }
+};
+
+const dense:DeskView={...OBJECT_DESK,cards:Array.from({length:144},(_,index)=>{
+  const base=OBJECT_DESK.cards[index%4]!;
+  const objectId=asWorldObjectId("dense-object-"+index);
+  return {...base,cardId:asCardId("dense-card-"+index),objectId,z:index,links:[],claims:[],
+    layout:{...base.layout,x:(index%16-8)*420,y:(Math.floor(index/16)-4)*420},
+    representation:{...base.representation!,objectId,id:asRepresentationId("dense-rep-"+index),label:base.representation!.label+" "+index}};
+})};
+
+export const DenseOverview:Story={
+  args:{initial:dense},
+  play:async({canvasElement})=>{
+    const ui=within(canvasElement);
+    const desk=ui.getByRole("application",{name:"Desk canvas"});
+    const readout=()=>canvasElement.querySelector('[aria-label*="current zoom"]')?.textContent;
+    const placements=()=>Array.from(desk.querySelectorAll<HTMLElement>("[data-card-id]"),node=>[node.dataset.cardId,node.style.transform]);
+    await waitFor(()=>expect(readout()).toMatch(/^\d{1,2}%$/));
+    desk.focus();
+    await userEvent.keyboard("1");
+    await waitFor(()=>expect(readout()).toBe("100%"));
+    const before=placements();
+    expect(before).toHaveLength(144);
+    await userEvent.keyboard("{->15/}");
+    await waitFor(()=>expect(readout()).toBe("8%"));
+    const cluster=await ui.findAllByRole("button",{name:/^Fit [0-9]+ cards$/});
+    const boxes=cluster.map(button=>button.getBoundingClientRect());
+    for(const [index,box] of boxes.entries()){
+      expect(boxes.slice(index+1).some(other=>other.left<box.right && other.right>box.left && other.top<box.bottom && other.bottom>box.top)).toBe(false);
+    }
+    cluster[0]!.focus();
+    await userEvent.tab();
+    const selected=desk.ownerDocument.activeElement!;
+    expect(selected.closest('[aria-label="Cluster members"]')).not.toBeNull();
+    const label=selected.textContent!;
+    await userEvent.keyboard("{Enter}");
+    await waitFor(()=>expect(desk.querySelector('[data-selected="true"]')?.textContent).toContain(label));
+    desk.focus();
+    await userEvent.keyboard("1");
+    await waitFor(()=>expect(readout()).toBe("100%"));
+    expect(placements()).toEqual(before);
+  }
+};
+
+/** Five Sections far apart: [name, x, y, how many cards]. Ties run between cards; the overview gathers them. */
+const PLACES = [["Greyhaven", 0, 0, 4], ["House Seradine", 3200, -1300, 3], ["The Spire", 3300, 1200, 4], ["The Sable Fleet", 7200, 1500, 2], ["Valemark Court", 6800, -900, 1]] as const;
+const TIED = [["0-0", "2-0"], ["0-1", "2-1"], ["0-2", "2-0"], ["0-0", "1-0"], ["1-1", "4-0"], ["2-1", "3-0"], ["2-2", "3-1"], ["0-0", "0-1"]] as const;
+const farDesk: DeskView = (() => {
+  const cards = PLACES.flatMap(([name, x, y, many], place) => Array.from({ length: many }, (_, index) => {
+    const base = OBJECT_DESK.cards[(place + index) % 4]!, id = `${place}-${index}`, objectId = asWorldObjectId(`far-${id}`);
+    const links = TIED.flatMap(([from, to], n) => from !== id && to !== id ? [] : [{
+      other: { objectId: asWorldObjectId(`far-${from === id ? to : from}`), label: `Card ${from === id ? to : from}`, kind: "place" }, relationshipId: `far-tie-${n}`, claimKind: "located_in",
+      direction: from === id ? "out" : "in", truthState: "ink", provenance: { kind: "gm" }
+    }]) as unknown as typeof base.links;
+    return { ...base, cardId: asCardId(`far-card-${id}`), objectId, z: index, claims: [], links, presentation: { tint: null, ...base.presentation, semanticEdges: links.map(link => link.relationshipId!) },
+      layout: { ...base.layout, x: x + (index % 2) * 420, y: y + Math.floor(index / 2) * 300 },
+      representation: { ...base.representation!, objectId, id: asRepresentationId(`far-rep-${id}`), label: `${name} ${index + 1}` } };
+  }));
+  return { ...OBJECT_DESK, cards, spatial: { version: 1, collections: PLACES.map(([title, , , many], place) => ({ id: `far-${place}`, title, collapsed: false, cardIds: Array.from({ length: many }, (_, index) => asCardId(`far-card-${place}-${index}`)) })) } };
+})();
+
+/** Below 15% each Section is one small stack, and each pair of Sections shares one line (Figma 425:7121). */
+export const SectionsFromFarOut: Story = {
+  args: { initial: farDesk },
+  play: async ({ canvasElement }) => {
+    const ui = within(canvasElement), desk = ui.getByRole("application", { name: "Desk canvas" });
+    const tokens = () => [...desk.querySelectorAll<HTMLElement>("[data-section-token]")], threads = () => [...desk.querySelectorAll<SVGGElement>('[data-tier="aggregated"]')];
+    desk.focus();
+    await userEvent.keyboard("{0}{->3/}");
+    await waitFor(() => expect(tokens()).toHaveLength(5));
+    expect(desk.querySelectorAll("[data-card-id]")).toHaveLength(0);
+    const boxes = tokens().map(token => token.getBoundingClientRect());
+    for (const [index, box] of boxes.entries()) expect(boxes.slice(index + 1).some(other => other.left < box.right && other.right > box.left && other.top < box.bottom && other.bottom > box.top)).toBe(false);
+    // Eight ties, one of them inside a Section, between four pairs.
+    expect(threads().map(thread => thread.getAttribute("aria-label")).sort()).toEqual(["Greyhaven and House Seradine · 1 relationship", "Greyhaven and The Spire · 3 relationships", "House Seradine and Valemark Court · 1 relationship", "The Spire and The Sable Fleet · 2 relationships"]);
+    const spire = ui.getByRole("button", { name: /^The Spire 4 cards/ });
+    spire.focus();
+    await waitFor(() => expect(threads().filter(thread => thread.dataset.lit).map(thread => thread.querySelector("text")!.textContent).sort()).toEqual(["2", "3"]));
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(tokens()).toHaveLength(0));
+    await waitFor(() => expect(desk.querySelector('[data-card-id="far-card-2-0"]')).toBeVisible());
   }
 };
 
@@ -143,3 +241,44 @@ export const ContextualDeskInteractions: Story = {
   }
 };
 
+
+/**
+ * Ties at 100% (Figma page 03 §5 5C). Selecting the Thread makes its own ties
+ * Selected (ink, ring ports, outward pills) and the tie between two of its
+ * company Neighbour; the fragment it has nothing to do with rests back.
+ */
+export const TiesAroundASelection: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const thread = canvas.getByRole("article", { name: /^thread:/ });
+    await userEvent.click(thread);
+    await waitFor(() => expect(canvasElement.querySelectorAll('[data-tie][data-tier="selected"]').length).toBe(3));
+    await expect(canvasElement.querySelectorAll('[data-tie][data-tier="neighbour"]').length).toBe(1);
+    await expect(canvasElement.querySelector('[data-receded]')).not.toBeNull();
+    await userEvent.keyboard("{Escape}");
+  }
+};
+
+/**
+ * Pull-forward (D42, Figma §5 pull-forward specimen). Mara is buried in a
+ * collapsed stack; selecting the Thread she belongs to slides her card out
+ * toward it, without changing the stack. Deselecting puts her back.
+ */
+export const PullForwardFromStack: Story = {
+  args: {
+    initial: {
+      ...OBJECT_DESK,
+      spatial: { version: 1, collections: [{ id: "coast", title: "The coast", cardIds: [OBJECT_DESK.cards[0]!.cardId, OBJECT_DESK.cards[1]!.cardId], collapsed: true }] }
+    }
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const mara = canvas.getByRole("article", { name: "character: Mara Veyra" });
+    const before = mara.style.transform;
+    await userEvent.click(canvas.getByRole("article", { name: /^thread:/ }));
+    await waitFor(() => expect(mara.style.transform).not.toBe(before));
+    await expect(canvasElement.querySelectorAll('[data-tie][data-tier="selected"]').length).toBeGreaterThan(0);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(mara.style.transform).toBe(before));
+  }
+};

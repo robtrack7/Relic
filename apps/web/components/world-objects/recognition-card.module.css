@@ -1,68 +1,71 @@
 /* DSK-026 far tier: the Small Card simplified to image or mark plus a name
    that counter-scales against the Desk camera (never below 11px on screen). */
 .far {
-  --far-name: max(24px, calc(11.5px / var(--canvas-scale, 1)));
+  --far-name: clamp(24px, calc(11.5px / var(--canvas-scale, 1)), 36px);
   position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  background: var(--family-tint);
+  background: var(--object-paper, var(--card));
   color: var(--ink);
 }
 
 .fill { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
 
+[data-overview]:not([data-overview="individual"]) .far .farName { display:none; }
+[data-overview]:not([data-overview="individual"]) .far:not([data-media]):not(:has(.farMark)) .farName { display:grid; place-items:center; }
+[data-overview]:not([data-overview="individual"]) .far .farName h2 { display:none; }
+[data-overview]:not([data-overview="individual"]) .far .farGlyph { width:74px; height:74px; }
 .farImage,
 .farMark {
   position: relative;
   flex: 1 1 auto;
-  min-height: max(96px, 62cqi);
+  min-height: 0;
   overflow: hidden;
+  background: var(--family-tint);
 }
-
 .farMark { display: grid; }
+
+/* The lead keeps the side the Card gave it, so zooming out moves nothing. */
+.far:is([data-family="character"], [data-family="faction"]) { flex-direction: row; }
+.far[data-family="source"][data-media] { flex-direction: row-reverse; }
+.far:is([data-family="character"], [data-family="faction"], [data-family="source"]) :is(.farImage, .farMark) { width: 32%; flex: none; }
+.far:is([data-family="fragment"], [data-family="note"]) { background: var(--canvas-note); }
 
 .farName {
   display: flex;
+  min-width: 0;
   align-items: flex-start;
   gap: calc(var(--far-name) * .3);
-  padding: calc(var(--far-name) * .45) calc(var(--far-name) * .55);
-  background: var(--object-paper, var(--card));
+  padding: calc(var(--far-name) * .45) calc(var(--far-name) * .35);
+  container-type: inline-size;
 }
+/* Beside a lead, or alone, the name has the height to itself. */
+.far:is([data-family="character"], [data-family="faction"], [data-family="source"]) .farName,
+.far:not([data-media]):not(:has(.farMark)) .farName { flex: 1; flex-direction: column; justify-content: center; }
 
-/* Text-led families are their name: it fills the card instead of a band. */
-.far:not([data-media]):not(:has(.farMark)) .farName {
-  flex: 1;
-  flex-direction: column;
-  justify-content: center;
-  background: transparent;
-}
-
-.farGlyph {
-  flex: none;
-  width: calc(var(--far-name) * .7);
-  height: calc(var(--far-name) * .7);
-  margin-top: calc(var(--far-name) * .12);
-  color: var(--ink-quiet);
-}
+.farGlyph { flex: none; width: calc(var(--far-name) * .7); height: calc(var(--far-name) * .7); margin-top: calc(var(--far-name) * .12); color: var(--ink-quiet); }
+.farTicks { zoom: 1.8; }
 
 .farName h2 {
   display: -webkit-box;
   min-width: 0;
+  max-width: 100%;
   margin: 0;
   overflow: hidden;
   font: var(--type-card-title);
-  font-size: var(--far-name);
+  /* As large as the camera asks, unless the longest word would have to break. */
+  --fit: max(calc(8.5px / var(--canvas-scale, 1)), calc(100cqi / (var(--far-letters, 8) * .5)));
+  font-size: min(var(--far-name), var(--fit));
   line-height: 1.05;
   letter-spacing: -.01em;
-  text-wrap: balance;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
 }
-
-.far:not([data-media]):not(:has(.farMark)) .farName h2 {
-  font-size: calc(var(--far-name) * 1.35);
-  -webkit-line-clamp: 4;
-}
+.far:is([data-family="place"], [data-family="artifact"], [data-family="thread"]) .farName h2 { -webkit-line-clamp: 2; }
+.far:not([data-media]):not(:has(.farMark)) .farName h2 { font-size: min(calc(var(--far-name) * 1.15), var(--fit)); }
+.far:is([data-family="fragment"], [data-family="note"]) .farName h2 { font-weight: 500; -webkit-line-clamp: 4; }
+/* A Fragment is its words; the glyph returns only when the words are too far to read. */
+:not([data-overview]) > * .far[data-family="fragment"] .farGlyph { display: none; }

@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
+import {threadPressure,type ThreadPlan} from "@/lib/narrative/thread-plan";
 
 import type postgres from "postgres";
 
 import { db } from "@/lib/world/db";
 import { applyCollectionCommand, type CollectionCommand } from "@/lib/desk/collections";
-import type { SpatialCollection, SpatialState } from "./model";
+import type { BoardFace, SpatialCollection, SpatialState } from "./model";
 import {
   asLibrarianMessageId,
   type LibrarianMessage,
@@ -14,6 +15,32 @@ import {
 import type { Spend, SpendTally } from "@/lib/librarian/spend";
 import {
   asBeatId,
+  asCaptureId,
+  asEncounterId,
+  asInstanceId,
+  asParticipantId,
+  asRecordingId,
+  EMPTY_STAGE,
+  type Capture,
+  type CaptureKind,
+  type Encounter,
+  type EncounterId,
+  type InstanceKind,
+  type Participant,
+  type Recording,
+  type SessionInstance,
+  type StageState,
+  type TrackingLevel,
+  asChecklistItemId,
+  asContextEntryId,
+  asSceneId,
+  type ChecklistItem,
+  type ChecklistItemId,
+  type ContextEntry,
+  type ContextEntryId,
+  type ContextTarget,
+  type Scene,
+  type SceneId,
   asCardId,
   asClaimId,
   asCompositionId,
@@ -55,18 +82,23 @@ import {
   type StoryPosition,
   type TruthState,
   type Workspace,
+  type WorldCounts,
   type WorldEntry,
   type WorldId,
   type WorldObjectId
 } from "@/lib/world/model";
 import { emptyRichText, legacyDocument, narrativeBody, richText, validEntityDocument, validMechanicsProfile, type EntityBlock, type EntityDocument, type EntitySnapshot, type MechanicsProfile, type RichNode } from "@/lib/world/entity-document";
 import { relationshipCardinality, relationshipTypeFor } from "@/lib/world/relationship-types";
+import { moveRefusal, moveStamps, moveTarget } from "@/lib/world/session";
+import { clampHp, flowOrder, nextTurn } from "@/lib/world/encounter";
 import {
   conflict,
   missing,
   ok,
   refused,
+  worldNameRefusal,
   type CaptureCardInput,
+  type RenameWorldInput,
   type CreateEntityInput,
   type CreateBoardInput,
   type CreateSessionInput,
@@ -82,14 +114,35 @@ import {
   type ReferenceObjectsInput,
   type RemoveBeatInput,
   type RemoveCardsInput,
+  type EndRelationshipInput,
   type RemoveClaimInput,
   type ReorderBeatsInput,
   type RepresentObjectInput,
   type SearchWorldInput,
+  type ThreadTie,
   type SetBeatInput,
+  type MoveSessionInput,
+  type RemoveChecklistItemInput,
+  type RemoveContextEntryInput,
+  type RemoveSceneInput,
+  type ReorderScenesInput,
+  type SetChecklistItemInput,
+  type SetContextEntryInput,
+  type SetSceneInput,
   type SetClaimInput,
   type SettleTruthInput,
   type Settled,
+  type AdvanceEncounterInput,
+  type CaptureInput,
+  type CreateInstanceInput,
+  type EndEncounterInput,
+  type SetEncounterTrackingInput,
+  type SetParticipantInput,
+  type SetStagePositionInput,
+  type StagePosition,
+  type StartEncounterInput,
+  type StartRecordingInput,
+  type StopRecordingInput,
   type WriteResult
 } from "@/lib/world/repository";
 
@@ -115,8 +168,10 @@ import {
  * and correctly reports `missing`.
  *
  * **Lock order, globally:** `compositions` → `composition_items` → `sessions` →
- * `world_objects` → `fragments`, ids ascending within a table. Nothing here
- * violates it, and nothing new should.
+ * `session_encounters` → `world_objects` → `fragments`, ids ascending within a
+ * table. Nothing here violates it, and nothing new should. Stage writes that
+ * touch a session's recording or captures lock the session row first; an
+ * encounter's turn, tracking and participants lock only the encounter.
  *
  * `editCardBody` locks the fragment; `moveCards` locks the composition item.
  * They never contend — the composition does not own world truth, and now the
@@ -294,12 +349,14 @@ type ClaimRow = {
   story_precision: string;
   story_label: string | null;
   version: number;
+  ended_at: string | Date | null;
+  ended_label: string | null;
 };
 
 const claimColumns = (sql: Sql) => sql`
   id, relationship_id, subject_id, claim_kind, value, object_value, truth_state, truth_by,
   truth_at, authored_by, provenance, recorded_at, story_order, story_precision,
-  story_label, version
+  story_label, version, ended_at, ended_label
 `;
 
 type ObjectRefRow = {
@@ -307,6 +364,7 @@ type ObjectRefRow = {
   kind: string | null;
   label: string | null;
   body: string | null;
+  image?: string | null;
 };
 
 /**
@@ -324,11 +382,11 @@ type ObjectRefRow = {
  * Desk last week would be Relic editing their notes.
  */
 const objectRefSelect = (sql: Sql, scope: "active" | "present" = "active") => sql`
-  select wo.id as id, r.kind as kind, r.label as label, f.body as body
+  select wo.id as id, r.kind as kind, r.label as label, f.body as body, r.image as image
     from world_objects wo
     left join fragments f on f.object_id = wo.id
     left join lateral (
-      select kind, label
+      select kind, label, fields->>'image' as image
         from representations
        where object_id = wo.id and lifecycle = 'active'
        order by seq asc
@@ -366,10 +424,12 @@ function toWorldEntry(row: WorldEntryRow): WorldEntry {
 function toObjectRef(row: ObjectRefRow): ObjectRef {
   const named = row.label?.trim() ?? "";
   const firstLine = (row.body ?? "").trim().split("\n")[0]?.trim() ?? "";
+  const image = row.image?.trim();
   return {
     objectId: asWorldObjectId(row.id),
     label: named !== "" ? named : firstLine !== "" ? firstLine : "Unnamed",
-    kind: (row.kind as RepresentationKind | null) ?? null
+    kind: (row.kind as RepresentationKind | null) ?? null,
+    ...(image ? { image } : {})
   };
 }
 
@@ -416,7 +476,8 @@ function toDeskCard(
   row: CardRow,
   representation: Representation | null,
   claims: readonly Claim[],
-  links: readonly Link[]
+  links: readonly Link[],
+  former?: readonly Link[]
 ): DeskCard {
   const rawPresentation = row.presentation && typeof row.presentation === "object" ? row.presentation as { tint?: unknown; semanticEdges?: unknown } : {};
   const tint = ["paper", "sand", "sage", "slate", "rose"].includes(String(rawPresentation.tint)) ? String(rawPresentation.tint) as CardTint : null;
@@ -434,41 +495,61 @@ function toDeskCard(
     bodyVersion: row.body_version,
     representation,
     claims,
-    links
+    links,
+    ...(former ? { former } : {})
   };
 }
+
+const endedOf = (row: ClaimRow) => row.ended_at === null ? {} : { ended: { at: asTimestamp(row.ended_at), label: row.ended_label } };
 
 type SessionRow = {
   id: string;
   world_id: string;
   composition_id: string;
+  number: number;
   title: string;
   intent: string | null;
   state: string;
+  ready_at: string | Date | null;
+  started_at: string | Date | null;
+  ended_at: string | Date | null;
   version: number;
   created_at: string | Date;
+  current_scene_id: string | null;
+  current_beat_id: string | null;
+  recording_consent_at: string | Date | null;
 };
 
 const sessionColumns = (sql: Sql) => sql`
-  id, world_id, composition_id, title, intent, state, version, created_at
+  id, world_id, composition_id, number, title, intent, state, ready_at, started_at, ended_at, version, created_at,
+  current_scene_id, current_beat_id, recording_consent_at
 `;
+
+const stamp = (value: string | Date | null) => (value === null ? null : asTimestamp(value));
 
 function toSession(row: SessionRow): Session {
   return {
     id: asSessionId(row.id),
     worldId: asWorldId(row.world_id),
     compositionId: asCompositionId(row.composition_id),
+    number: row.number,
     title: row.title,
     intent: row.intent,
     state: row.state as SessionState,
+    readyAt: stamp(row.ready_at),
+    startedAt: stamp(row.started_at),
+    endedAt: stamp(row.ended_at),
     version: row.version,
     createdAt: asTimestamp(row.created_at)
   };
 }
 
 type BeatRow = {
+  story_source?:string|null; story_revision?:number;source_title?:string;
+  current_revision?:number|null;current_title?:string|null;
   id: string;
   session_id: string;
+  scene_id: string | null;
   body: string;
   position: number;
   author: string;
@@ -477,14 +558,195 @@ type BeatRow = {
 
 function toBeat(row: BeatRow, refs: readonly ObjectRef[]): Beat {
   return {
+    ...(row.story_source?{storySource:row.story_source,storyRevision:row.story_revision,sourceTitle:row.source_title}:{}),
+    ...(row.story_source && row.current_revision!==undefined && row.current_revision!==row.story_revision
+      ? {sourceChange:row.current_revision===null?null:{revision:row.current_revision,title:row.current_title!}} : {}),
     id: asBeatId(row.id),
     sessionId: asSessionId(row.session_id),
+    sceneId: row.scene_id ? asSceneId(row.scene_id) : null,
     body: row.body,
     position: row.position,
     refs,
     author: row.author as AuthorKind,
     version: row.version
   };
+}
+
+type SceneRow = {
+  id: string;
+  session_id: string;
+  title: string;
+  purpose: string | null;
+  place_id: string | null;
+  position: number;
+  version: number;
+};
+
+function toScene(row: SceneRow, place: ObjectRef | null): Scene {
+  return {
+    id: asSceneId(row.id),
+    sessionId: asSessionId(row.session_id),
+    title: row.title,
+    purpose: row.purpose,
+    place,
+    position: row.position,
+    version: row.version
+  };
+}
+
+type ContextRow = {
+  id: string;
+  session_id: string;
+  object_id: string | null;
+  composition_id: string | null;
+  section_id: string | null;
+  relevance: string | null;
+  position: number;
+};
+
+function toContextEntry(row: ContextRow, target: ContextTarget): ContextEntry {
+  return {
+    id: asContextEntryId(row.id),
+    sessionId: asSessionId(row.session_id),
+    target,
+    relevance: row.relevance,
+    position: row.position
+  };
+}
+
+type ChecklistRow = {
+  id: string;
+  session_id: string;
+  body: string;
+  done: boolean;
+  in_stage: boolean;
+  position: number;
+  version: number;
+};
+
+function toChecklistItem(row: ChecklistRow): ChecklistItem {
+  return {
+    id: asChecklistItemId(row.id),
+    sessionId: asSessionId(row.session_id),
+    body: row.body,
+    done: row.done,
+    inStage: row.in_stage,
+    position: row.position,
+    version: row.version
+  };
+}
+
+type InstanceRow = {
+  id: string;
+  session_id: string;
+  name: string;
+  kind: string;
+  template_id: string | null;
+  notes: string | null;
+};
+
+function toInstance(row: InstanceRow, template: ObjectRef | null): SessionInstance {
+  return {
+    id: asInstanceId(row.id),
+    sessionId: asSessionId(row.session_id),
+    name: row.name,
+    kind: row.kind as InstanceKind,
+    template,
+    notes: row.notes
+  };
+}
+
+type EncounterRow = {
+  id: string;
+  session_id: string;
+  scene_id: string | null;
+  tracking: string;
+  round: number;
+  current_participant_id: string | null;
+  status: string;
+  version: number;
+};
+
+const encounterColumns = (sql: Sql) => sql`
+  id, session_id, scene_id, tracking, round, current_participant_id, status, version
+`;
+
+type ParticipantRow = {
+  id: string;
+  encounter_id: string;
+  object_id: string | null;
+  instance_id: string | null;
+  initiative: number | null;
+  position: number;
+  hp_current: number | null;
+  hp_max: number | null;
+};
+
+type RecordingRow = {
+  id: string;
+  session_id: string;
+  started_at: string | Date;
+  ended_at: string | Date | null;
+};
+
+function toRecording(row: RecordingRow): Recording {
+  return {
+    id: asRecordingId(row.id),
+    sessionId: asSessionId(row.session_id),
+    startedAt: asTimestamp(row.started_at),
+    endedAt: stamp(row.ended_at)
+  };
+}
+
+type CaptureRow = {
+  id: string;
+  session_id: string;
+  kind: string;
+  body: string;
+  object_id: string | null;
+  scene_id: string | null;
+  /** `bigint`, which postgres.js hands back as a string. */
+  elapsed_ms: string | number;
+  recording_offset_ms: string | number | null;
+  captured_at: string | Date;
+};
+
+function toCapture(row: CaptureRow, object: ObjectRef | null): Capture {
+  return {
+    id: asCaptureId(row.id),
+    sessionId: asSessionId(row.session_id),
+    kind: row.kind as CaptureKind,
+    body: row.body,
+    object,
+    sceneId: row.scene_id ? asSceneId(row.scene_id) : null,
+    elapsedMs: Number(row.elapsed_ms),
+    recordingOffsetMs: row.recording_offset_ms === null ? null : Number(row.recording_offset_ms),
+    capturedAt: asTimestamp(row.captured_at)
+  };
+}
+
+/** Milliseconds from `from` to `to`, never negative. */
+const since = (from: string | Date | null, to: string): number =>
+  from === null ? 0 : Math.max(0, Date.parse(to) - new Date(from).getTime());
+
+/** A Section on a composition's spatial state, by id. */
+function sectionIn(collections: unknown, sectionId: string): { title: string; cardIds: readonly string[] } | null {
+  if (!Array.isArray(collections)) return null;
+  const found = collections.find(
+    (item) => item !== null && typeof item === "object" && (item as { id?: unknown }).id === sectionId
+  ) as { title?: unknown; cardIds?: unknown } | undefined;
+  if (!found) return null;
+  return {
+    title: typeof found.title === "string" ? found.title : "Section",
+    cardIds: Array.isArray(found.cardIds) ? found.cardIds.filter((id): id is string => typeof id === "string") : []
+  };
+}
+
+/** The same ids, each once, with nothing missing and nothing extra. */
+function sameSet(current: readonly string[], wanted: readonly string[]): boolean {
+  const here = new Set(current);
+  const asked = [...new Set(wanted)];
+  return asked.length === here.size && asked.every((id) => here.has(id));
 }
 
 const now = () => new Date().toISOString();
@@ -512,8 +774,12 @@ function mechanicsReferenceIds(profile: MechanicsProfile): readonly string[] {
 export class PostgresDeskRepository implements DeskRepository {
   readonly #sql: postgres.Sql;
 
-  constructor(sql: postgres.Sql) {
+  constructor(sql: postgres.Sql, private readonly transaction?: Tx) {
     this.#sql = sql;
+  }
+
+  static within(tx: Tx) {
+    return new PostgresDeskRepository(tx as unknown as postgres.Sql, tx);
   }
 
   static open(sql: postgres.Sql = db()): PostgresDeskRepository {
@@ -529,6 +795,7 @@ export class PostgresDeskRepository implements DeskRepository {
    * array of queries. Ours never does.
    */
   async #tx<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
+    if (this.transaction) return work(this.transaction);
     return (await this.#sql.begin(async (tx) => {
       await tx`set local lock_timeout = '5s'`;
       return await work(tx as Tx);
@@ -589,15 +856,66 @@ export class PostgresDeskRepository implements DeskRepository {
     }
 
     const links = await this.#linksFor(sql, objectIds, claimRows, inboundRows);
+    const former = await this.#formerFor(sql, objectIds);
 
-    return rows.map((row) =>
-      toDeskCard(
+    // Read all visible thread plans together. Recount accepted events on read
+    // so withdrawing evidence doesn't leave a stale pressure meter on a Board.
+    const threads=representationRows.filter(r=>r.kind==="thread").map(r=>r.object_id);
+    const plans=new Map<string,DeskCard["threadPlan"]>();
+    if(threads.length){
+      const records=await sql<{id:string;plan:ThreadPlan;progress:number}[]>`
+        with latest as (
+          select distinct on(p.thread_id) p.thread_id id,o.world_id,p.plan
+          from thread_plans p join world_objects o on o.id=p.thread_id
+          where p.thread_id=any(${threads}::uuid[]) order by p.thread_id,p.revision desc
+        ), accepted as (
+          select s.world_id,e->>'id' event from sessions s
+          join lateral (select entries from session_reviews where session_id=s.id order by revision desc limit 1) r on true
+          cross join lateral jsonb_array_elements(r.entries) e
+          where s.world_id in (select world_id from latest) and s.state='played' and e->>'decision'='accepted'
+        )
+        select l.id,l.plan,(
+          select count(*)::int from (
+            select event from accepted where world_id=l.world_id and (l.plan->'evidence') ? event
+            union
+            select i.id::text from story_items i where i.world_id=l.world_id and i.state='established'
+              and i.kind<>'arc' and i.thread_ids ? l.id::text
+            union
+            select o.id::text from claims link
+              join world_objects o on o.id=case when link.subject_id=l.id then link.object_value else link.subject_id end
+              join representations r on r.object_id=o.id and r.kind='event' and r.lifecycle='active'
+              where (link.subject_id=l.id or link.object_value=l.id) and link.lifecycle='active'
+                and o.world_id=l.world_id and o.lifecycle='active'
+                and exists(select 1 from claims fact where fact.subject_id=o.id and fact.truth_state='ink'
+                  and fact.lifecycle='active' and fact.story_order=(select min(c.story_order) from claims c
+                    where c.lifecycle='active' and (c.subject_id=o.id or c.object_value=o.id)))
+          ) linked
+        ) progress from latest l`;
+      for(const {id,plan,progress} of records)plans.set(id,{
+        question:plan.question,pressure:threadPressure(plan,progress),threshold:plan.threshold,established:progress
+      });
+    }
+    return rows.map((row) => {
+      const card=toDeskCard(
         row,
         representations.get(row.object_id) ?? null,
         claims.get(row.object_id) ?? [],
-        links.get(row.object_id) ?? []
-      )
-    );
+        links.get(row.object_id) ?? [],
+        former.get(row.object_id)
+      );
+      const threadPlan=plans.get(row.object_id);
+      return threadPlan?{...card,threadPlan}:card;
+    });
+  }
+
+  /** Relationships that ended, newest ending first. */
+  async #formerFor(sql: Sql, objectIds: readonly string[]): Promise<Map<string, Link[]>> {
+    const rows = (await sql`
+      select ${claimColumns(sql)} from claims
+       where lifecycle = 'ended' and (subject_id = any(${objectIds}::uuid[]) or object_value = any(${objectIds}::uuid[]))
+       order by ended_at desc, seq desc
+    `) as unknown as ClaimRow[];
+    return this.#linksFor(sql, objectIds, rows.filter((row) => objectIds.includes(row.subject_id)), rows.filter((row) => objectIds.includes(row.object_value as string)));
   }
 
   /**
@@ -662,7 +980,8 @@ export class PostgresDeskRepository implements DeskRepository {
         claimKind: row.claim_kind,
         direction: "out",
         other,
-        truthState: row.truth_state as TruthState
+        truthState: row.truth_state as TruthState,
+        ...endedOf(row)
       });
     }
 
@@ -678,7 +997,8 @@ export class PostgresDeskRepository implements DeskRepository {
         claimKind: row.claim_kind,
         direction: "in",
         other,
-        truthState: row.truth_state as TruthState
+        truthState: row.truth_state as TruthState,
+        ...endedOf(row)
       });
     }
 
@@ -724,6 +1044,7 @@ export class PostgresDeskRepository implements DeskRepository {
     `) as unknown as ClaimRow[];
     const claims = claimRows.map(toClaim);
     const links = await this.#linksFor(sql, [objectId], claimRows, inboundRows);
+    const former = (await this.#formerFor(sql, [objectId])).get(objectId);
     const content = {
       objectId: asWorldObjectId(row.object_id), body: row.body, bodyVersion: row.body_version,
       maturity: row.maturity as Maturity,
@@ -731,7 +1052,8 @@ export class PostgresDeskRepository implements DeskRepository {
       written: toAuthorship(row.edited_by, row.edited_at, row.superseded_body),
       representation: representationRows[0] ? toRepresentation(representationRows[0]) : null,
       claims,
-      links: links.get(objectId) ?? []
+      links: links.get(objectId) ?? [],
+      ...(former ? { former } : {})
     };
     let resolvedDocument = document;
     if (!resolvedDocument) {
@@ -868,7 +1190,8 @@ export class PostgresDeskRepository implements DeskRepository {
       kind: "desk",
       name: "Desk",
       cards: await this.#cardsOf(this.#sql, compositionId),
-      spatial: await this.#spatialOf(this.#sql, compositionId)
+      spatial: await this.#spatialOf(this.#sql, compositionId),
+      cardFace: await this.#cardFaceOf(compositionId)
     };
   }
 
@@ -897,7 +1220,7 @@ export class PostgresDeskRepository implements DeskRepository {
     }[];
 
     const sessions = (await this.#sql`
-      select s.id, s.composition_id, s.title, s.state,
+      select s.id, s.composition_id, s.number, s.title, s.state,
              (select count(*) from session_beats b
                where b.session_id = s.id and b.lifecycle = 'active')::int as beat_count
         from sessions s
@@ -906,6 +1229,7 @@ export class PostgresDeskRepository implements DeskRepository {
     `) as unknown as {
       id: string;
       composition_id: string;
+      number: number;
       title: string;
       state: string;
       beat_count: number;
@@ -926,12 +1250,22 @@ export class PostgresDeskRepository implements DeskRepository {
         (row): SessionSummary => ({
           sessionId: asSessionId(row.id),
           compositionId: asCompositionId(row.composition_id),
+          number: row.number,
           title: row.title,
           state: row.state as SessionState,
           beatCount: row.beat_count
         })
       )
     };
+  }
+
+  async renameWorld(input: RenameWorldInput): Promise<WriteResult<Workspace>> {
+    const name = input.name.trim();
+    const refusal = worldNameRefusal(name);
+    if (refusal) return refused<Workspace>(refusal);
+    await this.#ensureDesk(input.worldId);
+    await this.#sql`update worlds set name = ${name} where id = ${input.worldId}`;
+    return ok(await this.openWorld(input.worldId));
   }
 
   async openComposition(compositionId: CompositionId): Promise<DeskView | null> {
@@ -948,7 +1282,8 @@ export class PostgresDeskRepository implements DeskRepository {
       kind: row.kind as CompositionKind,
       name: row.name,
       cards: await this.#cardsOf(this.#sql, compositionId),
-      spatial: await this.#spatialOf(this.#sql, compositionId)
+      spatial: await this.#spatialOf(this.#sql, compositionId),
+      cardFace: await this.#cardFaceOf(compositionId)
     };
   }
 
@@ -1127,6 +1462,16 @@ export class PostgresDeskRepository implements DeskRepository {
     });
   }
 
+  async #cardFaceOf(compositionId: CompositionId): Promise<BoardFace> {
+    const rows = await this.#sql`select card_face from compositions where id = ${compositionId}`;
+    return (rows[0]?.card_face ?? "editorial") as BoardFace;
+  }
+
+  async setCardFace({ compositionId, face }: { compositionId: CompositionId; face: BoardFace }): Promise<BoardFace> {
+    const rows = await this.#sql`update compositions set card_face = ${face} where id = ${compositionId} returning card_face`;
+    return (rows[0]?.card_face ?? face) as BoardFace;
+  }
+
   async #spatialOf(sql: Sql, compositionId: CompositionId): Promise<SpatialState> {
     const rows = await sql`select spatial_collections, spatial_version from compositions where id = ${compositionId}`;
     return { collections: (rows[0]?.spatial_collections ?? []) as SpatialCollection[], version: Number(rows[0]?.spatial_version ?? 1) };
@@ -1189,12 +1534,25 @@ export class PostgresDeskRepository implements DeskRepository {
   // Sessions and Prep --------------------------------------------------------
 
   /**
+   * Object ids resolved to names, skipping any that are gone. `present` rather
+   * than `active`: a plan keeps naming what the GM tidied off the Desk.
+   */
+  async #resolveRefs(sql: Sql, objectIds: readonly string[]): Promise<Map<string, ObjectRef>> {
+    const ids = [...new Set(objectIds)];
+    if (ids.length === 0) return new Map();
+    const rows = (await sql`
+      ${objectRefSelect(sql, "present")}
+        and wo.id = any(${ids}::uuid[])
+    `) as unknown as ObjectRefRow[];
+    return new Map(rows.map((row) => [row.id, toObjectRef(row)]));
+  }
+
+  /**
    * The names behind a beat's references.
    *
    * Resolved on read, exactly as a `Link`'s far end is, and for the same reason:
    * identity is stable and names are not, so a beat about the Harbour Guild
-   * still reads correctly after the Guild is renamed. `present` rather than
-   * `active`, so a beat keeps its chips when the GM clears the Desk.
+   * still reads correctly after the Guild is renamed.
    */
   async #refsFor(sql: Sql, beatIds: readonly string[]): Promise<Map<string, ObjectRef[]>> {
     const out = new Map<string, ObjectRef[]>();
@@ -1208,13 +1566,7 @@ export class PostgresDeskRepository implements DeskRepository {
     `) as unknown as { beat_id: string; object_id: string; seq: number }[];
     if (rows.length === 0) return out;
 
-    const objectIds = [...new Set(rows.map((row) => row.object_id))];
-    const refRows = (await sql`
-      ${objectRefSelect(sql, "present")}
-        and wo.id = any(${objectIds}::uuid[])
-    `) as unknown as ObjectRefRow[];
-
-    const known = new Map(refRows.map((row) => [row.id, toObjectRef(row)]));
+    const known = await this.#resolveRefs(sql, rows.map((row) => row.object_id));
     for (const row of rows) {
       const ref = known.get(row.object_id);
       if (!ref) continue;
@@ -1225,17 +1577,268 @@ export class PostgresDeskRepository implements DeskRepository {
     return out;
   }
 
+  /** The whole running order: scene by scene, then the beats in no scene. */
   async #beatsOf(sql: Sql, sessionId: SessionId): Promise<Beat[]> {
     const rows = (await sql`
-      select id, session_id, body, position, author, version
-        from session_beats
-       where session_id = ${sessionId} and lifecycle = 'active'
-       order by position asc, seq asc
+      select b.id, b.session_id, b.scene_id, b.body, b.position, b.author, b.version,b.story_source,b.story_revision,b.source_title,
+             src.revision as current_revision,src.title as current_title
+        from session_beats b
+        join sessions session on session.id=b.session_id
+        left join lateral (
+          select revision,title from current_story_sources
+          where world_id=session.world_id and source=b.story_source and b.story_source is not null
+          order by revision desc limit 1
+        ) src on true
+        left join session_scenes sc on sc.id = b.scene_id
+       where b.session_id = ${sessionId} and b.lifecycle = 'active'
+       order by sc.position asc nulls last, sc.seq asc, b.position asc, b.seq asc
     `) as unknown as BeatRow[];
     if (rows.length === 0) return [];
 
     const refs = await this.#refsFor(sql, rows.map((row) => row.id));
     return rows.map((row) => toBeat(row, refs.get(row.id) ?? []));
+  }
+
+  async #scenesOf(sql: Sql, sessionId: SessionId): Promise<Scene[]> {
+    const rows = (await sql`
+      select id, session_id, title, purpose, place_id, position, version
+        from session_scenes
+       where session_id = ${sessionId} and lifecycle = 'active'
+       order by position asc, seq asc
+    `) as unknown as SceneRow[];
+    const places = await this.#resolveRefs(sql, rows.flatMap((row) => (row.place_id ? [row.place_id] : [])));
+    return rows.map((row) => toScene(row, row.place_id ? places.get(row.place_id) ?? null : null));
+  }
+
+  /**
+   * Tonight's context, resolved now. A Section reads whatever it holds today:
+   * the entry names the Section, not a snapshot of its members.
+   */
+  async #contextOf(sql: Sql, sessionId: SessionId): Promise<ContextEntry[]> {
+    const rows = (await sql`
+      select sc.id, sc.session_id, sc.object_id, sc.composition_id, sc.section_id, sc.relevance, sc.position,
+             c.spatial_collections
+        from session_context sc
+        left join compositions c on c.id = sc.composition_id
+       where sc.session_id = ${sessionId}
+       order by sc.position asc, sc.seq asc
+    `) as unknown as (ContextRow & { spatial_collections: unknown })[];
+    if (rows.length === 0) return [];
+
+    const sections = new Map<string, { title: string; cardIds: readonly string[] }>();
+    const cardIds: string[] = [];
+    for (const row of rows) {
+      if (!row.section_id) continue;
+      const found = sectionIn(row.spatial_collections, row.section_id);
+      if (!found) continue;
+      sections.set(row.id, found);
+      cardIds.push(...found.cardIds);
+    }
+    const cards = cardIds.length === 0 ? [] : ((await sql`
+      select id, object_id from composition_items
+       where id = any(${cardIds}::uuid[]) and lifecycle = 'active'
+    `) as unknown as { id: string; object_id: string }[]);
+    const objectOfCard = new Map(cards.map((card) => [card.id, card.object_id]));
+    const refs = await this.#resolveRefs(sql, [
+      ...rows.flatMap((row) => (row.object_id ? [row.object_id] : [])),
+      ...cards.map((card) => card.object_id)
+    ]);
+
+    return rows.flatMap((row): ContextEntry[] => {
+      if (row.object_id) {
+        const object = refs.get(row.object_id);
+        return object ? [toContextEntry(row, { kind: "object", object })] : [];
+      }
+      const section = sections.get(row.id);
+      if (!section || !row.composition_id || !row.section_id) return [];
+      const members = section.cardIds.flatMap((cardId) => {
+        const ref = refs.get(objectOfCard.get(cardId) ?? "");
+        return ref ? [ref] : [];
+      });
+      return [toContextEntry(row, {
+        kind: "section",
+        compositionId: asCompositionId(row.composition_id),
+        sectionId: row.section_id,
+        title: section.title,
+        members
+      })];
+    });
+  }
+
+  async #checklistOf(sql: Sql, sessionId: SessionId): Promise<ChecklistItem[]> {
+    const rows = (await sql`
+      select id, session_id, body, done, in_stage, position, version
+        from session_checklist
+       where session_id = ${sessionId}
+       order by position asc, seq asc
+    `) as unknown as ChecklistRow[];
+    return rows.map(toChecklistItem);
+  }
+
+  async #prepOf(sql: Sql, row: SessionRow): Promise<Prep> {
+    const sessionId = asSessionId(row.id);
+    const scenes = await this.#scenesOf(sql, sessionId);
+    const beats = await this.#beatsOf(sql, sessionId);
+    return {
+      session: toSession(row),
+      scenes,
+      beats,
+      context: await this.#contextOf(sql, sessionId),
+      checklist: await this.#checklistOf(sql, sessionId),
+      stage: await this.#stageOf(sql, row, scenes, beats)
+    };
+  }
+
+  // Stage reads ---------------------------------------------------------------
+
+  /**
+   * What Stage adds to the session. The position is read through the plan, so
+   * a scene or beat retired since it was current reads as no position rather
+   * than pointing at something Prepare no longer shows.
+   */
+  async #stageOf(sql: Sql, row: SessionRow, scenes: readonly Scene[], beats: readonly Beat[]): Promise<StageState> {
+    const sessionId = asSessionId(row.id);
+    const sceneId = scenes.find((scene) => scene.id === row.current_scene_id)?.id ?? null;
+    const beatId = beats.find((beat) => beat.id === row.current_beat_id)?.id ?? null;
+
+    const active = (await sql`
+      select ${encounterColumns(sql)} from session_encounters
+       where session_id = ${sessionId} and status = 'active'
+    `) as unknown as EncounterRow[];
+    const recordings = (await sql`
+      select id, session_id, started_at, ended_at from session_recordings
+       where session_id = ${sessionId} and ended_at is null
+    `) as unknown as RecordingRow[];
+
+    return {
+      sceneId,
+      beatId,
+      encounter: active[0] ? await this.#encounterOf(sql, active[0]) : null,
+      instances: await this.#instancesOf(sql, sessionId),
+      captures: await this.#capturesOf(sql, sessionId),
+      consentAt: stamp(row.recording_consent_at),
+      recording: recordings[0] ? toRecording(recordings[0]) : null
+    };
+  }
+
+  /** Instances with their templates resolved. */
+  async #instancesFrom(sql: Sql, rows: readonly InstanceRow[]): Promise<SessionInstance[]> {
+    const templates = await this.#resolveRefs(sql, rows.flatMap((row) => (row.template_id ? [row.template_id] : [])));
+    return rows.map((row) => toInstance(row, row.template_id ? templates.get(row.template_id) ?? null : null));
+  }
+
+  /** A session's instances, in the order they were made. */
+  async #instancesOf(sql: Sql, sessionId: SessionId): Promise<SessionInstance[]> {
+    const rows = (await sql`
+      select id, session_id, name, kind, template_id, notes
+        from session_instances where session_id = ${sessionId}
+       order by seq asc
+    `) as unknown as InstanceRow[];
+    return await this.#instancesFrom(sql, rows);
+  }
+
+  /** Newest first, each Fragment named as it is called now. */
+  async #capturesOf(sql: Sql, sessionId: SessionId): Promise<Capture[]> {
+    const rows = (await sql`
+      select id, session_id, kind, body, object_id, scene_id, elapsed_ms, recording_offset_ms, captured_at
+        from session_captures where session_id = ${sessionId}
+       order by seq desc
+    `) as unknown as CaptureRow[];
+    const objects = await this.#resolveRefs(sql, rows.flatMap((row) => (row.object_id ? [row.object_id] : [])));
+    return rows.map((row) => toCapture(row, row.object_id ? objects.get(row.object_id) ?? null : null));
+  }
+
+  /**
+   * An encounter with its participants resolved, in flow order. A participant
+   * whose object has since been deleted drops out of the read; its row stays.
+   */
+  async #encounterOf(sql: Sql, row: EncounterRow): Promise<Encounter> {
+    const rows = (await sql`
+      select id, encounter_id, object_id, instance_id, initiative, position, hp_current, hp_max
+        from encounter_participants where encounter_id = ${row.id}
+       order by position asc, seq asc
+    `) as unknown as ParticipantRow[];
+    const objects = await this.#resolveRefs(sql, rows.flatMap((item) => (item.object_id ? [item.object_id] : [])));
+    const instanceIds = rows.flatMap((item) => (item.instance_id ? [item.instance_id] : []));
+    const instanceRows = instanceIds.length === 0 ? [] : ((await sql`
+      select id, session_id, name, kind, template_id, notes
+        from session_instances where id = any(${instanceIds}::uuid[])
+    `) as unknown as InstanceRow[]);
+    const instances = new Map((await this.#instancesFrom(sql, instanceRows)).map((instance) => [instance.id as string, instance]));
+
+    const participants = rows.flatMap((item): Participant[] => {
+      const object = item.object_id ? objects.get(item.object_id) : undefined;
+      const instance = item.instance_id ? instances.get(item.instance_id) : undefined;
+      const subject: Participant["subject"] | null = object
+        ? { kind: "object", object }
+        : instance ? { kind: "instance", instance } : null;
+      if (!subject) return [];
+      return [{
+        id: asParticipantId(item.id),
+        subject,
+        initiative: item.initiative,
+        hp: item.hp_current === null || item.hp_max === null ? null : { current: item.hp_current, max: item.hp_max },
+        position: item.position
+      }];
+    });
+
+    return {
+      id: asEncounterId(row.id),
+      sessionId: asSessionId(row.session_id),
+      sceneId: row.scene_id ? asSceneId(row.scene_id) : null,
+      flow: "ranked",
+      tracking: row.tracking as TrackingLevel,
+      round: row.round,
+      current: row.current_participant_id ? asParticipantId(row.current_participant_id) : null,
+      participants: flowOrder(participants),
+      version: row.version
+    };
+  }
+
+  /** Locks a running encounter for a write to its flow. Null when it is not running. */
+  async #lockEncounter(tx: Sql, encounterId: string): Promise<EncounterRow | null> {
+    const rows = (await tx`
+      select ${encounterColumns(tx)} from session_encounters
+       where id = ${encounterId} and status = 'active'
+      for no key update
+    `) as unknown as EncounterRow[];
+    return rows[0] ?? null;
+  }
+
+  async #encounterById(tx: Sql, encounterId: string): Promise<Encounter> {
+    const rows = (await tx`
+      select ${encounterColumns(tx)} from session_encounters where id = ${encounterId}
+    `) as unknown as EncounterRow[];
+    if (!rows[0]) throw new Error("encounter vanished inside its own transaction");
+    return await this.#encounterOf(tx, rows[0]);
+  }
+
+  /** Locks a session row for a write to its plan. Null when it does not exist. */
+  async #lockSession(tx: Sql, sessionId: SessionId): Promise<SessionRow | null> {
+    const rows = (await tx`
+      select ${sessionColumns(tx)} from sessions where id = ${sessionId}
+      for no key update
+    `) as unknown as SessionRow[];
+    return rows[0] ?? null;
+  }
+
+  /** Every id is an object of `worldId` that has not been deleted. */
+  async #objectsInWorld(tx: Sql, worldId: string, ids: readonly string[]): Promise<boolean> {
+    if (ids.length === 0) return true;
+    const objects = (await tx`
+      select id, world_id from world_objects
+       where id = any(${ids}::uuid[]) and lifecycle <> 'deleted'
+    `) as unknown as { id: string; world_id: string }[];
+    return objects.length === ids.length && objects.every((row) => row.world_id === worldId);
+  }
+
+  /** An active scene of this session. */
+  async #hasScene(tx: Sql, sessionId: SessionId, sceneId: SceneId): Promise<boolean> {
+    const rows = (await tx`
+      select id from session_scenes
+       where id = ${sceneId} and session_id = ${sessionId} and lifecycle = 'active'
+    `) as unknown as { id: string }[];
+    return rows.length > 0;
   }
 
   /**
@@ -1245,11 +1848,15 @@ export class PostgresDeskRepository implements DeskRepository {
    * switcher and "add these cards to…" both read composition names and
    * "Untitled" is not what a GM called their evening. `editSession` keeps the
    * two in step for the same reason.
+   *
+   * The world row is locked because the session's number is the world's next
+   * one, and `max(number)` is an aggregate no row lock can hold still.
    */
   async createSession(input: CreateSessionInput): Promise<WriteResult<Prep>> {
     return await this.#tx(async (tx) => {
       const worlds = (await tx`
         select id from worlds where id = ${input.worldId}
+        for no key update
       `) as unknown as { id: string }[];
       if (!worlds[0]) return missing<Prep>();
 
@@ -1260,10 +1867,11 @@ export class PostgresDeskRepository implements DeskRepository {
 
       const rows = (await tx`
         insert into sessions (
-          id, world_id, composition_id, title, intent, state, version, created_at
+          id, world_id, composition_id, number, title, intent, state, version, created_at
         )
         values (
           ${input.sessionId}, ${input.worldId}, ${input.compositionId},
+          (select coalesce(max(number), 0) + 1 from sessions where world_id = ${input.worldId}),
           ${input.title}, null, 'planned', 1, ${now()}
         )
         returning ${sessionColumns(tx)}
@@ -1271,7 +1879,7 @@ export class PostgresDeskRepository implements DeskRepository {
 
       const row = rows[0];
       if (!row) throw new Error("createSession: session vanished inside its own transaction");
-      return ok({ session: toSession(row), beats: [] });
+      return ok({ session: toSession(row), scenes: [], beats: [], context: [], checklist: [], stage: EMPTY_STAGE });
     });
   }
 
@@ -1283,21 +1891,12 @@ export class PostgresDeskRepository implements DeskRepository {
 
     const row = rows[0];
     if (!row) return null;
-    return {
-      session: toSession(row),
-      beats: await this.#beatsOf(this.#sql, asSessionId(row.id))
-    };
+    return await this.#prepOf(this.#sql, row);
   }
 
   async editSession(input: EditSessionInput): Promise<WriteResult<Session>> {
     return await this.#tx(async (tx) => {
-      const current = (await tx`
-        select id, composition_id, version from sessions
-         where id = ${input.sessionId}
-         for no key update
-      `) as unknown as { id: string; composition_id: string; version: number }[];
-
-      const row = current[0];
+      const row = await this.#lockSession(tx, input.sessionId);
       if (!row) return missing<Session>();
       // No composition to hand back, so a stale edit reports the versions it
       // clashed with rather than a card list it has no business inventing.
@@ -1326,6 +1925,337 @@ export class PostgresDeskRepository implements DeskRepository {
   }
 
   /**
+   * Moves a session through its life. The rule is `moveRefusal`; this method
+   * only makes it durable. A second session going live in the same world is
+   * refused here, and the partial unique index refuses it again underneath.
+   */
+  async moveSession(input: MoveSessionInput): Promise<WriteResult<Session>> {
+    return await this.#tx(async (tx) => {
+      const row = await this.#lockSession(tx, input.sessionId);
+      if (!row) return missing<Session>();
+      if (row.version !== input.observedVersion) {
+        return refused<Session>("this session was changed somewhere else");
+      }
+      const session = toSession(row);
+      const refusal = moveRefusal(session, input.move, Date.now());
+      if (refusal) return refused<Session>(refusal);
+
+      const to = moveTarget(input.move);
+      if (to === "in_play") {
+        const live = (await tx`
+          select id from sessions
+           where world_id = ${row.world_id} and state = 'in_play' and id <> ${row.id}
+        `) as unknown as { id: string }[];
+        if (live[0]) return refused<Session>("another session is already live");
+      }
+
+      const stamps = moveStamps(session, input.move, now());
+      const updated = (await tx`
+        update sessions
+           set state = ${to}, ready_at = ${stamps.readyAt}, started_at = ${stamps.startedAt},
+               ended_at = ${stamps.endedAt}, version = version + 1
+         where id = ${input.sessionId}
+        returning ${sessionColumns(tx)}
+      `) as unknown as SessionRow[];
+      const after = updated[0];
+      if (!after) throw new Error("moveSession: session vanished inside its own transaction");
+      // Play opens on the first prepared scene. The GM can move anywhere from there.
+      if (input.move === "start") await tx`
+        update sessions s set current_scene_id = first.id,
+               current_beat_id = (select id from session_beats where scene_id = first.id and lifecycle = 'active' order by position, seq limit 1)
+          from (select id from session_scenes where session_id = ${input.sessionId} and lifecycle = 'active' order by position, seq limit 1) first
+         where s.id = ${input.sessionId} and s.current_scene_id is null and s.current_beat_id is null
+      `;
+      // Ending finalizes recording (STG-015). Undo does not start it again:
+      // recording is something the GM turns on, never something Relic resumes.
+      if (input.move === "end") {
+        await tx`
+          update session_recordings set ended_at = ${after.ended_at}
+           where session_id = ${input.sessionId} and ended_at is null
+        `;
+      }
+      return ok(toSession(after));
+    });
+  }
+
+  // Stage (SYS-11) ------------------------------------------------------------
+  //
+  // Session-local attention and history. Nothing here writes a claim; the only
+  // world write is a captured Fragment, which is Pencil like every capture.
+  // Position and recording consent are not edits to the session, so they do
+  // not bump its version: a GM moving through the plan must not make their
+  // own End button stale.
+
+  async setStagePosition(input: SetStagePositionInput): Promise<WriteResult<StagePosition>> {
+    return await this.#tx(async (tx) => {
+      if (!(await this.#lockSession(tx, input.sessionId))) return missing<StagePosition>();
+      if (input.sceneId && !(await this.#hasScene(tx, input.sessionId, input.sceneId))) return missing<StagePosition>();
+      if (input.beatId) {
+        const beats = (await tx`
+          select scene_id from session_beats
+           where id = ${input.beatId} and session_id = ${input.sessionId} and lifecycle = 'active'
+        `) as unknown as { scene_id: string | null }[];
+        const beat = beats[0];
+        if (!beat) return missing<StagePosition>();
+        if (input.sceneId && beat.scene_id !== input.sceneId) return missing<StagePosition>();
+      }
+
+      await tx`
+        update sessions set current_scene_id = ${input.sceneId}, current_beat_id = ${input.beatId}
+         where id = ${input.sessionId}
+      `;
+      return ok<StagePosition>({ sceneId: input.sceneId, beatId: input.beatId });
+    });
+  }
+
+  async createInstance(input: CreateInstanceInput): Promise<WriteResult<SessionInstance>> {
+    return await this.#tx(async (tx) => {
+      const session = await this.#lockSession(tx, input.sessionId);
+      if (!session) return missing<SessionInstance>();
+      if (input.templateId && !(await this.#objectsInWorld(tx, session.world_id, [input.templateId]))) {
+        return missing<SessionInstance>();
+      }
+      const name = input.name.trim();
+      if (name === "") return refused<SessionInstance>("an instance needs a name");
+      const notes = input.notes?.trim() || null;
+
+      const rows = (await tx`
+        insert into session_instances (id, session_id, name, kind, template_id, notes, created_at)
+        values (${input.instanceId}, ${input.sessionId}, ${name}, ${input.kind}, ${input.templateId}, ${notes}, ${now()})
+        returning id, session_id, name, kind, template_id, notes
+      `) as unknown as InstanceRow[];
+      const [instance] = await this.#instancesFrom(tx, rows);
+      if (!instance) throw new Error("createInstance: instance vanished inside its own transaction");
+      return ok(instance);
+    });
+  }
+
+  /**
+   * The session row is locked so two starts cannot both see no encounter
+   * running; the partial unique index refuses the second again underneath.
+   */
+  async startEncounter(input: StartEncounterInput): Promise<WriteResult<Encounter>> {
+    return await this.#tx(async (tx) => {
+      const session = await this.#lockSession(tx, input.sessionId);
+      if (!session) return missing<Encounter>();
+      const running = (await tx`
+        select id from session_encounters where session_id = ${input.sessionId} and status = 'active'
+      `) as unknown as { id: string }[];
+      if (running[0]) return refused<Encounter>("an encounter is already running");
+      if (input.sceneId && !(await this.#hasScene(tx, input.sessionId, input.sceneId))) return missing<Encounter>();
+
+      const objectIds = [...new Set(input.participants.flatMap((p) => (p.subject.kind === "object" ? [p.subject.objectId as string] : [])))];
+      if (!(await this.#objectsInWorld(tx, session.world_id, objectIds))) return missing<Encounter>();
+      const instanceIds = [...new Set(input.participants.flatMap((p) => (p.subject.kind === "instance" ? [p.subject.instanceId as string] : [])))];
+      if (instanceIds.length > 0) {
+        const found = (await tx`
+          select id from session_instances
+           where id = any(${instanceIds}::uuid[]) and session_id = ${input.sessionId}
+        `) as unknown as { id: string }[];
+        if (found.length !== instanceIds.length) return missing<Encounter>();
+      }
+
+      const joined = input.participants.map((p, position) => ({ id: p.participantId, initiative: p.initiative, position }));
+      const first = flowOrder(joined)[0]?.id ?? null;
+
+      await tx`
+        insert into session_encounters
+          (id, session_id, scene_id, flow, tracking, round, current_participant_id, status, version, created_at)
+        values (${input.encounterId}, ${input.sessionId}, ${input.sceneId}, 'ranked', ${input.tracking}, 1,
+                ${first}, 'active', 1, ${now()})
+      `;
+      for (const [position, p] of input.participants.entries()) {
+        const hp = p.hp ? clampHp(p.hp.current, p.hp.max) : null;
+        await tx`
+          insert into encounter_participants
+            (id, encounter_id, object_id, instance_id, initiative, position, hp_current, hp_max)
+          values (
+            ${p.participantId}, ${input.encounterId},
+            ${p.subject.kind === "object" ? p.subject.objectId : null},
+            ${p.subject.kind === "instance" ? p.subject.instanceId : null},
+            ${p.initiative}, ${position}, ${hp?.current ?? null}, ${hp?.max ?? null}
+          )
+        `;
+      }
+      return ok(await this.#encounterById(tx, input.encounterId));
+    });
+  }
+
+  async advanceEncounter(input: AdvanceEncounterInput): Promise<WriteResult<Encounter>> {
+    return await this.#tx(async (tx) => {
+      const row = await this.#lockEncounter(tx, input.encounterId);
+      if (!row) return missing<Encounter>();
+      if (row.version !== input.observedVersion) return refused<Encounter>("this encounter was changed somewhere else");
+
+      const turn = nextTurn(await this.#encounterOf(tx, row));
+      await tx`
+        update session_encounters
+           set round = ${turn.round}, current_participant_id = ${turn.current}, version = version + 1
+         where id = ${row.id}
+      `;
+      return ok(await this.#encounterById(tx, row.id));
+    });
+  }
+
+  /**
+   * Hand edits to one participant. The encounter is locked before the
+   * participant is read, so two edits to the same hit points serialise rather
+   * than one silently replacing the other's starting value.
+   */
+  async setParticipant(input: SetParticipantInput): Promise<WriteResult<Encounter>> {
+    return await this.#tx(async (tx) => {
+      const owners = (await tx`
+        select encounter_id from encounter_participants where id = ${input.participantId}
+      `) as unknown as { encounter_id: string }[];
+      const owner = owners[0];
+      if (!owner) return missing<Encounter>();
+      const encounter = await this.#lockEncounter(tx, owner.encounter_id);
+      if (!encounter) return missing<Encounter>();
+
+      const rows = (await tx`
+        select hp_current, hp_max, initiative from encounter_participants where id = ${input.participantId}
+      `) as unknown as { hp_current: number | null; hp_max: number | null; initiative: number | null }[];
+      const before = rows[0];
+      if (!before) return missing<Encounter>();
+
+      const hp = input.hp === undefined
+        ? (before.hp_current === null || before.hp_max === null ? null : { current: before.hp_current, max: before.hp_max })
+        : input.hp === null ? null : clampHp(input.hp.current, input.hp.max);
+      const initiative = input.initiative === undefined ? before.initiative : input.initiative;
+
+      await tx`
+        update encounter_participants
+           set hp_current = ${hp?.current ?? null}, hp_max = ${hp?.max ?? null}, initiative = ${initiative}
+         where id = ${input.participantId}
+      `;
+      await tx`update session_encounters set version = version + 1 where id = ${encounter.id}`;
+      return ok(await this.#encounterById(tx, encounter.id));
+    });
+  }
+
+  async setEncounterTracking(input: SetEncounterTrackingInput): Promise<WriteResult<Encounter>> {
+    return await this.#tx(async (tx) => {
+      const row = await this.#lockEncounter(tx, input.encounterId);
+      if (!row) return missing<Encounter>();
+      await tx`
+        update session_encounters set tracking = ${input.tracking}, version = version + 1
+         where id = ${row.id}
+      `;
+      return ok(await this.#encounterById(tx, row.id));
+    });
+  }
+
+  async endEncounter(input: EndEncounterInput): Promise<WriteResult<EncounterId>> {
+    return await this.#tx(async (tx) => {
+      const row = await this.#lockEncounter(tx, input.encounterId);
+      if (!row) return missing<EncounterId>();
+      await tx`
+        update session_encounters set status = 'ended', version = version + 1
+         where id = ${row.id}
+      `;
+      return ok(asEncounterId(row.id));
+    });
+  }
+
+  /**
+   * A captured Fragment is the same object `captureCard` makes — Pencil, the
+   * GM's, with a Fragment body — but placed on no composition: it is waiting
+   * in the session's captures, not on the Desk.
+   */
+  async capture(input: CaptureInput): Promise<WriteResult<Capture>> {
+    const moment = now();
+    return await this.#tx(async (tx) => {
+      const session = await this.#lockSession(tx, input.sessionId);
+      if (!session) return missing<Capture>();
+      if (session.state !== "in_play") return refused<Capture>("the session is not live");
+      const body = input.body.trim();
+      if (body === "") return refused<Capture>("a capture needs something written");
+      if (input.sceneId && !(await this.#hasScene(tx, input.sessionId, input.sceneId))) return missing<Capture>();
+
+      let objectId: string | null = null;
+      let recordingId: string | null = null;
+      let offset: number | null = null;
+
+      if (input.kind === "fragment") {
+        if (!input.objectId) return refused<Capture>("a captured fragment needs an id");
+        objectId = input.objectId;
+        await tx`
+          insert into world_objects
+            (id, world_id, lifecycle, maturity, version, created_at,
+             creation_kind, creation_author, creation_recorded_at)
+          values (${objectId}, ${session.world_id}, 'active', 'pencil', 1, ${moment},
+                  ${capturedBy(input.author ?? "gm")}, ${input.author ?? "gm"}, ${moment})
+        `;
+        await tx`
+          insert into fragments (id, object_id, body, version, updated_at, edited_by, edited_at)
+          values (${randomUUID()}, ${objectId}, ${body}, 1, ${moment}, null, null)
+        `;
+      } else if (input.kind === "mark") {
+        const recordings = (await tx`
+          select id, session_id, started_at, ended_at from session_recordings
+           where session_id = ${input.sessionId} and ended_at is null
+        `) as unknown as RecordingRow[];
+        const recording = recordings[0];
+        if (!recording) return refused<Capture>("Mark needs an active recording");
+        recordingId = recording.id;
+        offset = since(recording.started_at, moment);
+      }
+
+      const rows = (await tx`
+        insert into session_captures
+          (id, session_id, kind, body, object_id, scene_id, elapsed_ms, recording_id, recording_offset_ms, captured_at)
+        values (${input.captureId}, ${input.sessionId}, ${input.kind}, ${body}, ${objectId}, ${input.sceneId},
+                ${since(session.started_at, moment)}, ${recordingId}, ${offset}, ${moment})
+        returning id, session_id, kind, body, object_id, scene_id, elapsed_ms, recording_offset_ms, captured_at
+      `) as unknown as CaptureRow[];
+      const row = rows[0];
+      if (!row) throw new Error("capture: capture vanished inside its own transaction");
+      const objects = await this.#resolveRefs(tx, objectId ? [objectId] : []);
+      return ok(toCapture(row, objectId ? objects.get(objectId) ?? null : null));
+    });
+  }
+
+  async startRecording(input: StartRecordingInput): Promise<WriteResult<Recording>> {
+    const moment = now();
+    return await this.#tx(async (tx) => {
+      const session = await this.#lockSession(tx, input.sessionId);
+      if (!session) return missing<Recording>();
+      if (session.state !== "in_play") return refused<Recording>("the session is not live");
+      const active = (await tx`
+        select id from session_recordings where session_id = ${input.sessionId} and ended_at is null
+      `) as unknown as { id: string }[];
+      if (active[0]) return refused<Recording>("already recording");
+      if (session.recording_consent_at === null) {
+        if (input.consent !== true) return refused<Recording>("confirm the table consents to recording first");
+        await tx`update sessions set recording_consent_at = ${moment} where id = ${input.sessionId}`;
+      }
+
+      const rows = (await tx`
+        insert into session_recordings (id, session_id, started_at)
+        values (${input.recordingId}, ${input.sessionId}, ${moment})
+        returning id, session_id, started_at, ended_at
+      `) as unknown as RecordingRow[];
+      const row = rows[0];
+      if (!row) throw new Error("startRecording: segment vanished inside its own transaction");
+      return ok(toRecording(row));
+    });
+  }
+
+  async stopRecording(input: StopRecordingInput): Promise<WriteResult<Recording>> {
+    return await this.#tx(async (tx) => {
+      if (!(await this.#lockSession(tx, input.sessionId))) return missing<Recording>();
+      const rows = (await tx`
+        update session_recordings set ended_at = ${now()}
+         where session_id = ${input.sessionId} and ended_at is null
+        returning id, session_id, started_at, ended_at
+      `) as unknown as RecordingRow[];
+      const row = rows[0];
+      if (!row) return missing<Recording>();
+      return ok(toRecording(row));
+    });
+  }
+
+  /**
    * Writes one beat, new or revised.
    *
    * The session row is locked because `max(position)` is an aggregate and
@@ -1336,55 +2266,60 @@ export class PostgresDeskRepository implements DeskRepository {
    * at archived material, which is allowed and is the ordinary state of a plan
    * about something the GM tidied away last week.
    *
-   * No observed version. Beats are edited by one GM in a rail, and the
-   * Librarian may only add — so last-write-wins here costs a keystroke rather
-   * than a fact, unlike prose or a claim. The column exists for the day that
-   * stops being true.
+   * A shared plan can refresh while the GM edits the session. Require the
+   * observed beat version for linked edits to protect both wording and cast.
    */
   async setBeat(input: SetBeatInput): Promise<WriteResult<Beat>> {
     return await this.#tx(async (tx) => {
-      const sessions = (await tx`
-        select id, world_id from sessions where id = ${input.sessionId}
-        for no key update
-      `) as unknown as { id: string; world_id: string }[];
-      const session = sessions[0];
+      const session = await this.#lockSession(tx, input.sessionId);
       if (!session) return missing<Beat>();
+      if (session.state === "played") return refused<Beat>("The session has ended. Review outcomes in Settlement.");
 
       const refs = [...new Set(input.refs as readonly string[])];
-      if (refs.length > 0) {
-        const objects = (await tx`
-          select id, world_id from world_objects
-           where id = any(${refs}::uuid[]) and lifecycle <> 'deleted'
-        `) as unknown as { id: string; world_id: string }[];
-        if (objects.length !== refs.length) return missing<Beat>();
-        // The same seam `referenceObjects` holds: a beat may not reach into
-        // another world, and the store decides that rather than the caller.
-        if (objects.some((row) => row.world_id !== session.world_id)) return missing<Beat>();
-      }
+      // The same seam `referenceObjects` holds: a beat may not reach into
+      // another world, and the store decides that rather than the caller.
+      if (!(await this.#objectsInWorld(tx, session.world_id, refs))) return missing<Beat>();
+      if (input.sceneId && !(await this.#hasScene(tx, input.sessionId, input.sceneId))) return missing<Beat>();
 
       const existing = (await tx`
-        select position from session_beats
+        select position, scene_id,version,story_source from session_beats
          where id = ${input.beatId} and session_id = ${input.sessionId} and lifecycle = 'active'
-      `) as unknown as { position: number }[];
+      `) as unknown as { position: number; scene_id: string | null; version:number;story_source:string|null }[];
+      const before = existing[0];
+      if(before&&(before.story_source||input.observedVersion!==undefined)&&input.observedVersion!==before.version)return refused<Beat>("This beat changed. Reload before editing.");
+      let sourceTitle:string|null=null;
+      if(input.storySource){
+        if(before&&before.story_source!==input.storySource)return refused<Beat>("Choose a new beat for this source.");
+        if(session.state==="played"||session.state==="in_play")return refused<Beat>("The session has already started.");
+        const [source]=await tx`select title,revision from current_story_sources where world_id=${session.world_id} and source=${input.storySource}`;
+        if(!source||source.revision!==input.storyRevision)return refused<Beat>("This plan changed. Reload before adding it.");
+        const [duplicate]=await tx`select id from session_beats where session_id=${input.sessionId} and story_source=${input.storySource} and lifecycle='active' and id<>${input.beatId}`;
+        if(duplicate)return refused<Beat>("This plan is already in the session.");
+        sourceTitle=source.title;
+      }
 
+      const sceneId = input.sceneId === undefined ? before?.scene_id ?? null : input.sceneId;
       const tail = (await tx`
         select coalesce(max(position), 0)::int as last
           from session_beats
          where session_id = ${input.sessionId} and lifecycle = 'active'
+           and scene_id is not distinct from ${sceneId}
       `) as unknown as { last: number }[];
-
-      const position = existing[0]?.position ?? (tail[0]?.last ?? 0) + 1;
+      // Kept where it is unless it moves scene; a move goes to the new scene's end.
+      const position = before && before.scene_id === sceneId ? before.position : (tail[0]?.last ?? 0) + 1;
 
       const written = (await tx`
         insert into session_beats (
-          id, session_id, body, position, author, lifecycle, version, created_at
+          id, session_id, scene_id, body, position, author, lifecycle, version, created_at,story_source,story_revision,source_title
         )
         values (
-          ${input.beatId}, ${input.sessionId}, ${input.body}, ${position},
-          ${input.author}, 'active', 1, ${now()}
+          ${input.beatId}, ${input.sessionId}, ${sceneId}, ${input.body}, ${position},
+          ${input.author}, 'active', 1, ${now()},${input.storySource??null},${input.storyRevision??null},${sourceTitle}
         )
         on conflict (id) do update
            set body = excluded.body,
+               scene_id = excluded.scene_id,
+               position = excluded.position,
                -- A GM revising a beat the Librarian proposed has made it
                -- theirs. The mark says "you did not write this"; once they
                -- have, they did.
@@ -1392,7 +2327,7 @@ export class PostgresDeskRepository implements DeskRepository {
                version = session_beats.version + 1
          where session_beats.session_id = ${input.sessionId}
            and session_beats.lifecycle = 'active'
-        returning id, session_id, body, position, author, version
+        returning id, session_id, scene_id, body, position, author, version,story_source,story_revision,source_title
       `) as unknown as BeatRow[];
 
       const row = written[0];
@@ -1417,6 +2352,12 @@ export class PostgresDeskRepository implements DeskRepository {
 
   async removeBeat(input: RemoveBeatInput): Promise<WriteResult<BeatId>> {
     return await this.#tx(async (tx) => {
+      const [session] = await tx`
+        select s.state from sessions s join session_beats item on item.session_id=s.id
+        where item.id=${input.beatId} and item.lifecycle='active' for no key update of s
+      `;
+      if (!session) return missing<BeatId>();
+      if (session.state === "played") return refused<BeatId>("The session has ended. Review outcomes in Settlement.");
       const updated = (await tx`
         update session_beats
            set lifecycle = 'archived', version = version + 1
@@ -1432,29 +2373,26 @@ export class PostgresDeskRepository implements DeskRepository {
 
   async reorderBeats(input: ReorderBeatsInput): Promise<WriteResult<readonly Beat[]>> {
     return await this.#tx(async (tx) => {
-      const sessions = (await tx`
-        select id from sessions where id = ${input.sessionId}
-        for no key update
-      `) as unknown as { id: string }[];
-      if (!sessions[0]) return missing<readonly Beat[]>();
+      const session = await this.#lockSession(tx, input.sessionId);
+      if (!session) return missing<readonly Beat[]>();
+      if (session.state === "played") return refused<readonly Beat[]>("The session has ended. Review outcomes in Settlement.");
+      const sceneId = input.sceneId ?? null;
 
       const current = (await tx`
         select id from session_beats
          where session_id = ${input.sessionId} and lifecycle = 'active'
+           and scene_id is not distinct from ${sceneId}
       `) as unknown as { id: string }[];
 
-      const here = new Set(current.map((row) => row.id));
-      const wanted = [...new Set(input.beatIds as readonly string[])];
-
-      // Refused rather than repaired. A list that is not exactly this session's
+      // Refused rather than repaired. A list that is not exactly this scene's
       // running order is a caller working from a stale rail, and inventing an
       // order for the beats it forgot would be Relic deciding what happens
       // tonight.
-      if (wanted.length !== here.size || wanted.some((id) => !here.has(id))) {
+      if (!sameSet(current.map((row) => row.id), input.beatIds)) {
         return refused<readonly Beat[]>("that is not this session's running order");
       }
 
-      for (const [index, beatId] of wanted.entries()) {
+      for (const [index, beatId] of [...new Set(input.beatIds)].entries()) {
         await tx`
           update session_beats
              set position = ${index + 1}, version = version + 1
@@ -1463,6 +2401,194 @@ export class PostgresDeskRepository implements DeskRepository {
       }
 
       return ok(await this.#beatsOf(tx, input.sessionId));
+    });
+  }
+
+  async setScene(input: SetSceneInput): Promise<WriteResult<Scene>> {
+    return await this.#tx(async (tx) => {
+      const session = await this.#lockSession(tx, input.sessionId);
+      if (!session) return missing<Scene>();
+      if (session.state === "played") return refused<Scene>("The session has ended. Review outcomes in Settlement.");
+      if (input.placeId && !(await this.#objectsInWorld(tx, session.world_id, [input.placeId]))) return missing<Scene>();
+
+      const tail = (await tx`
+        select coalesce(max(position), 0)::int as last
+          from session_scenes
+         where session_id = ${input.sessionId} and lifecycle = 'active'
+      `) as unknown as { last: number }[];
+
+      const written = (await tx`
+        insert into session_scenes (id, session_id, title, purpose, place_id, position, lifecycle, version, created_at)
+        values (
+          ${input.sceneId}, ${input.sessionId}, ${input.title}, ${input.purpose}, ${input.placeId},
+          ${(tail[0]?.last ?? 0) + 1}, 'active', 1, ${now()}
+        )
+        on conflict (id) do update
+           set title = excluded.title, purpose = excluded.purpose, place_id = excluded.place_id,
+               version = session_scenes.version + 1
+         where session_scenes.session_id = ${input.sessionId}
+           and session_scenes.lifecycle = 'active'
+        returning id, session_id, title, purpose, place_id, position, version
+      `) as unknown as SceneRow[];
+      const row = written[0];
+      if (!row) return missing<Scene>();
+      const place = row.place_id ? (await this.#resolveRefs(tx, [row.place_id])).get(row.place_id) ?? null : null;
+      return ok(toScene(row, place));
+    });
+  }
+
+  /** Retires a scene and its beats together: they were that scene's plan. */
+  async removeScene(input: RemoveSceneInput): Promise<WriteResult<SceneId>> {
+    return await this.#tx(async (tx) => {
+      const [session] = await tx`
+        select s.state from sessions s join session_scenes item on item.session_id=s.id
+        where item.id=${input.sceneId} and item.lifecycle='active' for no key update of s
+      `;
+      if (!session) return missing<SceneId>();
+      if (session.state === "played") return refused<SceneId>("The session has ended. Review outcomes in Settlement.");
+      const updated = (await tx`
+        update session_scenes
+           set lifecycle = 'archived', version = version + 1
+         where id = ${input.sceneId} and lifecycle = 'active'
+        returning id
+      `) as unknown as { id: string }[];
+      const row = updated[0];
+      if (!row) return missing<SceneId>();
+      await tx`
+        update session_beats set lifecycle = 'archived', version = version + 1
+         where scene_id = ${input.sceneId} and lifecycle = 'active'
+      `;
+      return ok(asSceneId(row.id));
+    });
+  }
+
+  async reorderScenes(input: ReorderScenesInput): Promise<WriteResult<readonly Scene[]>> {
+    return await this.#tx(async (tx) => {
+      const session = await this.#lockSession(tx, input.sessionId);
+      if (!session) return missing<readonly Scene[]>();
+      if (session.state === "played") return refused<readonly Scene[]>("The session has ended. Review outcomes in Settlement.");
+      const current = (await tx`
+        select id from session_scenes
+         where session_id = ${input.sessionId} and lifecycle = 'active'
+      `) as unknown as { id: string }[];
+      if (!sameSet(current.map((row) => row.id), input.sceneIds)) {
+        return refused<readonly Scene[]>("that is not this session's scenes");
+      }
+      for (const [index, sceneId] of [...new Set(input.sceneIds)].entries()) {
+        await tx`
+          update session_scenes set position = ${index + 1}, version = version + 1
+           where id = ${sceneId}
+        `;
+      }
+      return ok(await this.#scenesOf(tx, input.sessionId));
+    });
+  }
+
+  /**
+   * Brings an object or a Section into tonight's context. Bringing what is
+   * already there revises that entry's relevance instead of adding a twin.
+   */
+  async setContextEntry(input: SetContextEntryInput): Promise<WriteResult<ContextEntry>> {
+    return await this.#tx(async (tx) => {
+      const session = await this.#lockSession(tx, input.sessionId);
+      if (!session) return missing<ContextEntry>();
+      const target = input.target;
+
+      if (target.kind === "object") {
+        if (!(await this.#objectsInWorld(tx, session.world_id, [target.objectId]))) return missing<ContextEntry>();
+      } else {
+        const compositions = (await tx`
+          select world_id, spatial_collections from compositions where id = ${target.compositionId}
+        `) as unknown as { world_id: string; spatial_collections: unknown }[];
+        const composition = compositions[0];
+        if (!composition || composition.world_id !== session.world_id) return missing<ContextEntry>();
+        if (!sectionIn(composition.spatial_collections, target.sectionId)) return missing<ContextEntry>();
+      }
+
+      const objectId = target.kind === "object" ? target.objectId : null;
+      const compositionId = target.kind === "section" ? target.compositionId : null;
+      const sectionId = target.kind === "section" ? target.sectionId : null;
+
+      const twin = (await tx`
+        select id from session_context
+         where session_id = ${input.sessionId}
+           and object_id is not distinct from ${objectId}
+           and composition_id is not distinct from ${compositionId}
+           and section_id is not distinct from ${sectionId}
+      `) as unknown as { id: string }[];
+      const mine = (await tx`
+        select id, session_id from session_context where id = ${input.entryId}
+      `) as unknown as { id: string; session_id: string }[];
+
+      let id: string;
+      if (twin[0]) {
+        id = twin[0].id;
+        await tx`update session_context set relevance = ${input.relevance} where id = ${id}`;
+      } else if (mine[0]) {
+        if (mine[0].session_id !== input.sessionId) return missing<ContextEntry>();
+        id = mine[0].id;
+        await tx`
+          update session_context
+             set object_id = ${objectId}, composition_id = ${compositionId}, section_id = ${sectionId},
+                 relevance = ${input.relevance}
+           where id = ${id}
+        `;
+      } else {
+        id = input.entryId;
+        await tx`
+          insert into session_context (id, session_id, object_id, composition_id, section_id, relevance, position)
+          values (
+            ${id}, ${input.sessionId}, ${objectId}, ${compositionId}, ${sectionId}, ${input.relevance},
+            (select coalesce(max(position), 0) + 1 from session_context where session_id = ${input.sessionId})
+          )
+        `;
+      }
+
+      const entry = (await this.#contextOf(tx, input.sessionId)).find((item) => item.id === id);
+      if (!entry) throw new Error("setContextEntry: entry vanished inside its own transaction");
+      return ok(entry);
+    });
+  }
+
+  async removeContextEntry(input: RemoveContextEntryInput): Promise<WriteResult<ContextEntryId>> {
+    return await this.#tx(async (tx) => {
+      const removed = (await tx`
+        delete from session_context where id = ${input.entryId} returning id
+      `) as unknown as { id: string }[];
+      if (!removed[0]) return missing<ContextEntryId>();
+      return ok(asContextEntryId(removed[0].id));
+    });
+  }
+
+  async setChecklistItem(input: SetChecklistItemInput): Promise<WriteResult<ChecklistItem>> {
+    return await this.#tx(async (tx) => {
+      if (!(await this.#lockSession(tx, input.sessionId))) return missing<ChecklistItem>();
+      const written = (await tx`
+        insert into session_checklist (id, session_id, body, done, in_stage, position, version, created_at)
+        values (
+          ${input.itemId}, ${input.sessionId}, ${input.body}, ${input.done}, ${input.inStage},
+          (select coalesce(max(position), 0) + 1 from session_checklist where session_id = ${input.sessionId}),
+          1, ${now()}
+        )
+        on conflict (id) do update
+           set body = excluded.body, done = excluded.done, in_stage = excluded.in_stage,
+               version = session_checklist.version + 1
+         where session_checklist.session_id = ${input.sessionId}
+        returning id, session_id, body, done, in_stage, position, version
+      `) as unknown as ChecklistRow[];
+      const row = written[0];
+      if (!row) return missing<ChecklistItem>();
+      return ok(toChecklistItem(row));
+    });
+  }
+
+  async removeChecklistItem(input: RemoveChecklistItemInput): Promise<WriteResult<ChecklistItemId>> {
+    return await this.#tx(async (tx) => {
+      const removed = (await tx`
+        delete from session_checklist where id = ${input.itemId} returning id
+      `) as unknown as { id: string }[];
+      if (!removed[0]) return missing<ChecklistItemId>();
+      return ok(asChecklistItemId(removed[0].id));
     });
   }
 
@@ -2177,6 +3303,32 @@ export class PostgresDeskRepository implements DeskRepository {
     });
   }
 
+  async endRelationship(input: EndRelationshipInput): Promise<WriteResult<ClaimId>> {
+    const label = input.ended?.label?.trim() || null;
+    if (label && label.length > 200) return refused<ClaimId>("Say when it ended in 200 characters or fewer.");
+    return await this.#tx(async (tx) => {
+      const claim = ((await tx`
+        select subject_id, claim_kind, object_value, lifecycle, story_order, version from claims
+         where id = ${input.claimId} and lifecycle in ('active', 'ended')
+         for no key update
+      `) as unknown as { subject_id: string; claim_kind: string; object_value: string | null; lifecycle: string; story_order: string | number | null; version: number }[])[0];
+      if (!claim) return missing<ClaimId>();
+      if (claim.object_value === null) return refused<ClaimId>("Only a relationship can end.");
+      if (input.observedVersion != null && claim.version !== input.observedVersion) return conflict<ClaimId>([]);
+      if (!input.ended && claim.lifecycle === "ended" && claim.story_order === null && relationshipCardinality(claim.claim_kind) === "one") {
+        const type = relationshipTypeFor(claim.claim_kind);
+        const kinds = type ? [type.key.toLowerCase(), type.label.toLowerCase()] : [claim.claim_kind.toLowerCase()];
+        const standing = await tx`select 1 from claims where subject_id = ${claim.subject_id} and lifecycle = 'active' and story_order is null and lower(claim_kind) = any(${kinds}::text[]) limit 1`;
+        if (standing.length) return refused<ClaimId>("Another relationship took its place. End that one first.");
+      }
+      await tx`
+        update claims
+           set lifecycle = ${input.ended ? "ended" : "active"}, ended_at = ${input.ended ? now() : null}, ended_label = ${label}, version = version + 1
+         where id = ${input.claimId}`;
+      return ok(asClaimId(input.claimId));
+    });
+  }
+
   // Truth ------------------------------------------------------------------
 
   /**
@@ -2414,6 +3566,11 @@ export class PostgresDeskRepository implements DeskRepository {
         }
         ${input.excludeId ? sql`and wo.id <> ${input.excludeId}` : sql``}
         ${input.maturity ? sql`and wo.maturity = ${input.maturity}` : sql``}
+        ${input.among ? sql`and wo.id = any(${[...input.among]}::uuid[])` : sql``}
+        ${input.placedOn ? sql`and exists (
+          select 1 from composition_items placed
+           where placed.composition_id = ${input.placedOn} and placed.object_id = wo.id and placed.lifecycle = 'active'
+        )` : sql``}
         ${
           kinds.length === 0
             ? sql``
@@ -2438,13 +3595,77 @@ export class PostgresDeskRepository implements DeskRepository {
         }
       order by
         rank asc,
-        ${query === "" ? sql`r.label asc nulls last` : sql`coalesce(f.updated_at, wo.created_at) desc`},
+        ${(input.sort ?? (query === "" ? "name" : "recent")) === "name" ? sql`r.label asc nulls last` : sql`coalesce(f.updated_at, wo.created_at) desc`},
         wo.created_at desc,
         wo.id asc
       limit ${limit} offset ${offset}
     `) as unknown as WorldEntryRow[];
 
     return rows.map(toWorldEntry);
+  }
+
+  async objectCards(worldId: WorldId, objectIds: readonly WorldObjectId[]): Promise<readonly DeskCard[]> {
+    const ids = [...new Set(objectIds)].slice(0, 100);
+    if (ids.length === 0) return [];
+    const rows = (await this.#sql`
+      select wo.id as card_id, wo.id as object_id, 0 as x, 0 as y, 0 as width, 0 as height, 0 as z,
+             null as presentation, 1 as card_version, f.body as body, wo.maturity as maturity,
+             wo.settled_by as settled_by, wo.settled_at as settled_at, f.version as body_version,
+             f.edited_by as edited_by, f.edited_at as edited_at, f.superseded_body as superseded_body
+        from world_objects wo join fragments f on f.object_id = wo.id
+       where wo.world_id = ${worldId} and wo.id = any(${ids}::uuid[]) and wo.lifecycle <> 'deleted'
+    `) as unknown as CardRow[];
+    const cards = new Map((await this.#hydrate(this.#sql, rows)).map((card) => [card.objectId, card]));
+    return ids.flatMap((id) => cards.get(id) ?? []);
+  }
+
+  async threadTies(worldId: WorldId): Promise<readonly ThreadTie[]> {
+    const rows = (await this.#sql`
+      with live as (
+        select o.id, coalesce((select array_agg(r.kind) from representations r where r.object_id = o.id and r.lifecycle = 'active'), '{}') as kinds
+          from world_objects o where o.world_id = ${worldId} and o.lifecycle <> 'deleted'
+      ), pair as (
+        select c.subject_id as a, c.object_value as b from claims c join live on live.id = c.subject_id
+         where c.lifecycle = 'active' and c.object_value is not null
+        union
+        select c.object_value, c.subject_id from claims c join live on live.id = c.subject_id
+         where c.lifecycle = 'active' and c.object_value is not null
+      ), direct as (
+        select pair.a as thread, pair.b as object from pair join live on live.id = pair.a and 'thread' = any(live.kinds)
+      ), through_events as (
+        select direct.thread, pair.b as object from direct
+          join live event on event.id = direct.object and 'event' = any(event.kinds)
+          join pair on pair.a = event.id
+          join live reached on reached.id = pair.b and not 'thread' = any(reached.kinds)
+      ), planned as (
+        select live.id as thread, member.id::uuid as object
+          from story_items item
+          cross join lateral jsonb_array_elements_text(case when jsonb_typeof(item.thread_ids) = 'array' then item.thread_ids else '[]'::jsonb end) along(id)
+          cross join lateral jsonb_array_elements_text(case when jsonb_typeof(item.metadata->'participants') = 'array' then item.metadata->'participants' else '[]'::jsonb end) member(id)
+          join live on live.id::text = along.id
+         where item.world_id = ${worldId} and item.state <> 'retired' and member.id ~ '^[0-9a-f-]{36}$'
+      )
+      select tie.thread, tie.object from (select * from direct union select * from through_events union select * from planned) tie
+        join live on live.id = tie.object
+       where tie.thread <> tie.object
+    `) as unknown as { thread: string; object: string }[];
+    return rows.map((row) => ({ threadId: asWorldObjectId(row.thread), objectId: asWorldObjectId(row.object) }));
+  }
+
+  async countWorld(worldId: WorldId, include: SearchWorldInput["include"] = "active"): Promise<WorldCounts> {
+    const sql = this.#sql;
+    const rows = (await sql`
+      select k.kind as kind, count(distinct wo.id)::int as total, grouping(k.kind)::int as whole
+        from world_objects wo
+        left join representations k on k.object_id = wo.id and k.lifecycle = 'active'
+       where wo.world_id = ${worldId}
+         ${include === "all" ? sql`and wo.lifecycle <> 'deleted'` : sql`and wo.lifecycle = ${include}`}
+       group by grouping sets ((k.kind), ())
+    `) as unknown as { kind: string | null; total: number; whole: number }[];
+    return {
+      all: rows.find((row) => row.whole === 1)?.total ?? 0,
+      kinds: Object.fromEntries(rows.filter((row) => row.whole === 0).map((row) => [row.kind ?? "unclassified", row.total]))
+    };
   }
 
   /**

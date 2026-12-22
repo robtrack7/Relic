@@ -21,6 +21,7 @@ const referenceObjectsAction = vi.fn();
 const createBoardAction = vi.fn();
 const createSessionAction = vi.fn();
 const searchWorldAction = vi.fn();
+const browseLibraryAction = vi.fn();
 const setClaimAction = vi.fn();
 const push = vi.fn();
 
@@ -33,6 +34,8 @@ vi.mock("@/app/actions", () => ({
   createBoardAction: (input: unknown) => createBoardAction(input),
   createSessionAction: (input: unknown) => createSessionAction(input),
   searchWorldAction: (input: unknown) => searchWorldAction(input),
+  browseLibraryAction: (input: unknown) => browseLibraryAction(input),
+  countWorldAction: async () => ({ state: "ok", data: { all: 0, kinds: {} } }),
   setClaimAction: (input: unknown) => setClaimAction(input)
 }));
 
@@ -132,6 +135,7 @@ beforeEach(() => {
   removeCardsAction.mockResolvedValue({ state: "ok", data: [] });
   referenceObjectsAction.mockResolvedValue({ state: "ok", data: [] });
   searchWorldAction.mockResolvedValue({ state: "ok", data: [] });
+  browseLibraryAction.mockResolvedValue({ state: "ok", data: [] });
   setClaimAction.mockImplementation(async (input: Record<string, unknown>) => ({
     state: "ok",
     data: {
@@ -180,6 +184,9 @@ afterEach(cleanup);
 async function captureNewCard(user: ReturnType<typeof userEvent.setup>) {
   const stackCapture = screen.queryByRole("button", { name: "Capture a fragment" });
   if (stackCapture) { await user.click(stackCapture); return; }
+  // The world's first Desk (SGA-003) offers Create in its starting actions.
+  const firstDesk = document.querySelector<HTMLElement>("[data-first-desk] button[data-primary]");
+  if (firstDesk) { await user.click(firstDesk); return; }
   await user.click(screen.getByRole("button", { name: "Create" }));
   await user.click(screen.getByRole("menuitem", { name: "Fragment" }));
 }
@@ -212,7 +219,7 @@ describe("workspace navigation", () => {
   it("uses the existing Board and session contexts without duplicating world objects", async () => {
     const user = userEvent.setup();
     const sessionComposition = asCompositionId("session-prep");
-    renderDesk({ ...WITH_BOARD, sessions: [{ sessionId: asSessionId("session-8"), compositionId: sessionComposition, title: "The Drowned Bell", state: "planned", beatCount: 3 }] });
+    renderDesk({ ...WITH_BOARD, sessions: [{ sessionId: asSessionId("session-8"), compositionId: sessionComposition, number: 8, title: "The Drowned Bell", state: "planned", beatCount: 3 }] });
     const rail = within(screen.getByRole("navigation", { name: "Workspace navigation" }));
     await user.click(rail.getByRole("button", { name: "Boards" }));
     const boards = within(screen.getByRole("dialog", { name: "Boards" }));
@@ -223,13 +230,15 @@ describe("workspace navigation", () => {
     const sessions = within(screen.getByRole("dialog", { name: "Sessions" }));
     expect(sessions.queryByRole("button", { name: "The Drowned Coast" })).toBeNull();
     await user.click(sessions.getByRole("button", { name: "The Drowned Bell" }));
-    expect(push).toHaveBeenLastCalledWith(`/c/${sessionComposition}`);
-    await user.click(rail.getByRole("button", { name: "Prepare" }));
-    expect(screen.getByRole("dialog", { name: "Prepare a session" })).toBeDefined();
+    expect(push).toHaveBeenLastCalledWith("/session/session-8");
+    // D26: Prepare is not a rail destination; it is reached from Sessions.
+    expect(rail.queryByRole("button", { name: "Prepare" })).toBeNull();
+    await user.click(rail.getByRole("button", { name: "Sessions" }));
+    expect(screen.getByRole("dialog", { name: "Sessions" })).toBeDefined();
     await user.keyboard("{Escape}");
-    expect(document.activeElement).toBe(rail.getByRole("button", { name: "Prepare" }));
+    expect(document.activeElement).toBe(rail.getByRole("button", { name: "Sessions" }));
     await user.click(rail.getByRole("button", { name: "Library" }));
-    expect(searchWorldAction).toHaveBeenCalled();
+    await waitFor(() => expect(browseLibraryAction).toHaveBeenCalled());
     expect(captureCardAction).not.toHaveBeenCalled();
   });
 
@@ -244,9 +253,12 @@ describe("workspace navigation", () => {
     await user.type(screen.getByRole("combobox", { name: "Search this world" }), "ironshore");
     await user.click(screen.getByRole("button", { name: "Open the Library" }));
 
-    const librarySearch = await screen.findByRole("textbox", { name: "Search this world" }) as HTMLInputElement;
+    const librarySearch = await screen.findByRole("textbox", { name: "Filter the library" }) as HTMLInputElement;
     expect(librarySearch.value).toBe("ironshore");
-    await user.click(screen.getByRole("button", { name: "Back to the desk" }));
+    await waitFor(() => expect(browseLibraryAction).toHaveBeenLastCalledWith(expect.objectContaining({ query: "ironshore" })));
+    // The rail's Desk is the way back, and Escape is the short one.
+    await user.click(librarySearch);
+    await user.keyboard("{Escape}");
     // The full-surface Library owns the return action; the mounted projection
     // may relinquish focus while it transitions back to the Desk.
     await waitFor(() => expect(document.activeElement).toBeTruthy());
@@ -257,7 +269,8 @@ describe("capture and edit", () => {
   it("captures from the empty-state action through the existing durable capture path", async () => {
     const user = userEvent.setup();
     renderDesk();
-    await user.click(screen.getByRole("button", { name: "Capture a fragment" }));
+    expect(screen.getByRole("heading", { name: "Your Saga begins here." })).toBeDefined();
+    await user.click(document.querySelector<HTMLElement>("[data-first-desk] button[data-primary]")!);
     expect(await screen.findByRole("textbox", { name: "Card text" })).toBeDefined();
     await waitFor(() => expect(captureCardAction).toHaveBeenCalledTimes(1));
   });
@@ -284,7 +297,7 @@ describe("capture and edit", () => {
     const user = userEvent.setup();
     renderDesk();
 
-    expect(within(screen.getByRole("application", { name: "Desk canvas" })).getByText(/an empty desk/i)).toBeDefined();
+    expect(within(screen.getByRole("application", { name: "Desk canvas" })).getByRole("heading", { name: "Your Saga begins here." })).toBeDefined();
 
     await captureNewCard(user);
 
@@ -486,11 +499,11 @@ describe("boards", () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith(`/c/${created.compositionId}`));
   });
 
-  it("prepares a session and opens its Prep composition", async () => {
+  it("prepares a session and opens it on the Desk", async () => {
     const user = userEvent.setup();
     renderDesk();
 
-    await user.click(within(screen.getByRole("navigation", { name: "Workspace navigation" })).getByRole("button", { name: "Prepare" }));
+    await user.click(within(screen.getByRole("navigation", { name: "Workspace navigation" })).getByRole("button", { name: "Sessions" }));
     await user.click(screen.getByRole("button", { name: "+ Prepare a session" }));
     await user.type(screen.getByRole("textbox", { name: "Session name" }), "The Ironshore Incident");
     await user.click(within(screen.getByRole("textbox", { name: "Session name" }).closest("form")!).getByRole("button", { name: "Start" }));
@@ -499,8 +512,8 @@ describe("boards", () => {
       worldId: EMPTY_DESK.worldId,
       title: "The Ironshore Incident"
     })));
-    const created = createSessionAction.mock.calls[0]?.[0] as { compositionId: string };
-    await waitFor(() => expect(push).toHaveBeenCalledWith(`/c/${created.compositionId}`));
+    const created = createSessionAction.mock.calls[0]?.[0] as { sessionId: string };
+    await waitFor(() => expect(push).toHaveBeenCalledWith(`/session/${created.sessionId}`));
   });
 
   it("offers other compositions only once something is selected", async () => {

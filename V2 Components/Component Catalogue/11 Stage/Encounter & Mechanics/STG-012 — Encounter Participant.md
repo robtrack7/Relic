@@ -60,3 +60,7 @@ Removing from Encounter Flow does not delete the World Object or Session Instanc
 ## Handoff
 
 Implement **STG-012 — Encounter Participant** as the small runtime membership layer between runnable identity and Encounter Flow.
+
+## Implementation note (2026-11-21)
+
+- `encounter_participants` reference an object or an instance, with initiative and hand-edited hit points. Removing a participant is not in the UI yet.

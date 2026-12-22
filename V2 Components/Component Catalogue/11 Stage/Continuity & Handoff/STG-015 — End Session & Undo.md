@@ -65,3 +65,7 @@ At undo expiry, Session becomes Ended, queued local work finalizes, post-session
 ## Handoff
 
 Build **STG-015 — End Session & Undo** as a two-step end action with a recoverable undo window before processing begins.
+
+## Implementation note (2026-11-21)
+
+- End confirms, then "Session ended · Settlement starts in 0:58 · Undo" for 60 seconds; Undo restores In play; afterwards the GM is taken to `/settlement?session=…`. The window is derived from `ended_at`. No closing note yet.

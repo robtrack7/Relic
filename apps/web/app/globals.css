@@ -100,6 +100,8 @@
   /* Tactile and matte. Shallow stacking, never a drop-shadow costume. */
   --lift: 0 1px 1px rgba(28, 24, 21, 0.05), 0 3px 10px -6px rgba(28, 24, 21, 0.22);
   --lift-raised: 0 1px 1px rgba(28, 24, 21, 0.06), 0 10px 24px -12px rgba(28, 24, 21, 0.32);
+  /* Elevation/Lift Selected: contact y1 r2 + raised y6 r16 spread −8 (D36). */
+  --lift-selected: 0 1px 2px rgba(28, 24, 21, 0.05), 0 6px 16px -8px rgba(28, 24, 21, 0.32);
 
   /* Shared spatial surfaces: dot intersections and overlays stay in screen space. */
   --canvas-grid: rgba(79, 72, 62, 0.07);
@@ -151,6 +153,30 @@
   --motion-disclosure: 240ms;
   --motion-spatial: 320ms;
   --motion-ease: cubic-bezier(.16, 1, .3, 1);
+  /* Figma motion tokens (page 09): ease-standard enters and settles; ease-exit leaves. */
+  --ease-standard: var(--motion-ease);
+  --ease-exit: cubic-bezier(.4, 0, 1, 1);
+  /* World Card (Figma 45:584): family tints, maturity edge, card and Section radii. */
+  --family-tint-warm: #f3ebe6;
+  --family-tint-cool: #e3e5e6;
+  --family-tint-green: #e4e6dd;
+  --maturity-ink: rgba(28, 24, 21, 0.14);
+  --maturity-pencil: rgba(28, 24, 21, 0.32);
+  --canvas-region: rgba(87, 81, 74, 0.055);
+  --over-image: #fbf8f1;
+  --radius-card: 14px;
+  --radius-emblem: 10px;
+  --radius-collection: 20px;
+  /* Story threads. Colour is only ever the thread; truth reads through the line itself. */
+  --thread-blue: #456f8f;
+  --thread-teal: #2f7467;
+  --thread-green: #667b3e;
+  --thread-ochre: #9a6a17;
+  --thread-red: #ad463c;
+  --thread-purple: #81558a;
+  --thread-slate: #5f6678;
+  --thread-ink: var(--ink);
+  --thread-keep: 100%;
 }
 /* Lamplit: the low-light world for dim rooms (P8, option A). Warm umber
    surfaces and parchment ink held near 11:1 so text does not halate; amber
@@ -175,6 +201,7 @@
   --focus-ring: #e2a868;
   --lift: 0 1px 1px rgba(0, 0, 0, 0.3), 0 3px 10px -6px rgba(0, 0, 0, 0.6);
   --lift-raised: 0 1px 1px rgba(0, 0, 0, 0.3), 0 10px 24px -12px rgba(0, 0, 0, 0.7);
+  --lift-selected: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 16px -8px rgba(0, 0, 0, 0.7);
   --canvas-grid: rgba(228, 217, 198, 0.06);
   --canvas-surface: #26221d;
   --canvas-note: #2b261e;
@@ -192,6 +219,20 @@
   --status-ready: #9dbb8c;
   --destructive: #e8947f;
   --on-workflow: #1a1612;
+  --family-tint-warm: #33291f;
+  --family-tint-cool: #2c2f32;
+  --family-tint-green: #2b2e27;
+  --maturity-ink: rgba(228, 217, 198, 0.14);
+  --maturity-pencil: rgba(228, 217, 198, 0.34);
+  --canvas-region: rgba(228, 217, 198, 0.05);
+  --thread-blue: #86adca;
+  --thread-teal: #6fb3a4;
+  --thread-green: #a5ba78;
+  --thread-ochre: #d4a556;
+  --thread-red: #dd8073;
+  --thread-purple: #bd95c6;
+  --thread-slate: #a3aabb;
+  --thread-keep: 62%;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-relic-light="daylight"]) {
@@ -213,6 +254,7 @@
     --focus-ring: #e2a868;
     --lift: 0 1px 1px rgba(0, 0, 0, 0.3), 0 3px 10px -6px rgba(0, 0, 0, 0.6);
     --lift-raised: 0 1px 1px rgba(0, 0, 0, 0.3), 0 10px 24px -12px rgba(0, 0, 0, 0.7);
+    --lift-selected: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 16px -8px rgba(0, 0, 0, 0.7);
     --canvas-grid: rgba(228, 217, 198, 0.06);
     --canvas-surface: #26221d;
     --canvas-note: #2b261e;
@@ -230,6 +272,20 @@
     --status-ready: #9dbb8c;
     --destructive: #e8947f;
   --on-workflow: #1a1612;
+    --family-tint-warm: #33291f;
+    --family-tint-cool: #2c2f32;
+    --family-tint-green: #2b2e27;
+    --maturity-ink: rgba(228, 217, 198, 0.14);
+    --maturity-pencil: rgba(228, 217, 198, 0.34);
+    --canvas-region: rgba(228, 217, 198, 0.05);
+    --thread-blue: #86adca;
+    --thread-teal: #6fb3a4;
+    --thread-green: #a5ba78;
+    --thread-ochre: #d4a556;
+    --thread-red: #dd8073;
+    --thread-purple: #bd95c6;
+    --thread-slate: #a3aabb;
+    --thread-keep: 62%;
   }
 }
 /* Native controls without authored styling take the Lamplit chrome, not the

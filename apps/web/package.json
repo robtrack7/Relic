@@ -14,7 +14,9 @@
     "test:e2e": "playwright test",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build",
-    "test:storybook": "vitest run --project storybook"
+    "test:storybook": "vitest run --project storybook",
+    "world:seed": "node scripts/world.cjs seed",
+    "world:reset": "node scripts/world.cjs reset"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.117.1",
@@ -26,7 +28,8 @@
     "openai": "^7.50.0",
     "postgres": "^3.4.9",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "sharp": "0.35.5"
   },
   "devDependencies": {
     "@chromatic-com/storybook": "latest",

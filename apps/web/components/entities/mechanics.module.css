@@ -58,7 +58,7 @@
 
 /* Features: run-in bold-italic name, rules prose in the reading serif. */
 .features { display: grid; gap: 7px; }
-.feature { min-width: 0; }
+.feature { position: relative; min-width: 0; }
 .featureBody { font: 400 13px/1.45 var(--font-reading); overflow-wrap: anywhere; }
 .featureBody[data-folded] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .feature[data-depth="card"] .featureBody[data-folded] { -webkit-line-clamp: 2; }
@@ -71,6 +71,10 @@
 .fold, .textAction, .addStatistics, .reference { padding: 2px 0; border: 0; background: transparent; color: var(--workflow-ink); font: 500 12px/1.4 var(--font-ui); cursor: pointer; }
 .fold:hover, .textAction:hover, .addStatistics:hover, .reference:hover { text-decoration: underline; text-underline-offset: 3px; }
 .reference { padding: 0; font: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.featureBody[data-writable] { margin: 0 -4px; padding: 0 4px; border-radius: 4px; cursor: text; }
+.featureBody[data-writable]:hover { background: var(--carriage-context); }
+.keyboardAction:not(:focus-visible) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+select.editable { appearance: none; -webkit-appearance: none; field-sizing: content; cursor: pointer; }
 .featureEditor { display: grid; gap: 4px; margin-top: 6px; justify-items: start; }
 .featureEditor > :first-child { justify-self: stretch; }
 .quiet { margin: 0; color: var(--ink-quiet); font: 400 12px/1.45 var(--font-ui); }
@@ -90,15 +94,35 @@
 .templateBody { display: grid; gap: 14px; padding-top: 8px; }
 .templateBody fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .templateBody legend { padding: 0; margin-bottom: 4px; color: var(--ink-quiet); font: var(--type-label); }
+.templatePicker { display: grid; gap: 7px; padding-bottom: 12px !important; border-bottom: 1px solid var(--ink-faint) !important; }
+.templateMatches { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.templateMatches li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--ink-faint); }
+.templateMatches li > span { display: grid; gap: 2px; min-width: 0; }
+.templateMatches strong { color: var(--ink); font: 600 12px/1.3 var(--font-ui); }
+.templateMatches small { color: var(--ink-quiet); font: 400 11px/1.35 var(--font-ui); }
+.templateMatches button, .templateActions button { min-height: 30px; padding: 4px 9px; border: 1px solid var(--chrome-rule); border-radius: var(--radius-control); background: transparent; color: var(--ink); font: 500 11px/1.3 var(--font-ui); cursor: pointer; white-space: nowrap; }
+.templateWarning { display: grid; gap: 8px; padding: 9px 10px; border: 1px solid var(--workflow-amber); border-radius: var(--radius-control); background: color-mix(in srgb, var(--workflow-amber) 8%, transparent); color: var(--ink); font: 400 11px/1.45 var(--font-ui); }
+.templateWarning p { margin: 0; }
+.templateActions { display: flex; flex-wrap: wrap; gap: 6px; }
 .templateRow { display: flex; flex-wrap: wrap; gap: 8px 14px; }
 .templateRow label { display: grid; gap: 3px; flex: 1 1 140px; color: var(--ink-quiet); font: var(--type-label); }
 .templateList { display: grid; gap: 4px; margin: 0 0 6px; padding: 0; list-style: none; }
 .templateList li, .templateAdd { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .templateBody :is(input, select) { flex: 1 1 90px; min-width: 0; min-height: 32px; padding: 4px 8px; border: 1px solid var(--chrome-rule); border-radius: var(--radius-control); background: transparent; color: var(--ink); font: 400 12px/1.4 var(--font-ui); }
 .templateBody select { flex: 0 0 auto; }
-.templateAdd > button { min-height: 32px; padding: 4px 10px; border: 1px solid var(--chrome-rule); border-radius: var(--radius-control); background: transparent; color: var(--workflow-ink); font: 500 12px/1.4 var(--font-ui); cursor: pointer; }
+.templateAdd > button { min-height: 32px; padding: 4px 10px; border: 1px solid var(--chrome-rule); border-radius: var(--radius-control); background: transparent; color: var(--ink); font: 500 12px/1.4 var(--font-ui); cursor: pointer; }
 .templateAdd[data-picker] { flex-direction: column; align-items: stretch; }
 .rowControls { display: inline-flex; gap: 2px; }
 .rowControls button { min-width: 28px; min-height: 28px; padding: 2px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-quiet); font: 500 12px/1 var(--font-ui); cursor: pointer; }
 .rowControls button:hover:not(:disabled) { color: var(--ink); background: var(--carriage-context); }
 .rowControls button:disabled { opacity: .35; cursor: default; }
+
+/* A template's grid (MEC-004). Rows rule themselves; narrow panels fall back to one column pair. */
+.statBlock > .moduleGrid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0 16px; }
+.moduleCell { grid-column: span 6; min-width: 0; padding-block: 9px; border-top: 1px solid var(--chrome-rule); }
+.moduleCell[data-width="half"] { grid-column: span 3; }
+.moduleCell[data-width="third"] { grid-column: span 2; }
+/* The first row needs no rule of its own: the system line already has one. */
+.statBlock > .system + .moduleGrid { margin-top: -7px; padding-top: 0; clip-path: inset(1px -4px -4px -4px); }
+.moduleCell .featureProse > p:not(:last-child) { margin-bottom: 6px; }
+@container (max-width: 300px) { .moduleCell[data-width="third"] { grid-column: span 3; } }

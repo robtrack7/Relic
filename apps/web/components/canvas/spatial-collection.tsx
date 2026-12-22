@@ -6,6 +6,7 @@ import type { Rect } from "@/lib/desk/viewport";
 import { cardTitle } from "@/lib/world/model";
 import { CanvasGlyph } from "./canvas-controls";
 import { FloatingSurface } from "@/components/ui/floating-surface";
+import { Glyph } from "@/components/ui/glyph";
 import styles from "./spatial-collection.module.css";
 
 export function SpatialCollection({ collection, bounds, cards, selected, dropTarget, onMoveStart, onNudge, onSelect, onToggle, onRename, onBrowse, onDissolve, onContextMenu, onArrange, renameRequested }: {
@@ -57,9 +58,10 @@ export function SpatialCollection({ collection, bounds, cards, selected, dropTar
       else if (event.key === "F2") { event.preventDefault(); event.stopPropagation(); setDraft(collection.title); setRenaming(true); }
       else if (event.key.toLowerCase() === "e") { event.preventDefault(); event.stopPropagation(); onToggle(); }
     }}>
-      <button type="button" className={styles.toggle} aria-expanded={!collection.collapsed} aria-label={`${collection.collapsed ? "Expand" : "Stack"} ${collection.title}`} onClick={onToggle}><CanvasGlyph name={collection.collapsed ? "canvas" : "stack"}/></button>
+      <Glyph name="canvas" size={16} className={styles.mark}/>
       {renaming ? <form onSubmit={event => { event.preventDefault(); onRename(draft); setRenaming(false); }}><input autoFocus aria-label="Collection title" value={draft} maxLength={120} onChange={event => setDraft(event.target.value)} onBlur={() => { if (!cancelRename.current) onRename(draft); cancelRename.current = false; setRenaming(false); }} onKeyDown={event => { event.stopPropagation(); if (event.key === "Escape") { event.preventDefault(); cancelRename.current = true; setRenaming(false); } }}/></form> : <button type="button" data-collection-handle className={styles.title} aria-description="Drag to move the collection. Double-click to rename." onClick={onSelect} onDoubleClick={() => { setDraft(collection.title); setRenaming(true); }}>{collection.title}</button>}
-      <span className={styles.count}>{members.length} {members.length === 1 ? "item" : "items"}</span>
+      <span className={styles.count} aria-label={`${members.length} ${members.length === 1 ? "card" : "cards"}`}>{members.length}</span>
+      <button type="button" className={styles.toggle} aria-expanded={!collection.collapsed} aria-label={`${collection.collapsed ? "Expand" : "Stack"} ${collection.title}`} title={`${collection.collapsed ? "Expand" : "Stack"} (E)`} onClick={onToggle}>{collection.collapsed ? <CanvasGlyph name="canvas"/> : <Glyph name="collapse" size={16}/>}</button>
       <button type="button" ref={browseTrigger} className={styles.browseButton} aria-expanded={browsing} aria-haspopup="menu" aria-label={`Browse ${collection.title}`} onClick={() => setBrowsing(current => !current)}><CanvasGlyph name="more"/></button>
     </header>
     <FloatingSurface open={browsing} label={`Browse ${collection.title}`} triggerRef={browseTrigger} onClose={restore => { setBrowsing(false); if (restore) browseTrigger.current?.focus(); }}>

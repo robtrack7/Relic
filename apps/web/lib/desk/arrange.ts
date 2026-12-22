@@ -34,6 +34,13 @@ const rectAt = (x: number, y: number): Rect => ({
   ...DEFAULT_SIZE
 });
 
+/** An opened card is at least this big, from the same corner. New work is laid out clear of that. */
+const OPENED = { width: 460, height: 330 };
+/** A card grows to about this when its picture arrives, so rows leave room for it. */
+const PICTURED = 250;
+const grown = (rect: Rect): Rect => ({ ...rect, height: Math.max(rect.height, PICTURED) });
+const opened = (rect: Rect): Rect => ({ ...rect, width: Math.max(rect.width, OPENED.width), height: Math.max(rect.height, OPENED.height) });
+
 /** A rect grown by the gutter, so "clear" means clear with room to breathe. */
 const padded = (rect: Rect): Rect => ({
   x: rect.x - GUTTER / 2,
@@ -43,7 +50,7 @@ const padded = (rect: Rect): Rect => ({
 });
 
 const clear = (candidate: Rect, occupied: readonly Rect[]): boolean =>
-  !occupied.some((taken) => rectsIntersect(padded(candidate), taken));
+  !occupied.some((taken) => rectsIntersect(padded(grown(candidate)), taken));
 
 /**
  * A block of positions centred on a point: a row of up to four, then the next.
@@ -67,7 +74,7 @@ export function clusterAt(
   const columns = Math.min(count, COLUMNS);
   const rows = Math.ceil(count / columns);
   const stepX = DEFAULT_CARD_WIDTH + GUTTER;
-  const stepY = DEFAULT_CARD_HEIGHT + GUTTER;
+  const stepY = PICTURED + GUTTER;
   const originX = centre.x - ((columns - 1) * stepX) / 2 - DEFAULT_CARD_WIDTH / 2;
   const originY = centre.y - ((rows - 1) * stepY) / 2 - DEFAULT_CARD_HEIGHT / 2;
 
@@ -79,15 +86,106 @@ export function clusterAt(
       )
     );
 
+  const taken = occupied.map(opened);
   for (const [dx, dy] of spiral(stepX, stepY)) {
     const candidate = block(dx, dy);
-    if (candidate.every((rect) => clear(rect, occupied))) return candidate;
+    if (candidate.every((rect) => clear(rect, taken))) return candidate;
   }
 
   // Nowhere clear within reach. Land on the centre anyway rather than drifting
   // off to wherever the world happens to be empty — the GM asked for it *here*,
   // and something overlapping in front of them beats something tidy they have to
   // go and find.
+  return block(0, 0);
+}
+
+/**
+ * One column per group, side by side, in the order the groups come: "arrange
+ * them by allegiance". Returns a spot for each item, group after group, so the
+ * caller hands the items over in the same order. Like a cluster, the block moves
+ * as one when something is in the way.
+ */
+export function columnsAt(groups: readonly number[], centre: Point, occupied: readonly Rect[] = []): readonly Rect[] {
+  const sizes = groups.filter(n => n > 0);
+  if (!sizes.length) return [];
+  const stepX = DEFAULT_CARD_WIDTH + GUTTER * 3;
+  const stepY = PICTURED + GUTTER;
+  const rows = Math.max(...sizes);
+  const originX = centre.x - ((sizes.length - 1) * stepX) / 2 - DEFAULT_CARD_WIDTH / 2;
+  const originY = centre.y - ((rows - 1) * stepY) / 2 - DEFAULT_CARD_HEIGHT / 2;
+  const block = (dx: number, dy: number): readonly Rect[] =>
+    sizes.flatMap((n, column) => Array.from({ length: n }, (_, row) => rectAt(originX + column * stepX + dx, originY + row * stepY + dy)));
+  const taken = occupied.map(opened);
+  for (const [dx, dy] of spiral(stepX, stepY)) {
+    const candidate = block(dx, dy);
+    if (candidate.every(rect => clear(rect, taken))) return candidate;
+  }
+  return block(0, 0);
+}
+
+/** Room between joined cards for the line between them to be seen. */
+const REACH = { x: DEFAULT_CARD_WIDTH + GUTTER * 3, y: PICTURED + GUTTER * 2 } as const;
+
+/** Whole steps away from a centre, nearest first, so that nothing placed on them can overlap. */
+const CELLS: readonly (readonly [number, number])[] = Array.from({ length: 31 * 31 }, (_, i) => [(i % 31) - 15, Math.floor(i / 31) - 15] as const)
+  .sort((a, b) => Math.hypot(...a) - Math.hypot(...b) || Math.atan2(a[1], a[0]) - Math.atan2(b[1], b[0]));
+
+/** Around something that stays put: the nearest free places on every side of it. */
+export function ringAt(count: number, anchor: Rect, occupied: readonly Rect[] = []): readonly Rect[] {
+  const taken = [...occupied, anchor].map(opened);
+  const cells = CELLS.filter(([x, y]) => x || y).map(([x, y]) => rectAt(anchor.x + x * REACH.x, anchor.y + y * REACH.y));
+  const free = cells.filter((rect) => clear(rect, taken));
+  return [...free, ...cells].slice(0, count);
+}
+
+/**
+ * Joined things next to each other. The best connected card of each group sits in
+ * the middle, what is joined to it goes round it, and so on outwards. Groups that
+ * have nothing to do with each other sit side by side, and single cards close the row.
+ */
+export function webAt(count: number, ties: readonly (readonly [number, number])[], centre: Point, occupied: readonly Rect[] = []): readonly Rect[] {
+  const near = Array.from({ length: count }, () => new Set<number>());
+  for (const [a, b] of ties) if (a !== b && near[a] && near[b]) { near[a].add(b); near[b].add(a); }
+  const best = Array.from({ length: count }, (_, i) => i).sort((a, b) => near[b]!.size - near[a]!.size || a - b);
+  const seen = new Set<number>();
+  const groups: { of: number; cell: readonly [number, number] }[][] = [];
+  for (const root of best) {
+    if (seen.has(root) || !near[root]!.size) continue;
+    seen.add(root);
+    const group: { of: number; cell: readonly [number, number] }[] = [{ of: root, cell: [0, 0] }];
+    const full = new Set(["0,0"]);
+    for (let i = 0; i < group.length; i += 1) {
+      const { of, cell } = group[i]!;
+      for (const next of [...near[of]!].sort((a, b) => near[b]!.size - near[a]!.size || a - b)) {
+        if (seen.has(next)) continue;
+        seen.add(next);
+        // Beside what it is joined to, and away from the middle when both are free.
+        const spot = CELLS.map(([x, y]) => [cell[0] + x, cell[1] + y] as const).filter(([x, y]) => !full.has(`${x},${y}`))
+          .slice(0, 12).sort((a, b) => cost(a) - cost(b))[0]!;
+        function cost([x, y]: readonly [number, number]) { return Math.hypot(x - cell[0], y - cell[1]) * 4 - Math.hypot(x, y); }
+        full.add(`${spot[0]},${spot[1]}`);
+        group.push({ of: next, cell: spot });
+      }
+    }
+    groups.push(group);
+  }
+  const loose = best.filter((i) => !seen.has(i)).sort((a, b) => a - b);
+  if (loose.length) groups.push(loose.map((of, i) => ({ of, cell: [i % COLUMNS, Math.floor(i / COLUMNS)] as const })));
+
+  const at: Point[] = [];
+  let x = 0;
+  for (const group of groups) {
+    const left = Math.min(...group.map(({ cell }) => cell[0])), top = Math.min(...group.map(({ cell }) => cell[1]));
+    for (const { of, cell } of group) at[of] = { x: x + (cell[0] - left) * REACH.x, y: (cell[1] - top) * REACH.y };
+    x += (Math.max(...group.map(({ cell }) => cell[0])) - left + 1.5) * REACH.x;
+  }
+  const middle = middleOf(at.map((p) => rectAt(p.x, p.y)));
+  const block = (dx: number, dy: number) => at.map((p) => rectAt(p.x - middle.x + centre.x + dx, p.y - middle.y + centre.y + dy));
+  const taken = occupied.map(opened);
+  for (const [dx, dy] of spiral(REACH.x, REACH.y)) {
+    const candidate = block(dx, dy);
+    if (candidate.every((rect) => clear(rect, taken))) return candidate;
+  }
   return block(0, 0);
 }
 
@@ -101,7 +199,7 @@ export function clusterAt(
  */
 export function beside(anchor: Rect, occupied: readonly Rect[] = []): Rect {
   const x = anchor.x + anchor.width + GUTTER;
-  const stepY = DEFAULT_CARD_HEIGHT + GUTTER;
+  const stepY = PICTURED + GUTTER;
 
   for (let step = 0; step < ATTEMPTS; step += 1) {
     // Alternate below and above the anchor, nearest first, so the arrival stays

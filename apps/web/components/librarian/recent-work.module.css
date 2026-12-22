@@ -1,0 +1,58 @@
+/* Review: Librarian proposals awaiting the GM, then a quiet record. */
+.review { display: grid; gap: 24px; padding: 0 0 16px; font: 13px/1.5 var(--font-ui); color: var(--ink); }
+.review section { display: grid; gap: 10px; }
+
+.heading { margin: 0; font: 600 19px/1.2 var(--font-editorial); color: var(--ink); }
+.empty { margin: 0; color: var(--ink-quiet); max-width: 52ch; }
+
+/* One proposal: what it is, what you asked, what it would do, then the decision. */
+.proposals { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.proposal { display: grid; gap: 10px; padding: 14px 16px 12px; border: 1px solid var(--chrome-rule); border-radius: var(--radius-inset); background: var(--card-raised); }
+.proposalHead { display: grid; gap: 4px; }
+.kind { font-weight: 600; color: var(--ink); }
+.title { margin: 0; font: 600 23px/1.12 var(--font-editorial); letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.ask { margin: 0; color: var(--ink-quiet); font-size: 12px; overflow-wrap: anywhere; }
+.receipt { margin: 0; padding: 8px 10px; border-radius: var(--radius-control); background: var(--carriage-context); color: var(--ink); }
+
+.fields { display: grid; gap: 6px; margin: 0; padding-top: 8px; border-top: 1px solid var(--rule); }
+.fields > div { display: grid; grid-template-columns: minmax(72px, 30%) minmax(0, 1fr); gap: 10px; }
+.fields dt { color: var(--ink-quiet); font-size: 12px; }
+.fields dd { margin: 0; font: 13px/1.45 var(--font-reading); overflow-wrap: anywhere; white-space: pre-line; }
+
+.ties { display: grid; gap: 4px; margin: 0; padding: 8px 0 0; border-top: 1px solid var(--rule); list-style: none; font: 13px/1.45 var(--font-reading); }
+.ties strong { font-weight: 600; }
+
+.edit { border-top: 1px solid var(--rule); padding-top: 8px; }
+.edit > summary { min-height: 32px; display: flex; align-items: center; cursor: pointer; color: var(--ink-quiet); font-weight: 500; }
+.edit > summary:hover { color: var(--ink); }
+.edit[open] > summary { margin-bottom: 8px; }
+.edit textarea { font: 13px/1.45 var(--font-reading); padding: 8px 10px; border: 1px solid var(--chrome-rule); border-radius: var(--radius-control); background: var(--card); color: var(--ink); }
+
+.actions { display: grid; gap: 6px; padding-top: 4px; }
+.actionRow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.actionRow > :last-child { margin-inline-start: auto; }
+.actionNote { margin: 0; color: var(--ink-quiet); font-size: 11px; }
+
+/* Earlier work reads as a ledger, not a second inbox. */
+.earlierList { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--rule); }
+.earlier { border-bottom: 1px solid var(--rule); }
+.earlier summary { min-height: 44px; display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px; align-items: center; cursor: pointer; list-style: none; }
+.earlier summary::-webkit-details-marker { display: none; }
+.earlier summary:hover .earlierTitle { color: var(--ink); }
+.earlierTitle { color: var(--ink-quiet); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.earlierTitle .kind { font-weight: 500; color: var(--ink-quiet); margin-inline-end: 4px; }
+.status { font-size: 11px; font-weight: 600; color: var(--ink-quiet); }
+.status[data-status="saved"] { color: var(--status-ready); }
+.status[data-status="failed"] { color: var(--destructive); }
+.earlierBody { display: grid; gap: 8px; padding: 0 0 12px 106px; color: var(--ink-quiet); }
+.earlierBody p { margin: 0; overflow-wrap: anywhere; }
+.links { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.links:empty { display: none; }
+.links a, .links button, .undo { padding: 0; border: 0; background: none; color: var(--workflow-ink); font: 500 12px/1.6 var(--font-ui); text-underline-offset: 3px; cursor: pointer; }
+.links a:hover, .links button:hover, .undo:hover { text-decoration: underline; }
+.undo { justify-self: start; }
+
+@media (max-width: 420px) {
+  .earlier summary { grid-template-columns: 1fr; gap: 0; padding-block: 8px; }
+  .earlierBody { padding-left: 0; }
+}

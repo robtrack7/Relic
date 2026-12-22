@@ -1,7 +1,10 @@
-import type { DeskCard, RepresentationKind } from "./model";
+import type { BoardFace, DeskCard, RepresentationKind } from "./model";
 
 export type ObjectFamily = RepresentationKind | "fragment";
 export type Disclosure = "marker" | "card" | "expanded";
+/** "editorial" is the family's own composition; "written" lets the words carry it (Figma 49:69 §10). */
+export type CardFacePreference = "editorial" | "written" | "full-art" | "compact" | "cinematic";
+const CARD_FACE_PREFERENCES: readonly CardFacePreference[] = ["editorial", "written", "full-art", "compact", "cinematic"];
 
 export function objectFamily(card: Pick<DeskCard, "representation">): ObjectFamily {
   return card.representation?.kind ?? "fragment";
@@ -11,6 +14,17 @@ export function objectFamily(card: Pick<DeskCard, "representation">): ObjectFami
 export function objectField(card: Pick<DeskCard, "representation">, key: string): string {
   const value = card.representation?.fields[key];
   return value === undefined ? "" : String(value);
+}
+
+/** A presentation preference lives with the representation and survives every placement. */
+export function cardFacePreference(card: Pick<DeskCard, "representation">): CardFacePreference {
+  const value = objectField(card, "composition");
+  return CARD_FACE_PREFERENCES.includes(value as CardFacePreference) ? value as CardFacePreference : "editorial";
+}
+
+/** The face a card wears here: its own choice, or the Board's. Notes have one face. */
+export function wornFace(card: Pick<DeskCard, "representation">, board: BoardFace): CardFacePreference {
+  return !card.representation ? "editorial" : objectField(card, "composition") ? cardFacePreference(card) : board;
 }
 
 export function safeMediaUrl(value: string): string | undefined {
@@ -58,7 +72,7 @@ export function objectInitials(title: string): string {
 export function claimKindLabel(kind: string): string {
   if (kind === "development" || kind.startsWith("development:")) return "Development";
   const labels: Record<string, string> = { next: "Pressure", open_question: "Open question", narrative_pull: "Narrative pull", allegiance: "Allegiance" };
-  const label = labels[kind] ?? kind.replaceAll("_", " ");
+  const label = labels[kind] ?? kind.replace(/[_-]+/g, " ");
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 

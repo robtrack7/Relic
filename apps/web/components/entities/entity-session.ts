@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import * as entityActions from "@/app/entity-actions";
-import { removeClaimAction, representObjectAction, searchWorldAction, setClaimAction } from "@/app/actions";
+import { endRelationshipAction, removeClaimAction, representObjectAction, searchWorldAction, setClaimAction, settleTruthAction } from "@/app/actions";
 import { legacyDocument, narrativeBody, validEntityDocument, validMechanicsProfile, type EntityBlock, type EntityContent, type EntityDocument, type EntitySnapshot, type MechanicsProfile } from "@/lib/world/entity-document";
 import { asWorldId, type FieldValues, type ObjectRef, type RepresentationKind, type WorldObjectId } from "@/lib/world/model";
 import type { DeskStore } from "@/components/desk/use-desk";
@@ -261,6 +261,24 @@ export class EntitySession {
   retract: DeskStore["retract"] = async (subject, claimId, observedVersion) => {
     if (subject !== this.objectId) return false;
     try { const result = await removeClaimAction({ claimId, observedVersion }); if (result.state !== "ok") return false; await this.load(true); this.publish(); await refreshLinked(this); return true; } catch { return false; }
+  };
+  /** It was true and stopped being true; `null` takes the ending back. Returns what went wrong, if anything. */
+  endRelationship = async (claimId: string, observedVersion: number | undefined, ended: { label: string | null } | null): Promise<string | null> => {
+    const failed = "Could not save this change. Check your connection and try again.";
+    try {
+      const result = await endRelationshipAction({ claimId, ended, ...(observedVersion !== undefined ? { observedVersion } : {}) });
+      if (result.state === "conflict") { await this.load(true); return "This relationship changed elsewhere. Look at it again, then retry."; }
+      if (result.state !== "ok") return "message" in result && typeof result.message === "string" ? result.message : failed;
+      const linked = refreshLinked(this); await this.load(true); this.publish(); await linked; return null;
+    } catch { return failed; }
+  };
+  /** Pencil or Ink for the whole object. Settling is the GM's act, never the Librarian's. */
+  setMaturity = async (maturity: "pencil" | "ink") => {
+    try {
+      const result = await settleTruthAction({ objectId: this.objectId, maturity, claims: [] });
+      if (result.state !== "ok") { this.emit({ error: note(result as never) }); return false; }
+      await this.load(true); this.publish(); return true;
+    } catch { this.emit({ error: "Could not change Pencil or Ink. Try again." }); return false; }
   };
   private publish() { if (this.server) committedListeners.forEach(listener => listener(this.server!)); }
 }

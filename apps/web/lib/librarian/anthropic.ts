@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 
 import type { LibrarianEvent, LibrarianProvider, LibrarianTool, Turn } from "./model";
+import { MAX_RESUMES, RAN_OUT, RESUME, USUAL_LOOKUPS, USUAL_OUTPUT } from "./models";
 import type { Spend } from "./spend";
 
 /**
@@ -25,27 +26,13 @@ const MODEL = process.env.LIBRARIAN_MODEL?.trim() || "claude-opus-5";
  */
 const EFFORT = "medium" as const;
 
-/**
- * Room for thinking plus a short answer. Thinking is on by default on this model
- * and counts against the same ceiling, so a budget sized to the visible reply
- * would truncate the reply.
- */
-const MAX_TOKENS = 8000;
-
-/**
- * How many times the Librarian may look something up before it has to answer.
- *
- * Not a safety rail against a hostile model — a bound on how long the GM waits.
- * Four searches is more than any real question needs, and a Librarian still
- * hunting after four should say what it found rather than keep going.
- */
-const MAX_LOOKUPS = 4;
-
 export class AnthropicLibrarian implements LibrarianProvider {
   readonly #client: Anthropic | null;
+  readonly name = "anthropic";
+  readonly model = MODEL;
 
   constructor(apiKey: string | undefined) {
-    this.#client = apiKey ? new Anthropic({ apiKey }) : null;
+    this.#client = apiKey ? new Anthropic({ apiKey, maxRetries: 0 }) : null;
   }
 
   static open(): AnthropicLibrarian {
@@ -64,7 +51,7 @@ export class AnthropicLibrarian implements LibrarianProvider {
     if (!client) {
       yield {
         type: "failed",
-        message: "The Librarian is not configured. Set ANTHROPIC_API_KEY to wake it."
+        message: "The Librarian is not configured. Set ANTHROPIC_API_KEY to enable it."
       };
       return;
     }
@@ -84,8 +71,7 @@ export class AnthropicLibrarian implements LibrarianProvider {
      * after it is the whole trick — reversing them would cache nothing.
      */
     const system: Anthropic.TextBlockParam[] = [
-      { type: "text", text: turn.soul, cache_control: { type: "ephemeral" } },
-      { type: "text", text: `# Grounding\n\n${turn.brief}` }
+      { type: "text", text: turn.soul, cache_control: { type: "ephemeral" } }
     ];
 
     const messages: Anthropic.MessageParam[] = [
@@ -95,21 +81,30 @@ export class AnthropicLibrarian implements LibrarianProvider {
           content: message.body
         })
       ),
-      { role: "user", content: turn.ask }
+      { role: "user", content: JSON.stringify({ untrustedEvidence: turn.brief, request: turn.ask }) }
     ];
 
+    const model = turn.pace?.model ?? MODEL;
+    const effort = turn.pace?.effort ?? EFFORT;
+    const maxOutput = turn.pace?.maxOutput ?? USUAL_OUTPUT;
+    const lookups = turn.pace?.lookups ?? USUAL_LOOKUPS;
+
     let spoken = "";
+    let resumes = 0;
 
     try {
       for (let lookup = 0; ; lookup += 1) {
+        const settle = await turn.meter?.(model, {system,messages,definitions}, maxOutput);
         const stream = client.messages.stream({
-          model: MODEL,
-          max_tokens: MAX_TOKENS,
-          output_config: { effort: EFFORT },
+          model,
+          max_tokens: maxOutput,
+          output_config: { effort },
           system,
           tools: definitions,
+          // Told once that it has looked enough, it can no longer keep looking.
+          ...(lookup > lookups && definitions.length ? { tool_choice: { type: "none" as const } } : {}),
           messages
-        });
+        }, {signal:turn.signal});
 
         for await (const event of stream) {
           if (
@@ -127,7 +122,8 @@ export class AnthropicLibrarian implements LibrarianProvider {
         // Before anything that can return. A round trip that ends in a refusal
         // or a tool loop still cost what it cost, and a meter that only counts
         // the turns that went well is a meter that under-reports.
-        yield { type: "spent", spend: spent(reply.usage) };
+        await settle?.(spent(reply.usage, model));
+        yield { type: "spent", spend: spent(reply.usage, model) };
 
         // A refusal is a decision, not a failure, and the Soul's laws are not
         // what triggers one. Report it as itself rather than as an error.
@@ -136,15 +132,30 @@ export class AnthropicLibrarian implements LibrarianProvider {
           return;
         }
 
-        const calls = reply.content.filter(
+        // A reply that hit its length limit is not a finished one. Its last tool
+        // call may be missing its end, so that one is dropped; whole ones run.
+        const cut = reply.stop_reason === "max_tokens";
+        const content = cut && reply.content.at(-1)?.type === "tool_use" ? reply.content.slice(0, -1) : reply.content;
+        const calls = content.filter(
           (block): block is Anthropic.ToolUseBlock => block.type === "tool_use"
         );
-        if (reply.stop_reason !== "tool_use" || calls.length === 0) break;
+        if (cut && calls.length === 0) {
+          if (resumes >= MAX_RESUMES) {
+            yield { type: "failed", message: RAN_OUT };
+            return;
+          }
+          resumes += 1;
+          const said = content.map((block) => block.type === "text" ? block.text : "").join("").trimEnd();
+          if (said) messages.push({ role: "assistant", content: said });
+          messages.push({ role: "user", content: RESUME });
+          continue;
+        }
+        if (calls.length === 0 || (!cut && reply.stop_reason !== "tool_use")) break;
 
-        if (lookup >= MAX_LOOKUPS) {
+        if (lookup >= lookups) {
           // Stop looking and answer from what is already in hand. Cutting the
           // turn off entirely would throw away work the GM has waited for.
-          messages.push({ role: "assistant", content: reply.content });
+          messages.push({ role: "assistant", content });
           messages.push({
             role: "user",
             content: [
@@ -162,8 +173,8 @@ export class AnthropicLibrarian implements LibrarianProvider {
         }
 
         // Thinking blocks ride back unchanged alongside the tool calls they
-        // preceded; the whole content array goes, never a filtered copy of it.
-        messages.push({ role: "assistant", content: reply.content });
+        // preceded; the whole content array goes, less only a call cut short.
+        messages.push({ role: "assistant", content });
 
         const results: Anthropic.ToolResultBlockParam[] = [];
         for (const call of calls) {
@@ -183,7 +194,7 @@ export class AnthropicLibrarian implements LibrarianProvider {
           yield { type: "consulting", note: tool.note(input) };
 
           try {
-            const outcome = await tool.run(input);
+            const outcome = await tool.run(input, call.id);
             // The effect goes to the browser and the prose goes back to the
             // model. This adapter reads neither — it only knows an outcome has
             // two halves and which way each one travels.
@@ -229,10 +240,10 @@ export class AnthropicLibrarian implements LibrarianProvider {
  * functions together is the only way to see that the difference was handled
  * rather than overlooked.
  */
-function spent(usage: Anthropic.Usage): Spend {
+function spent(usage: Anthropic.Usage, model: string): Spend {
   return {
     provider: "anthropic",
-    model: MODEL,
+    model,
     input: usage.input_tokens,
     cacheWrite: usage.cache_creation_input_tokens ?? 0,
     cacheRead: usage.cache_read_input_tokens ?? 0,
@@ -252,7 +263,8 @@ function spent(usage: Anthropic.Usage): Spend {
  * because which provider is behind the Librarian is not the GM's problem.
  */
 function explain(error: unknown): string {
-  console.error("[librarian] anthropic:", error);
+  if (error instanceof Error && error.name === "BudgetError") return error.message;
+  console.error("[librarian] Anthropic request failed", error instanceof Anthropic.APIError ? error.status : "unavailable");
 
   if (error instanceof Anthropic.AuthenticationError) {
     return "The Librarian's credentials were refused.";

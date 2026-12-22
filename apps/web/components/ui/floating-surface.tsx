@@ -40,10 +40,12 @@ export function useOverlayDismiss({ open, onClose, triggerRef, contentRef }: {
 }
 
 /** Portaled, collision-aware menu/popover shared by floating Canvas controls. */
-export function FloatingSurface({ open, onClose, triggerRef, children, label, id, placement = "top", align = "center", role = "menu", width = 224 }: {
+export function FloatingSurface({ open, onClose, triggerRef, children, label, id, placement = "top", align = "center", role = "menu", width = 224, slide = false }: {
   open: boolean; onClose: (restoreFocus: boolean) => void; triggerRef: RefObject<HTMLElement | null>;
   children: ReactNode; label: string; id?: string; placement?: FloatingSide; align?: FloatingAlign;
   role?: "menu" | "dialog"; width?: number;
+  /** For a menu opened at a point: move along to fit whole instead of scrolling. */
+  slide?: boolean;
 }) {
   const content = useRef<HTMLDivElement>(null);
   const present = useSurfaceTransition(open, content, "point");
@@ -59,13 +61,13 @@ export function FloatingSurface({ open, onClose, triggerRef, children, label, id
     if (!trigger || !panel) return;
     const viewport = visualViewportRect();
     panel.style.maxHeight = `${Math.max(0, viewport.bottom - viewport.top - FLOATING_MARGIN * 2)}px`;
-    const initial = positionFloatingSurface({ trigger: trigger.getBoundingClientRect(), panel: panel.getBoundingClientRect(), placement, align, viewport });
+    const initial = positionFloatingSurface({ trigger: trigger.getBoundingClientRect(), panel: panel.getBoundingClientRect(), placement, align, viewport, slide });
     panel.style.maxHeight = `${initial.maxHeight}px`;
-    const measured = positionFloatingSurface({ trigger: trigger.getBoundingClientRect(), panel: panel.getBoundingClientRect(), placement, align, viewport });
+    const measured = positionFloatingSurface({ trigger: trigger.getBoundingClientRect(), panel: panel.getBoundingClientRect(), placement, align, viewport, slide });
     setPosition((current) => current.left === measured.left && current.top === measured.top && current.maxHeight === measured.maxHeight
       ? current
       : { left: measured.left, top: measured.top, maxHeight: measured.maxHeight });
-  }, [align, placement, triggerRef]);
+  }, [align, placement, slide, triggerRef]);
 
   useLayoutEffect(() => {
     if (!open) {

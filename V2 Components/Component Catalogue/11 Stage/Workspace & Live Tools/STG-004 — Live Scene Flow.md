@@ -65,3 +65,7 @@ An Encounter can start unexpectedly inside any Scene.
 ## Handoff
 
 Build **STG-004 — Live Scene Flow** as the runtime Scene pointer and live editor over Prepare's existing Scene/Beat composition.
+
+## Implementation note (2026-11-21)
+
+- Current scene and beat are stored on the Session (`current_scene_id`, `current_beat_id`); the GM changes them from the scene title and the beat segments.

@@ -1,0 +1,43 @@
+// @vitest-environment node
+import {randomUUID,randomBytes} from "node:crypto";
+import {afterAll,it,expect} from "vitest";
+import {db,closeDb} from "@/lib/world/db";
+import {createWorld,recoverWorkspace,replaceRecoveryKey} from "@/lib/world/world-access";
+import {audioCharge,tokenCharge,dollars,parseLimit,settings,ledger,reserve,reconcile,totals} from "@/lib/librarian/budget";
+import {MEMORY_REPOSITORY} from "./support";
+afterAll(closeDb);
+it("rounds bills once and keeps microdollar balances visible",()=>{
+ const rate={input:0.07,cacheRead:0.1,cacheWrite:1.25,output:0.25};
+ const counts={input:100,output:0,cacheRead:0,cacheWrite:0};
+ expect(tokenCharge(counts,rate)).toBe(7);
+ expect(tokenCharge({...counts,cacheRead:5,output:2},rate)).toBe(8);
+ expect(tokenCharge({...counts,cacheRead:6,output:2},rate)).toBe(9);
+ expect(()=>tokenCharge({...counts,input:-1},rate)).toThrow();
+ expect(audioCharge(60001,60000)).toBe(60001);
+ expect(audioCharge(1,30)).toBe(1);
+ expect(parseLimit("0.29")).toBe(290000);
+ expect(parseLimit("1e3")).toBeNull();
+ expect(dollars(290000)).toBe("$0.29");
+ expect(dollars(1)).toBe("$0.000001");
+ expect(dollars(0)).toBe("$0.00");
+});
+it.skipIf(MEMORY_REPOSITORY)("serializes global and campaign reservations and preserves the meter on recovery",async()=>{
+ const sql=db(), key=()=>randomBytes(32).toString("hex"), token=key(), recovery=key();
+ const a=await createWorld(sql,token,"North"), b=await createWorld(sql,token,"South");
+ const account=(await settings(sql,a))!;
+ await sql`update ai_workspaces set limits='{"total":100}' where id=${account.id}`;
+ const spend=(world:string)=>reserve(sql,{world,task:randomUUID(),model:"mock",capability:"art",amount:80,rates:{}});
+ const attempts=await Promise.allSettled([spend(a),spend(b)]);
+ const ok=attempts.filter(x=>x.status==="fulfilled");
+ expect(ok).toHaveLength(1);
+ expect(totals(await ledger(sql,account.id))).toEqual({held:80,used:0});
+ await reconcile(sql,ok[0]!.value,10);
+ await reconcile(sql,ok[0]!.value,1);
+ await replaceRecoveryKey(sql,token,recovery);
+ await recoverWorkspace(sql,recovery,key());
+ expect((await settings(sql,b))!.id).toBe(account.id);
+ await sql`insert into ai_world_settings(world_id,limits) values(${b},'{"art":0}')`;
+ await expect(spend(b)).rejects.toThrow(/limit/);
+ await spend(a);
+ expect(totals(await ledger(sql,account.id))).toEqual({held:80,used:10});
+});

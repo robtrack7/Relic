@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 
 import "./globals.css";
+import {ArtWorker} from "@/components/entities/art-collection";
+import {Expiry} from "@/components/desk/transcripts";
 
 export const metadata: Metadata = {
   title: "Relic",
@@ -29,7 +31,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <script dangerouslySetInnerHTML={{ __html: LIGHT_PREFERENCE }} />
       </head>
-      <body>{children}</body>
+      <body><ArtWorker/><Expiry/>{children}</body>
     </html>
   );
 }

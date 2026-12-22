@@ -63,3 +63,10 @@ A mistaken AI interpretation can remain in audit while no longer counting as sto
 ## Handoff
 
 Implement **REL-007 — Relationship Temporal History** as story-valid begin/end/recurrence/correction semantics shared by Focus, Chronicle, and Librarian.
+
+## Implementation note (2026-12-20)
+
+- Ending is `endRelationship`: the claim's lifecycle becomes `ended` with the moment and the GM's words for when ("Session 11"). Every reader of active claims therefore sees only what is true now. Truth and provenance are untouched, so an established relationship can end without review. Only the GM ends one.
+- `Still true` takes an ending back. It is refused when a single-valued relationship has since been replaced. A recurrence is a new claim beside the ended one.
+- Ended relationships travel as `former`, apart from `links`. Focus lists them under Ended on its Relationships and History pages.
+- Boards are always read at Now. The story as it stood is read on the Story canvas, by dragging the Now line back.

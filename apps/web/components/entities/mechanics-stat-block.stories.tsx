@@ -106,3 +106,11 @@ export const Adversary: Story = { render: () => <Depths initial={ADVERSARY}/> };
 export const BladesLike: Story = { render: () => <Depths initial={BLADES_PC}/> };
 export const Sparse: Story = { render: () => <Depths initial={SPARSE}/> };
 export const Empty: Story = { render: () => <Depths initial={EMPTY}/> };
+export const BuilderCompendium: Story = { render: () => <Depths initial={SPARSE}/>, play: async ({ canvasElement }) => {
+  const builder = within(within(canvasElement).getByRole("region", { name: "Builder depth" }));
+  await userEvent.click(builder.getByText("Template"));
+  await userEvent.type(builder.getByRole("textbox", { name: "Search original mechanics entries" }), "echo");
+  await expect(builder.getByText("Echo thread")).toBeVisible();
+  await userEvent.click(builder.getByRole("button", { name: "Insert spell" }));
+  await expect(builder.getByRole("button", { name: "Feature name: Echo thread. Edit" })).toBeVisible();
+} };

@@ -74,3 +74,8 @@ Session owns prep order, Scene/Beat structure, checklist/reminders, prepared/pin
 ## Handoff
 
 Implement **SES-001 — Session Model & Lifecycle** as the stable play-session container with a simple Planned → Ready → In Progress → Ended lifecycle and separate review/pipeline status.
+
+## Implementation note (2026-11-21)
+
+- Lifecycle states are `planned → ready → in_play → played` (played = Ended), moved by one port method `moveSession` (ready, unready, start, end, undo_end). Each Session has a per-world `number`. One Session in play per world.
+- Code: `apps/web/lib/world/session.ts`, `supabase/migrations/20261121000000_session_model.sql`.

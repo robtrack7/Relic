@@ -77,3 +77,8 @@ The packet never stores copied Character/Place/etc. canon as authoritative Sessi
 ## Handoff
 
 Implement **PREP-010 — Stage Readiness & Session Packet** as the non-blocking read-model handoff that transforms Prepare workspace state directly into Stage.
+
+## Implementation note (2026-11-21)
+
+- Readiness is soft only: "N open items, nothing blocking", or the first warning (no brief, no scenes or beats, nothing in context, no thread in context). Enter Stage works from Planned and Ready.
+- Code: `apps/web/lib/world/session.ts` (`readiness`, `readinessLine`).

@@ -1,9 +1,9 @@
 "use client";
 
+import {thumbnail} from "@/lib/art/media";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { objectInitials, objectMedia, type ObjectFamily } from "@/lib/world/object-presentation";
-import type { DeskCard, Link } from "@/lib/world/model";
-import type { StoryDevelopment } from "@/lib/world/object-projection";
+import type { DeskCard } from "@/lib/world/model";
 import styles from "./object-cards.module.css";
 
 export function ObjectGlyph({ family, ...props }: { family: ObjectFamily | "expand" | "focus" | "close" | "flip" | "edit" | "history" } & React.SVGProps<SVGSVGElement>) {
@@ -41,7 +41,7 @@ const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
  * placed at that fraction of the frame height, so a face stays in view however
  * hard a frame crops (a wide band, a tall column, a far-zoom card).
  */
-export function ObjectMedia({ card, className = "", focal }: { card: DeskCard; className?: string; focal?: number }) {
+export function ObjectMedia({ card, className = "", focal, full = false }: { card: Pick<DeskCard, "representation" | "body">; className?: string; focal?: number; /** The original rather than the card-sized copy, for frames wider than a card. */ full?: boolean }) {
   const media = objectMedia(card);
   const [failed, setFailed] = useState(false);
   const image = useRef<HTMLImageElement>(null);
@@ -71,25 +71,10 @@ export function ObjectMedia({ card, className = "", focal }: { card: DeskCard; c
   if (!media || failed) return null;
   // Ordinary images support authored external media without an image-optimizer allowlist.
   // eslint-disable-next-line @next/next/no-img-element
-  return <img ref={image} className={className} data-shared="media" src={media.src} alt={media.alt} style={{ objectPosition: media.position }} loading="lazy" draggable={false} onError={() => setFailed(true)} />;
+  return <img ref={image} className={className} data-shared="media" src={full ? media.src : thumbnail(media.src)} alt={media.alt} style={{ objectPosition: media.position }} loading="lazy" draggable={false} onError={() => setFailed(true)} />;
 }
 
 /** The composed image-less identity mark: initials on the family tint, never an empty slab. */
 export function ObjectMonogram({ title, className = "" }: { title: string; className?: string }) {
   return <div className={`${styles.monogram} ${className}`} data-shared="media" aria-hidden="true"><span>{objectInitials(title)}</span></div>;
-}
-
-export function ObjectMaturity({ card }: { card: DeskCard }) {
-  return <span className={styles.maturity} data-maturity={card.maturity} title="Creative maturity; independent of story truth"><i aria-hidden="true" />{card.maturity === "ink" ? "Ink" : "Pencil"}</span>;
-}
-
-export function ObjectReferences({ links, onFollow, limit = 4 }: { links: readonly Link[]; onFollow?: (link: Link) => void; limit?: number }) {
-  if (!links.length) return null;
-  const unique = links.filter((link, index) => links.findIndex(other => other.other.objectId === link.other.objectId) === index);
-  return <div className={styles.references}>{unique.slice(0, limit).map(link => <button type="button" key={link.other.objectId} onClick={() => onFollow?.(link)} disabled={!onFollow} title={`${link.direction === "in" ? "Incoming" : "Outgoing"}: ${link.claimKind}`}><ObjectGlyph family={link.other.kind ?? "fragment"}/><span>{link.other.label}</span></button>)}{unique.length > limit ? <span className={styles.moreReferences}>+{unique.length - limit}</span> : null}</div>;
-}
-
-export function Developments({ items, onPosition }: { items: readonly StoryDevelopment[]; onPosition?: (item: StoryDevelopment) => void }) {
-  if (!items.length) return <p className={styles.empty}>The next development is still unwritten.</p>;
-  return <ol className={styles.developments}>{items.map(item => <li key={item.id}><span className={styles.developmentPoint} aria-hidden="true"/><div><span className={styles.storyPosition}>{onPosition ? <button type="button" onClick={() => onPosition(item)}>{item.story.label || "Unplaced in story time"}</button> : item.story.label || "Unplaced in story time"}</span>{item.layer === "pending" ? <span className={styles.pendingDevelopment}>Pending development</span> : null}<p>{item.summary}</p>{item.event ? <span className={styles.developmentEvent}>{item.event.label}</span> : null}</div></li>)}</ol>;
 }

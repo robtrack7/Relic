@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { beside, clusterAt, DEFAULT_SIZE, middleOf } from "@/lib/desk/arrange";
+import { beside, clusterAt, columnsAt, DEFAULT_SIZE, middleOf, ringAt, webAt } from "@/lib/desk/arrange";
 import type { Point, Rect } from "@/lib/desk/viewport";
 import {
   asBeatId,
@@ -15,8 +15,8 @@ import {
   type DeskCard,
   type DeskView,
   type ObjectRef,
+  type Prep,
   type RepresentationKind,
-  type Session,
   type WorldObjectId
 } from "@/lib/world/model";
 import type { DeskRepository } from "@/lib/world/repository";
@@ -59,15 +59,17 @@ export type Hands = Readonly<{
   /** Where the GM is looking. New material lands here. */
   here: Point | null;
   /**
-   * The session this composition prepares for, when it prepares for one.
+   * The Session being prepared, with its scenes, when the Desk is in Prepare.
    *
-   * Null on the Desk and on every Board, and the planning tool is then simply
-   * absent — the same argument that keeps `settleTruth` out of this file. A
-   * capability the Librarian does not have is a stronger boundary than one it
-   * is asked not to use, and a tool that would have to answer "there is no
-   * session here" is a tool that should not have been offered.
+   * Null everywhere else, and the planning tool is then simply absent — the
+   * same argument that keeps `settleTruth` out of this file. A capability the
+   * Librarian does not have is a stronger boundary than one it is asked not to
+   * use, and a tool that would have to answer "there is no session here" is a
+   * tool that should not have been offered.
    */
-  session: Session | null;
+  prep: Prep | null;
+  /** The GM has read this exact change and accepted it, which is what lets it touch Ink. */
+  accepted?: boolean;
 }>;
 
 export function handTools(hands: Hands): readonly LibrarianTool[] {
@@ -80,7 +82,7 @@ export function handTools(hands: Hands): readonly LibrarianTool[] {
     deepenTool(hands),
     assertTool(hands),
     rewriteTool(hands),
-    ...(hands.session ? [planTool(hands, hands.session)] : [])
+    ...(hands.prep ? [planTool(hands, hands.prep)] : [])
   ];
 }
 
@@ -188,7 +190,7 @@ function placeTool(hands: Hands): LibrarianTool {
       const already = refs.filter((ref) => cardFor(view, ref.objectId));
       const wanted = refs.filter((ref) => !cardFor(view, ref.objectId));
       if (wanted.length === 0) {
-        return told(`${names(already)} ${already.length === 1 ? "is" : "are"} already here.`);
+        return { ...told(`${names(already)} ${already.length === 1 ? "is" : "are"} already here.`), already: true };
       }
 
       const spots = clusterAt(wanted.length, landing(hands, view), layoutsOf(view));
@@ -205,10 +207,21 @@ function placeTool(hands: Hands): LibrarianTool {
 
       return {
         told: `Brought ${names(wanted)} onto ${here(view)}.`,
-        effect: { kind: "cards", cards: result.data }
+        effect: { kind: "cards", cards: result.data },
+        reversal: { kind: "placed", cards: result.data.map((card) => ({ id: card.cardId, version: card.cardVersion, at: { x: card.layout.x, y: card.layout.y } })) }
       };
     }
   };
+}
+
+/** Cards in columns by what they are, or by something recorded about them. Those with nothing recorded come last. */
+export function columnsBy(cards: readonly DeskCard[], by: string): [string, DeskCard[]][] {
+  const valueOf = (card: DeskCard) => by === "kind"
+    ? card.representation?.kind ?? "note"
+    : card.claims.find((c) => c.claimKind.toLowerCase() === by)?.value.trim() || "Unknown";
+  const groups = new Map<string, DeskCard[]>();
+  for (const card of cards) groups.set(valueOf(card), [...(groups.get(valueOf(card)) ?? []), card]);
+  return [...groups.entries()].sort(([a], [b]) => (a === "Unknown" ? 1 : 0) - (b === "Unknown" ? 1 : 0) || a.localeCompare(b));
 }
 
 /**
@@ -223,22 +236,30 @@ function arrangeTool(hands: Hands): LibrarianTool {
     name: "arrange",
     writes: true,
     description:
-      "Move things on this composition into a group, or beside another thing. Changes only where cards sit — never what anything is or what is true about it. Use it when the GM asks you to gather, group, tidy, or put things next to each other.",
+      "Move things on this composition into a group, beside another thing, in a ring around one, laid out by how they are joined, or into columns by kind or by an attribute. Changes only where cards sit — never what anything is or what is true about it. Use it when the GM asks you to gather, group, tidy, or put things next to each other.",
     schema: {
       type: "object",
       properties: {
         subjects: {
           type: "array",
           items: { type: "integer" },
-          description: "Citation numbers of the things to move. They must already be here."
+          description: "Citation numbers of the things to move. They must already be here. Omit to arrange everything here."
+        },
+        around: {
+          type: "integer",
+          description: "Optional. A citation number that stays where it is, with the subjects in a ring around it. Without subjects, whatever is joined to it."
         },
         beside: {
           type: "integer",
           description:
             "Optional. A citation number to arrange the subjects next to. Omit to gather them into a group of their own."
+        },
+        by: {
+          type: "string",
+          description:
+            "Optional. \"ties\" puts joined things next to each other, like a web. Anything else lays the subjects out in one column per value: \"kind\" (characters, places, factions…) or an attribute they carry, such as allegiance, location or occupation."
         }
       },
-      required: ["subjects"],
       additionalProperties: false
     },
     note: (input) => {
@@ -246,12 +267,19 @@ function arrangeTool(hands: Hands): LibrarianTool {
       return refs.length > 0 ? `Arranging ${names(refs)}` : "Arranging the Desk";
     },
     run: async (input) => {
-      const { refs, unknown } = subjects(hands, input.subjects);
+      const { refs: chosen, unknown } = subjects(hands, input.subjects);
       if (unknown.length > 0) return told(outOfRange(unknown));
-      if (refs.length === 0) return told("Name at least one thing to move.");
-
       const view = await look(hands);
       if (!view) return told("That composition is no longer there.");
+
+      const hubRef = input.around === undefined ? null : hands.catalogue.resolve(input.around);
+      if (input.around !== undefined && !hubRef) return told(outOfRange([input.around as number]));
+      const hub = hubRef && cardFor(view, hubRef.objectId);
+      if (hubRef && !hub) return told(`${hubRef.label} is not on this composition to arrange around.`);
+      // Nobody lists thirty cards to have a board tidied.
+      const refs = (chosen.length ? chosen : view.cards.filter((card) => !hub || hub.links.some((link) => link.other.objectId === card.objectId)).map(cardRef))
+        .filter((ref) => ref.objectId !== hub?.objectId);
+      if (refs.length === 0) return told(hub ? `Nothing here is joined to ${hubRef!.label} yet.` : "There is nothing here to arrange.");
 
       const moving = refs.map((ref) => cardFor(view, ref.objectId)).filter((c): c is DeskCard => c !== null);
       const absent = refs.filter((ref) => !cardFor(view, ref.objectId));
@@ -292,6 +320,22 @@ function arrangeTool(hands: Hands): LibrarianTool {
         }
         spots = chosen;
         where = `beside ${anchorRef.label}`;
+      } else if (hub) {
+        spots = ringAt(moving.length, hub.layout, obstacles.filter((rect) => rect !== hub.layout));
+        where = `around ${hubRef!.label}`;
+      } else if (typeof input.by === "string" && /^(ties|connections|relationships|links)$/i.test(input.by.trim())) {
+        const at = new Map<string, number>(moving.map((card, i) => [card.objectId, i]));
+        spots = webAt(moving.length, moving.flatMap((card, i) => card.links.flatMap((link) => {
+          const other = at.get(link.other.objectId);
+          return other === undefined || other <= i ? [] : [[i, other] as const];
+        })), middleOf(moving.map((c) => c.layout)), obstacles);
+        where = "by how they are joined";
+      } else if (typeof input.by === "string" && input.by.trim()) {
+        const by = input.by.trim().toLowerCase();
+        const ordered = columnsBy(moving, by);
+        moving.splice(0, moving.length, ...ordered.flatMap(([, cards]) => cards));
+        spots = columnsAt(ordered.map(([, cards]) => cards.length), middleOf(moving.map((c) => c.layout)), obstacles);
+        where = `in columns by ${by}: ${ordered.map(([value]) => value).join(", ")}`;
       } else {
         spots = clusterAt(moving.length, middleOf(moving.map((c) => c.layout)), obstacles);
         where = "together";
@@ -312,7 +356,14 @@ function arrangeTool(hands: Hands): LibrarianTool {
 
       return {
         told: `Put ${names(moving.map(cardRef))} ${where}.`,
-        effect: { kind: "cards", cards: result.data }
+        effect: { kind: "cards", cards: result.data },
+        reversal: {
+          kind: "moved",
+          cards: result.data.map((card) => {
+            const was = moving.find((m) => m.cardId === card.cardId)?.layout ?? card.layout;
+            return { id: card.cardId, version: card.cardVersion, x: was.x, y: was.y, at: { x: card.layout.x, y: card.layout.y } };
+          })
+        }
       };
     }
   };
@@ -518,6 +569,7 @@ function captureTool(hands: Hands): LibrarianTool {
         told: `Written and placed as [${n}] ${cardTitle(card) || "an unnamed note"}${
           kind ? ` — ${kind}` : ""
         }, Pencil, recorded as yours. Cite it as [${n}].`,
+        say: `Made ${cardTitle(card) || "a note"} in pencil. It’s on ${here(view)}.`,
         effect: { kind: "cards", cards: [card] }
       };
     }
@@ -644,6 +696,9 @@ function assertTool(hands: Hands): LibrarianTool {
         other = far.objectId;
       }
 
+      const view = await look(hands);
+      const recorded = async () => (view ? (await hands.repository.loadEntity(view.worldId, ref.objectId))?.claims : null) ?? [];
+      const was = await recorded();
       const result = await hands.repository.setClaim({
         subjectId: ref.objectId,
         claimId: asClaimId(randomUUID()),
@@ -654,6 +709,7 @@ function assertTool(hands: Hands): LibrarianTool {
       });
       if (result.state !== "ok") return told(refusal(result.state, "record that"));
 
+      const now = await recorded();
       const after = await look(hands);
       // Both ends of a relationship change, so both are sent back. A card
       // showing only one side of an edge would be showing a half-truth.
@@ -665,7 +721,10 @@ function assertTool(hands: Hands): LibrarianTool {
 
       return {
         told: `Recorded: ${ref.label}, ${attribute} — ${value}. Pencil, attributed to you.`,
-        ...(touched.length > 0 ? { effect: { kind: "cards" as const, cards: touched } } : {})
+        // Saved even when neither end is on this board, so there is always an effect to say so.
+        effect: { kind: "cards" as const, cards: touched },
+        ties: { claims: [result.data.id], replaced: was.filter((claim) => !now.some((c) => c.id === claim.id)).map((claim) => claim.id), cards: [] },
+        reversal: { kind: "tied" as const }
       };
     }
   };
@@ -735,7 +794,9 @@ function rewriteTool(hands: Hands): LibrarianTool {
 /**
  * Add a beat to tonight's running order.
  *
- * Offered only on a Prep, and only ever *additive*. The Librarian may propose
+ * Offered only while a Session is being prepared, and only ever *additive*. It
+ * may put a beat into one of the Session's scenes, named by the title the GM
+ * gave it, but it cannot make, rename, or reorder scenes. The Librarian may propose
  * what could happen; reordering the evening and taking something out of it are
  * the GM's judgment about their own table, and neither is reachable from here.
  * That asymmetry is the same one everywhere else in this file — the Librarian
@@ -747,7 +808,9 @@ function rewriteTool(hands: Hands): LibrarianTool {
  * Turning a beat into something the world records is Review's act, after the
  * session, taken by the GM.
  */
-function planTool(hands: Hands, session: Session): LibrarianTool {
+function planTool(hands: Hands, prep: Prep): LibrarianTool {
+  const { session, scenes } = prep;
+  const sceneNames = scenes.map((scene) => `“${scene.title}”`).join(", ");
   return {
     name: "plan",
     writes: true,
@@ -765,6 +828,12 @@ function planTool(hands: Hands, session: Session): LibrarianTool {
           items: { type: "integer" },
           description:
             "Optional. Citation numbers of the people, places, and things this beat involves."
+        },
+        scene: {
+          type: "string",
+          description: scenes.length > 0
+            ? `Optional. The title of the scene this beat belongs in, as the GM named it: ${sceneNames}. Omit to leave it unplaced.`
+            : "Optional. This session has no scenes yet, so the beat is left unplaced."
         }
       },
       required: ["beat"],
@@ -778,8 +847,17 @@ function planTool(hands: Hands, session: Session): LibrarianTool {
       const { refs, unknown } = subjects(hands, input.about);
       if (unknown.length > 0) return told(outOfRange(unknown));
 
+      // Matched by the title the GM sees, never by id: the model has no ids.
+      // A name that matches nothing leaves the beat unplaced rather than
+      // inventing a scene — making scenes is the GM's composition, not this tool's.
+      const asked = typeof input.scene === "string" ? input.scene.trim().toLowerCase() : "";
+      const scene = asked
+        ? scenes.find((candidate) => candidate.title.trim().toLowerCase() === asked) ?? null
+        : null;
+
       const result = await hands.repository.setBeat({
         sessionId: session.id,
+        sceneId: scene?.id ?? null,
         beatId: asBeatId(randomUUID()),
         body,
         refs: refs.map((ref) => ref.objectId),
@@ -787,10 +865,16 @@ function planTool(hands: Hands, session: Session): LibrarianTool {
       });
       if (result.state !== "ok") return told(refusal(result.state, "plan that"));
 
+      const placed = scene
+        ? ` in “${scene.title}”`
+        : asked
+          ? ` — no scene is called “${String(input.scene).trim()}”, so it is unplaced`
+          : "";
       return {
-        told: `Added to ${session.title}: “${body}”${
+        told: `Added to ${session.title}${placed}: “${body}”${
           refs.length > 0 ? ` — about ${names(refs)}` : ""
         }. Marked as yours, and the GM can reorder or remove it.`,
+        say: `Added to ${session.title}${placed}: “${body}”`,
         effect: { kind: "beats", beats: [result.data] }
       };
     }
@@ -820,6 +904,6 @@ const asKind = (value: unknown): RepresentationKind | null =>
     : null;
 
 const here = (view: DeskView): string =>
-  view.name ?? (view.kind === "desk" ? "the Desk" : "this composition");
+  view.kind === "desk" ? "the Desk" : view.name ?? "this board";
 
 export type { CardId };

@@ -71,3 +71,9 @@ This bridge may simply extend the shared Librarian context snapshot rather than 
 ## Handoff
 
 Implement **CHR-013** as Chronicle's contribution to the shared Librarian context contract with zero passive model invocation.
+
+## Implementation note (2026-12-20)
+
+On the Story canvas the bridge supplies the selected scene in full, the names and joins of the rest, pressures, loose ideas and any sketch still waiting. It never supplies positions.
+
+Asked to build, the Librarian may first ask one or two questions with suggested answers, then calls `sketch_story`. The sketch stands on the canvas as dotted places, laid out exactly as it would be saved, and waits for the GM's Build it. It is saved in pencil in one step, carries a maker's mark until the GM edits it, and is undone as a whole while nothing has been built on it. One sketch waits at a time. "Just do it" and Autonomous mode skip the wait, never the pencil. Code: `apps/web/lib/librarian/sketch.ts`, `apps/web/lib/story/sketch.ts`, `apps/web/lib/story/sketch-store.ts`.

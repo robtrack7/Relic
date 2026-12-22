@@ -109,7 +109,9 @@ export const BoundedRecognitionForms: Story = { render: () => <div style={{ disp
   const small = canvasElement.querySelector('[data-recognition="small"]');
   const expanded = canvasElement.querySelector('[data-recognition="expanded"]');
   expect(small?.querySelector("[data-card-title]")).toHaveTextContent("Mara Veyra");
-  expect(small?.querySelectorAll("p, dt, dd")).toHaveLength(0);
+  // The World Card lockup (Figma 45:584): cue, name, label line, at most two facts, no prose.
+  expect(small?.querySelectorAll("dt").length).toBeLessThanOrEqual(2);
+  expect(small?.querySelector("[data-identity-statement]")).toBeNull();
   expect(expanded?.querySelectorAll("dt").length).toBeLessThanOrEqual(3);
   expect(expanded?.querySelector("[data-identity-statement]")).toBeTruthy();
   expect(expanded?.textContent).not.toContain("At the table");
@@ -117,9 +119,22 @@ export const BoundedRecognitionForms: Story = { render: () => <div style={{ disp
 } };
 export const ImagelessCharacter: Story = { args: { card: IMAGELESS_MARA }, render: args => <div style={{ width: 280 }}><WorldObjectCard {...args}/></div>, play: async ({ canvasElement }) => {
   expect(canvasElement.querySelector("img")).toBeNull();
-  expect(canvasElement.querySelector('[aria-hidden="true"] span')?.textContent).toBe("MV");
+  expect(canvasElement.querySelector("[data-initials]")?.textContent).toBe("MV");
 } };
 export const LongContent: Story = { parameters: { layout: "fullscreen" }, render: () => <main className={styles.study}><div className={styles.specimens}>{LONG_NAMES.map((card, index) => <div key={index}><WorldObjectCard card={card}/></div>)}</div></main> };
+/** The smallest legal Desk placement keeps media and identity readable. */
+export const NarrowPlacementFaces: Story = {
+  parameters: { layout: "fullscreen" },
+  render: () => <main style={{ display: "grid", gridTemplateColumns: "repeat(4, 180px)", gap: 16, padding: 24 }}>
+    {[MARA, WATCHERS_SPIRE, TIDE_LEDGER, BELL_THREAD].map(card => <div key={card.cardId} style={{ width: 180 }}><WorldObjectCard card={card}/></div>)}
+  </main>,
+  play: async ({ canvasElement }) => {
+    for (const title of canvasElement.querySelectorAll<HTMLElement>("[data-card-title]")) {
+      expect(title.getBoundingClientRect().width).toBeGreaterThan(0);
+      expect(title.getBoundingClientRect().right).toBeLessThanOrEqual(title.closest<HTMLElement>("[data-object-family]")!.getBoundingClientRect().right + 1);
+    }
+  }
+};
 export const FarTier: Story = { parameters: { layout: "fullscreen" }, render: () => <main className={styles.study}><header><h1>At a distance.</h1><p>Every family at 40% camera scale. Names stay at least 11px on screen.</p></header><FarWorld scale={0.4} cards={[MARA, IMAGELESS_MARA, WATCHERS_SPIRE, BELL_THREAD, TIDE_LEDGER, LOOSE_FRAGMENT, FACTION, ARTIFACT, EVENT]}/></main>, play: async ({ canvasElement }) => {
   for (const title of canvasElement.querySelectorAll<HTMLElement>("[data-card-title]")) {
     expect(title.getBoundingClientRect().height).toBeGreaterThan(0);

@@ -36,7 +36,8 @@ export function positionFloatingSurface({
   align = "center",
   viewport = visualViewportRect(),
   gap = FLOATING_GAP,
-  margin = FLOATING_MARGIN
+  margin = FLOATING_MARGIN,
+  slide = false
 }: {
   trigger: Pick<DOMRect, "left" | "right" | "top" | "bottom" | "width" | "height">;
   panel: Pick<DOMRect, "width" | "height">;
@@ -45,7 +46,14 @@ export function positionFloatingSurface({
   viewport?: FloatingViewport;
   gap?: number;
   margin?: number;
+  /** Opened at a point rather than from a control: move along to fit whole instead of scrolling. */
+  slide?: boolean;
 }): FloatingPosition {
+  if (slide) return {
+    left: clamp(trigger.left, viewport.left + margin, viewport.right - margin - panel.width),
+    top: clamp(trigger.bottom + gap, viewport.top + margin, viewport.bottom - margin - panel.height),
+    maxHeight: Math.max(0, viewport.bottom - viewport.top - margin * 2), side: "bottom"
+  };
   const vertical = placement === "top" || placement === "bottom";
   const before = vertical
     ? Math.max(0, trigger.top - viewport.top - gap - margin)

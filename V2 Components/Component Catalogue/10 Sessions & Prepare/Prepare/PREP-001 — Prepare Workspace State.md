@@ -68,3 +68,8 @@ Wide: dock Prepare Carriage left, keep central Canvas fully interactive, dock Li
 ## Handoff
 
 Build **PREP-001 — Prepare Workspace State** as the three-part planning state: left Prep Carriage, central Prep Canvas Lens, persistent Librarian.
+
+## Implementation note (2026-11-21)
+
+- Prepare is a state of the Desk: `/session/[sessionId]` renders the world's Desk with the Prepare carriage and the Prep lens. Old Prep composition links redirect there. The Session's prep composition still exists in the schema but is not shown.
+- Code: `apps/web/app/session/[sessionId]/page.tsx`, `apps/web/components/desk/desk-surface.tsx`.

@@ -6,7 +6,7 @@
   max-width: 100%;
   height: 100%;
   min-height: 0;
-  overflow: hidden;
+  overflow: clip;
   border: 1px solid var(--chrome-rule, var(--rule));
   border-radius: var(--radius-surface);
   background: var(--carriage-surface, #efe8e4);
@@ -30,6 +30,13 @@
 .icon { display: grid; flex: none; width: 38px; height: 38px; place-items: center; border-radius: 50%; background: var(--chrome-hover, var(--paper-deep)); color: var(--ink-quiet); }
 .header[data-variant="prepare"] .icon { color: var(--workflow-accent, #995a21); }
 .header[data-variant="stage"] .icon { color: var(--status-ready, #496640); }
+.header[data-variant="settlement"] .icon { color: var(--ink); }
+/* Settlement names the Session in full: "Session 11 · Night at the Quay · ended 2h ago". */
+.header[data-variant="settlement"] .eyebrow { max-width: none; white-space: normal; }
+/* Prepare names its Session in full ("Session 12 · The Bell at Low Tide · Planned"),
+   and its body opens with an inset rule (Figma 64:414), so the header carries none. */
+.header:is([data-variant="prepare"], [data-variant="stage"]) .eyebrow { max-width: none; margin-top: -4px; }
+.header:is([data-variant="prepare"], [data-variant="stage"]) { border-bottom: 0; }
 .glyph { display: block; width: 20px; height: 20px; flex: none; }
 .titles { min-width: 0; }
 .titleLine h2 { margin: 0; font-family: var(--font-editorial, var(--serif)); font-size: 25px; font-weight: 600; line-height: 1.12; letter-spacing: -0.02em; overflow-wrap: anywhere; }
@@ -44,6 +51,27 @@
 .headerActions > button { border-radius: var(--radius-pill); }
 .sectionActions button { display: grid; place-items: center; min-width: 32px; min-height: 32px; padding: 4px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-quiet); }
 .sectionActions button:hover { background: var(--chrome-hover, var(--paper-deep)); color: var(--ink); }
+.shell[data-carriage-variant="librarian"] .context {
+  max-height: 32%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.shell[data-carriage-variant="librarian"] .footer {
+  max-height: 45%;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.shell[data-carriage-variant="librarian"] :is(.context,.footer) :is(button,select):not(:where(dialog *, [class], [role="tab"])) {
+  background: var(--chrome-surface);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  font: 500 12px var(--font-ui);
+  padding: 5px 8px;
+  cursor: pointer;
+}
+.shell[data-carriage-variant="librarian"] .context a { color:var(--workflow-ink); text-underline-offset:3px; }
 .context { flex: none; background: var(--carriage-context, rgb(247 244 239 / 35%)); border-bottom: 1px solid var(--chrome-rule, var(--rule)); }
 .scrollRegion { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--rule-strong) transparent; }
 .section { padding: 20px 18px; border-bottom: 1px solid var(--chrome-rule, var(--rule)); }
@@ -101,3 +129,8 @@
 /* Same 48px circle as the navigation rail beneath it, so the left column reads as one stack. */
 .launcher[data-compact] { justify-content: center; width: 48px; height: 48px; min-height: 48px; padding: 0; border-radius: 50%; }
 
+/* Prepare's header is the frame's (64:414): an 18px mark without a disc and a
+   glyph-sized collapse, so the full Session line fits on one row. */
+.header:is([data-variant="prepare"], [data-variant="stage"]) .icon { width: 18px; height: 18px; }
+.header:is([data-variant="prepare"], [data-variant="stage"]) .titles { flex: 1; }
+.header:is([data-variant="prepare"], [data-variant="stage"]) .headerActions > button { width: 28px; min-width: 28px; height: 28px; min-height: 28px; margin-right: -6px; }

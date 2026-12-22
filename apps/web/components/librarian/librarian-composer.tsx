@@ -8,6 +8,7 @@ import {
   useRef,
   type FormEvent,
   type KeyboardEvent,
+  type ReactNode,
   type RefObject
 } from "react";
 
@@ -27,6 +28,12 @@ export type LibrarianComposerProps = {
   placeholder?: string;
   /** Allows a parent carriage to label the request field without changing the visual treatment. */
   ariaLabel?: string;
+  /** An input accessory beside Send, such as the voice microphone. */
+  accessory?: ReactNode;
+  /** Trailing detail on the scope line, such as the spend meter. */
+  meta?: ReactNode;
+  /** While a request runs, Send becomes Stop. */
+  onStop?: () => void;
 };
 
 const MAX_LENGTH = 4000;
@@ -46,7 +53,10 @@ export const LibrarianComposer = forwardRef<HTMLTextAreaElement, LibrarianCompos
       inputRef,
       scope,
       placeholder = "Ask about this world…",
-      ariaLabel = "Ask the Librarian"
+      ariaLabel = "Ask the Librarian",
+      accessory,
+      meta,
+      onStop
     },
     forwardedRef
   ) {
@@ -73,7 +83,7 @@ export const LibrarianComposer = forwardRef<HTMLTextAreaElement, LibrarianCompos
       const stylesForInput = window.getComputedStyle(input);
       const lineHeight = Number.parseFloat(stylesForInput.lineHeight) || 22;
       const padding = Number.parseFloat(stylesForInput.paddingBlockStart) + Number.parseFloat(stylesForInput.paddingBlockEnd);
-      const minHeight = lineHeight * 2 + padding;
+      const minHeight = lineHeight + padding;
       const maxHeight = lineHeight * 6 + padding;
       input.style.height = `${Math.min(maxHeight, Math.max(minHeight, input.scrollHeight))}px`;
       input.style.overflowY = input.scrollHeight > maxHeight ? "auto" : "hidden";
@@ -118,18 +128,12 @@ export const LibrarianComposer = forwardRef<HTMLTextAreaElement, LibrarianCompos
 
     return (
       <form className={styles.composer} onSubmit={submit} aria-label="Librarian composer">
-        {scope ? (
-          <p className={styles.scope} title={scope}>
-            <span className={styles.scopeMark} data-status={status} aria-hidden="true" />
-            <span>{scope}</span>
-          </p>
-        ) : null}
         <div className={styles.inputFrame} data-status={status}>
           <textarea
             ref={setInputRef}
             className={styles.input}
             value={value}
-            rows={2}
+            rows={1}
             maxLength={MAX_LENGTH}
             placeholder={placeholder}
             aria-label={ariaLabel}
@@ -143,25 +147,34 @@ export const LibrarianComposer = forwardRef<HTMLTextAreaElement, LibrarianCompos
             }}
             onKeyDown={handleKeyDown}
           />
-          <IconButton
+          {accessory}
+          {status === "submitting" && onStop ? <IconButton type="button" className={styles.send} label="Stop" title="Stop this request" variant="primary" onClick={onStop}>
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5" /></svg>
+          </IconButton> : <IconButton
             type="submit"
             className={styles.send}
             label="Send message"
-            title={unavailable ? "Sending resumes when the Librarian reconnects" : "Send message"}
+            title={unavailable ? "Sending resumes when the Librarian reconnects" : "Send · Enter  —  New line · Shift Enter"}
             variant="primary"
             disabled={!canSubmit}
             loading={status === "submitting"}
           >
             {status === "submitting" ? null : <ArrowUpIcon />}
-          </IconButton>
+          </IconButton>}
         </div>
+        {/* One line under the field: where the Librarian is looking, or what it is doing. */}
         <div className={styles.meta}>
-          <span id={describedById} role="status" aria-live="polite">
+          {/* While it works, the line says so; where it is looking has not changed. */}
+          {scope && status !== "submitting" ? (
+            <span className={styles.scope} title={scope}>
+              <span className={styles.scopeMark} data-status={status} aria-hidden="true" />
+              <span>{scope}</span>
+            </span>
+          ) : null}
+          <span id={describedById} role="status" aria-live="polite" className={status === "idle" && scope ? styles.quietStatus : styles.state}>
             {stateText}
           </span>
-          <span className={styles.shortcut}>
-            <kbd>Enter</kbd> send · <kbd>Shift&nbsp;Enter</kbd> new line
-          </span>
+          {meta}
         </div>
       </form>
     );

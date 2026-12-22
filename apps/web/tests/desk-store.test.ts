@@ -15,9 +15,8 @@ import {
 } from "@/lib/world/model";
 import type { RepresentationKind } from "@/lib/world/model";
 import type { DeskRepository } from "@/lib/world/repository";
-import { PostgresDeskRepository } from "@/lib/world/postgres-store";
-import { closeDb, db } from "@/lib/world/db";
-import { must } from "./support";
+import { closeDb } from "@/lib/world/db";
+import { must, testRepository } from "./support";
 
 const deskActions = vi.hoisted(() => ({
   captureCardAction: vi.fn(),
@@ -51,7 +50,7 @@ let repo: DeskRepository;
 
 beforeEach(() => {
   WORLD = asWorldId(randomUUID());
-  repo = PostgresDeskRepository.open(db());
+  repo = testRepository();
 });
 
 afterAll(async () => {
@@ -80,6 +79,18 @@ async function deskAndBoard() {
   });
   return { desk, board };
 }
+
+describe("a Board's default card face", () => {
+  it("belongs to one Board and survives reopening it", async () => {
+    const { desk, board } = await deskAndBoard();
+    const { compositionId } = board;
+    expect((await repo.openComposition(compositionId))!.cardFace).toBe("editorial");
+    await repo.setCardFace({ compositionId, face: "compact" });
+    expect((await repo.openComposition(compositionId))!.cardFace).toBe("compact");
+    expect((await repo.openDesk(WORLD)).cardFace).toBe("editorial");
+    expect(desk.cardFace).toBe("editorial");
+  });
+});
 
 describe("opening a desk", () => {
   it("creates the world's desk composition once and reuses it", async () => {

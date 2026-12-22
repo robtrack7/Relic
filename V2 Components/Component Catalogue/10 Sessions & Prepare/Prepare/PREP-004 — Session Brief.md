@@ -50,3 +50,7 @@ Direct inline editing. Autosave. Sparse Sessions remain valid. No mandatory AI g
 ## Handoff
 
 Build **PREP-004 — Session Brief** as the compact directly editable title/date/objective/opening block at the top of Prepare Carriage.
+
+## Implementation note (2026-11-21)
+
+- The brief is the Session's `intent`; title and brief edit inline from the pencil and save on blur. Planned date and a separate opening field are not modelled.

@@ -10,10 +10,13 @@
 .placement:focus-visible { outline: 2px solid color-mix(in srgb, var(--orange) 72%, transparent); outline-offset: 5px; }
 /* Selection: a focus-ring-coloured frame offset from the card edge, so it never
    reads as the card's own maturity edge (dashed/solid hairline on the card). */
-.placement[data-selected]::after { position: absolute; inset: calc(-1 * max(4px, 4px / var(--canvas-scale, 1))); z-index: 2; border: max(2px, calc(2px / var(--canvas-scale, 1))) solid var(--focus-ring); border-radius: 18px; box-shadow: 0 8px 20px rgba(31, 27, 21, .12); content: ""; pointer-events: none; }
+/* Selection is the tray plus Lift Selected (D36, D39): the object is pulled
+   slightly up, never outlined. Keyboard focus keeps its own ring. */
+.placement:focus-visible::after { position: absolute; inset: calc(-1 * max(4px, 4px / var(--canvas-scale, 1))); z-index: 2; border: max(2px, calc(2px / var(--canvas-scale, 1))) solid var(--focus-ring); border-radius: 18px; content: ""; pointer-events: none; }
+.placement[data-trayed] .resizeHandle { right: -40px; bottom: 0; }
 .placement[data-selected]:focus-visible { outline: none; }
 .placement[data-selected] > div { position: relative; z-index: 1; }
-.placement[data-receded] { opacity: .82; }
+.placement[data-receded] { opacity: .6; } /* §5 5C: unrelated cards rest at 60% */
 .placement[data-receded]:hover { opacity: 1; }
 .placement[data-receded]:focus-within { opacity: 1; }
 .placement[data-focused]::after { border-color: var(--workflow-accent); box-shadow: 0 10px 24px rgba(31, 27, 21, .14); }
@@ -26,7 +29,9 @@
 .editingHeader { flex: none; }
 .writing { flex: 1; height: auto; padding: 8px 12px 10px; box-shadow: none; overflow: hidden; }
 .writing > div { flex: 1; min-width: 0; min-height: 0; }
-.writingFrame { height: 100%; min-height: 0; grid-template-rows: minmax(0, 1fr) auto; }
+.writingFrame > * { min-width:0; max-width:100%; box-sizing:border-box; }
+.writingFrame [role="toolbar"] { overflow-x:auto; flex-wrap:nowrap; }
+.writingFrame { width:100%; grid-template-columns:minmax(0,1fr); height: 100%; min-height: 0; grid-template-rows: minmax(0, 1fr) auto; }
 .writing .editor { min-height: 0; height: 100%; resize: none; padding: 6px 8px; font-size: 15px; line-height: 1.45; }
 .titleEditor { position: absolute; z-index: 4; box-sizing: border-box; min-height: 44px; padding: 4px 0; border: 0; border-bottom: 1px solid var(--workflow-accent); outline: none; background: var(--paper-tint, var(--card)); color: var(--ink); font: 600 28px/1 var(--font-editorial); letter-spacing: -.018em; }
 .resizeHandle { position: absolute; right: -34px; bottom: -34px; z-index: 4; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 12px; background: transparent; color: var(--ink-quiet); cursor: nwse-resize; }

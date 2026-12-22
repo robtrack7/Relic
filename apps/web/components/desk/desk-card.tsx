@@ -1,16 +1,21 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useContext, useMemo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { cardTitle, type DeskCard as DeskCardModel } from "@/lib/world/model";
 import type { Tier } from "@/lib/desk/zoom";
-import { FAMILY_LABELS, objectFamily, resolveDisclosure } from "@/lib/world/object-presentation";
+import { FAMILY_LABELS, objectFamily, resolveDisclosure, wornFace } from "@/lib/world/object-presentation";
+import { BoardFaceContext } from "@/components/world-objects/world-card";
 import { WorldObjectCard } from "@/components/world-objects/world-object-card";
 import { WritingEditor } from "../ui/text-editor";
 import styles from "./world-placement.module.css";
 import type { FocusSection } from "@/components/world-objects/use-focus-history";
 
+const CardFace = memo(WorldObjectCard);
+
 type Props = {
+  /** Persistent content independent of the transient placement transform. */
+  source?: DeskCardModel;
   card: DeskCardModel;
   tier?: Tier;
   selected: boolean;
@@ -41,7 +46,7 @@ type Props = {
 };
 
 /** The placement owns geometry and gestures; family projections own their content. */
-export function DeskCard({ card, tier = "mid", selected, editing, expanded = false, trayed = false, focused = false, neighbour = false, receded = false, stacked = false, rotation = 0, onPointerDown, onContextMenu, onResizeStart, onResizeKeyDown, onOpen, onExpand, onFollow, onMeasure, onRequestEdit, onTitleChange, onBodyChange, onEndEdit }: Props) {
+export function DeskCard({ card, source, tier = "mid", selected, editing, expanded = false, trayed = false, focused = false, neighbour = false, receded = false, stacked = false, rotation = 0, onPointerDown, onContextMenu, onResizeStart, onResizeKeyDown, onOpen, onExpand, onFollow, onMeasure, onRequestEdit, onTitleChange, onBodyChange, onEndEdit }: Props) {
   const node = useRef<HTMLElement>(null);
   const [titleEditing, setTitleEditing] = useState(false);
   const [titleDraft, setTitleDraft] = useState(() => cardTitle(card));
@@ -49,6 +54,17 @@ export function DeskCard({ card, tier = "mid", selected, editing, expanded = fal
   const titleCommitted = useRef(false);
   const titleInput = useRef<HTMLInputElement>(null);
   const disclosure = resolveDisclosure(tier, expanded);
+  // A compact card is as tall as its one line; its saved height returns with any other face.
+  const hugs = wornFace(card, useContext(BoardFaceContext)) === "compact" && disclosure === "card";
+  // Camera updates change placement handlers on every frame. Forward gestures
+  // to the latest committed handlers without re-rendering unchanged faces.
+  const handlers = useRef({ onOpen, onFollow, onExpand });
+  useLayoutEffect(() => { handlers.current = { onOpen, onFollow, onExpand }; });
+  const actions = useMemo(() => ({
+    focus: (section?: FocusSection) => handlers.current.onOpen?.(section),
+    follow: (link: Parameters<NonNullable<Props["onFollow"]>>[0]) => handlers.current.onFollow?.(link),
+    expand: () => handlers.current.onExpand?.()
+  }), []);
   const editingRef = useRef(editing);
   editingRef.current = editing;
   const stableFootprint = useRef<{ width: number; height: number } | null>(null);
@@ -95,7 +111,7 @@ export function DeskCard({ card, tier = "mid", selected, editing, expanded = fal
     data-paper-tint={card.presentation?.tint || undefined}
     data-disclosure={disclosure} data-trayed={trayed || undefined} data-focused={focused || undefined} data-neighbour={neighbour || undefined} data-receded={receded || undefined}
     data-stacked={stacked || undefined}
-    style={{ left: 0, top: 0, transform: `translate(${card.layout.x}px, ${card.layout.y}px) rotate(${rotation}deg)`, width: card.layout.width, height: editing ? stableFootprint.current?.height ?? card.layout.height : undefined, minHeight: editing ? (stableFootprint.current?.height ?? card.layout.height) : disclosure === "expanded" ? undefined : card.layout.height, zIndex: expanded ? card.z + 100 : card.z }}
+    style={{ left: 0, top: 0, transform: `translate(${card.layout.x}px, ${card.layout.y}px) rotate(${rotation}deg)`, width: card.layout.width, height: editing ? stableFootprint.current?.height ?? card.layout.height : undefined, minHeight: editing ? (stableFootprint.current?.height ?? card.layout.height) : disclosure === "expanded" || hugs ? undefined : card.layout.height, zIndex: expanded ? card.z + 100 : card.z }}
     tabIndex={editing ? -1 : 0} aria-description={selected ? "Selected" : undefined}
     aria-label={card.representation ? `${card.representation.kind}: ${cardTitle(card) || "unnamed"}` : cardTitle(card) ? cardTitle(card).slice(0, 120) : "Empty card"}
     onPointerDown={event => {
@@ -125,7 +141,7 @@ export function DeskCard({ card, tier = "mid", selected, editing, expanded = fal
     {editing ? <div className={styles.editingShell}>
       <header className={styles.editingHeader}><span>{FAMILY_LABELS[objectFamily(card)]}</span><span>{card.maturity}</span></header>
       <div className={styles.writing}><WritingEditor value={card.body} ariaLabel="Card text" placeholder="Write what the Desk should remember" className={styles.writingFrame} editorClassName={styles.editor} onCommit={body => { flushSync(() => onBodyChange(body)); onEndEdit(); }} onCancel={onEndEdit}/></div>
-    </div> : <WorldObjectCard card={card} disclosure={disclosure} selected={selected} onExpand={onExpand} onFocus={onOpen} onFollow={onFollow}/>}
+    </div> : <CardFace card={source ?? card} disclosure={disclosure} selected={selected} onExpand={onExpand && actions.expand} onFocus={onOpen && actions.focus} onFollow={onFollow && actions.follow}/>}
     {selected && !editing && (onResizeStart || onResizeKeyDown) ? <button type="button" className={styles.resizeHandle} data-resize-handle aria-label="Resize card" title="Resize card" onPointerDown={event => { event.preventDefault(); event.stopPropagation(); onResizeStart?.(event); }} onKeyDown={event => { event.stopPropagation(); onResizeKeyDown?.(event); }}><span aria-hidden="true" /></button> : null}
   </article>;
 }

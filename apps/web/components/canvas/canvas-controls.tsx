@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { boundsFor } from "@/lib/desk/manipulation";
 import { MAX_SCALE, MIN_SCALE, screenToWorld, type Point, type Rect, type Size, type Viewport } from "@/lib/desk/viewport";
@@ -11,6 +11,7 @@ export type CanvasPlacement = Rect & { id: string };
 import { Button, IconButton } from "../ui/control";
 import { FloatingSurface } from "../ui/floating-surface";
 import styles from "./canvas-controls.module.css";
+import { readPlayPreference, savePlayPreference } from "../desk/play-preferences";
 
 export type CanvasTool = "select" | "hand" | "create" | "compose" | "connect";
 export type PersistentCanvasTool = "select" | "hand" | "connect";
@@ -50,6 +51,34 @@ export function WorkspaceTopbar({
  * The single account affordance in the global shell. The Librarian remains a
  * separate carriage toggle; this menu stays intentionally small and honest.
  */
+const DEV_WORLDS = [
+  { key: "ironshore", label: "Ironshore", detail: "Eleven sessions deep" },
+  { key: "blank", label: "Blank", detail: "A first evening" }
+] as const;
+
+/**
+ * Development only: which reference world the app opens (`pnpm world:seed`).
+ * A cookie the server reads in `currentWorld()`; switching reloads the Desk.
+ */
+function DevWorldSwitch() {
+  const [current, setCurrent] = useState<string>("");
+  useEffect(() => {
+    const chosen = /(?:^|;\s*)relic-world=([^;]+)/.exec(document.cookie)?.[1];
+    if (chosen) setCurrent(chosen);
+  }, []);
+  const choose = (key: string) => {
+    if (key === current) return;
+    document.cookie = `relic-world=${key}; path=/; max-age=31536000; samesite=lax`;
+    window.location.assign("/");
+  };
+  return <div role="group" aria-label="Reference world (development)" className={styles.profileWorlds}>
+    <span aria-hidden="true">World · dev</span>
+    {DEV_WORLDS.map(world => <button key={world.key} type="button" role="menuitemradio" aria-checked={current === world.key} onClick={() => choose(world.key)}>
+      <span>{world.label}</span><small>{world.detail}</small>
+    </button>)}
+  </div>;
+}
+
 export function ProfileControl({
   label = "GM",
   onProfileRequest,
@@ -67,6 +96,13 @@ export function ProfileControl({
   const [motionPreference, setMotionPreference] = useState<"system" | "reduced" | "full">("system");
   const [readableText, setReadableText] = useState(false);
   const [lightPreference, setLightPreference] = useState<"system" | "daylight" | "lamplit">("system");
+  const [speakReplies, setSpeakReplies] = useState(false);
+  const [speakStage, setSpeakStage] = useState(false);
+  const [voiceCommands, setVoiceCommands] = useState(false);
+  const [voiceKey, setVoiceKey] = useState("");
+  const [selectOpens, setSelectOpens] = useState(false);
+  const [keepFocus, setKeepFocus] = useState(true);
+  const [followKeys, setFollowKeys] = useState(true);
   const trigger = useRef<HTMLButtonElement>(null);
   const menuId = useId();
   const settingsId = useId();
@@ -79,6 +115,13 @@ export function ProfileControl({
       if (motion === "system" || motion === "reduced" || motion === "full") setMotionPreference(motion);
       if (light === "daylight" || light === "lamplit") setLightPreference(light);
       setReadableText(readable === "true");
+      setSpeakReplies(readPlayPreference("relic.voice.replies") === "true");
+      setSpeakStage(readPlayPreference("relic.voice.stageReplies") === "true");
+      setVoiceCommands(readPlayPreference("relic.voice.commands") === "true");
+      setVoiceKey(readPlayPreference("relic.voice.shortcut") ?? "");
+      setSelectOpens(readPlayPreference("relic.canvas.select") === "focus");
+      setFollowKeys(readPlayPreference("relic.canvas.followKeys") !== "false");
+      setKeepFocus(readPlayPreference("relic.canvas.keepFocus") !== "false");
     } catch { /* localStorage can be unavailable in privacy mode */ }
   }, []);
   useEffect(() => {
@@ -136,6 +179,7 @@ export function ProfileControl({
       <button type="button" role="menuitem" onClick={() => { onProfileRequest?.(); setOpen(false); setSettingsOpen(true); }}><span>Settings</span><small>Preferences</small></button>
       <button type="button" role="menuitem" aria-disabled="true" title="Account and plan are unavailable in this workspace."><span>Account &amp; plan</span><small>Unavailable</small></button>
       <button type="button" role="menuitem" onClick={() => { onHelpRequest?.(); setOpen(false); setHelpOpen(true); }}><span>Help &amp; support</span><small>Keyboard shortcuts</small></button>
+      {process.env.NODE_ENV !== "production" ? <DevWorldSwitch /> : null}
     </FloatingSurface>
     <FloatingSurface id={settingsId} open={settingsOpen} label="Settings" role="dialog" triggerRef={trigger} onClose={closeSecondary} placement="bottom" align="start" width={288}>
       <form className={styles.settingsForm} onSubmit={event => event.preventDefault()}>
@@ -143,6 +187,19 @@ export function ProfileControl({
         <label>Light<select autoFocus value={lightPreference} onChange={event => updateLight(event.target.value as "system" | "daylight" | "lamplit")}><option value="system">Use system setting</option><option value="daylight">Daylight</option><option value="lamplit">Lamplit · for dim rooms</option></select></label>
         <label>Motion preference<select value={motionPreference} onChange={event => updateMotion(event.target.value as "system" | "reduced" | "full")}><option value="system">Use system setting</option><option value="reduced">Reduced motion</option><option value="full">Full motion</option></select></label>
         <label className={styles.settingsCheck}><input type="checkbox" checked={readableText} onChange={event => updateReadable(event.target.checked)} /><span><strong>Readable text</strong><small>Increase working copy size and spacing</small></span></label>
+        <fieldset className={styles.settingsChoice}>
+          <legend>Selecting a card</legend>
+          <label className={styles.settingsCheck}><input type="radio" name="relic-select" checked={!selectOpens} onChange={() => { setSelectOpens(false); savePlayPreference("relic.canvas.select", "select"); }} /><span><strong>Select only</strong><small>Press F or use the card&rsquo;s Focus action to open it</small></span></label>
+          <label className={styles.settingsCheck}><input type="radio" name="relic-select" checked={selectOpens} onChange={() => { setSelectOpens(true); savePlayPreference("relic.canvas.select", "focus"); }} /><span><strong>Open in Focus</strong><small>A click also shows the card in Focus. Ignored during Stage</small></span></label>
+          {selectOpens ? <><label className={styles.settingsCheck}><input type="checkbox" checked={followKeys} onChange={event => { setFollowKeys(event.target.checked); savePlayPreference("relic.canvas.followKeys", String(event.target.checked)); }} /><span><strong>Follow the keyboard</strong><small>Alt+arrow moves between cards; Focus follows after a short rest</small></span></label>
+          <label className={styles.settingsCheck}><input type="checkbox" checked={keepFocus} onChange={event => { setKeepFocus(event.target.checked); savePlayPreference("relic.canvas.keepFocus", String(event.target.checked)); }} /><span><strong>Keep Focus open when selection clears</strong><small>Clicking empty canvas leaves the last card in Focus</small></span></label></> : null}
+        </fieldset>
+        <label className={styles.settingsCheck}><input type="checkbox" checked={speakReplies} onChange={event => { setSpeakReplies(event.target.checked); savePlayPreference("relic.voice.replies", String(event.target.checked)); }} /><span><strong>Speak Librarian replies</strong><small>Read answers aloud with this device&rsquo;s voice</small></span></label>
+        <label className={styles.settingsCheck}><input type="checkbox" checked={speakStage} onChange={event => { setSpeakStage(event.target.checked); savePlayPreference("relic.voice.stageReplies", String(event.target.checked)); }} /><span><strong>Speak during Stage</strong><small>Also read answers aloud in live play</small></span></label>
+        <label className={styles.settingsCheck}><input type="checkbox" checked={voiceCommands} onChange={event => { setVoiceCommands(event.target.checked); savePlayPreference("relic.voice.commands", String(event.target.checked)); }} /><span><strong>Voice commands</strong><small>Send held speech to OpenAI to transcribe</small></span></label>
+        {voiceCommands ? <label>Hold key for voice<select value={voiceKey} onChange={event => { setVoiceKey(event.target.value); savePlayPreference("relic.voice.shortcut", event.target.value); }}><option value="">Microphone button only</option>{["F2", "F4", "F8", "F9"].map(key => <option key={key}>{key}</option>)}</select></label> : null}
+        <a className={styles.settingsLink} href="/settings">AI usage, limits and Ink</a>
+        <a className={styles.settingsLink} href="/settings/templates">Stat block templates</a>
         <button type="button" className={styles.settingsDone} onClick={() => closeSecondary(true)}>Done</button>
       </form>
     </FloatingSurface>
@@ -150,7 +207,7 @@ export function ProfileControl({
       <div className={styles.helpPanel}>
         <div className={styles.settingsHeading}><strong>Keyboard guide</strong><small>Shortcuts work when the Canvas has focus</small></div>
         <p><kbd>V</kbd> Select · <kbd>H</kbd> Hand · <kbd>C</kbd> Create · <kbd>B</kbd> Compose · <kbd>L</kbd> Connect</p>
-        <p><kbd>0</kbd> Fit Board · <kbd>1</kbd> Actual size · <kbd>F</kbd> Open Focus</p>
+        <p><kbd>0</kbd> Fit Board · <kbd>1</kbd> Actual size · <kbd>F</kbd> Open Focus · <kbd>Alt</kbd>+arrows Next card</p>
         <button type="button" className={styles.settingsDone} onClick={() => closeSecondary(true)}>Done</button>
       </div>
     </FloatingSurface>
@@ -223,7 +280,8 @@ export function CanvasViewControls({
   onFitSelection,
   gridVisible,
   onGridVisibleChange,
-  onMinimapModeChange
+  onMinimapModeChange,
+  extraOptions
 }: {
   scale: number;
   hasSelection: boolean;
@@ -236,6 +294,8 @@ export function CanvasViewControls({
   gridVisible?: boolean;
   onGridVisibleChange?: (visible: boolean) => void;
   onMinimapModeChange?: (mode: MinimapMode) => void;
+  /** Choices that belong to one kind of canvas, shown after the shared ones. */
+  extraOptions?: readonly { label: string; options: readonly { label: string; checked?: boolean; radio?: boolean; onSelect: () => void }[] }[];
 }) {
   const [optionsOpen, setOptionsOpen] = useState(false);
   const options = useRef<HTMLDivElement>(null);
@@ -273,7 +333,14 @@ export function CanvasViewControls({
     if (tool) observer.observe(tool);
     if (expanded) observer.observe(expanded);
     window.addEventListener("resize", measure);
-    return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
+    // A carriage or Focus moves the controls without resizing them: measure when
+    // the workspace insets change, and again once the slide has settled.
+    const workspace = root.closest<HTMLElement>("[data-right-mode]");
+    const insets = new MutationObserver(measure);
+    if (workspace) insets.observe(workspace, { attributes: true, attributeFilter: ["style", "data-right-mode", "data-focus-mode"] });
+    const area = root.parentElement;
+    area?.addEventListener("transitionend", measure);
+    return () => { observer.disconnect(); insets.disconnect(); area?.removeEventListener("transitionend", measure); window.removeEventListener("resize", measure); };
   }, []);
 
   const closeOptions = (restoreFocus = false) => {
@@ -343,6 +410,7 @@ export function CanvasViewControls({
               ))
             : null}
           {onGridVisibleChange ? <><span>Canvas</span><button type="button" role="menuitemcheckbox" aria-checked={gridVisible} onClick={() => onGridVisibleChange(!gridVisible)}>Dot grid{gridVisible ? <CanvasGlyph name="check" /> : null}</button></> : null}
+          {extraOptions?.map(group => <Fragment key={group.label}><span>{group.label}</span>{group.options.map(option => <button key={option.label} type="button" role={option.radio ? "menuitemradio" : "menuitemcheckbox"} aria-checked={!!option.checked} onClick={() => { option.onSelect(); closeOptions(true); }}>{option.label}{option.checked ? <CanvasGlyph name="check" /> : null}</button>)}</Fragment>)}
         </FloatingSurface>
       ) : null}
       {compact ? <>
@@ -485,6 +553,7 @@ export function CanvasChrome({
   onMinimapModeChange,
   onToolChange,
   onToolAction,
+  extraViewOptions,
   availableToolActions,
   onSearchRequest,
   onRelicMenuRequest,
@@ -522,6 +591,8 @@ export function CanvasChrome({
   onRelicMenuRequest?: () => void;
   onProfileRequest?: () => void;
   connectAvailable?: boolean;
+  /** Choices that belong to one kind of canvas, shown in the view menu. */
+  extraViewOptions?: Parameters<typeof CanvasViewControls>[0]["extraOptions"];
 }) {
   const [toolState, setActiveTool] = useState<PersistentCanvasTool>("select");
   const activeTool = controlledTool ?? toolState;
@@ -716,6 +787,7 @@ export function CanvasChrome({
           gridVisible={gridVisible}
           onGridVisibleChange={onGridVisibleChange}
           onMinimapModeChange={onMinimapModeChange}
+          extraOptions={extraViewOptions}
         />
       </div> : null}
 
@@ -750,32 +822,58 @@ export function shouldShowMinimap(
   return overflowX || overflowY;
 }
 
-/** Inset of an attached tray from each side of its card, in world units: deep enough into the 14px corner radius that the curve departs by under a pixel. */
-export const TRAY_INSET = 10;
+/**
+ * The card's radius in world units. A tray tucks this far under its card
+ * (Figma `Selection Toolbar` 21:401), so the card's rounded corners sit over it.
+ */
+export const TRAY_OVERLAP = 14;
 
-export function CanvasSelectionToolbar({ bounds, viewportSize, children, insets, attach = false, scale = 1 }: {
+/**
+ * The one card-action toolbar (D39).
+ *
+ * `attach` hangs it beneath one card as a tray: the tray sits just inside
+ * the card's sides, the card overlaps its top 14px, and the visible band is 40px
+ * (Compact, Desk cards) or 54px (Regular, expanded cards). The tray has to be
+ * painted *behind* the card, so the host renders it before the world layer.
+ * Without `attach` it floats above the selection.
+ */
+export function CanvasSelectionToolbar({ bounds, viewportSize, children, insets, attach = false, size = "regular", scale = 1 }: {
   bounds: { x: number; y: number; width: number; height: number };
   viewportSize: Size; children: ReactNode; insets?: { top: number; left: number; right: number; bottom: number };
-  /** Draw the actions as a tray sliding out beneath one expanded card when it fits; otherwise float. */
-  attach?: boolean; scale?: number;
+  attach?: boolean;
+  size?: "compact" | "regular";
+  scale?: number;
 }) {
   const toolbar = useRef<HTMLDivElement>(null);
   const [toolbarSize, setToolbarSize] = useState({ width: 320, height: 44 });
   useLayoutEffect(() => {
     const node = toolbar.current;
-    if (!node) return;
+    if (!node || attach) return;
     const measure = () => {
-      // Intrinsic width, independent of any tray width imposed on the node.
-      const style = getComputedStyle(node);
-      const items = [...node.children] as HTMLElement[];
-      const width = Math.ceil(items.reduce((sum, item) => sum + item.offsetWidth, 0) + Math.max(0, items.length - 1) * (Number.parseFloat(style.columnGap) || 0) + (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0) + 2);
-      if (width && node.offsetHeight) setToolbarSize(current => current.width === width && current.height === node.offsetHeight ? current : { width, height: node.offsetHeight });
+      if (node.offsetWidth && node.offsetHeight) setToolbarSize(current => current.width === node.offsetWidth && current.height === node.offsetHeight ? current : { width: node.offsetWidth, height: node.offsetHeight });
     };
     const observer = new ResizeObserver(measure);
     measure();
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [attach]);
+
+  const stop = {
+    onPointerDown: (event: React.PointerEvent) => event.stopPropagation(),
+    onDoubleClick: (event: React.MouseEvent) => event.stopPropagation(),
+    // Keys pressed on a tray button belong to the button, not the canvas behind it.
+    onKeyDown: (event: React.KeyboardEvent) => { if (event.key !== "Escape") event.stopPropagation(); }
+  };
+
+  if (attach) {
+    // Stepped in from the card's sides, so it reads as something drawn out from under it.
+    // A very small card still gets a tray wide enough for Focus and the menu.
+    const overlap = TRAY_OVERLAP * scale, inset = bounds.width >= 180 ? 10 : Math.min(0, (bounds.width - 124) / 2);
+    return <div role="toolbar" aria-label="Selection actions" className={styles.selectionToolbar}
+      ref={toolbar} data-placement="tray" data-size={size}
+      style={{ left: bounds.x + inset, top: bounds.y + bounds.height - overlap, width: bounds.width - inset * 2, "--tray-overlap": `${overlap}px` } as CSSProperties}
+      {...stop}>{children}</div>;
+  }
 
   const padding = 12;
   const area = insets ?? { top: padding, left: padding, right: padding, bottom: padding };
@@ -790,16 +888,16 @@ export function CanvasSelectionToolbar({ bounds, viewportSize, children, insets,
   const canPlaceAbove = above >= area.top;
   const canPlaceBelow = below + toolbarSize.height <= safeHeight - area.bottom;
   const top = canPlaceAbove ? above : canPlaceBelow ? below : Math.max(area.top, Math.min(above, safeHeight - area.bottom - toolbarSize.height));
-  // A tray hangs from the card's flat bottom edge, between its rounded corners,
-  // so it reads as part of the object rather than a menu hovering near it.
-  const trayWidth = bounds.width - 2 * TRAY_INSET * scale;
-  const trayBottom = bounds.y + bounds.height + toolbarSize.height;
-  const tray = attach && toolbarSize.width <= trayWidth && bounds.x >= area.left && bounds.x + bounds.width <= safeWidth - area.right && bounds.y + bounds.height >= area.top && trayBottom <= safeHeight - area.bottom;
-  const placement = tray ? "tray" : canPlaceAbove ? "above" : canPlaceBelow ? "below" : "clamped";
+  const placement = canPlaceAbove ? "above" : canPlaceBelow ? "below" : "clamped";
   return <div role="toolbar" aria-label="Selection actions" className={styles.selectionToolbar}
-    ref={toolbar} data-placement={placement}
-    style={tray ? { left: bounds.x + TRAY_INSET * scale, top: bounds.y + bounds.height, width: trayWidth } : { left, top, maxWidth: Math.max(0, safeWidth - area.left - area.right), transform: "translateX(-50%)" }}
-    onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>{children}</div>;
+    ref={toolbar} data-placement={placement} data-size={size}
+    style={{ left, top, maxWidth: Math.max(0, safeWidth - area.left - area.right), transform: "translateX(-50%)" }}
+    {...stop}>{children}</div>;
+}
+
+/** Pushes the trailing actions to the tray's far edge; the spacer absorbs width. */
+export function ToolbarSpacer() {
+  return <span className={styles.toolbarSpacer} aria-hidden="true" />;
 }
 
 function viewportWorldBounds(viewport: Viewport, size: Size) {

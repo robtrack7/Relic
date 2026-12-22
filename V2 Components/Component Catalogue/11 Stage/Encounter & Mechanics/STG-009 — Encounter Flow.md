@@ -93,3 +93,8 @@ Encounter Flow does not own attacks, targeting, damage application, HP deduction
 ## Handoff
 
 Build **STG-009 — Encounter Flow** as a template-driven optional attention/turn/spotlight system whose minimal mode tracks flow only.
+
+## Implementation note (2026-11-21)
+
+- Ranked flow only; tracking Flow only or Essentials (hit points). One active encounter per Session. Next turn wraps into the next round.
+- Code: `apps/web/lib/world/encounter.ts`, `supabase/migrations/20261121010000_stage_runtime.sql`.

@@ -135,11 +135,13 @@ export type Rates = Readonly<{
  * number — writes at 1.25x for the five-minute cache `anthropic.ts` uses, reads
  * at 0.1x — so the columns here are those multiples already worked out.
  *
- * The `gpt-5.6-*` aliases are absent on purpose. They are V1's LiteLLM names
- * for OpenAI models and Relic has no checked price for them, so they take the
- * `LIBRARIAN_RATES` route below rather than a guess written into the source.
+ * OpenAI's rates were read from its pricing page on 2026-12-21, standard tier.
+ * Requests over 272,000 input tokens cost more; no Librarian request comes near.
  */
 const PUBLISHED: Readonly<Record<string, Rates>> = {
+  "gpt-5.6-sol": { input: 5, cacheWrite: 6.25, cacheRead: 0.5, output: 30 },
+  "gpt-5.6-terra": { input: 2, cacheWrite: 2.5, cacheRead: 0.2, output: 12 },
+  "gpt-5.6-luna": { input: 0.2, cacheWrite: 0.25, cacheRead: 0.02, output: 1.2 },
   "claude-opus-5": { input: 5, cacheWrite: 6.25, cacheRead: 0.5, output: 25 },
   "claude-opus-4-8": { input: 5, cacheWrite: 6.25, cacheRead: 0.5, output: 25 },
   "claude-opus-4-7": { input: 5, cacheWrite: 6.25, cacheRead: 0.5, output: 25 },
@@ -160,19 +162,20 @@ const PUBLISHED: Readonly<Record<string, Rates>> = {
  * cached Librarian is most of the tokens and a small fraction of the cost, and
  * conflating them would make the meter wrong in the direction that matters.
  *
- * Anything unparseable is ignored rather than thrown. A malformed rate is a
- * typo in a cost estimate, and it must not be able to stop the Librarian from
- * answering.
+ * An invalid override leaves the price unknown. The budget meter must be
+ * able to refuse an unpriced request before contacting the provider.
  */
 export function ratesFor(model: string): Rates | null {
-  return declared() ?? PUBLISHED[model] ?? null;
+  return process.env.LIBRARIAN_RATES?.trim() ? declared() : PUBLISHED[model] ?? null;
 }
 
 function declared(): Rates | null {
   const raw = process.env.LIBRARIAN_RATES?.trim();
   if (!raw) return null;
 
-  const parts = raw.split("/").map((part) => Number(part.trim()));
+  const pieces = raw.split("/").map(part=>part.trim());
+  if(pieces.some(piece=>!/^\d+(\.\d{1,6})?$/.test(piece)))return null;
+  const parts = pieces.map(Number);
   if (parts.length !== 4) return null;
   if (parts.some((n) => !Number.isFinite(n) || n < 0)) return null;
 

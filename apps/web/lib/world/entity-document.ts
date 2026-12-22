@@ -19,17 +19,36 @@ export type EntityBlock = Readonly<{
   | Readonly<{ kind: "media" | "details" | "mechanics" | "relationships" | "state" | "sources" | "history" }>
 );
 export type EntityDocument = Readonly<{ schemaVersion: 1; version: number; blocks: readonly EntityBlock[] }>;
+/** Supported ruleset structures. The profile remains intentionally data-only; rules adjudication stays outside it. */
+export type MechanicsEdition = "dnd5e-2014" | "dnd5e-2024" | "pf2e-remaster";
+export type MechanicsOverride = Readonly<{ fieldId: string; value: string | number }>;
+/** One section of a template's grid. `items` are ids of the profile's own fields, resources or features. */
+export type MechanicsModule = Readonly<{
+  id: string;
+  kind: "number" | "text" | "dice" | "abilities" | "fields" | "track" | "actions" | "spells" | "conditions";
+  label: string;
+  width: "full" | "half" | "third";
+  items: readonly string[];
+  /** Shown on the card's one-line summary. */
+  summary?: boolean;
+}>;
 export type MechanicsProfile = Readonly<{
   schemaVersion: 1;
   system: string;
   variant: "general" | "pc" | "npc" | "adversary";
+  /** Optional edition marker added without changing the v1 profile envelope. */
+  edition?: MechanicsEdition;
+  /** Explicit GM values for normally calculated fields. */
+  overrides?: readonly MechanicsOverride[];
   fields: readonly Readonly<{ id: string; label: string; group: string; value: string | number }>[];
   resources: readonly Readonly<{ id: string; label: string; current: number | null; max: number | null }>[];
   features: readonly Readonly<{ id: string; name: string; description: RichDocument }>[];
   equipment: readonly Readonly<{ id: string; label: string; objectId?: string }>[];
   notes: RichDocument;
+  /** The template's own layout. Without one, the ruleset decides. */
+  modules?: readonly MechanicsModule[];
 }>;
-export type EntityContent = Pick<DeskCard, "objectId" | "body" | "bodyVersion" | "maturity" | "settled" | "written" | "representation" | "claims" | "links">;
+export type EntityContent = Pick<DeskCard, "objectId" | "body" | "bodyVersion" | "maturity" | "settled" | "written" | "representation" | "claims" | "links" | "former">;
 export type EntitySnapshot = EntityContent & Readonly<{ worldId: WorldId; lifecycle: Lifecycle; document: EntityDocument }>;
 
 export const emptyRichText = (): RichDocument => ({ type: "doc", content: [{ type: "paragraph" }] });
@@ -148,6 +167,11 @@ export function validMechanicsProfile(value: unknown): value is MechanicsProfile
   if (!value || typeof value !== "object") return false;
   const p = value as MechanicsProfile;
   return p.schemaVersion === 1 && typeof p.system === "string" && p.system.length <= 120 && ["general", "pc", "npc", "adversary"].includes(p.variant)
+    && (p.edition === undefined || ["dnd5e-2014", "dnd5e-2024", "pf2e-remaster"].includes(p.edition))
+    && (p.overrides === undefined || Array.isArray(p.overrides) && p.overrides.length <= 100 && p.overrides.every(override => typeof override.fieldId === "string" && (typeof override.value === "string" || typeof override.value === "number" && Number.isFinite(override.value))))
+    && (p.modules === undefined || Array.isArray(p.modules) && p.modules.length <= 100 && p.modules.every(m => m && typeof m.id === "string" && typeof m.label === "string" && m.label.length <= 120
+      && ["number", "text", "dice", "abilities", "fields", "track", "actions", "spells", "conditions"].includes(m.kind) && ["full", "half", "third"].includes(m.width)
+      && Array.isArray(m.items) && m.items.length <= 100 && m.items.every((i: unknown) => typeof i === "string") && (m.summary === undefined || typeof m.summary === "boolean")))
     && Array.isArray(p.fields) && p.fields.length <= 100 && p.fields.every(f => typeof f.id === "string" && typeof f.label === "string" && typeof f.group === "string" && (typeof f.value === "string" || typeof f.value === "number" && Number.isFinite(f.value)))
     && Array.isArray(p.resources) && p.resources.length <= 50 && p.resources.every(r => typeof r.id === "string" && typeof r.label === "string" && [r.current, r.max].every(n => n === null || typeof n === "number" && Number.isFinite(n)))
     && Array.isArray(p.features) && p.features.length <= 100 && p.features.every(f => typeof f.id === "string" && typeof f.name === "string" && validRichDocument(f.description))

@@ -1,4 +1,25 @@
-import type { WriteResult } from "@/lib/world/repository";
+import { db } from "@/lib/world/db";
+import { MemoryDeskRepository } from "@/lib/world/memory-store";
+import { PostgresDeskRepository } from "@/lib/world/postgres-store";
+import type { DeskRepository, WriteResult } from "@/lib/world/repository";
+
+/** True when the suite runs against the in-memory store rather than Postgres. */
+export const MEMORY_REPOSITORY = process.env.RELIC_TEST_REPOSITORY === "memory";
+
+let memory: MemoryDeskRepository | null = null;
+
+/**
+ * The repository a store test writes through.
+ *
+ * `RELIC_TEST_REPOSITORY=memory` selects the in-memory store. It is one shared
+ * instance per test file, because a test that opens the repository more than
+ * once still expects one world behind it — exactly as every Postgres handle
+ * shares one database. Tests stay isolated by working in worlds of their own.
+ */
+export function testRepository(): DeskRepository {
+  if (MEMORY_REPOSITORY) return (memory ??= new MemoryDeskRepository());
+  return PostgresDeskRepository.open(db());
+}
 
 /**
  * Unwraps a write that the test is not about.

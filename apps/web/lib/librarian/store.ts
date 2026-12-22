@@ -50,7 +50,7 @@ const UNCONFIGURED: LibrarianProvider = {
     yield {
       type: "failed",
       message:
-        "The Librarian is not configured. Set OPENAI_API_KEY or ANTHROPIC_API_KEY to wake it."
+        "The Librarian needs a configured model provider. You can keep working manually."
     };
   }
 };

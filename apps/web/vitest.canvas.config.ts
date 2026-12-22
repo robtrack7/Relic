@@ -15,6 +15,7 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["./tests/setup.ts"],
     include: [
+      "tests/story-model.test.ts",
       "tests/world-objects.test.tsx",
       "tests/object-projection.test.ts",
       "tests/viewport.test.ts",

@@ -132,3 +132,8 @@ No Character identity is required.
 ## Handoff
 
 Build **STG-013 — Live Mechanics Presentation** so flow remains minimal, Expanded mechanics is the primary live surface, Focus is optional depth, and resource tracking can disappear entirely.
+
+## Implementation note (2026-11-21)
+
+- Level 2 is built as Focus centred in Stage (Figma 65:742): Encounter Reference with live hit points from the encounter (editable there), "On its turn" with each dice expression rollable into Captured, and defences. Level 3 (full Focus) still shows the sheet's hit points.
+- Code: `apps/web/components/desk/stage-focus.tsx`, `apps/web/lib/world/encounter-reference.ts`.

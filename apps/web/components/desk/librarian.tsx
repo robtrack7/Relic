@@ -4,10 +4,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Point } from "@/lib/desk/viewport";
 import type { Effect, LibrarianMessage, Source, WireEvent } from "@/lib/librarian/model";
+import { EFFORTS, type ModelChoice } from "@/lib/librarian/models";
 import { sayMoney, saySize, type Reckoning } from "@/lib/librarian/spend";
-import type { CardId, CompositionId, ObjectRef } from "@/lib/world/model";
+import type { CardId, CompositionId, DeskCard, ObjectRef, SessionId } from "@/lib/world/model";
 import { CarriageFooter, CarriageHeader, CarriageLauncher, CarriageSection, CarriageShell } from "@/components/carriage/carriage";
 import { Button } from "@/components/ui/control";
+import {JobProgress} from "@/components/librarian/job-progress";
+import type {JobView} from "@/lib/librarian/job";
+import {RecentWork,type Step} from "@/components/librarian/recent-work";
+import {VoiceControls,useReplies} from "./voice-controls";
 import { LibrarianComposer } from "@/components/librarian/librarian-composer";
 import type { WorkspaceCarriageRenderProps } from "@/components/workspace/workspace-shell";
 
@@ -31,9 +36,7 @@ import styles from "./desk.module.css";
  * The Librarian now works as well as answers, and the carriage shows that as it
  * happens: an `acted` event carries a change that has *already* committed, so
  * the note goes into the transcript and the effect goes straight to the Desk.
- * Nothing here asks permission, because permission was not the design — what
- * makes an immediate write tolerable is that it is Pencil, attributed, and
- * visible, not that a dialog stood in front of it.
+ * Each request defaults to reading. Edit access lasts for one turn.
  *
  * Sources remain the one thing that is not the Librarian acting: clicking one
  * brings that object onto the composition, and that is the GM's own retrieval
@@ -53,30 +56,53 @@ type Streaming = Readonly<{
 const IDLE: Streaming | null = null;
 
 export function Librarian({
+  staging=false,
+  story,
   open,
   onOpenChange,
   compositionId,
   compositionName,
+  sessionId = null,
+  sessionLabel = null,
   focusCardId,
   focusLabel,
   selectedCardIds,
   onFollowSource,
   onActed,
+  onChanged,
+  opener,
+  pulse,
   here,
   carriage,
   request = fetch
 }: {
+  staging?:boolean;
+  story?:import("@/lib/librarian/model").Vantage["story"];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   compositionId: CompositionId;
   compositionName: string;
+  /**
+   * The Session being prepared on this Desk, when it is in Prepare. Sent with
+   * every turn so the Librarian reads tonight; the server resolves it and
+   * ignores one that is not this world's.
+   */
+  sessionId?: SessionId | null;
+  /** How the Session is named to the GM: "Session 12". */
+  sessionLabel?: string | null;
   focusCardId: CardId | null;
   /** What the focused thing is called, so the carriage says it the same way. */
   focusLabel: string | null;
   selectedCardIds: readonly CardId[];
   onFollowSource: (ref: ObjectRef) => void;
   /** Something the Librarian changed, already committed, for the Desk to adopt. */
-  onActed: (effect: Effect) => void;
+  onActed: (effect: Effect, /** One of many. Take it in without moving the GM's view. */ quiet?: boolean) => void;
+  /** A request finished or a proposal was decided, whether or not the world changed. */
+  onChanged?: () => void;
+  /** Words to begin the next request with, put there by something outside the carriage. */
+  opener?: {text:string}|null;
+  /** Moves on when a proposal was decided outside the carriage. */
+  pulse?: number;
   /** Where the GM is looking. Asked for at send time, never held as state. */
   here: () => Point | null;
   carriage?: WorkspaceCarriageRenderProps;
@@ -86,6 +112,71 @@ export function Librarian({
   const [messages, setMessages] = useState<readonly LibrarianMessage[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [ready, setReady] = useState(true);
+  const [mode,setMode]=useState("auto");
+  const [models,setModels]=useState<readonly ModelChoice[]>([]);
+  const [usual,setUsual]=useState("");
+  const [picked,setPicked]=useState<{model?:string;effort?:string}>({});
+  const reopen=useRef(onOpenChange);
+  useEffect(()=>{reopen.current=onOpenChange;});
+  useEffect(()=>{try{if(sessionStorage.getItem(RETURNING)){sessionStorage.removeItem(RETURNING);reopen.current?.(true);}}catch{/* The same. */}},[]);
+  useEffect(()=>{try{setPicked(JSON.parse(localStorage.getItem(PICKED)??"{}"));}catch{/* A choice that cannot be read is no choice. */}},[]);
+  const pick=(change:{model?:string;effort?:string})=>setPicked(was=>{
+    const next={...was,...change};
+    try{localStorage.setItem(PICKED,JSON.stringify(next));}catch{/* Kept for this visit only. */}
+    return next;
+  });
+  const abort=useRef<AbortController|null>(null);
+  const activeTask=useRef<string|null>(null);
+  const requestPending = useRef(false);
+  // A job outlives the page that asked for it, so it may be running with no request open here.
+  const [job,setJob]=useState<JobView|null>(null);
+  /** A session the last request made ready. The next step is one press away. */
+  const [prepared,setPrepared]=useState<{id:string;title:string}|null>(null);
+  const away=Boolean(job?.running)&&!requestPending.current;
+  function stop(){
+    const id=activeTask.current??(job?.running?job.task:null);
+    if(!id)return;
+    setJob(was=>was?{...was,running:false}:was);
+    activeTask.current=null;
+    abort.current?.abort();
+    void request("/api/librarian",{method:"PATCH",headers:{"content-type":"application/json"},
+      body:JSON.stringify({action:"cancel",id}),keepalive:true})
+      .then(response=>{
+        if(!response.ok)throw Error();
+        if(!activeTask.current)setLoaded(false);
+      }).catch(()=>setReviewError("Could not confirm Stop. Check Review before retrying."));
+  }
+  const [steps,setSteps]=useState<Step[]>([]);
+  const [acceptInk,setAcceptInk]=useState(true);
+  const [view,setView]=useState<"conversation"|"review">("conversation");
+  const pendingCount=steps.filter(s=>s.status==="pending").length;
+  // A sketch is decided on the canvas it is drawn on.
+  const sketchOnly=story?.view==="story"&&steps.every(s=>s.status!=="pending"||s.operation==="sketch_story");
+  const [reviewError,setReviewError]=useState("");
+  async function review(id:string,action:string,draft?:Record<string,unknown>,showConflict?: (message:string)=>void,ink?:boolean){
+    try{
+      const response=await request("/api/librarian",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({id,action,draft,ink})});
+      if(!response.ok) throw Error();
+      const result=await response.json();
+      if(result.reload){
+        readAgain(result.removedCompositions?.includes(compositionId)?"/":undefined);
+        return;
+      }
+      if(result.effect?.kind==="session"&&steps.some(s=>s.id===id&&s.operation==="start_session")){
+        window.location.assign("/session/"+result.effect.sessionId);return;
+      }
+      if(showConflict){showConflict(result.told||"Could not confirm undo. Check Review.");return;}
+      if(result.effect) acted.current(result.effect);
+      setReviewError(result.told??"");
+      setLoaded(false);
+      changed.current?.();
+    }catch{(showConflict??setReviewError)("Could not confirm this change. Check recent work before retrying.")}
+  }
+  function closeJob(){
+    if(!job)return;
+    setJob(null);
+    void request("/api/librarian",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({action:"close-job",id:job.task})}).catch(()=>{});
+  }
   const [draft, setDraft] = useState("");
   const [turn, setTurn] = useState<Streaming | null>(IDLE);
   /*
@@ -98,12 +189,29 @@ export function Librarian({
 
   const field = useRef<HTMLTextAreaElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const requestPending = useRef(false);
   const followLatest = useRef(true);
-  const scope = [compositionName, focusLabel ? `Focus: ${focusLabel}` : null, selectedCardIds.length ? `${selectedCardIds.length} selected` : null].filter(Boolean).join(" · ");
+  // While a Session is being prepared, it is the scope the GM is working in —
+  // the Desk is only where that work is laid out.
+  const session = sessionId ? (sessionLabel ?? "this Session") : null;
+  const where = session ?? compositionName;
+  const scope = [where, focusLabel ? `Focus: ${focusLabel}` : null, selectedCardIds.length ? `${selectedCardIds.length} selected` : null].filter(Boolean).join(" · ");
   // A running stream must use current workspace visibility, even after collapse.
   const acted = useRef(onActed);
   acted.current = onActed;
+  const changed = useRef(onChanged);
+  changed.current = onChanged;
+
+  // Decided elsewhere, so what is listed here is out of date.
+  const heard = useRef(pulse);
+  useEffect(() => { if (heard.current !== pulse) { heard.current = pulse; if (!requestPending.current) setLoaded(false); } }, [pulse]);
+  const begun = useRef<typeof opener>(null);
+  useEffect(() => {
+    if (!opener || !open || begun.current === opener) return;
+    begun.current = opener;
+    setView("conversation");
+    setDraft(opener.text);
+    requestAnimationFrame(() => { const input = field.current; input?.focus({ preventScroll: true }); input?.setSelectionRange(input.value.length, input.value.length); });
+  }, [opener, open]);
 
   /*
    * The conversation is fetched when the carriage first opens, not when the page
@@ -122,9 +230,19 @@ export function Librarian({
           const body = (await response.json()) as {
             ready: boolean;
             messages: readonly LibrarianMessage[];
+            steps?:typeof steps;
+            job?:JobView|null;
+            acceptInk?:boolean;
             spent?: Reckoning;
+            models?: readonly ModelChoice[];
+            model?: string;
           };
           if (!live) return;
+          setModels(body.models??[]);
+          setUsual(body.model??"");
+          setSteps(body.steps??[]);
+          setJob(body.job??null);
+          setAcceptInk(body.acceptInk!==false);
           setMessages(body.messages);
           setReady(body.ready);
           // Optional, and defaulted rather than trusted. A meter is the least
@@ -146,6 +264,32 @@ export function Librarian({
     };
   }, [open, loaded, compositionId, request]);
 
+  // Keep up with a job this page is not streaming: tick items off, and show each card as it arrives.
+  useEffect(() => {
+    if (!away || !loaded) return;
+    let live = true, known: Map<string, number> | null = null;
+    const arrived = new Set<CardId>();
+    const look = async () => {
+      try {
+        const response = await request(`/api/librarian?job=1&composition=${encodeURIComponent(compositionId)}`);
+        if (!response.ok || !live) return;
+        const body = (await response.json()) as { job: JobView | null; cards: readonly DeskCard[] };
+        if (!live) return;
+        // The first look also catches up on cards made since this page was drawn.
+        const made = new Set<string>(body.job?.items.flatMap(item => item.made.map(ref => ref.objectId)) ?? []);
+        const fresh = body.cards.filter(card => known ? known.get(card.cardId) !== card.cardVersion : made.has(card.objectId));
+        known = new Map(body.cards.map(card => [card.cardId, card.cardVersion]));
+        if (fresh.length) acted.current({ kind: "cards", cards: fresh }, true);
+        for (const card of fresh) arrived.add(card.cardId);
+        if (body.job?.running) setJob(body.job);
+        else { if (arrived.size) acted.current({ kind: "attend", cardIds: [...arrived] }); setLoaded(false); changed.current?.(); }
+      } catch { /* The next look may get through. */ }
+    };
+    void look();
+    const timer = setInterval(() => void look(), 3000);
+    return () => { live = false; clearInterval(timer); };
+  }, [away, loaded, compositionId, request]);
+
   useEffect(() => {
     if (open) field.current?.focus({ preventScroll: true });
   }, [open]);
@@ -162,19 +306,33 @@ export function Librarian({
   useEffect(() => {
     const node = scroller.current;
     if (node && followLatest.current && open) node.scrollTop = node.scrollHeight;
-  }, [messages, turn, open]);
+  }, [messages, turn, job, open]);
 
+  // What waits for a decision is at the top of Review, and the newest words are at the end of the conversation.
+  useEffect(() => {
+    const node = scroller.current;
+    if (node) node.scrollTop = view === "review" ? 0 : node.scrollHeight;
+  }, [view]);
+
+  const {speak,controls:voiceSettings}=useReplies(staging);
   const ask = useCallback(
-    async (question: string) => {
+    async (question: string, resume?: string) => {
       const said = question.trim();
       if (!said || said.length > 4000 || !loaded || !ready || requestPending.current) return;
 
       requestPending.current = true;
+      abort.current=new AbortController();
+      activeTask.current=resume??crypto.randomUUID();
+      if(!resume)setJob(null);
+      setPrepared(null);
       followLatest.current = true;
       setDraft("");
       setTurn({ ask: said, scope, said: "", consulting: null, did: [], failure: null });
+      let launched:string|undefined,undone:readonly string[]|undefined;
       let completed = false;
       let failed = false;
+      let working = false;
+      const arrived = new Set<CardId>();
       const fail = (message: string) => {
         failed = true;
         setTurn(was => was ? { ...was, failure: message } : was);
@@ -185,15 +343,19 @@ export function Librarian({
       try {
         const response = await request("/api/librarian", {
           method: "POST",
+          signal:abort.current.signal,
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             compositionId,
+            story,
+            sessionId,
             focusCardId,
             selectedCardIds,
             // Where the GM is looking, so what the Librarian brings arrives in
             // front of them rather than wherever the world happens to be empty.
             here: here(),
-            ask: said
+            mode,taskId:activeTask.current,...picked,
+            ask: said,...(resume?{resume:true}:{})
           })
         });
 
@@ -218,6 +380,11 @@ export function Librarian({
               setTurn((was) => (was ? { ...was, said: was.said + event.text } : was));
             } else if (event.type === "consulting") {
               setTurn((was) => (was ? { ...was, consulting: event.note } : was));
+            } else if (event.type === "job") {
+              working = event.job.running;
+              setJob(event.job);
+              // The view stays where the GM left it while the work arrives. Then all of it is shown.
+              if (!working && arrived.size) acted.current({ kind: "attend", cardIds: [...arrived] });
             } else if (event.type === "acted") {
               /*
                * The world has already changed — this is the browser catching up,
@@ -226,7 +393,13 @@ export function Librarian({
                * is still talking, so its work is something the GM watches happen
                * rather than something a panel claims afterwards.
                */
-              acted.current(event.effect);
+              if(event.effect.kind==="session"&&event.effect.live)launched=event.effect.sessionId;
+              if(event.effect.kind==="session"&&!event.effect.live)setPrepared({id:event.effect.sessionId,title:event.effect.title??"The session"});
+              if(event.effect.kind==="story"&&event.effect.prepared)setPrepared(event.effect.prepared);
+              if(event.effect.kind==="undone")undone=event.effect.removed;
+              if (working) acted.current(event.effect, true);
+              else acted.current(event.effect);
+              if (working && event.effect.kind === "cards") for (const card of event.effect.cards) arrived.add(card.cardId);
               setTurn((was) =>
                 was ? { ...was, consulting: null, did: [...was.did, event.note] } : was
               );
@@ -236,6 +409,7 @@ export function Librarian({
               // The server has recorded the exchange; adopt its version rather
               // than the streamed text, so what is shown is what was stored.
               completed = true;
+              if(!launched)speak(event.body);
               setMessages((was) => [
                 ...was,
                 provisional("gm", said),
@@ -258,13 +432,22 @@ export function Librarian({
           reader.releaseLock();
         }
       } catch {
-        if (!completed && !failed) fail("The conversation was interrupted. Your question is kept below.");
+        // The connection went, or the GM pressed Stop. The checklist says how far it got.
+        if (working) { completed = true; setTurn(IDLE); }
+        if (!completed && !failed) fail(abort.current?.signal.aborted?"Request stopped. Check Review for saved changes.":"The conversation was interrupted. Your question is kept below.");
       } finally {
         if (!completed && !failed) fail("The conversation ended before the answer was complete. Your question is kept below.");
         requestPending.current = false;
+        abort.current=null;
+        activeTask.current=null;
+        if(launched&&request===fetch)window.location.assign("/session/"+launched);
+        // The board holds its own copy of every card, so work taken back is shown by reading the page again.
+        else if(undone&&!story&&request===fetch)readAgain(undone.includes(compositionId)?"/":undefined);
+        else if(request===fetch) setLoaded(false);
+        changed.current?.();
       }
     },
-    [compositionId, focusCardId, here, loaded, ready, request, scope, selectedCardIds]
+    [speak,mode,picked,story, compositionId, focusCardId, here, loaded, ready, request, scope, selectedCardIds, sessionId]
   );
 
   if (!open && !carriage) {
@@ -275,38 +458,73 @@ export function Librarian({
 
   return (
     <CarriageShell {...carriage} side="right" id="carriage-librarian" variant="librarian" ariaLabel="Librarian"
-      header={<CarriageHeader side="right" title="Librarian" variant="librarian" status={turn && !turn.failure ? "Working" : !loaded ? "Opening" : ready ? "Ready" : "Offline"} statusTone={!loaded || !ready || (turn && !turn.failure) ? "quiet" : "ready"} onCollapse={carriage?.onCollapse ?? (() => onOpenChange(false))} />}
+      header={<CarriageHeader side="right" title="Librarian" variant="librarian" status={turn && !turn.failure || away ? "Working" : !loaded ? "Opening" : ready ? "Ready" : "Offline"} statusTone={!loaded || !ready || away || (turn && !turn.failure) ? "quiet" : "ready"} onCollapse={carriage?.onCollapse ?? (() => onOpenChange(false))} />}
       context={<CarriageSection density="compact">
-          {/* What it can see, said plainly. Implicit context that cannot be
-              read is indistinguishable from the Librarian guessing. */}
-          <details className={styles.librarianContext}>
-            <summary>Reading <strong>{compositionName}</strong>{focusLabel ? ` · ${focusLabel}` : null}{selectedCardIds.length ? ` · ${selectedCardIds.length} selected` : null}</summary>
-            <dl><div><dt>Workspace</dt><dd>{compositionName}</dd></div><div><dt>Focus</dt><dd>{focusLabel ?? "No object in Focus"}</dd></div><div><dt>Selection</dt><dd>{selectedCardIds.length ? `${selectedCardIds.length} objects` : "No selected objects"}</dd></div></dl>
-            <p>Each request keeps the context it was sent with.</p>
-          </details>
+          {/* Conversation and Review are two views of one Librarian. What it can
+              read is shown on the composer, so it is not repeated here. */}
+          <div className={styles.librarianViews}>
+            <div role="tablist" aria-label="Librarian views" className={styles.librarianTabs}>
+              <button type="button" role="tab" id="librarian-tab-conversation" aria-controls="librarian-conversation" aria-selected={view==="conversation"} onClick={()=>setView("conversation")}>Conversation</button>
+              <button type="button" role="tab" id="librarian-tab-review" aria-controls="librarian-review" aria-selected={view==="review"} onClick={()=>setView("review")}>
+                Review{pendingCount?<span className={styles.librarianCount} aria-label={pendingCount+" awaiting review"}>{pendingCount}</span>:null}
+              </button>
+            </div>
+          </div>
       </CarriageSection>}
       scrollRef={scroller}
       footer={<CarriageFooter>
-        <LibrarianComposer value={draft} onChange={setDraft} onSubmit={() => { void ask(draft); }} inputRef={field}
-          status={!loaded ? "opening" : !ready ? "unavailable" : turn && !turn.failure ? "submitting" : "idle"}
-          scope={focusLabel ? `Focus · ${focusLabel}` : `${compositionName}${selectedCardIds.length ? ` · ${selectedCardIds.length} selected` : ""}`} />
-        <Meter spent={spent} />
+        <div className={styles.librarianControls}>
+          {/* How far the Librarian may go on its own. The option names say it in plain words. */}
+          <label className={styles.librarianMode}>
+            {models.length?null:<span className={styles.librarianModeLabel}>Mode</span>}
+            <select className={styles.librarianSelect} aria-label="Working mode" title={MODES[mode]} value={mode} disabled={Boolean(turn&&!turn.failure)} onChange={e=>setMode(e.target.value)}>
+              <option value="auto">Auto</option>
+              <option value="autonomous">Autonomous</option>
+              <option value="collaborative">Collaborative</option>
+            </select>
+            <Chevron/>
+          </label>
+          {voiceSettings?<span className={styles.librarianActions}><span className={styles.librarianVoice}>{voiceSettings}</span></span>:null}
+          {/* For comparing models while Relic is built. The server decides whether it is offered. */}
+          {models.length?<>
+            <label className={styles.librarianMode}>
+              <select className={styles.librarianSelect} aria-label="Model" value={models.some(m=>m.id===picked.model)?picked.model:""} disabled={Boolean(turn&&!turn.failure)} onChange={e=>pick({model:e.target.value||undefined})}>
+                <option value="">{models.find(m=>m.id===usual)?.label??"Usual model"}</option>
+                {models.filter(m=>m.id!==usual).map(m=><option key={m.id} value={m.id}>{m.label}</option>)}
+              </select>
+              <Chevron/>
+            </label>
+            <label className={styles.librarianMode}>
+              <select className={styles.librarianSelect} aria-label="Thinking" value={picked.effort??""} disabled={Boolean(turn&&!turn.failure)} onChange={e=>pick({effort:e.target.value||undefined})}>
+                <option value="">Usual effort</option>
+                {EFFORTS.map(level=><option key={level} value={level}>{level[0]!.toUpperCase()+level.slice(1)} effort</option>)}
+              </select>
+              <Chevron/>
+            </label>
+          </>:null}
+        </div>
+        <LibrarianComposer onStop={stop} meta={<Meter spent={spent} />} accessory={open?<VoiceControls key={mode+compositionId+sessionId+String(staging)+(story?.id??"")+focusCardId+selectedCardIds.join()} disabled={!ready||!loaded||Boolean(turn&&!turn.failure)||Boolean(draft)} submit={text=>void ask(text)}/>:null} value={draft} onChange={setDraft} onSubmit={() => { void ask(draft); }} inputRef={field}
+          status={!loaded ? "opening" : !ready ? "unavailable" : turn && !turn.failure || away ? "submitting" : "idle"}
+          scope={session
+            ? `${session}${focusLabel ? ` · ${focusLabel}` : selectedCardIds.length ? ` · ${selectedCardIds.length} selected` : ""}`
+            : focusLabel ? `Focus · ${focusLabel}` : `${compositionName}${selectedCardIds.length ? ` · ${selectedCardIds.length} selected` : ""}`} />
       </CarriageFooter>}
     >
-      <div className={styles.librarianStream} role="log" aria-label="Librarian conversation" aria-live="polite" aria-relevant="additions" aria-busy={Boolean(turn && !turn.failure)}>
+      {view==="review"?<div id="librarian-review" role="tabpanel" aria-labelledby="librarian-tab-review" className={styles.librarianReview}>
+        <RecentWork steps={steps} review={review} inkByDefault={acceptInk} onFollowSource={onFollowSource} error={reviewError}/>
+      </div>:null}
+      <div hidden={view!=="conversation"} id="librarian-conversation" aria-labelledby="librarian-tab-conversation" className={styles.librarianStream} role="log" aria-label="Librarian conversation" aria-live="polite" aria-relevant="additions" aria-busy={Boolean(turn && !turn.failure)}>
         {!loaded ? <p className={styles.carriageNote}>Opening the conversation…</p> : null}
 
         {loaded && ready && messages.length === 0 && !turn ? (
           <p className={styles.carriageNote}>
-            Ask about this world and the Librarian answers from what Relic actually
-            records, citing what it read. It can also work: bring things here, arrange
-            them, write new material. Everything it makes is Pencil and carries its name,
-            and only you can establish Ink.
+            Ask about this world to find records and sources. Ask for a character, a board or a session plan. Auto protects existing continuity. Only you can establish Ink.
           </p>
         ) : null}
 
-        {messages.map((message) => (
-          <Said key={message.id} message={message} onFollowSource={onFollowSource} />
+        {messages.map((message, i) => (
+          <Said key={message.id} message={message} onFollowSource={onFollowSource} onAnswer={ready && !turn && i === messages.length - 1 ? answer => void ask(answer) : undefined}
+ />
         ))}
 
         {turn ? (
@@ -319,17 +537,18 @@ export function Librarian({
               {/* What was done, kept visible above whatever is being said about
                   it. The Desk has already changed; this is the account of why,
                   and it must not disappear behind the answer. */}
-              {turn.did.map((act, i) => (
+              {job ? null : turn.did.map((act, i) => (
                 <p key={i} className={styles.acted}>
                   {act}
                 </p>
               ))}
+              {job && !settled ? <JobProgress job={job} onFollow={onFollowSource} /> : null}
               {turn.consulting && !turn.said ? (
                 <p className={styles.consulting}>{turn.consulting}…</p>
               ) : null}
               {turn.said ? (
                 <p className={styles.saidBody}>
-                  {turn.said}
+                  {spoken(turn.said)}
                   {!settled ? <span className={styles.cursor} aria-hidden="true" /> : null}
                 </p>
               ) : null}
@@ -340,6 +559,17 @@ export function Librarian({
             </article>
           </>
         ) : null}
+        {job && (!turn || turn.failure) ? <JobProgress job={job} onFollow={onFollowSource} onClose={closeJob}
+          onContinue={() => { setTurn(IDLE); void ask("Continue", job.task); }} /> : null}
+        {prepared&&prepared.id!==sessionId&&!(turn&&!turn.failure)?<div className={styles.librarianPending} role="status">
+          <span>{prepared.title} is ready.</span>
+          <Button variant="secondary" density="compact" onClick={()=>window.location.assign("/session/"+prepared.id)}>Open in Prepare</Button>
+        </div>:null}
+        {pendingCount>0&&!sketchOnly&&!(turn&&!turn.failure)?<div className={styles.librarianPending} role="status">
+          <span>{pendingCount===1?"1 proposal is":pendingCount+" proposals are"} waiting for your decision.</span>
+          <Button variant="secondary" density="compact" onClick={()=>setView("review")}>Review</Button>
+        </div>:null}
+        {reviewError&&view==="conversation"?<p className={styles.carriageNote} role="status">{reviewError}</p>:null}
         {/* The one place that explains the outage, where the answer would have appeared. */}
         {loaded && !ready ? <div className={styles.librarianRecovery}>
           <span>The Librarian is unavailable in this workspace. Your draft and manual tools remain available.</span>
@@ -352,6 +582,20 @@ export function Librarian({
 }
 
 /** A world that has never spoken to its Librarian. */
+/** Undo reads the page again. The conversation it was asked in should still be there afterwards. */
+const RETURNING="relic:librarian-returning";
+function readAgain(to?:string){
+  try{sessionStorage.setItem(RETURNING,"1");}catch{/* The panel just stays closed. */}
+  if(to)window.location.assign(to);else window.location.reload();
+}
+const PICKED="relic:librarian-model";
+const MODES:Record<string,string>={
+  auto:"Builds new work in pencil, and asks before changing what is already written",
+  autonomous:"Acts on your request, and asks only before changing ink",
+  collaborative:"Asks before every change"
+};
+function Chevron(){return <svg aria-hidden="true" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="m3 4.5 3 3 3-3"/></svg>;}
+
 const NOTHING_YET: Reckoning = { turns: 0, tokens: 0, usd: null };
 
 /**
@@ -418,11 +662,15 @@ function Meter({ spent }: { spent: Reckoning }) {
  */
 function Said({
   message,
-  onFollowSource
+  onFollowSource,
+  onAnswer
 }: {
   message: LibrarianMessage;
   onFollowSource: (ref: ObjectRef) => void;
+  /** Given only for the last thing said, while its questions can still be answered. */
+  onAnswer?: (answer: string) => void;
 }) {
+  const [given, setGiven] = useState<Record<number, string>>({});
   if (message.speaker === "gm") {
     return (
       <article className={styles.saidGm} aria-label="You">
@@ -433,9 +681,18 @@ function Said({
 
   return (
     <article className={styles.saidLibrarian} aria-label="Librarian">
-      <p className={styles.saidBody}>
-        <Cited body={message.body} sources={message.sources} onFollowSource={onFollowSource} />
-      </p>
+      {questions(message.body).map((part, i, all) => "text" in part
+        ? <p key={i} className={styles.saidBody}><Cited body={part.text} sources={message.sources} onFollowSource={onFollowSource} /></p>
+        : onAnswer
+          ? <div key={i} className={styles.answers} role="group" aria-label="Suggested answers">
+              {part.options.map(option => <button key={option} type="button" aria-pressed={given[i] === option} onClick={() => {
+                const next = { ...given, [i]: option }, asked = all.flatMap((p, n) => "options" in p ? [n] : []);
+                setGiven(next);
+                // One tap each, and it goes once every question has its answer.
+                if (asked.every(n => next[n])) onAnswer(asked.map(n => next[n]).join(". ") + ".");
+              }}>{option}</button>)}
+            </div>
+          : <p key={i} className={styles.answered}>{part.options.join(" · ")}</p>)}
       {message.sources.length > 0 ? (
         <p className={styles.sourceList}>
           {message.sources.map((source) => (
@@ -455,7 +712,38 @@ function Said({
   );
 }
 
-const CITATION = /\[(\d{1,3})\]/g;
+const OFFERED = /^[ \t]*\[\[([^\]\n]+)\]\][ \t]*$/gm;
+/** What was said, with each line of suggested answers taken out of the prose. */
+function questions(body: string): ({ text: string } | { options: string[] })[] {
+  const parts: ({ text: string } | { options: string[] })[] = [];
+  let at = 0;
+  const prose = (text: string) => { if (text.trim()) parts.push({ text: text.trim() }); };
+  for (const match of body.matchAll(OFFERED)) {
+    const options = [...new Set(match[1]!.split("|").map(o => o.trim()).filter(Boolean))].slice(0, 5);
+    prose(body.slice(at, match.index));
+    if (options.length) parts.push({ options });
+    at = match.index + match[0].length;
+  }
+  prose(body.slice(at));
+  return parts.length ? parts : [{ text: body }];
+}
+/** The same while it is still arriving, when a line of answers may be half there. */
+const spoken = (said: string) => said.replace(/\n*[ \t]*\[\[[^\]\n]*(?:\]\]?)?/g, "");
+
+function Evidence({id,index,revision}:{id:string;index:number;revision:string}){
+  const [quote,setQuote]=useState("");
+  return <><button type="button" className={styles.citation} onClick={async()=>{
+    if(quote){setQuote("");return}
+    try{
+      const r=await fetch("/api/voice?"+new URLSearchParams({segment:id,revision}));
+      const data=await r.json();
+      const line=data.passages[index];
+      const time=new Date(Date.parse(data.started_at)+data.position_ms+line.start*1000);
+      setQuote(data.title+" · "+time.toLocaleString()+" · "+line.speaker+" “"+line.text+"”");
+    }catch{setQuote("Passage unavailable.")}
+  }}>Passage</button>{quote?<span> {quote} </span>:null}</>;
+}
+const CITATION = /\[(?:(\d{1,3})|voice:([\da-f-]{36}):(\d+):(\d+))\]/g;
 
 /**
  * Turns `[3]` into something that can be followed.
@@ -473,6 +761,7 @@ function Cited({
   sources: readonly Source[];
   onFollowSource: (ref: ObjectRef) => void;
 }) {
+  body=body.replace(/\*\*([^*]+)\*\*/g,"$1");
   const byNumber = new Map(sources.map((source) => [source.n, source]));
   const parts: React.ReactNode[] = [];
   let at = 0;
@@ -480,6 +769,11 @@ function Cited({
   for (const match of body.matchAll(CITATION)) {
     const source = byNumber.get(Number(match[1]));
     const start = match.index ?? 0;
+    if(match[2]&&match[4]){
+      parts.push(body.slice(at,start),<Evidence key={start} id={match[2]} index={Number(match[3])} revision={match[4]}/>);
+      at=start+match[0].length;
+      continue;
+    }
     if (!source) continue;
 
     if (start > at) parts.push(body.slice(at, start));

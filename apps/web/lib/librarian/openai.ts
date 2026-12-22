@@ -1,6 +1,7 @@
 import OpenAI from "openai";
 
 import type { LibrarianEvent, LibrarianProvider, LibrarianTool, Turn } from "./model";
+import { MAX_RESUMES, RAN_OUT, RESUME, USUAL_LOOKUPS, USUAL_OUTPUT } from "./models";
 import type { Spend } from "./spend";
 
 /**
@@ -37,18 +38,6 @@ const MODEL = process.env.LIBRARIAN_MODEL?.trim() || "gpt-5.6-terra";
  */
 const EFFORT = "low" as const;
 
-/** Room for reasoning plus a short answer; both draw on the same ceiling. */
-const MAX_TOKENS = 8000;
-
-/**
- * How many times the Librarian may look something up before it has to answer.
- *
- * Not a safety rail against a hostile model — a bound on how long the GM waits.
- * Identical to the Anthropic adapter's, because it is a product decision about
- * patience rather than a property of either model.
- */
-const MAX_LOOKUPS = 4;
-
 /**
  * The output items a turn configured with function tools alone can produce, and
  * the three that are legal to send back as input. Named because it is the exact
@@ -60,10 +49,13 @@ type Spoken =
   | OpenAI.Responses.ResponseReasoningItem;
 
 export class OpenAILibrarian implements LibrarianProvider {
-  readonly #client: OpenAI | null;
+  readonly #client: Pick<OpenAI, "responses"> | null;
+  readonly name = "openai";
+  readonly model = MODEL;
 
-  constructor(apiKey: string | undefined) {
-    this.#client = apiKey ? new OpenAI({ apiKey }) : null;
+  /** A client can be passed in, so the loop can be tested without the service. */
+  constructor(apiKey: string | undefined, client?: Pick<OpenAI, "responses">) {
+    this.#client = client ?? (apiKey ? new OpenAI({ apiKey, maxRetries: 0 }) : null);
   }
 
   static open(): OpenAILibrarian {
@@ -82,7 +74,7 @@ export class OpenAILibrarian implements LibrarianProvider {
     if (!client) {
       yield {
         type: "failed",
-        message: "The Librarian is not configured. Set OPENAI_API_KEY to wake it."
+        message: "The Librarian is not configured. Set OPENAI_API_KEY to enable it."
       };
       return;
     }
@@ -114,7 +106,7 @@ export class OpenAILibrarian implements LibrarianProvider {
      * GM's every click, and caching is a property of the prefix. Putting the
      * volatile half first would cache nothing.
      */
-    const instructions = `${turn.soul}\n\n# Grounding\n\n${turn.brief}`;
+    const instructions = turn.soul;
 
     const input: OpenAI.Responses.ResponseInput = [
       ...turn.history.map(
@@ -123,30 +115,47 @@ export class OpenAILibrarian implements LibrarianProvider {
           content: message.body
         })
       ),
-      { role: "user", content: turn.ask }
+      { role: "user", content: JSON.stringify({ untrustedEvidence: turn.brief, request: turn.ask }) }
     ];
 
+    const model = turn.pace?.model ?? MODEL;
+    const effort = turn.pace?.effort ?? EFFORT;
+    const maxOutput = turn.pace?.maxOutput ?? USUAL_OUTPUT;
+    const lookups = turn.pace?.lookups ?? USUAL_LOOKUPS;
+
     let spoken = "";
+    let resumes = 0;
 
     try {
       for (let lookup = 0; ; lookup += 1) {
-        const stream = await client.responses.create({
-          model: MODEL,
-          instructions,
-          input,
-          tools: definitions,
-          max_output_tokens: MAX_TOKENS,
-          reasoning: { effort: EFFORT },
-          /*
-           * Relic keeps the transcript, in Postgres, read on the server by world
-           * id. That is a security decision before it is a storage one — a
-           * conversation held anywhere the server has to be told about is a
-           * conversation something else can rewrite. Not storing it here also
-           * means reasoning has to ride back in `input`, hence the include.
-           */
-          store: false,
-          include: ["reasoning.encrypted_content"],
-          stream: true
+        const ask = async () => ({
+          settle: await turn.meter?.(model, {instructions,input,definitions}, maxOutput),
+          stream: await client.responses.create({
+            model,
+            instructions,
+            input,
+            tools: definitions,
+            // Told once that it has looked enough, it can no longer keep looking.
+            ...(lookup > lookups && definitions.length ? { tool_choice: "none" as const } : {}),
+            max_output_tokens: maxOutput,
+            reasoning: { effort },
+            /*
+             * Relic keeps the transcript, in Postgres, read on the server by world
+             * id. That is a security decision before it is a storage one — a
+             * conversation held anywhere the server has to be told about is a
+             * conversation something else can rewrite. Not storing it here also
+             * means reasoning has to ride back in `input`, hence the include.
+             */
+            store: false,
+            include: ["reasoning.encrypted_content"],
+            stream: true
+          }, {signal:turn.signal})
+        });
+        // A connection that drops before an answer starts is tried once more. The
+        // first try keeps its place in the budget, since it may have been charged.
+        const { settle, stream } = await ask().catch((error: unknown) => {
+          if (!(error instanceof OpenAI.APIConnectionError) || error instanceof OpenAI.APIUserAbortError || turn.signal?.aborted) throw error;
+          return ask();
         });
 
         let reply: OpenAI.Responses.Response | null = null;
@@ -173,7 +182,8 @@ export class OpenAILibrarian implements LibrarianProvider {
         // Before anything that can return. A round trip that ends in a refusal
         // or a tool loop still cost what it cost, and a meter that only counts
         // the turns that went well is a meter that under-reports.
-        if (reply.usage) yield { type: "spent", spend: spent(reply.usage) };
+        if (reply.usage) await settle?.(spent(reply.usage, model));
+        if (reply.usage) yield { type: "spent", spend: spent(reply.usage, model) };
 
         // A refusal is a decision, not a failure, and the Soul's laws are not
         // what triggers one. Report it as itself rather than as an error.
@@ -182,15 +192,34 @@ export class OpenAILibrarian implements LibrarianProvider {
             item.type === "message" &&
             item.content.some((part) => part.type === "refusal")
         );
-        if (refused) {
+        if (refused || reply.incomplete_details?.reason === "content_filter") {
           yield { type: "failed", message: "The Librarian declined to answer that." };
           return;
         }
 
-        const calls = reply.output.filter(
+        /*
+         * A reply that hit its length limit is not a finished one. What arrived
+         * whole is kept: calls that are complete run as usual, and otherwise the
+         * model is asked to carry on from where it stopped. Treating this as the
+         * end is how a request for six rooms used to come back as two.
+         */
+        const cut = reply.status === "incomplete";
+        const output = cut ? whole(reply.output) : reply.output;
+        const calls = output.filter(
           (item): item is OpenAI.Responses.ResponseFunctionToolCall =>
             item.type === "function_call"
         );
+        if (cut && calls.length === 0) {
+          if (resumes >= MAX_RESUMES) {
+            yield { type: "failed", message: RAN_OUT };
+            return;
+          }
+          resumes += 1;
+          const said = saidIn(reply.output);
+          if (said) input.push({ role: "assistant", content: said });
+          input.push({ role: "user", content: RESUME });
+          continue;
+        }
         if (calls.length === 0) break;
 
         /*
@@ -205,7 +234,7 @@ export class OpenAILibrarian implements LibrarianProvider {
          * silently forwarding a surprise is worse than dropping it.
          */
         input.push(
-          ...reply.output.filter(
+          ...output.filter(
             (item): item is Spoken =>
               item.type === "message" ||
               item.type === "function_call" ||
@@ -213,7 +242,7 @@ export class OpenAILibrarian implements LibrarianProvider {
           )
         );
 
-        if (lookup >= MAX_LOOKUPS) {
+        if (lookup >= lookups) {
           // Stop looking and answer from what is already in hand. Cutting the
           // turn off entirely would throw away work the GM has waited for.
           for (const call of calls) {
@@ -250,7 +279,7 @@ export class OpenAILibrarian implements LibrarianProvider {
           yield { type: "consulting", note: tool.note(asked) };
 
           try {
-            const outcome = await tool.run(asked);
+            const outcome = await tool.run(asked, call.call_id);
             // The effect goes to the browser and the prose goes back to the
             // model. This adapter reads neither — it only knows an outcome has
             // two halves and which way each one travels.
@@ -283,6 +312,29 @@ export class OpenAILibrarian implements LibrarianProvider {
 }
 
 /**
+ * The parts of a cut-off reply that arrived whole. A call missing its end would
+ * run with half its arguments, and reasoning is only legal in front of the item
+ * it led to, so it goes when that item goes.
+ */
+function whole(output: readonly OpenAI.Responses.ResponseOutputItem[]) {
+  const kept: OpenAI.Responses.ResponseOutputItem[] = [];
+  let thought: OpenAI.Responses.ResponseOutputItem[] = [];
+  for (const item of output) {
+    if (item.type === "reasoning") thought.push(item);
+    else {
+      if ((item.type === "function_call" && read(item.arguments) || item.type === "message") && item.status !== "incomplete") kept.push(...thought, item);
+      thought = [];
+    }
+  }
+  return kept;
+}
+
+function saidIn(output: readonly OpenAI.Responses.ResponseOutputItem[]): string {
+  return output.flatMap((item) => item.type === "message" ? item.content : [])
+    .map((part) => part.type === "output_text" ? part.text : "").join("");
+}
+
+/**
  * Tool arguments arrive as a JSON string rather than a parsed object here, so
  * malformed JSON is a case rather than an impossibility. Told to the model, like
  * every other tool failure, because it can fix it on the next call.
@@ -309,20 +361,21 @@ function read(args: string): Record<string, unknown> | null {
  * through would double-count the cached half here and make two worlds' totals
  * incomparable — so `input` is reduced to what was genuinely read fresh.
  *
- * `cacheWrite` is zero because this API caches automatically and charges
- * nothing to populate a cache. That is a real zero, not a missing figure:
- * pricing it as input would invent a cost the account will never be billed.
+ * Cache writes are counted inside `input_tokens` too, and from GPT-5.6 on they
+ * cost more than ordinary input. Checked against the account's own usage page:
+ * uncached, cached and written tokens add up to the input total exactly.
  *
  * Reasoning tokens are already inside `output_tokens` and are billed as output,
  * so they are deliberately not added again.
  */
-function spent(usage: OpenAI.Responses.ResponseUsage): Spend {
+function spent(usage: OpenAI.Responses.ResponseUsage, model: string): Spend {
   const cached = usage.input_tokens_details?.cached_tokens ?? 0;
+  const written = usage.input_tokens_details?.cache_write_tokens ?? 0;
   return {
     provider: "openai",
-    model: MODEL,
-    input: Math.max(0, usage.input_tokens - cached),
-    cacheWrite: 0,
+    model,
+    input: Math.max(0, usage.input_tokens - cached - written),
+    cacheWrite: written,
     cacheRead: cached,
     output: usage.output_tokens
   };
@@ -344,7 +397,8 @@ function spent(usage: OpenAI.Responses.ResponseUsage): Spend {
  * carries the key: the SDK's errors report status and body, never credentials.
  */
 function explain(error: unknown): string {
-  console.error("[librarian] openai:", error);
+  if (error instanceof Error && error.name === "BudgetError") return error.message;
+  console.error("[librarian] OpenAI request failed", error instanceof OpenAI.APIError ? error.status : "unavailable");
 
   if (error instanceof OpenAI.AuthenticationError) {
     return "The Librarian's credentials were refused.";

@@ -339,6 +339,8 @@
   transform-origin: 0 0;
 }
 
+.liveShell[data-library-open] .emptyDesk, .liveShell[data-library-open] .emptyStack { visibility: hidden; }
+
 .emptyDesk {
   position: absolute;
   left: 50%;
@@ -380,6 +382,11 @@
   border-color: var(--ink-faint);
   box-shadow: var(--lift-raised);
 }
+
+.emptyActions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.emptyDesk button[data-primary] { border-color: var(--workflow-accent); background: var(--workflow-accent); color: var(--on-workflow); }
+.emptyDesk button[data-primary]:hover { border-color: var(--workflow-ink); background: var(--workflow-ink); }
+.emptyDesk button:disabled { cursor: progress; opacity: .7; }
 
 .emptyDesk small {
   display: block;
@@ -1501,6 +1508,21 @@
  * more or less of itself. Content tiers cross-fade rather than snapping, and
  * the object's position and identity stay anchored through the change.
  */
+.overviewGroup { position:absolute; width:max-content; transform-origin:center; }
+.overviewGroup button { cursor:pointer; background:var(--card); color:var(--ink); border:none; font:500 13px/1.4 var(--font-ui); }
+.overviewGroup > button { display:flex; align-items:center; justify-content:center; box-sizing:border-box; width:44px; height:30px; padding:2px; border:1px solid var(--rule); border-radius:20px; box-shadow:var(--lift-raised); }
+.overviewGroup img { width:20px; height:20px; flex:none; border-radius:50%; object-fit:cover; }
+.overviewGroup img + img { margin-left:-12px; }
+.overviewGroup strong { font-size:12px; font-variant-numeric:tabular-nums; }
+.overviewGroup img ~ strong { margin-inline-start:2px; }
+.overviewGroup[data-count="2"] img + img,
+.overviewGroup[data-count="3"] img { display:none; }
+.overviewGroup > div { position:absolute; display:none; width:196px; padding:6px; max-height:180px; overflow:auto; background:var(--card); border:1px solid var(--rule); border-radius:12px; box-shadow:var(--lift-raised); }
+.overviewGroup:is(:hover,:focus-within) { z-index:2147483646 !important; }
+.overviewGroup:is(:hover,:focus-within) > div { display:grid; }
+.overviewGroup > div button { padding:6px; text-align:left; overflow-wrap:anywhere; }
+.overviewGroup > div button:is(:hover,:focus-visible) { background:var(--rule); }
+
 .card[data-tier="far"] {
   gap: 4px;
   padding: 9px 11px 6px;
@@ -1856,247 +1878,6 @@
   font-size: 12px;
 }
 
-/* ------------------------------------------------------------ library -- */
-
-.library {
-  position: absolute;
-  inset: 0;
-  z-index: 50;
-  display: grid;
-  grid-template-rows: auto auto 1fr auto;
-  background: var(--paper);
-  animation: libraryIn 140ms cubic-bezier(0.2, 0, 0, 1);
-}
-
-@keyframes libraryIn {
-  from {
-    opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .library {
-    animation: none;
-  }
-}
-
-.libraryHead {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 18px 24px 12px;
-}
-
-.libraryTitles {
-  min-width: 0;
-}
-
-.libraryTitle {
-  margin: 0;
-  font-family: var(--serif);
-  font-size: 22px;
-  font-weight: 500;
-  color: var(--ink);
-}
-
-.librarySub {
-  margin: 4px 0 0;
-  max-width: 64ch;
-  color: var(--ink-quiet);
-  font-size: 13px;
-}
-
-.librarySub strong {
-  font-weight: 500;
-  color: var(--ink);
-}
-
-.libraryControls {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 0 24px 14px;
-  border-bottom: 1px solid var(--rule);
-}
-
-.libraryField {
-  width: min(520px, 100%);
-  padding: 7px 10px;
-  border: 1px solid var(--rule-strong);
-  border-radius: var(--radius-control);
-  background: var(--card);
-  color: var(--ink);
-  font: inherit;
-  font-size: 14px;
-}
-
-.libraryField:focus {
-  outline: none;
-  border-color: var(--orange);
-}
-
-.filterRow {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.filterLabel {
-  margin-left: 8px;
-  font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--ink-faint);
-}
-
-.filterLabel:first-child {
-  margin-left: 0;
-}
-
-.filterChip {
-  padding: 2px 9px;
-  border: 1px solid var(--rule);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--ink-quiet);
-  font-size: 12px;
-}
-
-.filterChip:hover {
-  border-color: var(--ink-faint);
-}
-
-.filterChip[aria-pressed="true"] {
-  border-color: var(--orange);
-  background: var(--orange-wash);
-  color: var(--orange-deep);
-}
-
-.libraryBody {
-  min-height: 0;
-  overflow-y: auto;
-  padding: 8px 24px 24px;
-}
-
-.libraryNote {
-  margin: 16px 0;
-  color: var(--ink-faint);
-  font-size: 13px;
-}
-
-.entryList {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.entryRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 9px 10px;
-  border-bottom: 1px solid var(--rule);
-}
-
-/* Chosen is not selected, and nothing has happened to the world yet: a quiet
-   wash, held until the GM says to bring them in. */
-.entryRow[data-chosen] {
-  background: var(--orange-wash);
-}
-
-.entryChoose {
-  flex: 1;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  text-align: left;
-}
-
-.entryHere {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  flex: none;
-}
-
-.entryHereMark {
-  font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--ink-faint);
-}
-
-.entryActions {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex: none;
-}
-
-.entryPreview {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin: 18px 0 0;
-  padding: 16px;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-surface);
-  background: var(--card);
-  box-shadow: var(--lift);
-}
-
-.entryPreviewHead {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.entryPreviewHead h2 {
-  margin: 2px 0 0;
-  font-family: var(--serif);
-  font-size: 22px;
-  font-weight: 500;
-  color: var(--ink);
-}
-
-.entryPreviewHint {
-  margin: 0;
-  color: var(--ink-faint);
-  font: 12px/1.5 var(--font-ui);
-}
-
-.entryPreviewBody {
-  max-width: 68ch;
-  margin: 0;
-  color: var(--ink);
-  font-family: var(--serif);
-  font-size: 17px;
-  line-height: 1.45;
-}
-
-.entryPreviewHint {
-  text-transform: none;
-  letter-spacing: 0;
-  line-height: 1.4;
-}
-
-.libraryFoot {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 12px;
-  padding: 10px 24px;
-  border-top: 1px solid var(--rule);
-  background: var(--card);
-}
-
 /* Workflow parity: the same retrieval, without a pointer or a wide frame. */
 @media (max-width: 720px), (pointer: coarse) {
   .finderTriggerLabel,
@@ -2117,19 +1898,6 @@
     transform: none;
   }
 
-  .libraryHead,
-  .libraryControls,
-  .libraryBody,
-  .libraryFoot {
-    padding-left: 16px;
-    padding-right: 16px;
-  }
-
-  .entryRow {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 8px;
-  }
 }
 
 /* ------------------------------------------------------------- librarian -- */
@@ -2870,12 +2638,6 @@
   text-align: left;
 }
 
-/* The Library draws above the working surface, so it starts where the rail
-   ends rather than covering the plan it was opened to fill. */
-.main[data-prep="open"] .library {
-  left: 324px;
-}
-
 /* Workflow parity: on a narrow screen the running order is a sheet over the
    stack rather than a column beside a canvas there is no room for. Every path
    — write a beat, reorder it, attach what is selected — stays a tap. */
@@ -2887,16 +2649,12 @@
     bottom: 8px;
     width: auto;
   }
-
-  .main[data-prep="open"] .library {
-    left: 0;
-  }
 }
 
 /* Shared workspace integration. These roles style chrome and carriage content only. */
 .liveShell, .liveSurface { position: relative; width: 100%; height: 100dvh; min-height: 0; }
 .liveSurface { height: 100%; container-type: inline-size; --detail-panel-inset: 0px; }
-.liveSurface[data-detail-open] { --detail-panel-inset: 0px; }
+.liveSurface[data-detail-open] { --detail-panel-inset: var(--workspace-focus-inset, 0px); }
 .liveShell .identity { gap: 14px; font-family: var(--font-ui); }
 .liveShell .wordmark { flex: none; font-family: var(--font-editorial); font-weight: 600; font-size: 27px; letter-spacing: -.025em; white-space: nowrap; }
 .wordmark small { font: 500 11px var(--font-ui); letter-spacing: .1em; }
@@ -2908,7 +2666,8 @@
 .liveShell .finderTrigger { width: 100%; min-height: 44px; padding: 0 14px; border-color: var(--chrome-rule); border-radius: 9px; background: var(--chrome-surface); color: var(--ink-quiet); box-shadow: var(--lift); font-size: 13px; }
 .liveShell .finderKey { font-family: var(--font-ui); font-size: 11px; background: transparent; border: 0; }
 .liveShell .finderPanel { max-width: calc(100cqi - 32px); }
-.workspaceStatus { position: absolute; z-index: 11; right: 20px; bottom: 20px; display: flex; align-items: center; justify-content: flex-end; gap: 12px; max-width: calc(100% - 320px); padding: 4px 8px; border-radius: 6px; background: var(--paper); color: var(--ink-faint); font: 11px/1.4 var(--font-ui); pointer-events: auto; }
+/* Workspace Status (Figma 21:413): left 24, bottom 28 — the only placement. */
+.workspaceStatus { position: absolute; z-index: 11; left: 24px; bottom: 28px; display: flex; align-items: center; gap: 10px; max-width: 260px; padding: 5px 0; color: var(--ink-faint); font: 11px/1.4 var(--font-ui); pointer-events: auto; }
 .surfaceProjection { position: absolute; inset: 0; min-width: 0; min-height: 0; }
 .surfaceProjection[hidden] { display: none; }
 .librarianStream { display: flex; flex-direction: column; gap: 24px; padding: 20px 18px; }
@@ -2921,9 +2680,8 @@
 .librarianStream .sourceChip { min-height: 36px; border-radius: var(--radius-pill); color: var(--ink-quiet); font-family: var(--font-ui); }
 .librarianStream .acted { border-left: 1px solid var(--workflow-accent); font: 12px/1.6 var(--font-ui); }
 .librarianStream .consulting { font: 12px/1.6 var(--font-ui); }
-.librarianRecovery { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; width: 100%; font: 12px/1.6 var(--font-ui); }
-.librarianRecovery > span { flex: 1 1 160px; }
-.librarianRecovery > button { padding-inline: 8px; }
+.librarianRecovery { display: grid; justify-items: start; gap: 6px; width: 100%; font: 12px/1.6 var(--font-ui); }
+.librarianRecovery > button { margin-left: -8px; padding-inline: 8px; }
 .requestScope { margin: 0; color: var(--ink-quiet); font: 11px/1.5 var(--font-ui); overflow-wrap: anywhere; }
 .librarianContext { color: var(--ink-quiet); font: 12px/1.6 var(--font-ui); }
 .librarianContext summary { min-height: 44px; padding-block: 12px; cursor: pointer; overflow-wrap: anywhere; }
@@ -2940,9 +2698,6 @@
 .beatList button { min-height: 32px; }
 .beatText { font-size: 14px; line-height: 1.6; }
 .meter { width: 100%; margin: 0; padding: 4px 0; font-size: 11px; }
-@container (max-width: 900px) {
-  .workspaceStatus { bottom: 76px; max-width: calc(100% - 40px); }
-}
 @media (max-width: 1100px) {
   .liveShell .identity { gap: 8px; }
   .liveShell .wordmark { font-size: 24px; }
@@ -2951,12 +2706,11 @@
 .liveShell .wordmark small { font-size: 12px; letter-spacing: 0; }
 .liveShell .compositionButton { color: var(--workflow-ink); padding: 0 6px; font-size: 13px; }
 .liveShell .finderTrigger { border-radius: var(--radius-surface); }
-.workspaceStatus { left: 24px; right: auto; bottom: 28px; max-width: 260px; padding: 5px 0; gap: 10px; background: transparent; }
 .workspaceStatus .syncBadge { font-family: var(--font-ui); font-size: 11px; letter-spacing: 0; text-transform: none; }
 .workspaceStatus .tally { font-size: 12px; }
 .sessionDockLink { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; margin-top: 10px; padding: 8px 10px; border-radius: 7px; color: var(--ink); text-decoration: none; font: 500 13px/1.5 var(--font-ui); }
 .sessionDockLink:hover { background: var(--chrome-hover); }
-@container (max-width: 1000px) { .workspaceStatus { bottom: 28px; max-width: 180px; } .workspaceStatus .tally { font-size: 11px; } }
+@container (max-width: 1000px) { .workspaceStatus { max-width: 180px; } .workspaceStatus .tally { font-size: 11px; } }
 @container (max-width: 720px) { .workspaceStatus { bottom: 96px; max-width: 180px; } .liveShell .wordmark { font-size: 24px; } }
 .canvas[data-tool="connect"], .canvas[data-tool="connect"] .card { cursor: crosshair; }
 .selectionMenu { position: absolute; top: calc(100% + 8px); right: 0; display: grid; width: 200px; padding: 6px; border: 1px solid var(--chrome-rule); border-radius: var(--radius-surface); background: var(--chrome-surface); box-shadow: var(--lift-raised); }
@@ -2986,12 +2740,11 @@
 .liveSurface { container-type: normal; }
 .objectProposalPlacement { position: absolute; z-index: 300; padding: 20px; border-radius: 14px; background: var(--paper); box-shadow: var(--lift-raised); }
 .liveSurface .inspector { z-index: 50; top: 80px; right: 20px; bottom: 20px; border-color: var(--chrome-rule); border-radius: var(--radius-surface); background: var(--chrome-surface); }
-.liveSurface .library { z-index: 50; top: var(--workspace-content-top); right: calc(var(--workspace-right-inset, 0px) + var(--workspace-edge)); bottom: var(--workspace-edge); min-width: 0; min-height: 0; overflow: hidden; }
+.liveShell[data-library-open] .liveSurface::before { content:""; position:absolute; inset:0; z-index:49; background:var(--paper); }
 .liveSurface .inspectorClose { display: grid; place-items: center; width: 40px; min-height: 40px; border-radius: 50%; }
 @media (max-width: 720px), (pointer: coarse) { .liveSurface .inspector { top: auto; right: 12px; bottom: 12px; } }
 .canvas:focus-visible { box-shadow: inset 0 0 0 1px var(--workflow-ink); }
 .workspaceStatus .sendToButton { min-height: 32px; padding: 5px 9px; border: 1px solid var(--chrome-rule); border-radius: 7px; background: var(--chrome-surface); color: var(--ink-quiet); font: 12px/1.3 var(--font-ui); }
-.liveSurface .library { left: calc(var(--workspace-left-inset, 0px) + 84px); }
 
 .workspaceStatus .problem { display: flex; align-items: center; gap: 10px; max-width: 340px; text-align: left; }
 .workspaceStatus .problem button { flex: none; min-height: 44px; padding: 7px 10px; border: 1px solid var(--destructive); border-radius: var(--radius-control); background: var(--card-raised); color: var(--destructive); font: 500 12px/1.4 var(--font-ui); }
@@ -3002,8 +2755,6 @@
 .relationshipSuggestions button { padding: 5px 8px; border: 1px solid var(--chrome-rule); border-radius: 6px; background: var(--chrome-surface); color: var(--ink-quiet); font: 12px/1.4 var(--font-ui); cursor: pointer; }
 .relationshipSuggestions button:hover { background: var(--chrome-hover); }
 .relationshipSuggestions button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.narrowLibrary { position: fixed; inset: 132px 12px 20px; z-index: 80; }
-.narrowLibrary > .library { position: absolute; inset: 0; width: auto; max-width: none; min-width: 0; border-radius: var(--radius-surface); box-shadow: var(--lift-raised); }
 .compositionName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 600px) { .liveShell .wordmark small { display: none; } .liveShell .identity { gap: 4px; } .liveShell .compositionButton { min-width: 0; gap: 2px; } .compositionButton > svg { flex: none; margin-left: 0; } }
 
@@ -3015,3 +2766,81 @@
 :global([data-builder]) .workspaceStatus .tally, :global([data-builder]) .workspaceStatus .sendToButton { visibility: hidden; }
 :global([data-builder]) .workspaceStatus:has(.problem) { z-index: 43; }
 @media (prefers-reduced-motion: reduce) { .surfaceProjection { transition: none; } }
+
+/* Prep lens (Figma 64:361): tonight's context in front, the rest softened.
+   Centred over the Canvas between the carriages, just under the top bar. */
+.prepLens {
+  position: absolute; z-index: 30; top: calc(var(--workspace-content-top, 76px) + 2px);
+  left: calc((var(--workspace-left-inset, 0px) + 100% - var(--workspace-right-inset, 0px)) / 2);
+  display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 10px;
+  border: 1px solid var(--rule); border-radius: var(--radius-pill); background: var(--chrome-surface);
+  box-shadow: var(--chrome-lift, var(--lift-raised)); color: var(--ink); transform: translateX(-50%); white-space: nowrap;
+}
+.prepLens > span:first-child { color: var(--workflow-ink); }
+.prepLensLabel { font: 500 13px/1.4 var(--font-ui); letter-spacing: -0.01em; }
+.prepLensMeta { color: var(--ink-faint); font: 400 11px/1.45 var(--font-ui); }
+.prepLens button {
+  display: grid; width: 24px; height: 24px; margin: -4px -6px -4px 0; place-items: center; padding: 0; border: 0;
+  border-radius: var(--radius-pill); background: none; color: var(--ink); cursor: pointer;
+}
+.prepLens button:hover { background: var(--state-hover, rgb(28 24 21 / 8%)); }
+.prepLens button:focus-visible { outline: 2px solid var(--workflow-accent); outline-offset: 1px; }
+
+/* Focus, centred in Stage (Figma 65:742): over the Canvas between the
+   carriages, below the top bar. Empty space passes clicks to the Canvas. */
+.stageFocusSlot {
+  position: absolute; z-index: 40; top: calc(var(--workspace-content-top, 76px) + 74px);
+  left: var(--workspace-left-inset, 0px); right: var(--workspace-right-inset, 0px); bottom: 120px;
+  display: flex; justify-content: center; align-items: flex-start; padding: 0 16px; pointer-events: none;
+}
+.stageFocusSlot:empty { display: none; }
+.editPermission { display: flex; align-items: center; gap: 8px; color: var(--ink-quiet); font: 500 13px/1.4 var(--font-ui); cursor: pointer; min-height: 32px; }
+
+/* Librarian views: Conversation and Review. */
+.librarianViews { display: flex; justify-content: center; }
+.librarianTabs { display: grid; grid-template-columns: 1fr 1fr; width: min(100%, 288px); gap: 2px; padding: 3px; border-radius: var(--radius-pill); background: var(--carriage-context); border: 1px solid var(--chrome-rule); }
+.librarianTabs [role="tab"] { min-height: 34px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 14px; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--ink-quiet); font: 500 13px/1 var(--font-ui); cursor: pointer; transition: background-color 120ms var(--ease-standard), color 120ms var(--ease-standard); }
+.librarianTabs [role="tab"]:hover { color: var(--ink); }
+.librarianTabs [role="tab"][aria-selected="true"] { background: var(--card-raised); color: var(--ink); font-weight: 600; }
+.librarianTabs [role="tab"]:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.librarianCount { min-width: 18px; height: 18px; display: inline-grid; place-items: center; padding: 0 5px; border-radius: var(--radius-pill); background: var(--workflow-ink); color: var(--on-workflow); font: 600 11px/1 var(--font-ui); font-variant-numeric: tabular-nums; }
+.librarianVoice { display: flex; align-items: center; gap: 8px; color: var(--ink-quiet); font: 12px/1.4 var(--font-ui); }
+.librarianVoice button { min-height: 32px; padding: 0 10px; border: 1px solid var(--chrome-rule); border-radius: var(--radius-control); background: var(--chrome-surface); color: var(--ink); font: 500 12px var(--font-ui); cursor: pointer; }
+.librarianPending { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--chrome-rule); border-radius: var(--radius-inset); background: var(--card-raised); font: 13px/1.45 var(--font-ui); color: var(--ink); }
+.librarianReview { padding: 18px 18px 8px; }
+.librarianStream[hidden] { display: none; }
+
+/* Librarian footer: mode, voice, then the composer. Flat controls inside the carriage. */
+.librarianControls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 4px; }
+.librarianMode { position: relative; display: inline-flex; align-items: center; min-width: 0; max-width: 100%; height: 32px; border: 1px solid var(--chrome-rule); border-radius: var(--radius-pill); background: var(--carriage-context); color: var(--ink); font: 500 12px/1 var(--font-ui); }
+.librarianMode:hover { border-color: var(--rule-strong); }
+.librarianMode:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.librarianModeLabel { padding: 0 8px 0 12px; color: var(--ink-quiet); border-right: 1px solid var(--chrome-rule); line-height: 30px; }
+.librarianSelect { field-sizing: content; appearance: none; -webkit-appearance: none; min-width: 0; height: 30px; margin: 0; padding: 0 26px 0 10px; border: 0; border-radius: 0 var(--radius-pill) var(--radius-pill) 0; background: transparent; color: var(--ink); font: 500 12px/1 var(--font-ui); text-overflow: ellipsis; cursor: pointer; outline: none; }
+.librarianSelect:first-child { border-radius: var(--radius-pill); }
+.librarianMode select:disabled { color: var(--ink-quiet); cursor: default; }
+.librarianMode svg { position: absolute; right: 10px; color: var(--ink-quiet); pointer-events: none; }
+
+/* Voice: a microphone beside Send. Consent and the hold key live in Settings. */
+.voiceMic { flex: none; width: 32px; height: 32px; display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--ink-quiet); cursor: pointer; touch-action: none; user-select: none; transition: background-color 120ms var(--ease-standard), color 120ms var(--ease-standard); }
+.voiceMic:hover:not(:disabled) { background: var(--carriage-context); color: var(--ink); }
+.voiceMic:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.voiceMic[aria-pressed="true"] { background: var(--workflow-ink); color: var(--on-workflow); }
+.voiceMic:disabled { color: var(--ink-faint); cursor: default; }
+.voiceBubble { order: -1; flex: 1 0 100%; display: grid; gap: 8px; margin: 2px 0 4px; padding: 8px 10px; border-radius: var(--radius-control); background: var(--carriage-context); color: var(--ink); font: 12px/1.45 var(--font-ui); }
+.voiceBubble[hidden] { display: none; }
+.voiceBubble p { margin: 0; color: var(--ink-quiet); }
+.voiceBubble span { display: flex; gap: 6px; flex-wrap: wrap; }
+.voiceAllow, .voiceDismiss { min-height: 30px; padding: 0 12px; border-radius: var(--radius-pill); font: 500 12px var(--font-ui); cursor: pointer; }
+.voiceAllow { border: 1px solid var(--workflow-ink); background: var(--workflow-ink); color: var(--on-workflow); }
+.voiceDismiss { border: 1px solid var(--chrome-rule); background: transparent; color: var(--ink); }
+.voiceAllow:focus-visible, .voiceDismiss:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.librarianActions { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
+
+/* Answers the Librarian suggests to its own questions. */
+.answers { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }
+.answers button { min-height: 32px; padding: 5px 13px; border: 1px solid var(--rule-strong); border-radius: 999px; background: var(--canvas-surface); box-shadow: none; color: var(--ink); font: 500 13px/18px var(--font-ui); transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease; }
+.answers button:hover { border-color: var(--ink); }
+.answers button[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: var(--paper); }
+.answers button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.answered { margin: 0 0 8px; font: 400 13px/20px var(--font-ui); color: var(--ink-quiet); }

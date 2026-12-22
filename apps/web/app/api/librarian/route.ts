@@ -2,8 +2,17 @@ import type { Vantage, WireEvent } from "@/lib/librarian/model";
 import { reckon } from "@/lib/librarian/spend";
 import { librarian } from "@/lib/librarian/store";
 import { runTurn } from "@/lib/librarian/turn";
-import { asCompositionId } from "@/lib/world/model";
-import { deskRepository } from "@/lib/world/store";
+import { chosenPace, modelChoices } from "@/lib/librarian/models";
+import { asCompositionId, asSessionId } from "@/lib/world/model";
+import { db } from "@/lib/world/db";
+import {settings} from "@/lib/librarian/budget";
+import { readReviews } from "@/lib/narrative/review-store";
+import {cookies} from "next/headers";
+import {ownerDigest} from "@/lib/world/world-access";
+import {closeJob,currentJob,resumeJob} from "@/lib/librarian/job";
+import {running} from "@/lib/librarian/running";
+import {resolveSagaName,applyStep,beginTask,cancelTask,recentSteps,undoTask} from "@/lib/librarian/tasks";
+import { currentWorld, deskRepository, OWNER_COOKIE } from "@/lib/world/store";
 
 /**
  * The Librarian's boundary.
@@ -50,6 +59,8 @@ export async function GET(request: Request) {
   const repository = deskRepository();
   const view = await repository.openComposition(asCompositionId(compositionId));
   if (!view) return bad("That composition does not exist.", 404);
+  // Asked every few seconds while a job runs that this page is not the one streaming.
+  if (new URL(request.url).searchParams.has("job")) return Response.json({ job: await currentJob(view.worldId, view.compositionId), cards: view.cards });
 
   /*
    * The transcript and the bill are two different windows onto the same rows.
@@ -68,14 +79,56 @@ export async function GET(request: Request) {
     repository.librarianSpend(view.worldId)
   ]);
 
+  const provider = librarian();
   return Response.json({
-    ready: librarian().ready,
+    ready: provider.ready,
+    models: modelChoices(provider.ready ? provider.name : undefined),
+    model: provider.model,
     messages,
+    steps:await recentSteps(view.worldId),
+    job:await currentJob(view.worldId,view.compositionId),
+    acceptInk:(await settings(db(),view.worldId))?.acceptInk!==false,
     spent: reckon(tally)
   });
 }
 
+function sameOrigin(request:Request){
+  const origin=request.headers.get("origin");
+  return origin!==null && new URL(origin).host===request.headers.get("host");
+}
+
+export async function PATCH(request:Request){
+  if(!sameOrigin(request)) return bad("Invalid origin.",403);
+  const world=await currentWorld();
+  const owner=ownerDigest((await cookies()).get(OWNER_COOKIE)?.value);
+  const payload=await request.json().catch(()=>null);
+  if(!owner||!identifier(payload?.id))return bad("Invalid operation.");
+  if(payload.action==="cancel"){
+    const cancelled=await cancelTask(world,owner,payload.id);
+    const work=running.get(payload.id);
+    work?.stop.abort();
+    // The conversation is read again next, so let the work finish its last sentence first.
+    if(work)await Promise.race([work.ended,new Promise(resolve=>setTimeout(resolve,3000))]);
+    return Response.json({cancelled});
+  }
+  if(payload.action==="close-job")return Response.json({closed:await closeJob(world,owner,payload.id)});
+  if(payload.action==="undo")return Response.json(await undoTask(world,owner,payload.id));
+  if(payload.action==="resolve-name")return Response.json(await resolveSagaName(world,owner,payload.id,payload.draft));
+  if(payload.action==="apply"){
+    // Accept inks new work when the world says so, or when the GM chose "Accept as Ink".
+    const ink=payload.ink===true||(await settings(db(),world))?.acceptInk!==false;
+    return Response.json(await applyStep(world,owner,payload.id,undefined,undefined,payload.draft,0,ink));
+  }
+  if(payload.action==="skip"){
+    await db()`update librarian_steps s set status='skipped' from librarian_tasks t join world_access a using(world_id)
+      where a.owner_digest=${owner} and s.id=${payload.id} and t.id=s.task_id and t.world_id=${world} and s.status='pending'`;
+    return Response.json({});
+  }
+  return bad("Unknown operation.");
+}
+
 export async function POST(request: Request) {
+  if(!sameOrigin(request)) return bad("Invalid origin.",403);
   let payload: unknown;
   try {
     payload = await request.json();
@@ -85,47 +138,99 @@ export async function POST(request: Request) {
 
   const input = payload as Partial<{
     compositionId: string;
+    sessionId: string | null;
+    story:Vantage["story"];
     focusCardId: string | null;
     selectedCardIds: string[];
     here: { x: number; y: number } | null;
     ask: string;
+    mode:"auto"|"autonomous"|"collaborative";
+    taskId:string;
+    /** Carry on with the unfinished job named by taskId. Nothing new is asked. */
+    resume:boolean;
+    model:string;
+    effort:string;
   }>;
 
-  const ask = typeof input.ask === "string" ? input.ask.trim() : "";
+  const ask = input.resume === true ? "Continue" : typeof input.ask === "string" ? input.ask.trim() : "";
   if (!ask) return bad("Nothing was asked.");
   if (ask.length > ASK_LIMIT) return bad("That is too long to ask at once.");
   if (!identifier(input.compositionId)) return bad("No composition named.");
+  // Optional: the Session being prepared on this Desk. Absent and null mean the
+  // same thing; anything else that is not a uuid is a malformed request.
+  const sessionId = input.sessionId ?? null;
+  if (sessionId !== null && !identifier(sessionId)) return bad("That is not a session.");
 
+  const story=input.story;
+  if(story!==undefined&&(!story||!["story","settlement"].includes(story.view)||
+    (story.id!==undefined&&(typeof story.id!=="string"||story.id.length>100))))return bad("Unknown story selection.");
   const vantage: Vantage = {
+    ...(story?{story:{view:story.view,id:story.id}}:{}),
     compositionId: asCompositionId(input.compositionId),
     focusCardId: typeof input.focusCardId === "string" ? input.focusCardId : null,
     selectedCardIds: Array.isArray(input.selectedCardIds)
       ? input.selectedCardIds.filter((id): id is string => typeof id === "string")
       : [],
-    here: point(input.here)
+    here: point(input.here),
+    sessionId: sessionId === null ? null : asSessionId(sessionId)
   };
 
-  const conversation = await runTurn({
-    repository: deskRepository(),
-    provider: librarian(),
-    vantage,
-    ask
+  const world=await currentWorld();
+  const owner=ownerDigest((await cookies()).get(OWNER_COOKIE)?.value);
+  if(!owner) return bad("Use a private workspace to run the Librarian.",403);
+  if(!["auto","autonomous","collaborative"].includes(input.mode??"auto")||!identifier(input.taskId)) return bad("Invalid request mode or ID.");
+  const resume=input.resume===true?await resumeJob(world,owner,input.taskId,vantage.compositionId):null;
+  if(input.resume===true&&!resume)return bad("There is nothing left to continue.",409);
+  const stop=new AbortController();
+  const task={world,owner,id:input.taskId,mode:resume?.mode??input.mode??"auto",signal:stop.signal};
+  // A job goes on when the GM closes the page or moves to another. Anything smaller stops with them.
+  let job=Boolean(resume),gone=false;
+  const leave=()=>{gone=true;if(!job)stop.abort();};
+  request.signal.addEventListener("abort",leave);
+  if(!resume&&!await beginTask(task,vantage.compositionId,ask))return bad("Request already received or workspace unavailable. Check recent work.",409);
+  const conversation = await (async()=>{
+    const reviews = await readReviews(db(), world);
+    const settledEvents = reviews.flatMap(r => r.entries.filter(e => e.decision === "accepted")
+      .map(e => ({ session: r.number, order: e.order, title: e.title }))).sort((a,b) => a.order - b.order);
+    const provider = librarian();
+    return runTurn({ settledEvents, task, repository: deskRepository(), provider, vantage, ask, resume, pace: chosenPace(provider.name, input.model, input.effort) });
+  })().catch(async error=>{
+    await cancelTask(world,owner,task.id);
+    throw error;
   });
-  if (!conversation) return bad("That composition does not exist.", 404);
+  if (!conversation || stop.signal.aborted) {
+    await cancelTask(world,owner,task.id);
+    return bad("Conversation unavailable.", conversation ? 409 : 404);
+  }
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      const send = (event: WireEvent) =>
-        controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
-
-      try {
-        for await (const event of conversation) send(event);
-      } catch {
-        send({ type: "failed", message: "The conversation was interrupted." });
-      } finally {
-        controller.close();
-      }
+    cancel() {
+      leave();
+      if(!job)return cancelTask(world,owner,task.id).then(()=>undefined);
+    },
+    start(controller) {
+      const send = (event: WireEvent) => {
+        if(event.type==="job")job=true;
+        if(!gone&&!task.signal.aborted)controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+      };
+      // Let stream cancellation reach the provider while it is still responding.
+      let ended=()=>{};
+      running.set(task.id,{stop,ended:new Promise(resolve=>{ended=resolve;})});
+      void (async () => {
+        try {
+          for await (const event of conversation) send(event);
+        } catch {
+          send({ type: "failed", message: "The conversation was interrupted." });
+        } finally {
+          running.delete(task.id);
+          ended();
+          request.signal.removeEventListener("abort",leave);
+          if (task.signal.aborted) await cancelTask(world, owner, task.id);
+          else await db()`update librarian_tasks set status='finished' where id=${task.id} and status='running'`;
+          if (!gone) controller.close();
+        }
+      })().catch(error => controller.error(error));
     }
   });
 

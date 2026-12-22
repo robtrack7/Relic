@@ -3,14 +3,13 @@ import { writeFile } from "node:fs/promises";
 import { afterAll, expect, it } from "vitest";
 import { OBJECT_DESK, THIRD_TOLL } from "@/components/world-objects/object-fixtures";
 import { asCardId, asClaimId, asRepresentationId, asWorldId, asWorldObjectId } from "@/lib/world/model";
-import { db, closeDb } from "@/lib/world/db";
-import { PostgresDeskRepository } from "@/lib/world/postgres-store";
-import { must } from "./support";
+import { closeDb } from "@/lib/world/db";
+import { must, testRepository } from "./support";
 
 afterAll(closeDb);
 
 it("persists the Focus dossier and mechanics independently of maturity, claims and placement", async () => {
-  const repo = PostgresDeskRepository.open(db());
+  const repo = testRepository();
   const worldId = asWorldId(randomUUID());
   const desk = await repo.openDesk(worldId);
   const fixtures = [...OBJECT_DESK.cards, THIRD_TOLL];

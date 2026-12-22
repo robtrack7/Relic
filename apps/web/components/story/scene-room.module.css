@@ -1,0 +1,87 @@
+/* Inside one scene. Arriving brings it forward; nothing else moves on its own. */
+.room { position: absolute; inset: 0; z-index: 5; overflow: hidden auto; outline: none; background: var(--paper); padding: calc(var(--workspace-top) + 6px) calc(var(--workspace-right-inset, 0px) + 24px) 110px calc(var(--workspace-left-inset, 0px) + 104px); animation: arrive 340ms var(--ease-standard); transition: padding 240ms var(--ease-standard); scrollbar-width: thin; scrollbar-color: var(--rule-strong) transparent; }
+@keyframes arrive { from { opacity: 0; scale: .965; } }
+.head { display: flex; align-items: flex-start; gap: 22px; }
+.words { flex: 1 1 340px; min-width: 240px; }
+.back { display: inline-flex; align-items: center; gap: 10px; min-height: 28px; margin: 0 0 6px -6px; padding: 3px 8px 3px 6px; border: 0; border-radius: 8px; background: none; box-shadow: none; color: var(--workflow-ink); font: 500 13px/18px var(--font-ui); }
+.back:hover { background: var(--chrome-hover); }
+.back:focus-visible { outline: 2px solid var(--focus-ring); }
+.room textarea { display: block; width: 100%; min-height: 0; padding: 0; border: 0; border-radius: 0; outline: none; background: transparent; box-shadow: none; resize: none; overflow: hidden; caret-color: var(--orange); }
+.room textarea::placeholder { color: var(--ink-faint); opacity: 1; }
+.title { margin: 0; color: var(--ink); font: 600 44px/46px var(--font-editorial); letter-spacing: -.01em; text-wrap: balance; }
+.prose { max-width: 60ch; margin: 8px 0 0; color: var(--ink-quiet); font: 400 17px/26px var(--font-reading); }
+textarea.prose:focus { color: var(--ink); }
+.room textarea.prose { margin-top: 8px; }
+.cast { display: flex; flex: 0 1 auto; align-items: flex-start; gap: 14px; }
+.cast figure { width: 116px; margin: 0; cursor: grab; touch-action: none; user-select: none; }
+.cast figure > span { display: grid; place-items: center; width: 116px; height: 134px; overflow: hidden; border-radius: 12px; background: var(--chrome-hover); color: var(--ink-quiet); }
+.cast figure > span svg { width: 42px; height: 42px; }
+.cast img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 12%; }
+.room figcaption { margin-top: 6px; color: var(--ink-quiet); font: 400 12.5px/17px var(--font-ui); }
+.room figcaption button, .clue > button, .clue span button { display: block; min-height: 0; padding: 0; border: 0; border-radius: 3px; background: none; box-shadow: none; color: var(--ink); font: 600 17px/21px var(--font-editorial); text-align: left; }
+.room figcaption button:hover, .clue button:hover { background: none; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.room :is(figcaption, .clue) button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.more { display: grid; place-items: center; flex: none; width: 48px; height: 48px; min-height: 0; margin-top: 43px; padding: 0; border: 1px dashed var(--ink-faint); border-radius: 50%; background: transparent; box-shadow: none; color: var(--ink-quiet); }
+.more:hover { border-color: var(--ink); background: transparent; color: var(--ink); }
+.more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.place { flex: 0 1 300px; min-width: 190px; margin: 0; }
+.place > button { display: block; width: 100%; min-height: 0; padding: 0; overflow: hidden; border: 0; border-radius: 14px; background: none; box-shadow: none; }
+.place > button[data-empty] { height: 134px; border: 1px dashed var(--ink-faint); color: var(--ink-quiet); font: 400 13px/18px var(--font-ui); }
+.place > button[data-empty]:hover { border-color: var(--ink); background: transparent; color: var(--ink); }
+.place > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.place img { display: block; width: 100%; height: auto; max-height: 208px; border-radius: 14px; object-fit: cover; }
+
+.lane { margin: 34px -24px 0 -14px; padding: 14px 24px 26px 14px; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--rule-strong) transparent; }
+.floor { position: relative; margin-inline: auto; }
+.floor > svg { position: absolute; left: 0; top: 0; overflow: visible; fill: none; stroke: var(--ink-quiet); stroke-width: 1.3; stroke-linecap: round; }
+.floor path[data-state="planned"] { stroke-dasharray: 6 5; }
+.floor path[data-state="possible"] { stroke-width: 1.6; stroke-dasharray: 0 5; }
+.floor path[data-clue] { stroke: var(--workflow-ink); stroke-dasharray: 2 4; }
+.door { position: absolute; display: grid; align-content: center; justify-items: center; gap: 4px; width: 116px; height: 146px; min-height: 0; padding: 34px 12px 14px; border: 1px solid var(--ink-quiet); border-radius: 58px 58px 10px 10px; background: var(--chrome-hover); box-shadow: none; color: var(--ink); translate: 0 -50%; transition: translate 220ms var(--ease-standard); }
+.door[data-state="possible"] { border-style: dashed; background: transparent; }
+.door span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; font: 600 16px/18px var(--font-editorial); text-align: center; text-wrap: balance; }
+.door small { color: var(--ink-quiet); font: 400 12px/16px var(--font-ui); }
+.door:hover { border-color: var(--ink); background: var(--chrome-hover); translate: 0 calc(-50% - 3px); }
+.door:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+
+.beat { position: absolute; width: 178px; padding: 11px 13px; border: 1px solid var(--rule-strong); border-radius: 11px; background: var(--canvas-surface); box-shadow: var(--lift); translate: 0 -50%; cursor: grab; touch-action: none; transition: border-color 120ms ease-out, box-shadow 160ms ease-out; }
+.beat[data-new] { border: 1px dashed var(--ink-faint); background: var(--paper); box-shadow: none; cursor: default; }
+.beat[data-new]:focus-within { border: 1px solid var(--orange); background: var(--canvas-surface); }
+.beat[data-new] > span { width: 100%; max-width: none; font: 600 16px/19px var(--font-editorial); }
+.beat:is(:hover, :focus-within) { border-color: var(--ink-quiet); box-shadow: var(--lift-raised); }
+.beat[data-lifted] { z-index: 3; rotate: 1deg; cursor: grabbing; }
+.beat[data-target] { border-color: var(--orange); }
+.beatTitle { display: block; color: var(--ink); font: 600 16px/19px var(--font-editorial); }
+.beatText { display: block; margin-top: 2px; color: var(--ink-quiet); font: 400 13px/17px var(--font-reading); }
+.room .beat textarea.beatText { margin-top: 2px; }
+.beat:not(:hover, :focus-within) textarea.beatText:placeholder-shown { height: 0 !important; margin: 0 !important; }
+.who { display: flex; gap: 4px; margin-top: 7px; }
+.who button { width: 26px; height: 26px; }
+.next, .branch { position: absolute; display: grid; place-items: center; width: 26px; height: 34px; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; }
+.next { right: -14px; top: calc(50% - 17px); }
+.branch { left: calc(50% - 13px); bottom: -17px; opacity: 0; }
+.next::before, .branch::before { content: ""; box-sizing: border-box; width: 9px; height: 9px; border: 1px solid var(--ink-quiet); border-radius: 50%; background: var(--canvas-surface); transition: scale 160ms var(--ease-standard); }
+.beat:is(:hover, :focus-within) .branch { opacity: 1; }
+:is(.next, .branch):hover { background: none; }
+:is(.next, .branch):is(:hover, :focus-visible)::before { scale: 1.6; border-color: var(--orange); background: var(--orange); }
+:is(.next, .branch):focus-visible { outline: none; opacity: 1; }
+.person { position: absolute; right: 8px; top: 8px; display: grid; place-items: center; width: 24px; height: 24px; min-height: 0; padding: 0; border: 1px dashed var(--ink-faint); border-radius: 50%; background: var(--canvas-surface); box-shadow: none; color: var(--ink-quiet); opacity: 0; }
+.beat:is(:hover, :focus-within) .person { opacity: 1; }
+.person:hover { border-color: var(--ink); background: var(--canvas-surface); color: var(--ink); }
+.person:focus-visible { opacity: 1; outline: 2px solid var(--focus-ring); }
+
+.clue { position: absolute; width: 178px; padding: 11px 13px; border: 1px solid color-mix(in srgb, var(--rule-strong) 80%, var(--canvas-note)); border-radius: 11px; background: var(--canvas-note); }
+.clue > img { display: block; width: calc(100% + 26px); max-width: none; height: 78px; margin: -11px -13px 9px; border-radius: 10px 10px 0 0; object-fit: cover; }
+.clue > span { display: block; margin-top: 3px; color: var(--ink-quiet); font: 400 12.5px/17px var(--font-ui); }
+.clue span button { display: inline; color: var(--workflow-ink); font: inherit; }
+.foot { position: fixed; z-index: 6; left: 50%; bottom: var(--workspace-edge); gap: 14px; padding: 6px 6px 6px 18px; translate: -50% 0; color: var(--ink-quiet); font: 400 13px/18px var(--font-ui); }
+.foot span:only-child { padding: 6px 12px 6px 0; }
+.foot :is(a, button):is(a, button) { min-height: 36px; padding: 7px 18px; background: var(--workflow-ink); color: var(--on-workflow); font-weight: 600; text-decoration: none; }
+.foot :is(a, button):hover { background: color-mix(in srgb, var(--workflow-ink) 88%, var(--ink)); }
+.carried { position: fixed; left: 0; top: 0; z-index: 12; pointer-events: none; }
+.carried span { display: grid; place-items: center; width: 56px; height: 56px; margin: -28px 0 0 -28px; overflow: hidden; border: 1.5px solid var(--ink); border-radius: 50%; background: var(--canvas-surface); box-shadow: var(--lift-raised); rotate: -3deg; }
+.carried img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 12%; }
+.carried svg { width: 26px; height: 26px; }
+@media (max-width: 1180px) { .head { flex-wrap: wrap; } .words { flex-basis: 100%; } }
+@media (prefers-reduced-motion: reduce) { .room { animation: none; } .door, .beat { transition: none; } }
+:global(:root[data-relic-motion="reduced"]) .room { animation: none; }

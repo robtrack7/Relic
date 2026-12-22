@@ -86,7 +86,8 @@ export function DeskStack({
         list.current
           ?.querySelector(`[data-card="${cardId}"]`)
           ?.scrollIntoView({ block: "center", behavior: "smooth" });
-      }
+      },
+      show: (cardIds) => { if (cardIds[0]) controls.current?.reveal(cardIds[0]); }
     };
     return () => {
       controls.current = null;
@@ -105,8 +106,8 @@ export function DeskStack({
       <div className={styles.stackScroll} role="region" aria-label="Stack cards" tabIndex={0}>
       {ordered.length === 0 ? (
         <div className={styles.emptyStack}>
-          <h1>Space for a world.</h1>
-          <p>An empty {surfaceName}. Capture a fragment to begin.</p>
+          <h1>An empty {surfaceName}</h1>
+          <p>Bring in a record from the Library or capture a new note.</p>
         </div>
       ) : null}
 

@@ -64,3 +64,7 @@ Dice results do not automatically apply damage, spend resources, determine targe
 ## Handoff
 
 Build **STG-008 — Stage Dice Utility** as the fast system-capable front end to the shared dice engine.
+
+## Implementation note (2026-11-21)
+
+- `apps/web/lib/mechanics/dice.ts`: sums, several terms, keep highest/lowest, `adv`/`dis` on a d20, success counts (`8d10 >= 7`). No explosions, rerolls or custom dice yet. Results are reported into Captured, never applied.

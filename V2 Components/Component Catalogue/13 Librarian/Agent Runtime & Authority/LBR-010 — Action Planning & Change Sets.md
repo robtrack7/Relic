@@ -28,6 +28,8 @@ Turns a natural-language goal into a bounded semantic plan and one understandabl
 
 Show user-comprehensible plans only when authority, risk, ambiguity, breadth, or explicit preview warrants it. Never expose hidden chain-of-thought.
 
+In Auto, a plain request to build is built directly in Pencil, marked as the Librarian's, and taken back whole with one Undo. A request for ideas or suggestions is shown first and adds nothing until the GM builds it.
+
 ## Bounded goal
 
 Every agentic task has task origin, goal, context snapshot, authorized scope, authorized capabilities, autonomy policy, and expected result/output.

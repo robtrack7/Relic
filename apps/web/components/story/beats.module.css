@@ -1,0 +1,41 @@
+.beats { position: absolute; left: 10px; z-index: 0; font: 500 13px/18px var(--font-ui); color: var(--ink); transition: opacity 140ms ease-out; }
+.beats[data-fanned] { z-index: 4; }
+.run, .spot, .branch { position: absolute; left: 0; transition: translate 260ms var(--ease-standard), width 260ms var(--ease-standard); }
+.run { height: 1.2px; margin-top: -.6px; background: var(--ink-quiet); }
+.branch { top: 0; overflow: visible; fill: none; stroke: var(--ink-quiet); stroke-width: 1.2; }
+.spot { top: 0; width: 0; height: 0; }
+.spot[data-open] { z-index: 2; }
+.fan { position: absolute; left: 0; top: 0; z-index: 1; }
+
+.dot { position: absolute; left: -10px; top: -10px; width: 20px; height: 20px; min-height: 0; padding: 0; border: 0; border-radius: 10px; background: none; box-shadow: none; color: inherit; font: inherit; cursor: grab; touch-action: none; }
+.dot::before { content: ""; position: absolute; left: 6px; top: 6px; width: 8px; height: 8px; border: 1.2px solid var(--ink-quiet); border-radius: 50%; background: var(--canvas-surface); transition: scale 160ms var(--ease-standard); }
+.dot[data-first]::before { background: var(--ink-quiet); }
+.dot:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+/* The dot becomes its title where it stands. */
+.pill {
+  position: absolute; left: -2px; top: -3px; z-index: 1; display: flex; align-items: center; gap: 8px; width: max-content; max-width: 280px; height: 26px; padding: 0 12px 0 8px;
+  border: 1px solid var(--rule); border-radius: 13px; background: var(--canvas-surface); box-shadow: var(--lift-raised); white-space: nowrap;
+  animation: unfurl 240ms var(--ease-standard);
+}
+div.pill { left: -12px; top: -13px; max-width: none; border-color: var(--orange); }
+.pill i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--orange); }
+@keyframes unfurl { from { clip-path: inset(0 100% 0 0 round 13px); opacity: .4; } to { clip-path: inset(-12px -12px -24px -12px round 13px); } }
+
+.grow { position: relative; display: inline-grid; min-width: 30px; max-width: 340px; }
+.grow::after { content: attr(data-value) " "; visibility: hidden; white-space: pre; overflow: hidden; grid-area: 1 / 1; font: inherit; }
+.grow input { grid-area: 1 / 1; width: 100%; min-width: 0; min-height: 0; padding: 0; border: 0; outline: none; background: transparent; box-shadow: none; color: inherit; font: inherit; caret-color: var(--orange); }
+.grow input::placeholder { color: var(--ink-faint); opacity: 1; }
+
+.first { position: absolute; left: 6px; top: calc(100% + 7px); display: grid; place-items: center; width: 20px; height: 20px; min-height: 0; padding: 0; border: 1px dashed var(--ink-faint); border-radius: 50%; background: transparent; box-shadow: none; color: var(--ink-quiet); opacity: 0; transition: opacity 140ms ease-out; }
+/* After the last beat, the next one. */
+.more { position: absolute; left: -10px; top: -10px; display: grid; place-items: center; width: 20px; height: 20px; min-height: 0; padding: 0; border: 1px dashed var(--ink-faint); border-radius: 50%; background: var(--canvas-surface); box-shadow: none; color: var(--ink-quiet); opacity: 0; transition: opacity 140ms ease-out; }
+.more:hover { border-color: var(--ink); color: var(--ink); }
+.more:focus-visible { opacity: 1; outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.first[data-above] { top: auto; bottom: calc(100% + 7px); }
+.first:hover { border-color: var(--ink); color: var(--ink); }
+.first:focus-visible { opacity: 1; outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) { .run, .spot, .branch { transition: none; } .pill { animation: none; } }
+:global(:root[data-relic-motion="reduced"]) :is(.run, .spot, .branch) { transition: none; }
+:global(:root[data-relic-motion="reduced"]) .pill { animation: none; }

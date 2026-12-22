@@ -11,6 +11,7 @@ import {
   rectFromCorners,
   rectsIntersect,
   screenToWorld,
+  showWithin,
   worldToScreen,
   zoomAt,
   zoomBy,
@@ -140,6 +141,21 @@ describe("bounds and hit testing", () => {
       width: 80,
       height: 120
     });
+  });
+});
+
+describe("showing work clear of open panels", () => {
+  const size = { width: 1440, height: 900 }, insets = { top: 150, left: 100, right: 360, bottom: 110 };
+  it("keeps the GM's scale when it all fits, and otherwise steps back until it does", () => {
+    const small = { x: 900, y: 40, width: 300, height: 200 }, wide = { x: 0, y: 0, width: 3000, height: 700 };
+    expect(showWithin(vp(0, 0, 0.8), size, small, insets).scale).toBe(0.8);
+    for (const bounds of [small, wide]) {
+      const view = showWithin(vp(0, 0, 1), size, bounds, insets);
+      const from = worldToScreen(view, bounds), to = worldToScreen(view, { x: bounds.x + bounds.width, y: bounds.y + bounds.height });
+      expect(view.scale).toBeLessThanOrEqual(1);
+      expect(from.x).toBeGreaterThanOrEqual(insets.left - 0.01); expect(to.x).toBeLessThanOrEqual(size.width - insets.right + 0.01);
+      expect(from.y).toBeGreaterThanOrEqual(insets.top - 0.01); expect(to.y).toBeLessThanOrEqual(size.height - insets.bottom + 0.01);
+    }
   });
 });
 

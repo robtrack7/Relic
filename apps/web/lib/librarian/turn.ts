@@ -1,10 +1,21 @@
 import type { DeskRepository } from "@/lib/world/repository";
 
 import { buildBrief, catalogue, searchTool } from "./context";
+import {pressureBrief,storyContext} from "./story";
+import {runJob,type Job} from "./job";
+import {taskResponse} from "./task-response";
+import {saysUndo,taskTools,undoLast,type Task} from "./tasks";
+import {transcriptTool} from "./transcripts";
+import {meter} from "./budget";
+import {db} from "@/lib/world/db";
 import { handTools } from "./hands";
+import { ART, PLAYBOOKS, WORK } from "./playbooks";
+import { offered, screenOf, takesJobs } from "./registry";
+import type { Pace } from "./models";
 import {
   citedSources,
   SOUL,
+  type LibrarianEvent,
   type LibrarianProvider,
   type Vantage,
   type WireEvent
@@ -31,47 +42,90 @@ export async function runTurn({
   repository,
   provider,
   vantage,
-  ask
+  ask,
+  task,
+  allowEdits = false,
+  settledEvents = [],
+  pace,
+  resume
 }: {
+  pace?: Pace;
+  /** A job to carry on with, rather than a new request. */
+  resume?: { goal: string; job: Job } | null;
   repository: DeskRepository;
   provider: LibrarianProvider;
   vantage: Vantage;
   ask: string;
+  task?: Task;
+  allowEdits?: boolean;
+  settledEvents?: readonly { session: number; order: number; title: string }[];
 }): Promise<AsyncIterable<WireEvent> | null> {
   const view = await repository.openComposition(vantage.compositionId);
   if (!view) return null;
 
-  // Read from the composition, never from the client — which session is being
-  // prepared is a property of where the GM is standing, not something a browser
-  // gets to name. Null everywhere but a Prep, and the planning tool is then
-  // simply not offered.
-  const [workspace, history, prep] = await Promise.all([
+  const [workspace, history] = await Promise.all([
     repository.openWorld(view.worldId),
-    repository.librarianHistory(view.worldId),
-    view.kind === "prep" ? repository.openPrep(view.compositionId) : Promise.resolve(null)
+    repository.librarianHistory(view.worldId)
   ]);
+
+  /*
+   * Which evening is being prepared. Prepare is a state of the ordinary Desk
+   * (PREP-001/003), so the surface names the Session — but only by id, and the
+   * id is resolved against *this world's* sessions. One from another world
+   * resolves to nothing, silently, exactly like a foreign card id: the turn
+   * simply runs without a Session, and the planning tool is not offered.
+   *
+   * A composition that is itself a Prep still answers for itself, so a
+   * Session-owned composition is never read without its evening.
+   */
+  const named = vantage.sessionId
+    ? workspace.sessions.find((s) => s.sessionId === vantage.sessionId) ?? null
+    : null;
+  const prep = named
+    ? await repository.openPrep(named.compositionId)
+    : view.kind === "prep"
+      ? await repository.openPrep(view.compositionId)
+      : null;
 
   // One numbering for the whole turn. The brief, every search result, and
   // anything the Librarian creates all draw from it — so an object reached three
   // ways is one number, and a number is the only way to name anything.
   const sources = catalogue();
-  const brief = buildBrief({ workspace, view, prep, vantage, cite: sources.cite });
+  if(task && task.world!==view.worldId) return null;
+  const story=task&&vantage.story?await storyContext(db(),task.world,vantage.story):null;
+  const brief = buildBrief({ workspace, view, prep, vantage, cite: sources.cite }) +
+    (story?"\n"+story.brief:task?await pressureBrief(db(),task.world):"") +
+    (settledEvents.length ? "\nSettled events in story order (recent selection, GM only)\n" +
+      JSON.stringify(settledEvents.slice(-24).map(e => ({ ...e, title: e.title.slice(0, 500) }))) : "");
 
-  const tools = [
+  const screen = screenOf(vantage, prep);
+  const tools = task ? offered(screen, [
     searchTool(repository, view.worldId, sources.cite),
-    ...handTools({
-      repository,
-      compositionId: view.compositionId,
-      catalogue: sources,
-      here: vantage.here,
-      session: prep?.session ?? null
-    })
+    transcriptTool(view.worldId, named?.sessionId),
+    ...taskTools({repository,compositionId:view.compositionId,catalogue:sources,here:vantage.here,prep},{...task,storyTarget:story?.target,storyThread:story?.thread})
+  ]) : [
+    searchTool(repository, view.worldId, sources.cite),
+    ...handTools({ repository, compositionId: view.compositionId, catalogue: sources, here: vantage.here, prep })
   ];
 
-  const conversation = provider.converse(
-    { worldId: view.worldId, soul: SOUL, brief, history, ask },
-    tools
-  );
+  // Who the Librarian is, how it works, and the one playbook for the screen the GM is on.
+  const soul = task
+    ? SOUL + `\nMode ${task.mode}.` + WORK + PLAYBOOKS[screen] + (tools.some(t => t.name === "make_artwork") ? ART : "")
+    : allowEdits ? SOUL : SOUL + "\nRead-only request. Only retrieve and explain. For edits, offer a draft and tell the GM to enable Allow edits for this request.";
+  const turn={worldId:view.worldId,soul,brief,history,ask,...(pace?{pace}:{})};
+  const metered={...turn,...(task?{meter:meter(db(),view.worldId,"assistant",task.id),signal:task.signal}:{})};
+  const conversation=task&&!resume&&saysUndo(ask)
+    // Relic can do this itself, exactly, so no model is asked.
+    ?takeBack(task)
+    :task
+    // Collaborative work waits for the GM piece by piece, so there is nothing to run ahead with.
+    ?resume||task.mode!=="collaborative"&&takesJobs(screen)
+      ?runJob({provider,turn:metered,tools,task,sources,resume,untouched:async spots=>{
+        const now=(await repository.openComposition(view.compositionId))?.cards??[];
+        return [...spots].every(([id,at])=>now.some(card=>card.objectId===id&&card.layout.x===at.x&&card.layout.y===at.y));
+      }})
+      :taskResponse(provider,metered,tools)
+    :provider.converse(turn,allowEdits?tools:tools.filter(tool=>!tool.writes));
 
   return (async function* stream(): AsyncIterable<WireEvent> {
     // What was done, kept so that a turn which acted without speaking still
@@ -127,6 +181,12 @@ export async function runTurn({
       };
     }
   })();
+}
+
+async function* takeBack(task:Task):AsyncIterable<LibrarianEvent>{
+  const undone=await undoLast(task);
+  if(undone.reload)yield {type:"acted",note:undone.told,effect:{kind:"undone",removed:undone.removedCompositions??[]}};
+  yield {type:"done",body:undone.told};
 }
 
 /**

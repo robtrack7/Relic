@@ -112,3 +112,7 @@ Long context names truncate gracefully rather than expanding the shell dramatica
 ## Handoff
 
 Build **APP-005 — Current Context Control** as the consistent upper-frame orientation/switching component whose content is supplied by the active Relic surface.
+
+## Implementation note (2026-11-21)
+
+- The context label follows one rule (D29): `Desk`, a Board's own name, `Session N · Prepare | Stage | Settlement` by session state, `Library`, `World · Narrative`. One `WorkspaceSurface` value feeds both this label and the rail's Current, so they cannot disagree. Code: `apps/web/lib/desk/context-label.ts`, `apps/web/components/desk/world-bar.tsx`.

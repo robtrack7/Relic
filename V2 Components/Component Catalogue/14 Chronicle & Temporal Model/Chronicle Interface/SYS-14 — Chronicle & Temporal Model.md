@@ -23,9 +23,9 @@ Chronicle asks what happened in the story. Temporal state asks what was true at 
 
 ## Product position
 
-Chronicle is a Desk lens/workspace view reached through [[APP-005 — Current Context Control]], object history, Events, temporal traces, deep links, or Librarian.
+Chronicle is the settled part of the Story canvas, reached through Story in the Navigation Rail, [[APP-005 — Current Context Control]], object history, Events, temporal traces, deep links, or Librarian.
 
-It is not a permanent global navigation destination, Board, Event family, database, calendar, or activity feed.
+It is not a destination of its own, a Board, Event family, database, calendar, or activity feed.
 
 ## Stable contracts
 

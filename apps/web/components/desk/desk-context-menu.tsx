@@ -14,7 +14,7 @@ export function DeskContextMenu({ point, label, groups, onClose, open = true }: 
 }) {
   const anchor = useRef<HTMLSpanElement>(null);
   return <><span ref={anchor} aria-hidden="true" className={styles.anchor} style={{ left: point.x, top: point.y }}/>
-    <FloatingSurface open={open} label={label} triggerRef={anchor} placement="bottom" align="start" width={252} onClose={onClose}>
+    <FloatingSurface open={open} label={label} triggerRef={anchor} placement="bottom" align="start" width={252} slide onClose={onClose}>
       <div className={styles.menu}>
         {groups.filter(group => group.actions.length).map((group, index) => <div key={index} role="group" aria-label={group.label} className={styles.group}>
           {group.label ? <span className={styles.groupLabel}>{group.label}</span> : null}

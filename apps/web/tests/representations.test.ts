@@ -11,17 +11,16 @@ import {
   asWorldObjectId,
   emptyLayoutAt
 } from "@/lib/world/model";
-import { closeDb, db } from "@/lib/world/db";
-import { PostgresDeskRepository } from "@/lib/world/postgres-store";
+import { closeDb } from "@/lib/world/db";
 import type { DeskRepository } from "@/lib/world/repository";
-import { must } from "./support";
+import { must, testRepository } from "./support";
 
 let WORLD = asWorldId(randomUUID());
 let repo: DeskRepository;
 
 beforeEach(() => {
   WORLD = asWorldId(randomUUID());
-  repo = PostgresDeskRepository.open(db());
+  repo = testRepository();
 });
 
 afterAll(async () => {

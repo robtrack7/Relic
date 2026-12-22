@@ -1,0 +1,56 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { correctHistory, historicalImpact } from "@/lib/narrative/history";
+import { readPatch, UUID } from "@/lib/story/canvas";
+import type { EntityKind } from "@/lib/story/model";
+import { prepareScene } from "@/lib/story/prepare";
+import { readStory, saveStory, WORLD_KIND, type OpenStory, type Saved } from "@/lib/story/store";
+import { db } from "@/lib/world/db";
+import { asWorldObjectId } from "@/lib/world/model";
+import { currentWorld, deskRepository } from "@/lib/world/store";
+import { worldForStory } from "./read";
+
+/** Everything the GM changed on the canvas since the last save. The canvas already shows it, so nothing is re-rendered. */
+export async function saveStoryPatch(raw: unknown): Promise<Saved> {
+  const patch = readPatch(raw);
+  return patch ? saveStory(db(), await currentWorld(), patch) : { refused: "That change couldn’t be read, so it wasn’t saved." };
+}
+
+/** The story as the world holds it now, for a canvas that has fallen behind. */
+export async function openStory(): Promise<OpenStory> {
+  const world = await currentWorld(), { workspace, events } = await worldForStory(world);
+  return readStory(db(), world, workspace.name ?? "Untitled story", events);
+}
+
+/** Someone or something named on the canvas joins the Library in pencil. */
+export async function createStoryEntity(id: string, name: string, kind: EntityKind): Promise<boolean> {
+  if (typeof id !== "string" || !UUID.test(id) || typeof name !== "string" || !name.trim() || name.length > 120 || !Object.hasOwn(WORLD_KIND, kind)) return false;
+  const made = await deskRepository().createEntity({ worldId: await currentWorld(), objectId: asWorldObjectId(id), kind: WORLD_KIND[kind], label: name.trim() });
+  return made.state === "ok";
+}
+
+/** Puts a scene in the next session. Says what went wrong, or nothing when it worked. */
+export async function prepareStoryScene(sceneId: string): Promise<string | null> {
+  if (typeof sceneId !== "string" || !UUID.test(sceneId)) return "That scene can’t be prepared.";
+  const result = await prepareScene(db(), await currentWorld(), sceneId);
+  if ("problem" in result) return result.problem;
+  revalidatePath("/session/[sessionId]", "page");
+  if (result.started) revalidatePath("/", "layout");
+  return null;
+}
+
+export async function inspectEvent(id: string, order: number) {
+  return historicalImpact(db(), await currentWorld(), id, order);
+}
+
+export async function reviseEvent(id: string, revision: number, title: string, order: number, withdraw: boolean, fingerprint: string) {
+  if (typeof withdraw !== "boolean") return { error: "Invalid decision." };
+  const result = await correctHistory(db(), await currentWorld(), id, revision, title, order, withdraw, fingerprint);
+  if ("revision" in result) {
+    revalidatePath("/narrative");
+    revalidatePath("/settlement");
+    revalidatePath("/session/[sessionId]", "page");
+  }
+  return result;
+}

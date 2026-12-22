@@ -78,3 +78,9 @@ The toolbar disappears when selection clears or interaction would make it obstru
 ## Handoff
 
 Build **DSK-016 — Selection Toolbar** as the context-aware floating action strip for single, multi, and composition-object selections.
+
+## Implementation note (2026-11-21)
+
+- One card tray (D39): every single selected card wears the Selection Toolbar as an attached tray: Compact (40 px visible band, 32 px controls: Focus, Expand, Builder, Connect, More) on Desk cards, Regular (54 px band) on expanded cards at least 320 px wide on screen. The tray sits 10 px inside each side of the card, and is never narrower than 124 px so Focus and More always fit; its surface is the plain chrome surface; the card overlaps the tray's top 14 px times zoom; the tray is painted beneath the card.
+- On narrow cards, Connect, then Builder, then Expand step aside (all remain in More); Focus and More always stay.
+- Multi-selection and collections keep the floating toolbar. Code: `apps/web/components/canvas/canvas-controls.tsx` (`CanvasSelectionToolbar`, `TRAY_OVERLAP`).

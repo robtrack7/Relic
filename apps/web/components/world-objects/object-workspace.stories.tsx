@@ -96,8 +96,8 @@ export const ContextualEditing: Story = { args: { initial: { ...OBJECT_DESK, wor
   const card = c.getByRole("article", { name: "character: Mara Veyra" });
   await userEvent.click(within(card).getByRole("button", { name: "Open Focus" }));
   await waitFor(() => expect(c.getByRole("complementary", { name: /Character Focus/i })).toBeVisible());
-  const panel = within(c.getByRole("complementary", { name: /Character Focus/i }));
-  const reading = panel.getByLabelText(/Narrative; press Enter to write/);
+  const panel = within(await c.findByRole("complementary", { name: /Character Focus/i }));
+  const reading = await panel.findByLabelText(/Narrative; press Enter to write/);
   reading.focus();
   await userEvent.keyboard("{Enter}");
   const editor = await panel.findByRole("textbox", { name: "Narrative" });
@@ -109,15 +109,15 @@ export const ContextualEditing: Story = { args: { initial: { ...OBJECT_DESK, wor
 export const FailedSaveKeepsDraft: Story = { args: { initial: { ...OBJECT_DESK, worldId: "story-failed-writing" as DeskView["worldId"] } }, beforeEach: () => { mocked(entityActions.saveEntityDocumentAction).mockResolvedValue({ state: "failed", message: "The connection was interrupted." }); }, play: async ({ canvasElement }) => {
   const c = within(canvasElement);
   await userEvent.click(within(c.getByRole("article", { name: "character: Mara Veyra" })).getByRole("button", { name: "Open Focus" }));
-  const panel = within(c.getByRole("complementary", { name: /Character Focus/i }));
-  const reading = panel.getByLabelText(/Narrative; press Enter to write/);
+  const panel = within(await c.findByRole("complementary", { name: /Character Focus/i }));
+  const reading = await panel.findByLabelText(/Narrative; press Enter to write/);
   reading.focus();
   await userEvent.keyboard("{Enter}");
   const editor = await panel.findByRole("textbox", { name: "Narrative" });
   await userEvent.clear(editor);
   await userEvent.type(editor, "An unfinished passage worth keeping.");
   await userEvent.keyboard("{Escape}");
-  await expect(within(c.getByRole("complementary", { name: /Character Focus/i })).getByRole("status")).toHaveTextContent("Draft kept");
+  await waitFor(() => expect(panel.getByRole("status")).toHaveTextContent("Draft kept"));
   await expect(c.getByRole("alert")).toBeVisible();
   await expect(panel.getByText("An unfinished passage worth keeping.")).toBeVisible();
 } };
@@ -177,7 +177,7 @@ export const FocusNavigation: Story = { play: async context => {
   const c = within(context.canvasElement);
   let panel = within(c.getByRole("complementary", { name: /Character Focus/i }));
   await userEvent.click(panel.getByRole("tab", { name: "Relationships" }));
-  await userEvent.click(within(panel.getByRole("region", { name: "Connections" })).getByRole("button", { name: /Watcher’s Spire/ }));
+  await userEvent.click(within(panel.getByRole("region", { name: "Connections" })).getByRole("button", { name: /^Follow Watcher’s Spire/ }));
   await waitFor(() => expect(c.getByRole("complementary", { name: /Place Focus/i })).toBeVisible());
   await userEvent.click(c.getByRole("button", { name: "Back in Focus" }));
   panel = within(c.getByRole("complementary", { name: /Character Focus/i }));

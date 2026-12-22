@@ -1,0 +1,74 @@
+.piece { display: grid !important; grid-template-columns: 38px 1fr; align-items: center; gap: 10px; width: 100%; min-height: 50px; padding: 7px 12px; border: 0; border-radius: 10px; background: transparent; box-shadow: none; color: var(--ink); text-align: left; }
+.piece:is(:hover, :focus-visible) { outline: none; background: var(--chrome-hover); }
+.piece > span:first-child { display: grid; place-items: center; width: 38px; }
+.piece strong { display: block; font: 600 17px/20px var(--font-editorial); }
+.piece small { display: block; font: 400 12.5px/17px var(--font-ui); color: var(--ink-quiet); }
+.sceneMark, .gapMark { display: block; width: 32px; height: 21px; border: 1px solid var(--ink); border-radius: 5px; background: var(--canvas-surface); }
+.gapMark { border-style: dashed; background: transparent; }
+.rule { height: 1px; margin: 8px 12px; background: var(--chrome-rule); }
+
+.colours { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 4px 8px 6px; }
+.colours button { display: grid !important; place-items: center; width: 27px; height: 27px; min-height: 0; padding: 0; border: 1.5px solid transparent; border-radius: 50%; background: none; box-shadow: none; color: var(--ink-quiet); }
+.colours button::before { content: ""; width: 19px; height: 19px; border-radius: 50%; background: var(--swatch, transparent); grid-area: 1 / 1; }
+.colours button > svg { grid-area: 1 / 1; }
+.colours button[data-mix]:not([style])::before { box-sizing: border-box; border: 1px dashed var(--ink-quiet); }
+.colours button:hover { border-color: var(--rule-strong); background: none; }
+.colours button[aria-pressed="true"] { border-color: var(--ink); }
+.colours button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+.picker { display: grid; gap: 12px; padding: 10px 10px 8px; }
+.picker p { display: flex; align-items: center; gap: 9px; margin: 0; }
+.picker p i { width: 13px; height: 13px; border-radius: 50%; }
+.picker p strong { overflow: hidden; font: 600 18px/22px var(--font-editorial); text-overflow: ellipsis; white-space: nowrap; }
+.picker .colours { justify-content: space-between; gap: 0; margin: 0 -4px; padding: 0; }
+.field { position: relative; height: 132px; border-radius: 10px; background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, var(--hue)); cursor: crosshair; touch-action: none; }
+.field > i { position: absolute; width: 18px; height: 18px; margin: -9px; border: 2.5px solid #fff; border-radius: 50%; box-shadow: 0 1px 4px rgb(0 0 0 / 45%); pointer-events: none; }
+.field:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.hue { appearance: none; width: 100%; height: 14px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 7px; background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); cursor: pointer; }
+.hue::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px; border: 2.5px solid #fff; border-radius: 50%; background: transparent; box-shadow: 0 1px 4px rgb(0 0 0 / 45%); }
+.hue::-moz-range-thumb { width: 15px; height: 15px; border: 2.5px solid #fff; border-radius: 50%; background: transparent; box-shadow: 0 1px 4px rgb(0 0 0 / 45%); }
+.hue:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+.hex { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--ink-quiet); font: 400 13px/18px var(--font-ui); }
+.hex input { width: 92px; min-height: 32px; padding: 4px 10px; border: 1px solid var(--rule-strong); border-radius: 8px; background: var(--canvas-surface); color: var(--ink); font: 400 13px/18px var(--font-ui); font-variant-numeric: tabular-nums; }
+
+.find { width: 100%; min-height: 40px; padding: 8px 14px; border: 1px solid var(--rule-strong); border-radius: 20px; outline: none; background: var(--canvas-surface); box-shadow: none; color: var(--ink); font: 400 14px/20px var(--font-ui); caret-color: var(--orange); }
+.find:focus { border-color: var(--orange); }
+.find::placeholder { color: var(--ink-faint); opacity: 1; }
+.found { display: grid; gap: 1px; margin-top: 6px; }
+.found button { display: flex !important; align-items: center; justify-content: flex-start; gap: 11px; width: 100%; min-height: 40px; padding: 5px 10px; border: 0; border-radius: 10px; background: transparent; box-shadow: none; color: var(--ink); font: 400 14px/18px var(--font-ui); text-align: left; }
+.found button[aria-selected="true"] { background: var(--chrome-hover); }
+.found p { margin: 0; padding: 8px 12px; color: var(--ink-quiet); font: 400 13px/18px var(--font-ui); }
+.who { display: grid; place-items: center; flex: none; width: 28px; height: 28px; overflow: hidden; border: 1px solid var(--rule-strong); border-radius: 50%; background: var(--canvas-surface); color: var(--ink-quiet); }
+.who[data-new] { border-style: dashed; }
+.who img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 12%; }
+.who svg { width: 16px; height: 16px; }
+.kinds { display: flex; gap: 4px; margin-top: 6px; padding: 6px 4px 2px; border-top: 1px solid var(--chrome-rule); }
+.kinds button { display: grid !important; place-items: center; flex: 1; width: auto; min-height: 34px; padding: 0; border: 1px solid transparent; border-radius: 9px; background: none; box-shadow: none; color: var(--ink-quiet); }
+.kinds button svg { width: 19px; height: 19px; }
+.kinds button:hover { background: var(--chrome-hover); }
+.kinds button[aria-checked="true"] { border-color: var(--ink); color: var(--ink); }
+.kinds button:focus-visible { outline: 2px solid var(--focus-ring); }
+
+.form { display: grid; gap: 12px; padding: 8px; }
+.form label { display: grid; gap: 5px; color: var(--ink-quiet); font: 400 12.5px/17px var(--font-ui); }
+.form input { width: 100%; min-height: 38px; padding: 7px 12px; border: 1px solid var(--rule-strong); border-radius: 10px; outline: none; background: var(--canvas-surface); box-shadow: none; color: var(--ink); font: 400 14px/20px var(--font-ui); caret-color: var(--orange); }
+.form input:focus { border-color: var(--orange); }
+.form input::placeholder { color: var(--ink-faint); opacity: 1; }
+.steps { display: flex; align-items: center; gap: 6px; color: var(--ink-quiet); font: 400 13px/18px var(--font-ui); }
+.steps > span { margin-right: 4px; }
+.steps output { min-width: 18px; color: var(--ink); text-align: center; font-variant-numeric: tabular-nums; }
+.steps button { display: grid !important; place-items: center; width: 32px; min-height: 32px; padding: 0; border: 1px solid var(--rule-strong); border-radius: 50%; background: transparent; box-shadow: none; color: var(--ink); font: 400 16px/1 var(--font-ui); }
+.steps button:hover { border-color: var(--ink); background: transparent; }
+.steps button:disabled { opacity: .45; }
+.steps .remove { width: auto; margin-left: auto; padding: 0 12px; border-color: transparent; border-radius: 999px; color: var(--destructive); font: 500 13px/18px var(--font-ui); }
+.steps .remove:hover { background: var(--chrome-hover); border-color: transparent; }
+
+.gallery { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; max-height: 260px; overflow-y: auto; padding: 4px; scrollbar-width: thin; scrollbar-color: var(--rule-strong) transparent; }
+.gallery button { display: block !important; width: 100%; min-height: 0; padding: 0; overflow: hidden; border: 1px solid var(--rule-strong); border-radius: 9px; background: var(--chrome-hover); box-shadow: none; }
+.gallery button:hover { border-color: var(--ink); }
+.gallery button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.gallery img { display: block; width: 100%; height: 64px; object-fit: cover; object-position: 50% 25%; }
+.note { margin: 0; padding: 8px 12px; color: var(--ink-quiet); font: 400 13px/18px var(--font-ui); }
+.foot { display: flex; gap: 4px; margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--chrome-rule); }
+.foot button { width: auto; min-height: 34px; padding: 6px 12px; border: 0; border-radius: 999px; background: transparent; box-shadow: none; color: var(--ink); font: 500 13px/18px var(--font-ui); }
+.foot button:hover { background: var(--chrome-hover); }
