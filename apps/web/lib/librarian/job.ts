@@ -52,7 +52,7 @@ const save=(task:Task,job:Job)=>db()`update librarian_tasks set job=${db().json(
 export function outlineTool(task:Task,started:(job:Job)=>void):LibrarianTool{
   return {name:"outline",writes:false,note:()=>"Planning the work",
     description:"Use this first, by itself, when the request needs three or more separate things made: a location with its rooms, a faction with its people, a region to explore. A whole new campaign is not a checklist: one build_saga call makes its people, places, threads, story and first session. Post the checklist and start; do not ask permission. Relic then hands you the items a few at a time until all are done. Each item is one thing to make or do, named as the GM would name it. Bigger things come before what belongs to them. Finish with connecting them and, if pictures would help, one item for each picture that matters. Not for one or two things.",
-    schema:{type:"object",additionalProperties:false,required:["brief","items"],properties:{brief:{type:"string",maxLength:2000,description:"Everything the pieces need that was settled in this conversation: what the GM asked for, in their own terms, and every choice, limit and preference that applies. Whoever makes the pieces sees this and not the conversation."},items:{type:"array",minItems:2,maxItems:MOST_ITEMS,items:{type:"string",minLength:2,maxLength:120},description:"Short names, such as: The Drowned Gate, a flooded entrance hall"}}},
+    schema:{type:"object",additionalProperties:false,required:["brief","items"],properties:{brief:{type:"string",maxLength:2000,description:"Everything the pieces need that was settled in this conversation: what the GM asked for, in their own terms, and every choice, limit and preference that applies. Whoever makes the pieces sees this and not the conversation."},items:{type:"array",minItems:2,maxItems:MOST_ITEMS,items:{type:"string",minLength:2,maxLength:120},description:"A name for each and a few words on what it is, at most a dozen words in all"}}},
     async run(input){
       const titles=[...new Set((Array.isArray(input.items)?input.items:[]).filter((t):t is string=>typeof t==="string").map(t=>t.trim().slice(0,120)).filter(Boolean))].slice(0,MOST_ITEMS);
       if(titles.length<2)return {told:"That is small enough to do now, without a checklist."};
@@ -83,19 +83,21 @@ function handover(goal:string,job:Job,now:readonly number[],cite:Catalogue["cite
   return `${goal}\n\nRelic is keeping the checklist for this request. Do the items marked NOW, in order, and nothing else. In \`finishes\`, give the numbers of the items a call completes. Reach what is already made by its citation. Every item marked NOW needs a saved call before you stop.${refused.length?`\n\nLast time a tool answered: ${refused.join(" ")}`:""}\n\n${job.items.map(line).join("\n")}`;
 }
 
+/** Reads new work before it is saved. */
+type Reads=(tools:readonly LibrarianTool[])=>readonly LibrarianTool[];
 /** Whether every card is still where it landed. */
 type Untouched=(spots:ReadonlyMap<string,{x:number;y:number}>)=>Promise<boolean>;
-type Running={untouched?:Untouched;provider:LibrarianProvider;turn:Turn;tools:readonly LibrarianTool[];task:Task;sources:Catalogue;resume?:{goal:string;job:Job}|null};
+type Running={reads?:Reads;/** The world as the model is shown it, with new names and ideas dealt for each round. */dealt?:(round:number)=>string;untouched?:Untouched;provider:LibrarianProvider;turn:Turn;tools:readonly LibrarianTool[];task:Task;sources:Catalogue;resume?:{goal:string;job:Job}|null};
 export async function* runJob(work:Running):AsyncIterable<LibrarianEvent>{
   const beat=setInterval(()=>{void db()`update librarian_tasks set moved_at=now() where id=${work.task.id} and status='running' and job is not null`.catch(()=>{});},30_000);
   try{yield* working(work);}finally{clearInterval(beat);}
 }
-async function* working({untouched,provider,turn,tools,task,sources,resume}:Running):AsyncIterable<LibrarianEvent>{
+async function* working({reads=same=>same,dealt,untouched,provider,turn,tools,task,sources,resume}:Running):AsyncIterable<LibrarianEvent>{
   let job:Job|null=resume?{...resume.job,paused:undefined,items:resume.job.items.map(item=>({...item,tries:0}))}:null;
   const goal=resume?.goal??turn.ask;
   if(!job){
     // The request as asked. Only the Librarian can tell whether it is a big one, and it says so with a checklist.
-    for await(const event of taskResponse(provider,turn,[...tools,outlineTool(task,made=>{job=made;})])){
+    for await(const event of taskResponse(provider,turn,[...tools,...reads([outlineTool(task,made=>{job=made;})])])){
       if(event.type==="acted"&&event.effect.kind==="job")break;
       yield event;
     }
@@ -115,6 +117,7 @@ async function* working({untouched,provider,turn,tools,task,sources,resume}:Runn
     async run({finishes,...input},callId){
       const known=new Set(sources.sources().map(ref=>ref.objectId));
       const outcome=await tool.run(input,callId);
+      if(outcome.again)return outcome;
       const waiting=outcome.told.startsWith("Proposed for GM review.");
       if(tool.name==="arrange"&&outcome.effect)laidOut=true;
       if(outcome.failed||!outcome.effect&&!waiting&&!outcome.already){refused.push(outcome.told.slice(0,300));return outcome;}
@@ -143,7 +146,7 @@ async function* working({untouched,provider,turn,tools,task,sources,resume}:Runn
   // Each piece is made from what was settled, not from the talk around it.
   const apart:Partial<Turn>=state.brief?{history:[]}:{},wanted=state.brief&&plain(state.brief)!==plain(goal)?`${goal}\n\nWhat was settled: ${state.brief}`:goal;
   const began=Date.now(),costs:Spend[]=[];
-  let trouble=0,paused="";
+  let trouble=0,paused="",round=0;
   const stopped=()=>Boolean(turn.signal?.aborted);
   while(open(state).length&&!paused&&!stopped()){
     const spent=reckon({turns:1,byModel:costs.length?[combine(costs)!]:[]}).usd??0;
@@ -156,7 +159,7 @@ async function* working({untouched,provider,turn,tools,task,sources,resume}:Runn
     await update({...state,now});
     yield show();
     let failure="";
-    try{for await(const event of provider.converse({...turn,...apart,soul:turn.soul+BUILD,ask:handover(wanted,state,now,sources.cite,again),pace:buildingPace(turn.pace)},hands)){
+    try{for await(const event of provider.converse({...turn,...apart,...(dealt?{brief:dealt(++round)}:{}),soul:turn.soul+BUILD,ask:handover(wanted,state,now,sources.cite,again),pace:buildingPace(turn.pace)},hands)){
       if(stopped())break;
       if(event.type==="spent"){costs.push(event.spend);yield event;}
       else if(event.type==="consulting")yield event;

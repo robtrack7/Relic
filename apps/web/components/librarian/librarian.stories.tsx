@@ -46,9 +46,9 @@ export const Chats: Story = { render: () => <ConversationStudy state="chats" />,
     const ui = panelOf(canvasElement);
     await userEvent.click(await ui.findByRole("button", { name: "What connects the missing crews to the quay?" }));
     const menu = within(await ui.findByRole("dialog", { name: "Chats" }));
-    await expect(await menu.findByRole("button", { name: /^Rival guilds/ })).toBeVisible();
+    await waitFor(() => expect(menu.getByRole("button", { name: /^Rival guilds/ })).toBeVisible());
     await userEvent.click(menu.getByRole("button", { name: "Archived · 1" }));
-    await expect(menu.getByRole("button", { name: /Names for the salt families/ })).toBeVisible();
+    await waitFor(() => expect(menu.getByRole("button", { name: /Names for the salt families/ })).toBeVisible());
   }
 };
 export const SwitchingChats: Story = { render: () => <ConversationStudy state="chats" />,

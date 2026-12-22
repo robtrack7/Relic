@@ -36,6 +36,12 @@ Compact derived World/Saga briefs may orient the model, but they are not canon o
 
 Context structurally distinguishes **SETTLED**, **PENDING**, and **UNTRUSTED EVIDENCE**. This distinction survives retrieval, reasoning, and tool planning.
 
+## Chance
+
+Left to choose, models give the same names and images every time. So Relic deals names and ingredients by chance for whatever the GM left open. They are marked as dealt, and are never part of the world. The GM's words come first, then the world, then what was dealt.
+
+New work is read before it is saved. A name or image nobody asked for, that models overuse or that another of the GM's worlds already holds, goes back once. The instructions themselves hold no example names or story images.
+
 ## No passive invocation
 
 Context can update continuously, but context change alone never triggers AI work. AI invocation requires [[LBR-013 — Human-Initiated Agentic Work]] origin.

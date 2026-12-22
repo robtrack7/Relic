@@ -9,6 +9,7 @@ import {transcriptTool} from "./transcripts";
 import {condense,nameFrom,remembered} from "./chats";
 import {noteTool,notesFor} from "./notes";
 import {meter} from "./budget";
+import {alreadyNamed,hand,reading,sayHand} from "./invention/invention";
 import {db} from "@/lib/world/db";
 import { handTools } from "./hands";
 import { ART, PLAYBOOKS, WORK } from "./playbooks";
@@ -70,10 +71,11 @@ export async function runTurn({
 
   // A chat is its recent words and a summary of the older ones. Nothing said in another chat comes with it.
   const before = chat ? await remembered(view.worldId, chat) : null;
-  const [workspace, history, notes] = await Promise.all([
+  const [workspace, history, notes, known] = await Promise.all([
     repository.openWorld(view.worldId),
     repository.librarianHistory(view.worldId, 40, chat && before ? { chat, after: before.after } : undefined),
-    task ? notesFor(view.worldId) : ""
+    task ? notesFor(view.worldId) : "",
+    task ? alreadyNamed(db(), task.world) : null
   ]);
 
   /*
@@ -108,7 +110,7 @@ export async function runTurn({
     (before?.told ?? "");
 
   const screen = screenOf(vantage, prep);
-  const tools = task ? offered(screen, [
+  const all = task ? offered(screen, [
     searchTool(repository, view.worldId, sources.cite),
     transcriptTool(view.worldId, named?.sessionId),
     noteTool(view.worldId),
@@ -118,11 +120,18 @@ export async function runTurn({
     ...handTools({ repository, compositionId: view.compositionId, catalogue: sources, here: vantage.here, prep })
   ];
 
+  // Names and ideas for whatever is left open are dealt by Relic, and new work is read before it is saved.
+  const deals = task && known && all.some(t => t.writes) && screen !== "settlement" ? (round: number) => brief + sayHand(hand(view.worldId, task.id + round, known)) : undefined;
+  const said = [ask, resume?.goal, resume?.job.brief, notes, brief, ...history.filter(m => m.speaker === "gm").map(m => m.body)].join("\n");
+  // At the table there is no time to write anything twice.
+  const reads = deals && reading({ settled: said, known: known!, seed: task!.id });
+  const tools = deals && screen !== "stage" ? reads!(all) : all;
+
   // Who the Librarian is, how it works, and the one playbook for the screen the GM is on.
   const soul = task
     ? SOUL + `\nMode ${task.mode}.` + WORK + PLAYBOOKS[screen] + (tools.some(t => t.name === "make_artwork") ? ART : "") + notes
     : allowEdits ? SOUL : SOUL + "\nRead-only request. Only retrieve and explain. For edits, offer a draft and tell the GM to enable Allow edits for this request.";
-  const turn={worldId:view.worldId,soul,brief,history,ask,...(pace?{pace}:{})};
+  const turn={worldId:view.worldId,soul,brief:deals?.(0)??brief,history,ask,...(pace?{pace}:{})};
   const metered={...turn,...(task?{meter:meter(db(),view.worldId,"assistant",task.id),signal:task.signal}:{})};
   const conversation=task&&!resume&&saysUndo(ask)
     // Relic can do this itself, exactly, so no model is asked.
@@ -130,7 +139,7 @@ export async function runTurn({
     :task
     // Collaborative work waits for the GM piece by piece, so there is nothing to run ahead with.
     ?resume||task.mode!=="collaborative"&&takesJobs(screen)
-      ?runJob({provider,turn:metered,tools,task,sources,resume,untouched:async spots=>{
+      ?runJob({dealt:deals,reads,provider,turn:metered,tools,task,sources,resume,untouched:async spots=>{
         const now=(await repository.openComposition(view.compositionId))?.cards??[];
         return [...spots].every(([id,at])=>now.some(card=>card.objectId===id&&card.layout.x===at.x&&card.layout.y===at.y));
       }})

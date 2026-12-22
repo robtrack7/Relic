@@ -225,6 +225,8 @@ export type ToolOutcome = Readonly<{
   ties?: import("./ties").Ties;
   /** Nothing needed doing: what was asked for is there. */
   already?: boolean;
+  /** Nothing was saved, and the same work was asked for once more. Between Relic and the model, so the GM is not told. */
+  again?: boolean;
   /** Nothing was saved. A later success at the same work replaces this in what the GM reads. */
   failed?: boolean;
 }>;

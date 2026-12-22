@@ -146,3 +146,12 @@ History is saved as pencil events, tied to where it left its mark and gathered i
 - **Big jobs:** the checklist now comes with a `brief` of what was settled. Pieces get that and no chat history.
 - **In the app with Luna:** told "I never want undead in any of my games", it suggested the note itself. The summary it wrote for the next chat was accurate.
 - 814 app tests and 225 Storybook tests pass.
+
+### 4. Break the sameness (done)
+- **Where it lives:** `lib/librarian/invention/`: `chance` (repeatable draws), `names` (sound rules for 14 peoples), `decks` (nine decks of situations), `habits` (what models overuse; only for checking, never sent) and `invention` (dealing and reading).
+- **Clean instructions:** every story image and name is gone from the prompts and tool descriptions. A test reads all of them.
+- **Dealt with each request:** names in the world's own two styles, a few wants, habits and finds, and a starting situation while the world is nearly empty. Each round of a checklist is dealt new ones.
+- **Read before saving:** a common AI name, a name from the GM's other worlds, or an image the piece leans on goes back once. Anything the GM or the world already said is left alone, and so is everything on Stage. Checklists are read too.
+- **Before and after, on Luna:** "Make me a small town with three people in it who don't get on", four times each. Before, Mara Venn was in all four, and three towns were called Brackenford. After, there were no repeats. The cost was 0.9 and 1.1 cents a town.
+- Picking the three least alike of six pitches is written and tested, and is used by the campaign method.
+- 827 app tests and 225 Storybook tests pass. The microphone story needs the machine to itself, so it runs alone.
