@@ -27,11 +27,11 @@ type Story = StoryObj<typeof meta>;
 export const Review: Story = {
   play: async ({ canvasElement }) => {
     const ui = within(canvasElement);
-    await userEvent.selectOptions(ui.getAllByRole("combobox", { name: "Affected object" })[0]!, "mara");
-    await userEvent.click(ui.getAllByRole("button", { name: "Accept" })[0]!);
+    await userEvent.selectOptions(ui.getAllByRole("combobox", { name: "About" })[0]!, "mara");
+    await userEvent.click(ui.getAllByRole("button", { name: "It happened" })[0]!);
     await expect(within(ui.getByText("How it will read").closest("aside")!).getByText("Mara opened the floodgate.")).toBeVisible();
     await userEvent.click(ui.getByRole("button", { name: "Save & settle" }));
-    await expect(await ui.findByText("Saved · revision 1")).toBeVisible();
+    await expect(await ui.findByText("Saved")).toBeVisible();
   }
 };
 const destination={sessionId:asSessionId("next"),number:2,title:"Return to the harbour",state:"planned" as const,beatCount:0,compositionId:asCompositionId("return")};
@@ -48,16 +48,16 @@ export const ChangedSource: Story = {
   },
   play:async({canvasElement})=>{
     const ui=within(canvasElement);
-    await userEvent.click(ui.getByText(/Unreviewed · Explore/));
-    await userEvent.selectOptions(ui.getByLabelText("Outcome"),"rescheduled");
-    await userEvent.selectOptions(ui.getByLabelText("Move forward to"),"next");
-    const save=ui.getByRole("button",{name:"Save beat decision"});
+    await userEvent.click(ui.getByText(/Not decided · Explore/));
+    await userEvent.selectOptions(ui.getByLabelText("What became of it?"),"rescheduled");
+    await userEvent.selectOptions(ui.getByLabelText("Which session?"),"next");
+    const save=ui.getByRole("button",{name:"Save"});
     await expect(save).toBeDisabled();
-    await userEvent.click(ui.getByRole("radio",{name:/Follow version 2/}));
+    await userEvent.click(ui.getByRole("radio",{name:/Use the new wording/}));
     await userEvent.click(save);
     await expect(await ui.findByRole("link",{name:"Open Return to the harbour"})).toHaveAttribute("href","/session/next");
-    await expect(ui.queryByLabelText("Move forward to")).toBeNull();
-    await expect(ui.getByText("rescheduled · Explore the passage")).toBeVisible();
+    await expect(ui.queryByLabelText("Which session?")).toBeNull();
+    await expect(ui.getByText("Move to another session · Explore the passage")).toBeVisible();
   }
 };
 export const Empty: Story = { args: { captures: [], initial: [] } };
@@ -115,8 +115,8 @@ export const WorldChanges: Story = {
     await userEvent.click(ui.getByRole("button", { name: "Save wording" }));
     await userEvent.click((await ui.findByRole("group", { name: /They let her stay/ })).querySelector("button")!);
     await expect(await ui.findAllByText("In the story")).not.toHaveLength(0);
-    await userEvent.click(about(/^Decide: The eel/).getByRole("button", { name: "Revert" }));
-    await expect(await ui.findByText("Reverted. Nothing from this is in the story.")).toBeVisible();
+    await userEvent.click(about(/^Decide: The eel/).getByRole("button", { name: "Undo" }));
+    await expect(await ui.findByText("Undone. Nothing from this is in the story.")).toBeVisible();
   }
 };
 const PLANNED: AfterPlay = { ...READ, changes: [{ ...CHANGES[2]!, id: "c" },
@@ -135,8 +135,8 @@ export const CampaignPlanMoves: Story = {
     await expect(await plan.findByText("In the plan")).toBeVisible();
     // Only what happened is told in the story.
     await expect(within(ui.getByText("In the story", { selector: "h2" }).closest("aside")!).queryByText(/Nobody warned/)).toBeNull();
-    await userEvent.click(about(/Nobody warned/).getByRole("button", { name: "Revert" }));
-    await expect(await plan.findByText("Reverted. The plan is as it was.")).toBeVisible();
+    await userEvent.click(about(/Nobody warned/).getByRole("button", { name: "Undo" }));
+    await expect(await plan.findByText("Undone. The plan is as it was.")).toBeVisible();
     await expect(ui.getByRole("button", { name: "Write the next session" })).toBeEnabled();
   }
 };

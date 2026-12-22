@@ -122,11 +122,11 @@ function Change({ change: c, met, quotes, busy, act }: { change: StoryChange; me
       {c.status === "attention" && c.reason && <p role="alert" className={own.problem}>{c.reason}</p>}
       <div className={own.actions} role="group" aria-label={`Decide: ${c.title}`}>
         {settled ? <><span className={styles.reviewed}><Glyph name="check" size={14} />{isPlan(c) ? "In the plan" : "In the story"}</span>
-          <Button variant="quiet" density="compact" disabled={!!busy} onClick={() => void go("revert")}>{busy === `revert:${c.id}` ? "Reverting…" : "Revert"}</Button></>
+          <Button variant="quiet" density="compact" disabled={!!busy} onClick={() => void go("revert")}>{busy === `revert:${c.id}` ? "Undoing…" : "Undo"}</Button></>
         : <><Button variant="primary" density="compact" disabled={!!busy} onClick={() => void go("accept")}>{busy === `accept:${c.id}` ? "Saving…" : c.status === "attention" ? "Try again" : "Accept"}</Button>
           <Button variant="secondary" density="compact" disabled={!!busy} onClick={() => setEditing(true)}>Edit</Button>
           <Button variant="quiet" density="compact" disabled={!!busy} onClick={() => void go("decline")}>Set aside</Button>
-          {c.status === "reverted" && <span className={styles.meta}>Reverted. {isPlan(c) ? "The plan is as it was." : "Nothing from this is in the story."}</span>}</>}
+          {c.status === "reverted" && <span className={styles.meta}>Undone. {isPlan(c) ? "The plan is as it was." : "Nothing from this is in the story."}</span>}</>}
       </div></>}
   </li>;
 }

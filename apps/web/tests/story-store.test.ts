@@ -4,10 +4,12 @@ import { afterAll, describe, expect, it } from "vitest";
 import { preparedPlans } from "@/lib/narrative/prepared-links";
 import { addPiece, gatherThread, connect, fromShelf, linkEntity, nameThread, placeOf, removeScenes, setColour, setCondition, setState, setThread, settleScene, toShelf } from "@/lib/story/actions";
 import { diff, merge, readPatch } from "@/lib/story/canvas";
+import { aheadBrief, storyContext } from "@/lib/librarian/story";
 import { inkedBeats } from "@/lib/narrative/reconcile";
 import { eventsOf } from "@/lib/story/events";
 import { isLoose, type StoryDoc } from "@/lib/story/model";
-import { prepareScene } from "@/lib/story/prepare";
+import { describeArc, planSession } from "@/lib/story/arcs";
+import { prepareScene, prepareStretch } from "@/lib/story/prepare";
 import { readStory, saveStory, type OpenStory } from "@/lib/story/store";
 import { closeDb, db } from "@/lib/world/db";
 import { asBeatId, asCompositionId, asSessionId, asWorldObjectId, type WorldId } from "@/lib/world/model";
@@ -181,6 +183,27 @@ describe.skipIf(MEMORY_REPOSITORY)("preparing a scene", () => {
     expect(beats[0]!.storySource).toBe(a);
     expect(prep!.context.map(x => x.target.kind === "object" && x.target.object.label).sort()).toEqual(["Mara", "The quay"]);
     expect((await open(world)).sessions.at(-1)?.scenes).toEqual(expect.arrayContaining([a, b]));
+  });
+
+  it("puts everything planned for a session into it, with its name and what it is for", async () => {
+    const world = await createWorld(db(), randomBytes(32).toString("hex"), "The watch"), [a, b] = [id(), id()], start = await open(world);
+    const drawn = addPiece(addPiece(start.doc, { id: b, title: "Second", state: "planned" }, { x: 400, y: 0 }), { id: a, title: "First", state: "planned" }, { x: 0, y: 0 });
+    await save(world, start, describeArc(planSession(drawn, []), 1, { name: "Across the water", aim: "Let them meet the ferry crew." }));
+    expect((await open(world)).doc.layout.arcs).toMatchObject([{ session: 1, name: "Across the water" }]);
+
+    // The Librarian hears of it on every screen, and which scenes it holds on the canvas.
+    expect(await aheadBrief(db(), world)).toContain('{"session":1,"name":"Across the water","wants":"Let them meet the ferry crew."}');
+    expect((await storyContext(db(), world, { view: "story" })).brief).toContain('"plannedSessions":[{"session":1,"name":"Across the water","wants":"Let them meet the ferry crew.","scenes":["First","Second"]}]');
+
+    expect(await prepareStretch(db(), world, 2)).toHaveProperty("problem");
+    const made = await prepareStretch(db(), world, 1);
+    expect(made).toMatchObject({ started: true });
+    if (!("sessionId" in made)) return;
+    expect((await db()`select title,intent from sessions where id=${made.sessionId}`)[0]).toEqual({ title: "Across the water", intent: "Let them meet the ferry crew." });
+    expect((await db()`select title from session_scenes where session_id=${made.sessionId} order by position`).map(r => r.title)).toEqual(["First", "Second"]);
+    await db()`update sessions set title='My own name',intent='My own words' where id=${made.sessionId}`;
+    expect(await prepareStretch(db(), world, 1)).toMatchObject({ started: false });
+    expect((await db()`select title,intent from sessions where id=${made.sessionId}`)[0]).toEqual({ title: "My own name", intent: "My own words" });
   });
 
   it("says why when it can't, and leaves nothing half made", async () => {

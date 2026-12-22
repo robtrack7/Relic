@@ -105,7 +105,7 @@ export function VoiceControls({submit,disabled}:{submit:(text:string)=>void;disa
         if(!result.text||result.text.length>4000)throw new Error("Try a short, clear command.");
         if(!run.abort.signal.aborted){setLabel("");submit(result.text)}
       };
-    }catch{if(!run.abort.signal.aborted){cancel();setLabel("Microphone unavailable. Check permission and try again.")}}
+    }catch{if(!run.abort.signal.aborted){cancel();setLabel("No microphone. Check your browser’s permission and try again.")}}
   }
   async function end(){
     const run=current.current;

@@ -9,6 +9,7 @@ import {commonplaceName,firstName,IMAGES,leansOn} from "@/lib/librarian/inventio
 import {alreadyNamed,hand,leastAlike,NOTHING_KNOWN,objections,reading,sayHand,writtenIn,type Known} from "@/lib/librarian/invention/invention";
 import {namesFor,PEOPLES} from "@/lib/librarian/invention/names";
 import {outlineTool} from "@/lib/librarian/job";
+import {noteTool,voiceTool} from "@/lib/librarian/notes";
 import {SOUL,type LibrarianTool} from "@/lib/librarian/model";
 import {ART,BUILD,PLAYBOOKS,WORK} from "@/lib/librarian/playbooks";
 import {allTools} from "@/lib/librarian/registry";
@@ -26,7 +27,7 @@ const habits=(text:string)=>[...IMAGES.flatMap(i=>text.match(i.is)??[]),...text.
 describe("what models are told",()=>{
   it("holds no story images or names to copy",()=>{
     const hands={repository:{} as never,compositionId:randomUUID() as never,catalogue:catalogue(),here:null,prep:null};
-    const tools=[...allTools(hands as never,randomUUID() as never,db()),outlineTool({} as never,()=>{})];
+    const tools=[...allTools(hands as never,randomUUID() as never,db()),outlineTool({} as never,()=>{}),noteTool(randomUUID() as never),voiceTool(randomUUID() as never,"")];
     expect(tools.length).toBeGreaterThan(25);
     for(const tool of tools)expect([tool.name,habits(tool.description+JSON.stringify(tool.schema))]).toEqual([tool.name,[]]);
     for(const [name,text] of Object.entries({SOUL,WORK,BUILD,ART,SHORTEN,reads:afterPlay.SOUL,part:afterPlay.READ,rest:afterPlay.REST,...PLAYBOOKS}))expect([name,habits(text)]).toEqual([name,[]]);

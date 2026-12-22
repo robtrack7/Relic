@@ -54,30 +54,30 @@ export function SettlementSurface({ before, changes, workspace, sample = false, 
       {changes.story.map(paragraph => <p key={paragraph} className={styles.told}>{paragraph}</p>)}
     </section>
     <section>
-      <h3>To review</h3>
+      <h3>To decide</h3>
       <dl className={styles.stats}>
         <div><dt>Events</dt><dd>{progress.events}</dd></div>
         <div><dt>world changes</dt><dd>{progress.world}</dd></div>
-        <div><dt>plans to reconcile</dt><dd>{progress.weave}</dd></div>
+        <div><dt>plans ahead</dt><dd>{progress.weave}</dd></div>
       </dl>
-      <p className={styles.meta} role="status">{progress.reviewed} of {progress.total} reviewed. Unreviewed items stay Pending; they never become history on their own.</p>
+      <p className={styles.meta} role="status">{progress.reviewed} of {progress.total} decided. Anything you skip stays open.</p>
     </section>
     <section>
-      <h3>Evidence</h3>
+      <h3>From the table</h3>
       <ul className={styles.evidence}>{changes.evidence.map(item => <li key={item}>{item}</li>)}</ul>
     </section>
   </div>;
 
   const carriageActions = settled
     ? <div className={styles.settleBlock}>
-      <p className={styles.meta} role="status"><strong>Session {session.number} is settled.</strong> Now is {changes.now.label}.{sample ? " This is the sample Session: nothing was written." : ""}</p>
+      <p className={styles.meta} role="status"><strong>Session {session.number} is settled.</strong> Now is {changes.now.label}.{sample ? " This is a sample, so nothing was saved." : ""}</p>
       <div className={styles.settleButtons}>
         <Button variant="primary" onClick={() => router.push("/narrative")}>Open the story</Button>
         <Button variant="quiet" onClick={() => router.push(desk ? `/c/${desk.compositionId}` : "/")}>Desk</Button>
       </div>
     </div>
     : <div className={styles.settleBlock}>
-      <p className={styles.meta}>Settling writes the Events into the story’s history, applies the world changes and reconciles the plans ahead. Now moves to {changes.now.label}.</p>
+      <p className={styles.meta}>Settling makes this part of the story and updates your world. The story moves on to {changes.now.label}.</p>
       <div className={styles.settleButtons}>
         <Button variant="primary" onClick={() => setSettled(true)}>Settle Session {session.number}</Button>
         <Button variant="quiet" onClick={() => router.push(desk ? `/c/${desk.compositionId}` : "/")}>Later</Button>

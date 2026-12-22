@@ -77,8 +77,8 @@ export const CardsFocusBuilderJourney: Story = {
     const scene = within(canvasElement);
     await expect(scene.getByRole("tab", { name: "Overview" })).toBeVisible();
     await userEvent.click(scene.getByRole("button", { name: "Open in Builder" }));
-    await expect(scene.getByRole("region", { name: /Character Entity Builder/ })).toBeVisible();
-    await userEvent.click(scene.getByRole("button", { name: "Close Entity Builder" }));
+    await expect(scene.getByRole("region", { name: /Character Builder/ })).toBeVisible();
+    await userEvent.click(scene.getByRole("button", { name: "Close Builder" }));
     await expect(scene.getByRole("tab", { name: "Overview" })).toBeVisible();
   },
 };
@@ -95,7 +95,7 @@ export const CharacterMechanics: Story = { render: () => <ControlledWorkbench in
 } };
 export const BuilderAuthoring: Story = { render: () => <ControlledWorkbench initialEntity={pc} initialBuilder />, play: async ({ canvasElement }) => {
   const canvas = within(canvasElement);
-  const builder = await canvas.findByRole("region", { name: /Character Entity Builder/i });
+  const builder = await canvas.findByRole("region", { name: /Character Builder/i });
   await expect(builder).toBeVisible();
   await userEvent.click(within(builder).getByText("A letter that never arrived"));
   await expect(within(builder).getByRole("textbox", { name: "Narrative" })).toBeVisible();
@@ -127,7 +127,7 @@ export const AutosaveFailureKeepsDraft: Story = {
   render: () => <ControlledWorkbench controls initialBuilder initialEntity={pc} initialMode="failed" />,
   play: async ({ canvasElement }) => {
     const scene = within(canvasElement);
-    const builder = scene.getByRole("region", { name: /Character Entity Builder/i });
+    const builder = scene.getByRole("region", { name: /Character Builder/i });
     await userEvent.click(within(builder).getByText("A letter that never arrived"));
     await expect(within(builder).getByRole("textbox", { name: "Narrative" })).toBeVisible();
   },
@@ -137,7 +137,7 @@ export const ConflictRecovery: Story = {
   render: () => <ControlledWorkbench controls initialBuilder initialEntity={thread} initialMode="conflict" />,
   play: async ({ canvasElement }) => {
     const scene = within(canvasElement);
-    await expect(scene.getByRole("region", { name: /Thread Entity Builder/ })).toBeVisible();
+    await expect(scene.getByRole("region", { name: /Thread Builder/ })).toBeVisible();
     await expect(scene.getByText(/Story controls/)).toBeVisible();
   },
 };

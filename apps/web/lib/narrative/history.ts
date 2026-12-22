@@ -13,7 +13,7 @@ export async function historicalImpact(sql:Sql,world:WorldId,id:string,proposedO
   if(!Number.isSafeInteger(from))return null;
   const subject=event.subjectId;
   const threads=(await readThreads(sql,world)).filter(t=>t.plan.evidence.includes(id));
-  const linked=threads.map(t=>"Thread evidence · "+t.name);
+  const linked=threads.map(t=>"Thread · "+t.name);
   const sources=threads.map(t=>"thread:"+t.id+":"+t.revision);
   // A correction must expose decisions citing this account even when the
   // event never had a subject, or the citation points to an older revision.
@@ -45,9 +45,9 @@ export async function historicalImpact(sql:Sql,world:WorldId,id:string,proposedO
       and b.lifecycle='active' and s.state in ('planned','ready')`;
     const [object]=await sql`select label from representations where object_id=${subject} and lifecycle='active' order by seq limit 1`;
     sources.push(...relationships.map(r=>"claim:"+r.id),...scheduled.map(s=>"beat:"+s.id+":"+s.version));
-    linked.push("Subject · "+(object?.label??"Archived object"),...others,
+    linked.push("About · "+(object?.label??"Something archived"),...others,
       ...relationships.map(r=>"Relationship · "+r.claim_kind+" · "+r.name),
-      ...scheduled.map(s=>"Scheduled appearance · "+s.title+" · "+(s.scene??"Loose beat")+" · "+s.body));
+      ...scheduled.map(s=>"Planned for · "+s.title+" · "+(s.scene??"Loose beat")+" · "+s.body));
   }
   linked.sort();
   const fingerprint=createHash("sha256").update(JSON.stringify([world,review.sessionId,review.revision,event,from,linked,sources.sort()])).digest("hex");
@@ -56,7 +56,7 @@ export async function historicalImpact(sql:Sql,world:WorldId,id:string,proposedO
 
 export async function correctHistory(sql:Sql,world:WorldId,id:string,revision:number,title:string,order:number,withdraw:boolean,fingerprint:string){
   const review=(await readReviews(sql,world)).find(r=>r.entries.some(e=>e.id===id&&e.decision==="accepted"));
-  if(!review||review.revision!==revision)return {error:"The review changed. Reload before editing history."};
+  if(!review||review.revision!==revision)return {error:"This changed somewhere else. Reload before you correct it."};
   const entries=review.entries.map(e=>e.id!==id?e:{...e,title,order,decision:withdraw?"declined":"accepted"});
   return saveReview(sql,world,review.sessionId,revision,entries,review.recap,async tx=>{
     const current=await historicalImpact(tx,world,id,order);

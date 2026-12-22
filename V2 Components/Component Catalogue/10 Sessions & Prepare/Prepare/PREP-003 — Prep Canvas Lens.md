@@ -60,3 +60,5 @@ Implement **PREP-003 — Prep Canvas Lens** as a Session-aware attention layer o
 
 - The lens dims cards whose object is not in the Session context ("Prep lens · N in Session 12 context · others dimmed"); × turns it off for the visit. No lens while nothing is in context. Scene selection does not change the lens yet.
 - Code: `apps/web/components/desk/desk-canvas.tsx` (`lens`), `apps/web/components/desk/desk-surface.tsx`.
+
+The lens can sit over the Desk or the Story canvas. **Desk | Story** in its pill switches between them, and the Prepare carriage stays where it is.

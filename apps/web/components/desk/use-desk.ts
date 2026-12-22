@@ -557,6 +557,33 @@ export function useDesk(initial: DeskView) {
     return true;
   }, [absorb, compositionId, enqueue, patch, pushHistory, rebaseSpatial, remember]);
 
+  /** Moves each card by its own amount, as one change and one undo. A stack that moves whole keeps its shape. */
+  const shiftCards = useCallback((by: ReadonlyMap<CardId, Readonly<{ x: number; y: number }>>) => {
+    const moved = cardsRef.current.flatMap(card => { const d = by.get(card.cardId); return d && (d.x || d.y) ? [{ ...card, layout: { ...card.layout, x: Math.round(card.layout.x + d.x), y: Math.round(card.layout.y + d.y) } }] : []; });
+    if (!moved.length) return false;
+    pushHistory();
+    const byId = new Map(moved.map(card => [card.cardId, card]));
+    const nextCards = cardsRef.current.map(card => byId.get(card.cardId) ?? card);
+    cardsRef.current = nextCards;
+    setCards(nextCards);
+    const nextSpatial = { ...spatialRef.current, collections: spatialRef.current.collections.map(group => {
+      const d = group.anchor && group.cardIds.every(id => byId.has(id)) ? by.get(group.cardIds[0]!) : undefined;
+      return d ? { ...group, anchor: { x: group.anchor!.x + d.x, y: group.anchor!.y + d.y } } : group;
+    }) };
+    spatialRef.current = nextSpatial;
+    setSpatial(nextSpatial);
+    void enqueue(async () => {
+      const moves = moved.map(card => ({ cardId: card.cardId as string, x: card.layout.x, y: card.layout.y, observedCardVersion: versions.current.get(card.cardId)?.cardVersion ?? card.cardVersion }));
+      const result = await restoreCompositionAction({ compositionId, observedSpatialVersion: savedSpatial.current.version, moves, spatial: nextSpatial });
+      absorb(result, saved => {
+        savedSpatial.current = saved.spatial;
+        rebaseSpatial();
+        saved.cards.forEach(card => { remember(card.cardId, { cardVersion: card.cardVersion }); patch(card.cardId, { cardVersion: card.cardVersion, z: card.z }); });
+      });
+    }, `shift:${[...byId.keys()].sort().join(",")}`, true);
+    return true;
+  }, [absorb, compositionId, enqueue, patch, pushHistory, rebaseSpatial, remember]);
+
   /** Edits the composition. One gesture, one change set. */
   const commitMove = useCallback(
     (ids: readonly CardId[]) => {
@@ -944,7 +971,7 @@ export function useDesk(initial: DeskView) {
       if (!subject) return Promise.resolve(false);
       const selectedClaims = intent.claims ?? [];
       if (selectedClaims.some(wanted => !subject.claims.some(claim => claim.id === wanted.claimId))) {
-        setSync({ kind: "problem", message: "A previewed assertion changed or was removed. Review it again before establishing." });
+        setSync({ kind: "problem", message: "One of those facts changed. Look again before you settle it." });
         return Promise.resolve(false);
       }
       const claims = selectedClaims.map((wanted) => {
@@ -1286,6 +1313,7 @@ export function useDesk(initial: DeskView) {
     resizeCard,
     setCardTint,
     arrangeCards,
+    shiftCards,
     commitMove,
     remove,
     referenceInto,

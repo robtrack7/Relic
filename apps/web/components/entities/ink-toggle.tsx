@@ -14,7 +14,7 @@ export function InkToggle({ maturity, session }: { maturity: "pencil" | "ink"; s
     setSaving(true);
     try { await session.setMaturity(next); } finally { setSaving(false); }
   };
-  return <span className={styles.inkToggle} role="radiogroup" aria-label="Maturity" aria-busy={saving || undefined} title="Creative maturity; independent of story truth">
+  return <span className={styles.inkToggle} role="radiogroup" aria-label="Pencil or Ink" aria-busy={saving || undefined} title="Pencil while you are still working it out. Ink once it is decided.">
     {(["pencil", "ink"] as const).map(value =>
       <button key={value} type="button" role="radio" aria-checked={maturity === value} data-maturity={value} disabled={saving} onClick={() => void choose(value)}>
         {value === "ink" ? "Ink" : "Pencil"}

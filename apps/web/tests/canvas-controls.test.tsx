@@ -154,7 +154,7 @@ function Chrome(props: Partial<Parameters<typeof CanvasChrome>[0]>) {
 }
 
 describe("Canvas chrome", () => {
-  it("explains unavailable actions without activating tools or acting", () => {
+  it("offers only what can be done here", () => {
     const onToolAction = vi.fn();
     render(<Chrome onToolAction={onToolAction} availableToolActions={["Fragment"]}/>);
     const connect = screen.getByRole("button", { name: "Connect" });
@@ -162,9 +162,8 @@ describe("Canvas chrome", () => {
     fireEvent.click(connect);
     expect(connect.getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(screen.getByRole("button", { name: "Compose" }));
-    const boardLink = screen.getByRole("menuitem", { name: /Board link/ });
-    expect(boardLink.getAttribute("aria-disabled")).toBe("true");
-    fireEvent.click(boardLink);
+    expect(screen.queryAllByRole("menuitem")).toHaveLength(0);
+    expect(screen.getByText(/Select a few cards first/)).toBeTruthy();
     expect(onToolAction).not.toHaveBeenCalled();
   });
 

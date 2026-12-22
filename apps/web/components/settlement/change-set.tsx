@@ -29,16 +29,16 @@ export function ChangeSetView({ set, decisions, onDecide, settled = false, notic
   const groups = [
     { id: "events", title: "Events", meta: "become history", items: set.events, plan: false },
     { id: "world", title: "The world changes", meta: `as of Session ${set.session.number}`, items: set.world, plan: false },
-    { id: "weave", title: "Plans", meta: "to reconcile · nothing here is history", items: set.weave, plan: true }
+    { id: "weave", title: "Plans", meta: "still ahead", items: set.weave, plan: true }
   ] as const;
 
-  return <div className={styles.changeSet} role="region" aria-label="Change set" tabIndex={0}>
+  return <div className={styles.changeSet} role="region" aria-label="What changes" tabIndex={0}>
     <header className={styles.changeSetHeader}>
       <h2>What happened, and what it changes</h2>
       <ul className={styles.legend} aria-label="Row marks">
-        <li data-bar="history">Settles as history</li>
-        <li data-bar="pending">Pending your review</li>
-        <li data-bar="plan">Plans only</li>
+        <li data-bar="history">Becomes history</li>
+        <li data-bar="pending">Up to you</li>
+        <li data-bar="plan">Plans</li>
       </ul>
       {notice}
     </header>
@@ -65,13 +65,13 @@ function ChangeRow({ item, plan, decision, resolved, settled, onDecide }: {
       <span>{item.detail}</span>
     </div>
     {item.review === "reviewed"
-      ? <span className={styles.reviewed}><Glyph name="check" size={14} />Reviewed</span>
+      ? <span className={styles.reviewed}><Glyph name="check" size={14} />Done</span>
       : decision
         ? <span className={styles.answered}>
           <span data-decision={decision}>{answerLabel(item, decision)}</span>
           {settled ? null : <Button className={styles.rowButton} variant="quiet" density="compact" onClick={() => onDecide(null)} aria-label={`Undo: ${item.title}`}>Undo</Button>}
         </span>
-        : <span className={styles.rowActions} role="group" aria-label={`Review: ${item.title}`}>
+        : <span className={styles.rowActions} role="group" aria-label={`Decide: ${item.title}`}>
           <Button className={styles.rowButton} variant="primary" density="compact" disabled={settled} onClick={() => onDecide("accepted")}>{primary}</Button>
           <Button className={styles.rowButton} variant="secondary" density="compact" disabled={settled} onClick={() => onDecide("declined")}>{quiet}</Button>
         </span>}

@@ -5,6 +5,7 @@
  * what every campaign would then turn into.
  */
 import {RELATIONSHIP_TYPES} from "@/lib/world/relationship-types";
+import {VOICE_SHAPE} from "../notes";
 import {SIZES,type Size} from "./plan";
 
 export const text=(description:string,maxLength=600)=>({type:"string",maxLength,description});
@@ -42,6 +43,7 @@ export const worldSteps=(size:Size)=>{
 - powers: ${s.powers[0]} to ${s.powers[1]} people or groups who are acting. Each wants something the others stand in the way of, and has reasons a sensible person could respect. moves are what each does next, in order, if the players do nothing: things that can be seen happening, the last being what they are really after.
 - places: ${s.places[0]} to ${s.places[1]}, close enough together to go between. Each is somewhere things happen, and different from the others.
 - people: ${s.people[0]} to ${s.people[1]} besides any single person who is a power. Each wants something now, and is somewhere. Not everyone is on a side, and not everyone tells the truth.
+- voice: how this world sounds, true to the kind of game they asked for. A light hand: it colours what people say and never gets between the GM and a fact.
 ${size==="evening"?"Keep it small enough for one evening. Everything here should matter tonight.\n":""}Give two or three people one exact habit, each a different one. The rest are known by what they do.
 Use names exactly the same way everywhere. Never decide what the players do or how it ends.`+STYLE;
 };
@@ -59,7 +61,8 @@ export const worldSchema=(size:Size)=>{
     history:list(shape({title:text("Two to five words",60),when:text("How long ago",60),what:text("What happened and what it changed. Two or three sentences.",700),left:text("What of it can still be found today. One or two sentences.",400),at:text("Where that is: the exact name of one of your places, people or powers",120)}),s.history),
     powers:list(shape({name:one,kind:{type:"string",enum:["character","faction"],description:"character: one being with a will. faction: a group."},who:text("Who they are and what they are like to deal with. Two or three sentences.",700),want:text("What they want, and why. Begin with “to”.",300),method:text("How they go about it, and what they will not do",300),moves:list(text("One thing they do, in one sentence",200),[3,5]),place:text("Where they are found: the exact name of one of your places",120)}),s.powers),
     places:list(placeShape,s.places),
-    people:list(personShape,s.people)
+    people:list(personShape,s.people),
+    voice:VOICE_SHAPE
   });
 };
 

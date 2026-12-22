@@ -37,7 +37,7 @@ export function ObjectConnections({ card, store, onFollow, mode = "all", readOnl
     setBusy(link.claimId); setError("");
     const ok = await store.retract(card.objectId, link.claimId, versionOf(link));
     setBusy(null);
-    if (!ok) setError("Could not remove this relationship. It may have changed; review it again.");
+    if (!ok) setError("Could not remove this relationship. It may have changed. Look again, then retry.");
   };
   const end = async (link: Link, ended: { label: string | null } | null) => {
     if (readOnly || busy || !store.endRelationship) return;
@@ -53,9 +53,9 @@ export function ObjectConnections({ card, store, onFollow, mode = "all", readOnl
     const anchored = context.story !== undefined && context.story.order !== null;
     const correctable = link.direction === "out" && link.truthState !== "ink" && !anchored;
     return <div className={styles.connectionRow} key={`${link.relationshipId ?? link.claimId}-${link.direction}`} data-relationship-id={link.relationshipId ?? undefined}>
-      <button type="button" className={styles.connectionLink} onClick={() => onFollow(link)}><span className={styles.visuallyHidden}>Follow </span><Face link={link}/><strong>{link.other.label}</strong><small>{phrase}{link.truthState === "ink" ? null : <TruthMark state={link.truthState}/>}</small></button>
+      <button type="button" className={styles.connectionLink} onClick={() => onFollow(link)}><span className={styles.visuallyHidden}>Follow </span><Face link={link}/><strong>{link.other.label}</strong><small>{phrase}{link.truthState !== "disputed" ? null : <TruthMark state={link.truthState}/>}</small></button>
       {board?.canShow(link) ? <button type="button" className={styles.connectionShow} onClick={() => board.show(link)} aria-label={`Show on Board: ${phrase} ${link.other.label}`}><Glyph name="canvas" size={14}/>Show on Board</button> : null}
-      {context.provenance ? <details className={styles.relationshipContext}><summary>Context</summary><p>{context.provenance.authoredBy === "gm" ? "Recorded by you" : `Recorded by ${context.provenance.authoredBy}`} · {context.provenance.kind.replace(/_/g, " ")}</p><p>Story time: {context.story?.label || "Not placed in story time"}</p>{context.settled ? <p>{link.truthState === "ink" ? "Established" : "Reviewed"} by {context.settled.by === "gm" ? "you" : context.settled.by}</p> : <p>Pending interpretation · not established truth</p>}{link.direction === "out" && !correctable ? <p>{anchored ? "Placed in story time, so its wording changes in review." : "Established, so its wording changes in review."}</p> : null}</details> : null}
+      {context.provenance ? <details className={styles.relationshipContext}><summary>More</summary><p>{context.provenance.authoredBy === "gm" ? "Written by you" : context.provenance.authoredBy === "librarian" ? "From the Librarian" : context.provenance.authoredBy === "player" ? "From a player" : "Added by Relic"}</p>{context.story?.label ? <p>Since {context.story.label}</p> : null}{context.settled ? <p>{link.truthState === "ink" ? "Settled" : "Checked"} by {context.settled.by === "gm" ? "you" : context.settled.by}</p> : <p>Not settled yet</p>}{link.direction === "out" && !correctable ? <p>{anchored ? "This is part of the story now, so change it from there." : "This is settled. End it if it stopped being true."}</p> : null}</details> : null}
       {!readOnly && ending !== link.claimId ? <span className={styles.connectionActions}>
         {correctable ? <button type="button" className={styles.connectionAction} onClick={() => { setEditing(link); setAdding(false); }} aria-label={`Edit relationship to ${link.other.label}`}>Edit</button> : null}
         {store.endRelationship ? <button type="button" className={styles.connectionAction} title="It was true, and stopped being true" onClick={() => { setWhen(board?.position ?? ""); setEnding(link.claimId); setError(""); }} aria-label={`End relationship to ${link.other.label}`}>End</button> : null}
@@ -74,15 +74,15 @@ export function ObjectConnections({ card, store, onFollow, mode = "all", readOnl
     {links.filter(link => relationshipGroup(link.claimKind) === group).map(row)}
   </div>)}</div>;
   return <>
-    <section className={styles.section} aria-label={mode === "sources" ? "Sources and evidence" : "Connections"}>
+    <section className={styles.section} aria-label={mode === "sources" ? "Sources" : "Connections"}>
       <div className={styles.sectionHead}>{!adding && !editing && !readOnly ? <button type="button" className={styles.editAction} onClick={() => setAdding(true)}>{mode === "sources" ? "Link a source" : "Add connection"}</button> : null}</div>
-      {visible.length ? rows(visible) : <p className={styles.empty}>{mode === "sources" ? "Link the material behind this object." : "Connect this object to its people, places, and story."}</p>}
+      {visible.length ? rows(visible) : <p className={styles.empty}>{mode === "sources" ? "Link the book, handout or note this came from." : "Who and what is this tied to?"}</p>}
       {adding ? <RelationshipComposer card={card} store={store} kinds={mode === "sources" ? ["source"] : undefined} onCancel={() => setAdding(false)} onSaved={() => setAdding(false)}/> : null}
       {editing ? <RelationshipComposer card={card} store={store} existing={editing} kinds={mode === "sources" ? ["source"] : undefined} onCancel={() => setEditing(null)} onSaved={() => setEditing(null)}/> : null}
       {error ? <p role="alert" className={styles.error}>{error}</p> : null}
       {former.length ? <FormerConnections links={former} onFollow={onFollow} busy={busy} onResume={!readOnly && store.endRelationship ? link => void end(link, null) : undefined}/> : null}
     </section>
-    {mode === "all" && sources.length ? <section className={styles.section} aria-label="Sources and evidence"><div className={styles.sectionHead}><h2 className={styles.sectionTitle}>Sources & evidence</h2></div>{rows(sources)}<p className={styles.sectionNote}>A source is evidence, not established story truth.</p></section> : null}
+    {mode === "all" && sources.length ? <section className={styles.section} aria-label="Sources"><div className={styles.sectionHead}><h2 className={styles.sectionTitle}>Sources</h2></div>{rows(sources)}</section> : null}
   </>;
 }
 

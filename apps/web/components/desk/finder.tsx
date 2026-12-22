@@ -149,7 +149,7 @@ export function Finder({
     setWorking(true);
     try {
       const landed = await pullIn([entry.ref], controls.current?.landing() ?? { x: 0, y: 0 });
-      if (!landed.length) throw new Error("The object could not be placed.");
+      if (!landed.length) throw new Error("That could not be placed.");
       closeFinder(true);
       if (landed.length > 0) onArrive(landed);
     } catch {
@@ -266,7 +266,7 @@ export function Finder({
             </div>
             <EntryIdentity entry={inspected} showName={false} showSnippet={false} />
             <p>{inspected.snippet}</p>
-            <small>This object is not on the current composition. Use Bring in when you want to arrange it here.</small>
+            <small>Not on this board yet.</small>
           </aside>
         ) : null}
 

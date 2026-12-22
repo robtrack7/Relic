@@ -35,7 +35,7 @@ async function generate(prompt:string){
     body:JSON.stringify({model,n:1,size:"1024x1024",quality:"medium",prompt}),
     signal:AbortSignal.timeout(180000)
   });
-  if(!result.ok)throw Error("Image service unavailable.");
+  if(!result.ok)throw Error("Pictures can’t be made right now.");
   const {data,usage}=await result.json();
   const encoded=data?.[0]?.b64_json;
   if(typeof encoded!=="string"||encoded.length>17000000)throw Error("Invalid image.");

@@ -25,7 +25,7 @@ export function Recovery({id}:{id:string}){
     return ()=>{active.current?.abort();window.removeEventListener("relic:transcribed",refresh)};
   },[id]);
   async function resume(){
-    if(!window.confirm("Does everyone agree to send pending clips via Relic to OpenAI for transcription and speaker labels?"))return;
+    if(!window.confirm("Does everyone agree to send the remaining clips via Relic to OpenAI for transcription and speaker labels?"))return;
     const controller=new AbortController();
     active.current=controller;
     setBusy(true);
@@ -42,9 +42,9 @@ export function Recovery({id}:{id:string}){
   const pending=row.clips.filter(c=>!c.done);
   const last=row.clips.filter(c=>c.done).at(-1);
   return <div>
-    <p>{last?"Transcribed through "+Math.floor((last.offset+last.duration)/1000)+"s · ":""}{pending.length} pending · {row.commands.length} command intervals muted</p>
-    {row.expires&&!row.preserve?<p>Audio expires {new Date(row.expires).toLocaleDateString()}</p>:<p>Audio protected on this device</p>}
-    <label><input type="checkbox" checked={row.preserve} onChange={()=>void manifest(id,m=>{m.preserve=!m.preserve}).then(setRow).catch(()=>setMessage("Could not update retention."))}/> Always keep recording</label>
+    <p>{last?"Transcribed through "+Math.floor((last.offset+last.duration)/1000)+"s · ":""}{pending.length?pending.length+(pending.length===1?" clip":" clips")+" still to send":"All sent"}{row.commands.length?" · "+row.commands.length+(row.commands.length===1?" Librarian request":" Librarian requests")+" left out":""}</p>
+    {row.expires&&!row.preserve?<p>Audio is deleted on {new Date(row.expires).toLocaleDateString()}</p>:<p>Audio is kept on this device</p>}
+    <label><input type="checkbox" checked={row.preserve} onChange={()=>void manifest(id,m=>{m.preserve=!m.preserve}).then(setRow).catch(()=>setMessage("That could not be changed."))}/> Keep the audio</label>
     {busy?<button type="button" onClick={()=>{active.current?.abort();void manifest(id,m=>{m.cloud=false})}}>Pause uploads</button>:pending.length?<button type="button" onClick={()=>void resume()}>Resume with OpenAI</button>:null}
     <p role="status">{message}</p>
   </div>;
@@ -69,7 +69,7 @@ export function Transcripts({sessionId}:{sessionId:string}){
   },[sessionId,q,version]);
   if(!rows.length&&!q)return null;
   return <details><summary>Session transcript</summary>
-    <p>{rows.some(r=>r.imported===null)?"Speaker labels restart with each recorded clip. ":""}Review before using as evidence.</p>
+    <p>{rows.some(r=>r.imported===null)?"Speaker labels restart with each recorded clip. ":""}Transcripts get things wrong, so check anything that matters.</p>
     <input aria-label="Search transcript" placeholder="Search transcript" value={q} onChange={e=>setQ(e.target.value)}/>
     {error?<p role="alert">{error}</p>:null}
     {rows.map(row=><div key={row.id}>

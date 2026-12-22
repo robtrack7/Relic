@@ -86,6 +86,7 @@ Build **CHR-004** on the existing workspace shell; avoid creating a separate app
 The Story canvas (`/narrative`, navigation label Story) is the one temporal workspace. It replaces Chronicle, Weave and Ripples as three destinations, by GM decision; the behaviour is in `docs/design/story-canvas.md`. This contract's history duties live on that canvas:
 
 - What happened sits left of Now, drawn solid; plans are dashed and possibilities dotted. Played scenes can fold into one block per session. Events with no story position wait on the shelf; placing one on the canvas is arrangement only and never dates it.
+- Right of Now, the GM can mark where each coming session might end and say in a line what it is for. This is a sketch: it creates no session. Prepare shows what was planned for the session it opens, and the Librarian is told.
 - Looking back is dragging Now left. It settles on the end of a session, veils everything later, changes nothing and offers Return to now.
 - A settled record keeps its words until it is corrected through [[CHR-011 — Historical Editing, Correction & Retcon]], whose carriage opens beside the canvas with its consequences shown.
 - Scenes, their lines and their beats are the world's `story_items` and `story_links`. Position, colour, folds, sagas (named groups of threads), the shelf and What if belong to `story_canvas`, one row per world, so arranging never changes what is true. Edits save by revision; two open canvases merge, and a stale save never overwrites newer work.

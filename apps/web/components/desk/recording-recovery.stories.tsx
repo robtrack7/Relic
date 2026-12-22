@@ -68,7 +68,7 @@ export const BudgetStop:StoryObj<typeof meta>={
     const ui=within(canvasElement);
     await ui.findByText("Local recordings (1)");
     await ui.getByText("Local recordings (1)").click();
-    await expect(await ui.findByText(/1 pending/)).toBeVisible();
+    await expect(await ui.findByText(/1 clips? still to send/)).toBeVisible();
     const key=args.sessionId+"/pending",signal=new AbortController().signal;
     const urls:string[]=[];
     const send:typeof fetch=async url=>{
@@ -102,7 +102,7 @@ export const InterruptedCharge:StoryObj<typeof meta>={
     const key=args.sessionId+"/interrupted";
     const ui=within(canvasElement);
     (await ui.findByText("Local recordings (1)")).click();
-    await expect(await ui.findByText(/1 pending/)).toBeVisible();
+    await expect(await ui.findByText(/1 clips? still to send/)).toBeVisible();
     const signal=new AbortController().signal;
     const original=(await manifest(key))!.clips[0]!.id;
     const attempts:string[]=[];
@@ -119,7 +119,7 @@ export const InterruptedCharge:StoryObj<typeof meta>={
     await expect(attempts).toHaveLength(4);
     await expect(attempts[2]).toBe(original);
     await expect(attempts[3]).not.toBe(original);
-    await expect(await ui.findByText(/Transcribed through 1s · 0 pending/)).toBeVisible();
+    await expect(await ui.findByText(/Transcribed through 1s · All sent/)).toBeVisible();
   }
 };
 export const Retention:StoryObj<typeof meta>={

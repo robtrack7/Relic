@@ -84,7 +84,7 @@ describe.skipIf(MEMORY_REPOSITORY)("the Librarian's new hands", () => {
     expect((await tool("shape_story").run({ scenes: [{ scene: "Nowhere", title: "x" }] })).told).toMatch(/“Nowhere”/);
     await finish();
     expect((await recentSteps(s.world)).find(x => x.status === "saved")).toMatchObject({ operation: "shape_story", reversible: true });
-    expect((await undoTask(s.world, s.owner, task.id)).told).toContain("undone");
+    expect((await undoTask(s.world, s.owner, task.id)).told).toContain("is undone");
     const back = (await read()).doc.story.scenes.find(x => x.id === plan)!;
     expect(back.beats).toEqual(before.doc.story.scenes.find(x => x.id === plan)!.beats);
     expect(back.entities).toHaveLength(0);
@@ -118,7 +118,7 @@ describe.skipIf(MEMORY_REPOSITORY)("the Librarian's new hands", () => {
     await tool("prepare_from_story").run({ scenes: ["The far bank"] });
     expect((await s.repository.openPrep(asCompositionId(row!.composition_id)))!.scenes.map(x => x.title)).toEqual(["The tide turns", "The far bank", "The ferry", "Maybe"]);
     await finish();
-    expect((await undoTask(s.world, s.owner, task.id)).told).toContain("undone");
+    expect((await undoTask(s.world, s.owner, task.id)).told).toContain("is undone");
     expect(await db()`select id from sessions where world_id=${s.world}`).toHaveLength(0);
   });
 
@@ -191,7 +191,7 @@ describe.skipIf(MEMORY_REPOSITORY)("the Librarian's new hands", () => {
       expect(asked[0]).toMatch(/Subject: "Wick\. Sooty hands/);
       expect(asked[0]!.length).toBeLessThanOrEqual(1500);
       expect((await s.repository.loadEntity(s.world, id))?.representation?.fields.image).toMatch(/^\/api\/art/);
-      expect((await undoTask(s.world, s.owner, task.id)).told).toContain("undone");
+      expect((await undoTask(s.world, s.owner, task.id)).told).toContain("is undone");
       expect((await s.repository.loadEntity(s.world, id))?.lifecycle).not.toBe("active");
       expect(await db()`select status from art_jobs where object_id=${id}`).toMatchObject([{ status: "candidate" }]);
     } finally {
@@ -220,7 +220,7 @@ describe.skipIf(MEMORY_REPOSITORY)("the Librarian's new hands", () => {
     // With nowhere to go, it was never really a choice.
     expect(doc.story.scenes.map(x => [x.title, x.kind])).toEqual([["The toll", "scene"], ["The bridge", "scene"]]);
     await finish();
-    expect((await undoTask(s.world, s.owner, task.id)).told).toContain("undone");
+    expect((await undoTask(s.world, s.owner, task.id)).told).toContain("is undone");
     expect((await read()).doc.story).toMatchObject({ pressures: before.doc.story.pressures, scenes: [] });
   });
 
@@ -237,11 +237,11 @@ describe.skipIf(MEMORY_REPOSITORY)("the Librarian's new hands", () => {
     await second.tool("build_character").run({ name: "Ors", narrative: "Lives below.", facts: [{ attribute: "location", value: "The Weir" }] });
     await second.tool("build_character").run({ name: "Mire", narrative: "Swims below.", facts: [{ attribute: "location", value: "The Weir" }] });
     await second.finish();
-    expect((await undoTask(s.world, s.owner, second.task.id)).told).toContain("undone");
+    expect((await undoTask(s.world, s.owner, second.task.id)).told).toContain("is undone");
     expect((await cards()).map(c => c.representation?.label).sort()).toEqual(["Ansel", "The Weir"]);
     expect((await s.repository.loadEntity(s.world, weir.objectId))!.links.map(l => l.other.label)).toEqual(["Ansel"]);
     // And the earlier request, which made both, still takes both away.
-    expect((await undoTask(s.world, s.owner, first.task.id)).told).toContain("undone");
+    expect((await undoTask(s.world, s.owner, first.task.id)).told).toContain("is undone");
     expect((await s.repository.openComposition(here))!.cards).toHaveLength(0);
   });
 
@@ -256,7 +256,7 @@ describe.skipIf(MEMORY_REPOSITORY)("the Librarian's new hands", () => {
     expect((await tool("build_character").run({ subject: 1, goals: "Win.", facts: [{ attribute: "allegiance", value: "Nobody" }] })).effect).toBeUndefined();
     expect((await s.repository.loadEntity(s.world, vey))!.claims).toHaveLength(0);
     await finish();
-    expect((await undoTask(s.world, s.owner, task.id)).told).toContain("undone");
+    expect((await undoTask(s.world, s.owner, task.id)).told).toContain("is undone");
     expect((await s.repository.loadEntity(s.world, fleet))!.links).toHaveLength(0);
   });
 
@@ -314,7 +314,7 @@ describe.skipIf(MEMORY_REPOSITORY)("the Librarian's new hands", () => {
     expect((await noted.tool("note_play").run({ text: "The players burned the ledger." })).effect).toMatchObject({ kind: "roll", capture: { kind: "fragment" } });
     expect((await prep()).stage.captures.map(c => c.body)).toEqual(["The players burned the ledger."]);
     await noted.finish();
-    expect((await undoTask(s.world, s.owner, noted.task.id)).told).toContain("undone");
+    expect((await undoTask(s.world, s.owner, noted.task.id)).told).toContain("is undone");
     expect((await prep()).stage.captures).toHaveLength(0);
   });
 });

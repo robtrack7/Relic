@@ -19,12 +19,12 @@ async function access(req:Request){
 
 export async function GET(req:Request){
   const world=await access(req);
-  if(!world)return error("Private workspace required.",403);
+  if(!world)return error("This works only in a world of your own.",403);
   const params=new URL(req.url).searchParams;
   const segment=params.get("segment")??"";
   if(uuid.test(segment)){
     const revision=Number(params.get("revision"));
-    if(!Number.isSafeInteger(revision)||revision<1)return error("Invalid revision.");
+    if(!Number.isSafeInteger(revision)||revision<1)return error("That transcript version is not valid.");
     const [row]=await db()`select s.title,r.started_at,r.timed,t.position_ms,case when t.revision=${revision} then t.passages else v.passages end as passages
       from transcript_segments t join session_recordings r on r.id=t.recording_id join sessions s on s.id=r.session_id
       left join transcript_versions v on v.segment_id=t.id and v.revision=${revision}
@@ -44,7 +44,7 @@ export async function GET(req:Request){
 }
 export async function PATCH(req:Request){
   const world=await access(req);
-  if(!world)return error("Private workspace required.",403);
+  if(!world)return error("This works only in a world of your own.",403);
   const input=await req.json().catch(()=>null);
   if(!input||!uuid.test(input.id)||!Number.isSafeInteger(input.revision)||!Number.isSafeInteger(input.index)
     ||typeof input.speaker!=="string"||!input.speaker.trim()||input.speaker.length>100
@@ -60,12 +60,12 @@ export async function PATCH(req:Request){
     await tx`update transcript_segments set revision=revision+1,passages=${tx.json(row.passages)} where id=${row.id}`;
     return true;
   });
-  return saved?Response.json({saved}):error("Transcript changed. Refresh to review.",409);
+  return saved?Response.json({saved}):error("The transcript changed. Reload to see it.",409);
 }
 
 export async function POST(req:Request){
   const world=await access(req);
-  if(!world)return error("Private workspace required.",403);
+  if(!world)return error("This works only in a world of your own.",403);
   const params=new URL(req.url).searchParams;
   const id=params.get("id")??"", recording=params.get("recording")??"";
   const command=params.get("kind")==="command";

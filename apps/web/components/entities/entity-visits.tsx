@@ -32,5 +32,5 @@ export function EntityBuilderVisit({ worldId, objectId, seed, active, onClose, o
   const present = useSurfaceTransition(active, surface, "point");
   // Builder arrives from Focus when it is open, otherwise from the card.
   useSharedArrival(surface, objectId, { shown: active && !!entity });
-  return <div ref={surface} className={styles.builderFrame} hidden={!present} inert={!active}>{entity ? <EntityBuilder entity={entity} session={session} onClose={onClose} onFollow={onFollow} onAsk={onAsk}/> : <section className={styles.builder} aria-label="Opening Entity Builder"><div className={styles.loading}>{status === "loading" ? "Opening your writing workspace…" : <EntityRecovery session={session}/>}</div></section>}</div>;
+  return <div ref={surface} className={styles.builderFrame} hidden={!present} inert={!active}>{entity ? <EntityBuilder entity={entity} session={session} onClose={onClose} onFollow={onFollow} onAsk={onAsk}/> : <section className={styles.builder} aria-label="Opening Builder"><div className={styles.loading}>{status === "loading" ? "Opening your writing workspace…" : <EntityRecovery session={session}/>}</div></section>}</div>;
 }

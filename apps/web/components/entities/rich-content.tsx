@@ -17,7 +17,7 @@ const safeHref = (value: unknown): value is string =>
 
 const textFromNode = (node: RichNode): string => {
   if (node.type === "text") return node.text ?? "";
-  if (node.type === "entityReference") return String(node.attrs?.label ?? "Referenced entity");
+  if (node.type === "entityReference") return String(node.attrs?.label ?? "Linked card");
   if (node.type === "hardBreak") return "\n";
   return (node.content ?? []).map(textFromNode).join("");
 };
@@ -36,9 +36,9 @@ const EntityReference = TiptapNode.create({
         renderHTML: (attributes: { objectId?: string }) => ({ "data-object-id": attributes.objectId ?? "" }),
       },
       label: {
-        default: "Referenced entity",
-        parseHTML: (element: HTMLElement) => element.getAttribute("data-label") ?? "Referenced entity",
-        renderHTML: (attributes: { label?: string }) => ({ "data-label": attributes.label ?? "Referenced entity" }),
+        default: "Linked card",
+        parseHTML: (element: HTMLElement) => element.getAttribute("data-label") ?? "Linked card",
+        renderHTML: (attributes: { label?: string }) => ({ "data-label": attributes.label ?? "Linked card" }),
       },
       kind: {
         default: null,
@@ -51,7 +51,7 @@ const EntityReference = TiptapNode.create({
     return [{ tag: "span[data-entity-reference]" }];
   },
   renderHTML({ HTMLAttributes }) {
-    const label = String(HTMLAttributes["data-label"] ?? "Referenced entity");
+    const label = String(HTMLAttributes["data-label"] ?? "Linked card");
     return [
       "span",
       mergeAttributes(HTMLAttributes, {
@@ -65,7 +65,7 @@ const EntityReference = TiptapNode.create({
     ];
   },
   renderText({ node }) {
-    return String(node.attrs.label ?? "Referenced entity");
+    return String(node.attrs.label ?? "Linked card");
   },
 });
 
@@ -102,7 +102,7 @@ function renderInline(node: RichNode, key: string, onReference?: (objectId: stri
   if (node.type === "hardBreak") return <br key={key} />;
   if (node.type === "entityReference") {
     const objectId = typeof node.attrs?.objectId === "string" ? node.attrs.objectId : "";
-    const label = typeof node.attrs?.label === "string" ? node.attrs.label : "Referenced entity";
+    const label = typeof node.attrs?.label === "string" ? node.attrs.label : "Linked card";
     return (
       <button
         className={styles.reference}
@@ -591,8 +591,8 @@ export function RichContentEditor({
         </form>
       )}
       {referenceOpen && (
-        <div aria-label="Insert entity reference" className={joinClassNames(styles.inlinePopover, manuscript && styles.floatingPopover)} role="dialog" style={floating(popoverAnchor, 150)}>
-          <label htmlFor={`${listId}-reference`}>Find an entity</label>
+        <div aria-label="Link to a card" className={joinClassNames(styles.inlinePopover, manuscript && styles.floatingPopover)} role="dialog" style={floating(popoverAnchor, 150)}>
+          <label htmlFor={`${listId}-reference`}>Find a card</label>
           <input
             aria-activedescendant={referenceResults[referenceActive] ? `${listId}-reference-${referenceActive}` : undefined}
             aria-autocomplete="list"
@@ -614,13 +614,13 @@ export function RichContentEditor({
             role="combobox"
             value={referenceQuery}
           />
-          <div className={styles.referenceResults} id={`${listId}-references`} role="listbox" aria-label="Matching entities">
+          <div className={styles.referenceResults} id={`${listId}-references`} role="listbox" aria-label="Matching cards">
             {referenceLoading && <span className={styles.popoverHint}>Searching…</span>}
-            {!referenceLoading && !onSearchReferences && <span className={styles.popoverHint}>Reference search is unavailable here.</span>}
-            {!referenceLoading && onSearchReferences && referenceResults.length === 0 && <span className={styles.popoverHint}>No matching entities.</span>}
+            {!referenceLoading && !onSearchReferences && <span className={styles.popoverHint}>Cards can’t be linked from here.</span>}
+            {!referenceLoading && onSearchReferences && referenceResults.length === 0 && <span className={styles.popoverHint}>Nothing by that name.</span>}
             {!referenceLoading && referenceResults.map((reference, index) => (
               <button aria-selected={index === referenceActive} className={styles.referenceResult} id={`${listId}-reference-${index}`} key={reference.objectId} onClick={() => insertReference(reference)} onMouseDown={(event) => event.preventDefault()} role="option" tabIndex={-1} type="button">
-                <span>{reference.label}</span><small>{reference.kind ?? "Entity"}</small>
+                <span>{reference.label}</span><small>{reference.kind ?? "Card"}</small>
               </button>
             ))}
           </div>

@@ -97,7 +97,7 @@ export function StageFocus({
         <span className={styles.fill} />
         {reference?.challenge ? <span className={styles.caps}>{reference.challenge}</span> : null}
       </div>
-      {!ref ? <p className={styles.empty}>This instance has no mechanics to run on.</p>
+      {!ref ? <p className={styles.empty}>There are no numbers for this one yet.</p>
         : problem ? <p className={styles.empty}>Relic could not read its mechanics.</p>
         : !reference ? <p className={styles.empty} role="status">Reading its mechanics…</p>
         : <>

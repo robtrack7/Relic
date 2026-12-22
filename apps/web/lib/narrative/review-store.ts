@@ -72,21 +72,21 @@ export async function saveReviewIn(tx: TransactionSql, world: WorldId, sessionId
     and state = 'played' and ended_at <= now() - interval '60 seconds' for update`;
   if (!session) return { error: "Wait until the session’s undo period ends, then try again." };
   const [latest] = await tx`select coalesce(max(revision), 0) as revision from session_reviews where session_id = ${sessionId}`;
-  if (revision !== latest?.revision) return { error: "This review changed in another tab. Copy your edits before reloading." };
+  if (revision !== latest?.revision) return { error: "This changed in another tab. Copy your edits, then reload." };
   const captures = await tx<{ id: string;kind:string }[]>`select id,kind from session_captures where session_id = ${sessionId}`;
   const refs=Array.isArray(input)?input.flatMap(e=>Array.isArray(e?.evidence)?e.evidence.filter((id:unknown)=>typeof id==="string"&&id.startsWith("voice:")):[]):[];
   const passages=refs.length?await passageEvidence(tx as unknown as Sql,world,sessionId,refs):[];
   const entries = validateReview(input, captures.filter(c=>c.kind==="fragment").map(row => row.id),
     [...captures,...passages].map(row=>row.id));
-  if (!entries) return { error: "Check each event’s wording and whole-number story position." };
+  if (!entries) return { error: "Every event needs some words and a whole number for its order." };
   const subjects = [...new Set(entries.flatMap(e => e.subjectId ? [e.subjectId] : []))];
   if (subjects.length) {
     const found = await tx`select id from world_objects where world_id=${world}
       and id in ${tx(subjects)} and lifecycle='active' for share`;
-    if (found.length !== subjects.length) return { error: "An event links to an unavailable object. Clear the link or choose another." };
+    if (found.length !== subjects.length) return { error: "One event is about something no longer here. Choose someone else, or no one." };
   }
   if(checkImpact&&!await checkImpact(tx as unknown as Sql))
-    return {error:"Links changed after your preview. Review the impact again before saving."};
+    return {error:"Something that mentions this changed just now. Check again before you save."};
   await tx`insert into session_reviews (session_id, revision, entries, recap)
     values (${sessionId}, ${revision + 1}, ${tx.json(entries)}, ${recap})`;
   return { revision: revision + 1 };

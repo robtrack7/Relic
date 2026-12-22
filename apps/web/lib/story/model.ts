@@ -79,10 +79,13 @@ export const holds = (f: Fold) => f.members.length > (f.session === undefined ? 
 /** Threads that belong together, under one name. Gathering them changes nothing about the story. */
 export type Saga = Readonly<{ id: string; name: string; threads: readonly string[] }>;
 export type CardFace = "mixed" | "prose" | "picture";
+/** A session being planned: `x` is where it ends on the canvas. */
+export type Arc = Readonly<{ session: number; x: number; name?: string; /** What the GM wants from it. */ aim?: string }>;
 export type Layout = Readonly<{ at: Readonly<Record<string, Point>>; shelf: readonly string[]; folds: readonly Fold[]; cards: CardFace;
   /** World records set aside from a board. They share the shelf with ideas, but they are not scenes. */
   kept?: readonly string[];
   sagas?: readonly Saga[];
+  arcs?: readonly Arc[];
   /** What the What if sheet is asking. */
   whatIf?: string;
   /** The last session the GM has already said how it went. */
@@ -121,3 +124,5 @@ export function linkState(from: SceneState, to: SceneState): SceneState {
   if (from === "possible" || to === "possible") return "possible";
   return from === "happened" && to === "happened" ? "happened" : "planned";
 }
+/** What each kind is called in the world. */
+export const WORLD_KIND = { person: "character", place: "place", faction: "faction", thing: "artifact", clue: "note" } as const satisfies Record<EntityKind, string>;

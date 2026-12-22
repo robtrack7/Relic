@@ -36,7 +36,7 @@ it.skipIf(MEMORY_REPOSITORY)("undo respects subsequent GM edits and reverses a c
     await repository.saveEntityDocument({worldId:world,objectId,observedVersion:entity.document.version,document:entity.document});
     if(changed)await repository.saveEntityDocument({worldId:world,objectId,observedVersion:entity.document.version+1,document:{...entity.document,blocks:entity.document.blocks.map((b,i)=>i?b:{...b,title:"Mine"})}});
     const result=await undoTask(world,owner,step!.task);
-    expect(result.told).toMatch(changed?/preserved/:/undone/);
+    expect(result.told).toMatch(changed?/nothing was undone/:/is undone/);
     expect((await repository.openDesk(world)).cards).toHaveLength(changed?1:0);
   }
 });
@@ -60,7 +60,7 @@ it.skipIf(MEMORY_REPOSITORY)("accepts a proposal after a record it only refers t
   await tool("rewrite").run({subject:place,text:"A third reading."});
   const [second,third]=(await recentSteps(world)).filter(s=>s.status==="pending").reverse();
   await applyStep(world,owner,second!.id);
-  expect((await applyStep(world,owner,third!.id)).told).toContain("changed after this was proposed");
+  expect((await applyStep(world,owner,third!.id)).told).toContain("has changed since this was suggested");
 });
 it.skipIf(MEMORY_REPOSITORY)("Accept inks only the objects a proposal creates, and only when the GM chooses Ink",async()=>{
   for(const ink of [false,true]){
@@ -75,7 +75,7 @@ it.skipIf(MEMORY_REPOSITORY)("Accept inks only the objects a proposal creates, a
     const [card]=(await repository.openDesk(world)).cards;
     expect(card!.maturity).toBe(ink?"ink":"pencil");
     await db()`update librarian_tasks set status='finished' where id=${step!.task}`;
-    expect((await undoTask(world,owner,step!.task)).told).toMatch(/undone/);
+    expect((await undoTask(world,owner,step!.task)).told).toMatch(/is undone/);
   }
 });
 it.skipIf(MEMORY_REPOSITORY)("concurrent provider retries create one step per task, including proposals",async()=>{
@@ -103,7 +103,7 @@ it.skipIf(MEMORY_REPOSITORY)("stops new work, closes pending proposals and keeps
   await expect(build.run(stardust)).rejects.toThrow("Inactive request");
   expect((await applyStep(world,owner,pending!.id)).effect).toBeUndefined();
   expect((await recentSteps(world)).map(s=>s.status)).toEqual(["skipped","saved"]);
-  expect((await undoTask(world,owner,saved!.task)).told).toContain("undone");
+  expect((await undoTask(world,owner,saved!.task)).told).toContain("is undone");
   expect((await repository.openDesk(world)).cards).toHaveLength(0);
 });
 const scenario=async()=>{
@@ -136,7 +136,7 @@ it.skipIf(MEMORY_REPOSITORY)("reviews a second session with a duplicate title wi
     scenes:[{...original.scenes[0]!,beats:[{body:"A sealed letter",subjects:[1]}]}]};
   const apply=()=>applyStep(world,owner,step!.id,undefined,undefined,revised);
   revised.scenes[0]!.beats[0]!.subjects=[2];
-  expect((await apply()).told).toMatch(/original links/);
+  expect((await apply()).told).toMatch(/Leave the links/);
   revised.scenes[0]!.beats[0]!.subjects=[1];
   expect((await apply()).effect?.kind).toBe("session");
   expect((await apply()).effect).toBeUndefined();
@@ -169,7 +169,7 @@ it.skipIf(MEMORY_REPOSITORY)("fills a session that is only planned, in order, an
   expect(now.beats.filter(b=>b.sceneId===sceneId).map(b=>b.body)).toEqual(["The key turns","Something wakes"]);
   expect([now.context.length,now.checklist.length]).toEqual([1,1]);
   await db()`update librarian_tasks set status='finished' where id=${task.id}`;
-  expect((await undoTask(world,owner,task.id)).told).toContain("undone");
+  expect((await undoTask(world,owner,task.id)).told).toContain("is undone");
   const back=(await repository.openPrep(compositionId))!;
   expect(back.session.intent).toBeNull();
   expect(back.scenes.map(s=>s.title)).toEqual(["The vault"]);
@@ -180,7 +180,7 @@ it.skipIf(MEMORY_REPOSITORY)("fills a session that is only planned, in order, an
   await taskTools({...hands,compositionId,prep:back},beat).find(t=>t.name==="plan")!.run({beat:"A bell under the water",scene:"The vault"});
   expect((await repository.openPrep(compositionId))!.beats).toHaveLength(2);
   await db()`update librarian_tasks set status='finished' where id=${beat.id}`;
-  expect((await undoTask(world,owner,beat.id)).told).toContain("undone");
+  expect((await undoTask(world,owner,beat.id)).told).toContain("is undone");
   expect((await repository.openPrep(compositionId))!.beats.map(b=>b.body)).toEqual(["The key turns"]);
 });
 it.skipIf(MEMORY_REPOSITORY)("prepares a playable session once and rolls back every scene when one citation is invalid",async()=>{
@@ -270,7 +270,7 @@ it.skipIf(MEMORY_REPOSITORY)("undo removes only the task's shared links and pres
       await changeDefinition(db(),world,holder,{action:"update",use:{...use,spent:1}});
     }
     const result=await undoTask(world,owner,step!.task);
-    expect(result.told).toMatch(mode==="changed"?/preserved/:/undone/);
+    expect(result.told).toMatch(mode==="changed"?/nothing was undone/:/is undone/);
     const {definitions}=await readDefinitions(db(),world);
     expect(definitions).toHaveLength(mode==="new"?0:1);
     expect(definitions[0]?.holders.length??0).toBe(mode==="changed"?2:0);
@@ -309,9 +309,9 @@ it.skipIf(MEMORY_REPOSITORY)("uses the selected plan revision and ignores an inj
   await db()`update librarian_tasks set status='finished' where world_id=${world}`;
   const saved=(await recentSteps(world)).filter(step=>step.status==="saved");
   expect(saved.map(step=>step.reversible)).toEqual([true,true,true]);
-  expect((await undoTask(world,owner,saved[2]!.task)).told).toContain("Later edits preserved");
-  expect((await undoTask(world,owner,saved[0]!.task)).told).toContain("undone");
-  expect((await undoTask(world,owner,saved[1]!.task)).told).toContain("undone");
+  expect((await undoTask(world,owner,saved[2]!.task)).told).toContain("nothing was undone");
+  expect((await undoTask(world,owner,saved[0]!.task)).told).toContain("is undone");
+  expect((await undoTask(world,owner,saved[1]!.task)).told).toContain("is undone");
   expect(await readStoryItems(db(),world)).toMatchObject([{summary:"Pay the guard",state:"planned"},{state:"retired"}]);
 });
 it.skipIf(MEMORY_REPOSITORY)("rolls back the entire undo when an earlier story has a new dependency",async()=>{
@@ -327,7 +327,7 @@ it.skipIf(MEMORY_REPOSITORY)("rolls back the entire undo when an earlier story h
   const later={...task,id:randomUUID(),storyTarget:{id:gate!.id,revision:gate!.revision}};
   await beginTask(later,hands.compositionId,"Add a consequence");
   await taskTools(hands,later).find(t=>t.name==="compose_story")!.run({...draft,title:"The alarm",action:"extend",order:3});
-  expect((await undoTask(world,owner,task.id)).told).toContain("dependent story");
+  expect((await undoTask(world,owner,task.id)).told).toContain("built on it");
   expect((await readStoryItems(db(),world)).map(i=>[i.state,i.revision])).toEqual([["planned",0],["planned",0],["planned",0]]);
   expect((await recentSteps(world)).map(s=>s.status)).toEqual(["saved","saved","saved"]);
 });
@@ -390,7 +390,7 @@ it.skipIf(MEMORY_REPOSITORY).each(["auto","collaborative","autonomous"] as const
   expect(receipt.plans).toEqual([{session:saga.session,board:saga.title}]);
   if(mode==="auto"){
     await db()`update session_scenes set title='A later GM edit' where id=${prep!.scenes[0]!.id}`;
-    expect((await undoTask(world,owner,task.id)).told).toContain("Scenes changed");
+    expect((await undoTask(world,owner,task.id)).told).toContain("changed the scenes since");
     expect((await repository.openPrep(workspace.sessions[0]!.compositionId))?.scenes[0]?.title).toBe("A later GM edit");
     expect((await repository.openDesk(world)).cards).toHaveLength(4);
   }else if(mode==="autonomous"){
@@ -398,7 +398,7 @@ it.skipIf(MEMORY_REPOSITORY).each(["auto","collaborative","autonomous"] as const
     expect((await undoTask(world,owner,task.id)).told).toContain("Placements changed");
     expect((await repository.openWorld(world)).sessions).toHaveLength(1);
   }else{
-    expect((await undoTask(world,owner,task.id)).told).toContain("undone");
+    expect((await undoTask(world,owner,task.id)).told).toContain("is undone");
     expect((await repository.openWorld(world)).sessions).toHaveLength(0);
     expect((await repository.openWorld(world)).compositions.map(c=>c.kind)).toEqual(["desk"]);
     expect((await repository.openDesk(world)).cards).toHaveLength(0);
@@ -422,7 +422,7 @@ it.skipIf(MEMORY_REPOSITORY)("undo retires only generated cast and abilities whi
   expect(result.told).toContain("Saved");
   expect((await readDefinitions(db(),world)).definitions).toHaveLength(1);
   await db()`update librarian_tasks set status='finished' where id=${task.id}`;
-  expect((await undoTask(world,owner,task.id)).told).toContain("undone");
+  expect((await undoTask(world,owner,task.id)).told).toContain("is undone");
   expect((await readDefinitions(db(),world)).definitions).toHaveLength(0);
   expect((await repository.openDesk(world)).cards.map(c=>c.objectId)).toEqual([location!.objectId]);
   expect(await repository.loadEntity(world,location!.objectId)).toEqual(before);
@@ -468,8 +468,8 @@ it.skipIf(MEMORY_REPOSITORY)("keeps a whole campaign when a name in it was short
   await use("connect",{ties:[{from:june,kind:"owes",to:cite("Lord Veyran Reedknife")}]});
   await use("arrange",{how:"column",subjects:[june,ford]});
   await db()`update librarian_tasks set status='finished' where id=${next.id}`;
-  expect((await undoTask(world,owner,next.id)).told).toContain("undone");
-  expect((await undoTask(world,owner,task.id)).told).toContain("undone");
+  expect((await undoTask(world,owner,next.id)).told).toContain("is undone");
+  expect((await undoTask(world,owner,task.id)).told).toContain("is undone");
   expect((await repository.openDesk(world)).cards).toHaveLength(0);
   expect(await db()`select 1 from claims c join world_objects o on o.id=c.subject_id where o.world_id=${world} and c.lifecycle='active'`).toHaveLength(0);
 });
@@ -493,11 +493,11 @@ it.skipIf(MEMORY_REPOSITORY).each(["ambiguous","proposed","interrupted","failed"
   expect(events.filter(e=>e.type==="text")).toHaveLength(0);
   const answer=events.find(e=>e.type==="done")?.body;
   expect(answer).not.toContain("started the campaign");
-  expect(answer).toContain({ambiguous:"Which existing June",proposed:"1 proposal is waiting in Review",
+  expect(answer).toContain({ambiguous:"Which existing June",proposed:"1 suggestion is waiting in Review",
     saved:"The final census, ready to run.",interrupted:"Saved The Forgetting",failed:"Couldn’t save The Forgetting"}[reason]);
   expect((await repository.openWorld(world)).sessions.map(s=>s.state)).toEqual(reason==="interrupted"||reason==="saved"?["ready"]:[]);
   if(reason==="interrupted"){
-    expect(answer).toContain("interrupted");
+    expect(answer).toContain("cut off");
     const retry=await taskTools(hands,task).find(t=>t.name==="build_saga")!.run(saga,"first");
     expect(retry.effect).toBeUndefined();
     expect((await repository.openWorld(world)).sessions).toHaveLength(1);
@@ -518,8 +518,8 @@ it.skipIf(MEMORY_REPOSITORY)("keeps title conflicts editable across repeated rev
   const apply=(draft:typeof saga)=>applyStep(world,owner,step!.id,undefined,undefined,draft);
   const edited={...saga,title:"The lost archive",premise:"One last name remains."};
   expect((await apply({...edited,title:"x".repeat(121)})).effect).toBeUndefined();
-  expect((await apply({...edited,premise:"x".repeat(501)})).told).toMatch(/Check your edits/);
-  expect((await apply({...edited,threads:edited.threads.map(t=>({...t,alternatives:["x".repeat(181),"B"]}))})).told).toMatch(/Check your edits/);
+  expect((await apply({...edited,premise:"x".repeat(501)})).told).toMatch(/Only the wording/);
+  expect((await apply({...edited,threads:edited.threads.map(t=>({...t,alternatives:["x".repeat(181),"B"]}))})).told).toMatch(/Only the wording/);
   expect((await apply(edited)).told).toMatch(/^A session already/);
   const [review]=await recentSteps(world);
   expect(review!.proposal).toEqual(edited);
@@ -551,7 +551,7 @@ it.skipIf(MEMORY_REPOSITORY).each(["rename","link","stale"])("resumes a blocked 
   expect((await resolveSagaName(world,"foreign",step!.id,{name:"June",reuse:june})).told).toMatch(/changed/);
   if(action==="stale"){
     await repository.saveEntityDocument({worldId:world,objectId:june,observedVersion:original.document.version,document:original.document});
-    expect((await choose({reuse:june})).told).toMatch(/record changed/);
+    expect((await choose({reuse:june})).told).toMatch(/card has changed/);
     expect((await applyStep(world,owner,step!.id)).effect).toBeUndefined();
     expect((await repository.openWorld(world)).sessions).toHaveLength(0);
     return;
@@ -614,7 +614,7 @@ it.skipIf(MEMORY_REPOSITORY)("requires Collaborative approval, isolates worlds a
   await applyStep(guest.world,guest.owner,pending!.id);
   expect((await repository.openDesk(world)).cards).toHaveLength(0);
   expect((await applyStep(world,owner,pending!.id)).told).toMatch(/Saved/);
-  expect((await applyStep(world,owner,pending!.id)).told).toMatch(/no longer/);
+  expect((await applyStep(world,owner,pending!.id)).told).toMatch(/already been answered/);
   expect((await repository.openDesk(world)).cards).toHaveLength(1);
 });
 /** A picture lands on a record the way a finished art job leaves it. */
@@ -643,7 +643,7 @@ it.skipIf(MEMORY_REPOSITORY)("a picture that arrives first never throws away the
   await db()`update librarian_tasks set status='finished' where id=${second.id}`;
   // Undo takes back the words, and leaves a picture that came from somewhere else.
   expect((await recentSteps(world)).find(s=>s.operation==="rewrite")?.reversible).toBe(true);
-  expect(await undoTask(world,owner,second.id)).toMatchObject({told:expect.stringMatching(/^Task undone/),reload:true});
+  expect(await undoTask(world,owner,second.id)).toMatchObject({told:expect.stringMatching(/is undone/),reload:true});
   const now=(await repository.loadEntity(world,id))!;
   expect(now.body).toBe("A temple.");
   expect(now.representation!.fields.image).toMatch(/^\/api\/art/);
@@ -691,7 +691,7 @@ it.skipIf(MEMORY_REPOSITORY)("accepts two proposals about one person from the sa
     expect(entity.claims).toHaveLength(1);
     // One undo takes back both, whichever was accepted first.
     await db()`update librarian_tasks set status='finished' where id=${task.id}`;
-    expect((await undoTask(world,owner,task.id)).told).toMatch(/^Task undone/);
+    expect((await undoTask(world,owner,task.id)).told).toMatch(/is undone/);
     const back=(await repository.loadEntity(world,entity.objectId))!;
     expect(back.body).toBe("A ranger");
     expect(JSON.stringify(back.document)).not.toContain("She hid it herself.");

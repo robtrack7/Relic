@@ -93,7 +93,7 @@ function inlineText(value: string): RichNode[] {
   return result;
 }
 export function richPlainText(node: RichNode): string {
-  if (node.type === "entityReference") return String(node.attrs?.label ?? "Referenced entity");
+  if (node.type === "entityReference") return String(node.attrs?.label ?? "Linked card");
   if (node.type === "text") return node.text ?? "";
   if (node.type === "hardBreak") return "\n";
   const separator = ["doc", "bulletList", "orderedList", "blockquote"].includes(node.type) ? "\n" : "";
@@ -101,7 +101,7 @@ export function richPlainText(node: RichNode): string {
 }
 /** Compatibility projection for existing capture, search and Librarian readers. */
 export function richMarkdown(node: RichNode): string {
-  if (node.type === "entityReference") return String(node.attrs?.label ?? "Referenced entity");
+  if (node.type === "entityReference") return String(node.attrs?.label ?? "Linked card");
   if (node.type === "text") return (node.marks ?? []).reduce((text, mark) => mark.type === "bold" ? `**${text}**` : mark.type === "italic" ? `*${text}*` : mark.type === "link" ? `[${text}](${mark.attrs?.href ?? ""})` : text, node.text ?? "");
   if (node.type === "hardBreak") return "\n";
   const value = (node.content ?? []).map(richMarkdown);
@@ -183,6 +183,6 @@ export const BLOCK_CHOICES: readonly { kind: EntityBlock["kind"]; role?: TextRol
   { kind: "text", role: "goals", title: "Goals & motives" }, { kind: "text", role: "notes", title: "GM notes" },
   { kind: "text", role: "custom", title: "Writing" }, { kind: "details", title: "Details" }, { kind: "media", title: "Images" },
   { kind: "mechanics", title: "Mechanics" }, { kind: "relationships", title: "Relationships" },
-  { kind: "state", title: "Current state" }, { kind: "sources", title: "Sources & evidence" }, { kind: "history", title: "History" }
+  { kind: "state", title: "Current state" }, { kind: "sources", title: "Sources" }, { kind: "history", title: "History" }
 ];
 export type EntityFamily = RepresentationKind | "fragment";

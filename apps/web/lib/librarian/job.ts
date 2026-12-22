@@ -112,7 +112,7 @@ async function* working({closing,reads=same=>same,dealt,untouched,provider,turn,
 
   const loose:{ref:ObjectRef;gist:string}[]=[],spots=new Map<string,{x:number;y:number}>();
   let refused:string[]=[],laidOut=false;
-  const hands=tools.filter(tool=>!["start_session","clear","attend","suggest_note"].includes(tool.name)).map((tool):LibrarianTool=>!tool.writes?tool:{...tool,
+  const hands=tools.filter(tool=>!["start_session","clear","attend","suggest_note","set_voice"].includes(tool.name)).map((tool):LibrarianTool=>!tool.writes?tool:{...tool,
     schema:{...tool.schema,properties:{...(tool.schema.properties as object),finishes:{type:"array",items:{type:"integer"},description:"Checklist numbers this call completes. Leave out if more is needed for them."}}},
     async run({finishes,...input},callId){
       const known=new Set(sources.sources().map(ref=>ref.objectId));

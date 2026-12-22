@@ -133,11 +133,11 @@ it("keeps evidence separate, saves only explicit history and protects revisions"
   const readMeter=async()=> (await repo.openDesk(world)).cards.find(c=>c.objectId===threadId)?.threadPlan;
   expect(await readMeter()).toMatchObject({question,pressure:"escalating",established:1});
   const impact=await historicalImpact(sql,world,entries[0].id);
-  expect(impact?.linked).toContain("Thread evidence · The gate");
-  expect(impact?.linked).toContain("Subject · Mara");
+  expect(impact?.linked).toContain("Thread · The gate");
+  expect(impact?.linked).toContain("About · Mara");
   expect(await historicalImpact(sql,asWorldId(randomUUID()),entries[0].id)).toBeNull();
   must(await repo.setBeat({sessionId:target.session.id,beatId:asBeatId(randomUUID()),body:"Ask Mara at the harbour",refs:[subjectId],author:"gm"}),"new link");
-  expect(await correctHistory(sql,world,entries[0].id,1,"She stayed",3,false,impact!.fingerprint)).toMatchObject({error:expect.stringMatching(/Links changed/)});
+  expect(await correctHistory(sql,world,entries[0].id,1,"She stayed",3,false,impact!.fingerprint)).toMatchObject({error:expect.stringMatching(/mentions this changed/)});
   expect((await historicalImpact(sql,world,entries[0].id))?.linked.join(" ")).toContain("Ask Mara at the harbour");
   entries[0].decision = "declined";
   expect(await saveReview(sql, world, sessionId, 1, entries)).toEqual({ revision: 2 });

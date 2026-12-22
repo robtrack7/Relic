@@ -59,7 +59,7 @@ it.skipIf(MEMORY_REPOSITORY)("brings the GM's notes for the Librarian along with
   const sql = db();
   const [token, other, key, next] = Array.from({length:4}, () => randomBytes(32).toString("hex")) as [string,string,string,string];
   const world = await createWorld(sql,token,"Salt Coast"), foreign = await createWorld(sql,other,"North Marsh");
-  const mine = {world:"No undead here.",everywhere:"We play three hours."}, theirs = {world:"",everywhere:"Keep it short."};
+  const mine = {world:"No undead here.",everywhere:"We play three hours.",voice:"Dry and clipped."}, theirs = {world:"",everywhere:"Keep it short.",voice:""};
   await saveNotes(world,ownerDigest(token)!,mine);
   await saveNotes(foreign,ownerDigest(other)!,theirs);
   await replaceRecoveryKey(sql,token,key);

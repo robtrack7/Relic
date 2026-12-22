@@ -177,7 +177,6 @@ export function ProfileControl({
         <span><strong>Workspace profile</strong><small>Local workspace</small></span>
       </div>
       <button type="button" role="menuitem" onClick={() => { onProfileRequest?.(); setOpen(false); setSettingsOpen(true); }}><span>Settings</span><small>Preferences</small></button>
-      <button type="button" role="menuitem" aria-disabled="true" title="Account and plan are unavailable in this workspace."><span>Account &amp; plan</span><small>Unavailable</small></button>
       <button type="button" role="menuitem" onClick={() => { onHelpRequest?.(); setOpen(false); setHelpOpen(true); }}><span>Help &amp; support</span><small>Keyboard shortcuts</small></button>
       {process.env.NODE_ENV !== "production" ? <DevWorldSwitch /> : null}
     </FloatingSurface>
@@ -253,7 +252,7 @@ export function CanvasToolCluster({
             aria-controls={opensMenu ? menuId : undefined}
             aria-disabled={unavailable || undefined}
             title={unavailable
-              ? "Connect is unavailable in this workspace."
+              ? "You can’t connect cards here."
               : tool.id === "select"
                 ? `Select (V) · Hand (H)${activeTool === "hand" ? " · Hand active" : ""}`
                 : `${tool.label} (${tool.hint})`}
@@ -473,6 +472,7 @@ export function ContextualMinimap({
     <button
       type="button"
       className={styles.minimap}
+      data-canvas-map
       aria-label="Canvas minimap"
       title="Click or drag to move around the Board"
       onClick={(event) => { if (event.detail === 0) onNavigate({ x: boardBounds.x + boardBounds.width / 2, y: boardBounds.y + boardBounds.height / 2 }); }}
@@ -510,7 +510,6 @@ export function ContextualMinimap({
         onNavigate(center);
       }}
     >
-      <span className={styles.minimapLabel}>Canvas minimap</span>
       <span className={styles.minimapField} aria-hidden="true">
         {placements.map((placement) => (
           <i
@@ -677,6 +676,8 @@ export function CanvasChrome({
   const actionIsAvailable = (action: string) => openMenu === "select" || (Boolean(onToolAction) && (
     availableToolActions ? availableToolActions.includes(action) : true
   ));
+  // What can’t be done here isn’t offered.
+  const shownItems = menuItems.filter(actionIsAvailable);
 
   return (
     <div ref={chromeRoot} className={styles.chromeRoot} data-canvas-chrome data-active-canvas-tool={activeTool}>
@@ -689,7 +690,7 @@ export function CanvasChrome({
                 className={styles.relicButton}
                 disabled={!onRelicMenuRequest}
                 aria-disabled={!onRelicMenuRequest || undefined}
-                title={onRelicMenuRequest ? "Open Relic menu" : "Relic menu is unavailable in this view."}
+                title={onRelicMenuRequest ? "Open Relic menu" : "Relic menu"}
                 onClick={onRelicMenuRequest}
               >
                 Relic <small aria-hidden="true">V2</small>
@@ -711,7 +712,7 @@ export function CanvasChrome({
               aria-label="Search Relic"
               disabled={!onSearchRequest}
               aria-disabled={!onSearchRequest || undefined}
-              title={onSearchRequest ? "Search Relic (Ctrl/Cmd+K)" : "Search is unavailable in this view."}
+              title={onSearchRequest ? "Search Relic (Ctrl/Cmd+K)" : "There is nothing to search here."}
               onClick={onSearchRequest}
             >
               <CanvasGlyph name="search" />
@@ -741,14 +742,13 @@ export function CanvasChrome({
             label={`${openMenu === "create" ? "Create" : openMenu === "compose" ? "Compose" : "Select and hand"} menu`}
             open={Boolean(openMenu)} onClose={closeToolMenu} triggerRef={toolTrigger}
           >
-            <span>{openMenu === "create" ? "World material" : openMenu === "compose" ? "Board composition" : "Canvas mode"}</span>
-            {menuItems.map((item) => (
+            <span>{openMenu === "create" ? "New card" : openMenu === "compose" ? "Add to this board" : "Pointer"}</span>
+            {openMenu === "compose" && !shownItems.length ? <small className={styles.menuHint}>Select a few cards first, then group them here.</small> : null}
+            {shownItems.map((item) => (
               <Button
                 key={item}
                 role="menuitem"
                 className={styles.menuItem}
-                aria-disabled={!actionIsAvailable(item) || undefined}
-                title={actionIsAvailable(item) ? item : `${item} is unavailable in this workspace.`}
                 onClick={() => {
                   if (openMenu === "select") {
                     const next = item === "Hand" ? "hand" : "select";
@@ -757,7 +757,6 @@ export function CanvasChrome({
                     onToolChange?.(next);
                     return;
                   }
-                  if (!actionIsAvailable(item)) return;
                   onToolAction?.(openMenu as "create" | "compose", item);
                   closeToolMenu(true);
                   setActiveTool("select");
@@ -765,14 +764,14 @@ export function CanvasChrome({
                 }}
               >
                 <span className={styles.menuIdentity}><CanvasGlyph name={item === "Fragment" ? "fragment" : item === "Note" || item === "Text note" ? "compose" : item === "Source" ? "image" : item === "Character" ? "person" : item === "Place" ? "place" : item === "Hand" ? "hand" : item === "Select" ? "select" : item === "Faction" ? "faction" : item === "Thread" ? "thread" : item === "Board link" ? "link" : "selection"} />{item}</span>
-                {openMenu === "select" ? <kbd aria-hidden="true">{item === "Hand" ? "H" : "V"}</kbd> : item === "Fragment" ? <kbd aria-hidden="true">N</kbd> : actionIsAvailable(item) ? <CanvasGlyph name="chevron" /> : <span className={styles.unavailable}>Unavailable</span>}
+                {openMenu === "select" ? <kbd aria-hidden="true">{item === "Hand" ? "H" : "V"}</kbd> : item === "Fragment" ? <kbd aria-hidden="true">N</kbd> : <CanvasGlyph name="chevron" />}
               </Button>
             ))}
           </FloatingSurface>
         ) : null}
       </div> : null}
 
-      {showCanvasControls && activeTool === "connect" ? <div className={styles.modeNotice} role="status">Connect mode · choose two objects · Esc to return</div> : null}
+      {showCanvasControls && activeTool === "connect" ? <div className={styles.modeNotice} role="status">Pick two cards to connect · Esc to stop</div> : null}
 
       {showCanvasControls ? <div className={styles.viewArea}>
         <CanvasViewControls

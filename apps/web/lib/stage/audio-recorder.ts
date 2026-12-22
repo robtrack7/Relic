@@ -5,7 +5,7 @@ type AudioChunkRow = Readonly<{ key: string; index: number; blob: Blob }>;
 
 export function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    if (typeof indexedDB === "undefined") return reject(new Error("Local audio storage is unavailable."));
+    if (typeof indexedDB === "undefined") return reject(new Error("This browser can’t store recordings."));
     const request = indexedDB.open(DATABASE, 2);
     request.onupgradeneeded = () => {
       if(!request.result.objectStoreNames.contains(STORE)) request.result.createObjectStore(STORE,{keyPath:["key","index"]});

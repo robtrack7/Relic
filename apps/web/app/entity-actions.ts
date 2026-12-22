@@ -66,7 +66,7 @@ async function run<T>(work: () => Promise<import("@/lib/world/repository").Write
   } catch (error) {
     if (error instanceof InvalidInput) return { state: "invalid", message: error.message };
     console.error("[relic] entity write failed", error);
-    return { state: "failed", message: "The entity could not be saved. Your draft remains available for retry." };
+    return { state: "failed", message: "That could not be saved. Your writing is still here; try again." };
   }
 }
 
@@ -75,7 +75,7 @@ export async function loadEntityAction(input: { worldId: unknown; objectId: unkn
     const entity = await deskRepository().loadEntity(world(input.worldId), object(input.objectId));
     return entity ? { state: "ok", data: entity } : { state: "missing" };
   } catch (error) {
-    return error instanceof InvalidInput ? { state: "invalid", message: error.message } : { state: "failed", message: "This entity could not load." };
+    return error instanceof InvalidInput ? { state: "invalid", message: error.message } : { state: "failed", message: "That could not be opened." };
   }
 }
 

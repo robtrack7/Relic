@@ -1,6 +1,10 @@
 import { notFound, redirect } from "next/navigation";
 
 import { DeskSurface } from "@/components/desk/desk-surface";
+import { prepareStorySession } from "@/app/narrative/actions";
+import { StoryView } from "@/app/narrative/story-view";
+import { plannedSessions } from "@/lib/story/arcs";
+import { readStory } from "@/lib/story/store";
 import {preparedPlans} from "@/lib/narrative/prepared-links";
 import { db } from "@/lib/world/db";
 import { readReviews } from "@/lib/narrative/review-store";
@@ -17,8 +21,8 @@ export const dynamic = "force-dynamic";
  * In play it is on Stage, the same Desk with the Stage carriage. A played
  * Session has moved on to Settlement once the undo window has closed.
  */
-export default async function SessionPage({ params }: { params: Promise<{ sessionId: string }> }) {
-  const { sessionId } = await params;
+export default async function SessionPage({ params, searchParams }: { params: Promise<{ sessionId: string }>; searchParams: Promise<{ view?: string }> }) {
+  const [{ sessionId }, { view }] = await Promise.all([params, searchParams]);
   const repository = deskRepository();
   const world = await currentWorld();
   const workspace = await repository.openWorld(world);
@@ -31,12 +35,17 @@ export default async function SessionPage({ params }: { params: Promise<{ sessio
   // Just ended, Stage stays up for the undo window (STG-015); after it, Settlement.
   if (prep.session.state === "played" && undoRemaining(prep.session, Date.now()) === 0) redirect(`/settlement?session=${summary.sessionId}`);
 
-  const [reviews,plans] = await Promise.all([readReviews(db(),world),preparedPlans(db(),world)]);
+  const preparing = prep.session.state === "planned" || prep.session.state === "ready";
+  const [reviews,plans,story] = await Promise.all([readReviews(db(),world),preparedPlans(db(),world),preparing ? readStory(db(),world,"") : null]);
+  const planned = story ? plannedSessions(story.doc, story.sessions).find(p => p.session === summary.number) : undefined;
   const review = reviews.filter(r => r.number < summary.number)
     .sort((a,b) => b.number - a.number)[0];
   const previous = review && {
     sessionId: review.sessionId, number: review.number, recap: review.recap ?? "",
     events: review.entries.filter(e => e.decision === "accepted").sort((a,b) => a.order - b.order).map(e => e.title)
   };
-  return <DeskSurface key={`session-${summary.sessionId}`} workspace={workspace} initial={desk} prep={{ ...prep, previous, plans }} />;
+  const full = { ...prep, previous, plans, planned };
+  // The same preparation, with the story beside it instead of the Desk.
+  if (view === "story" && preparing) return <StoryView world={world} prep={full} />;
+  return <DeskSurface key={`session-${summary.sessionId}`} workspace={workspace} initial={desk} prep={full} prepareSession={prepareStorySession} />;
 }

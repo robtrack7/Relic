@@ -39,15 +39,15 @@ export function ResolveName({conflict,resolve}:{conflict:SagaConflict;resolve:(d
     try{await resolve({name:conflict.name,...value})}finally{setSaving(false)}
   }
   return <fieldset disabled={saving} style={{minWidth:0,display:"grid",gap:8}}>
-    <legend>Resolve {conflict.name}</legend>
-    {conflict.matches.length>0&&<p>Link an existing record to keep its narrative and mechanics. The proposed replacement will be discarded.</p>}
+    <legend>You already have {conflict.name}</legend>
+    {conflict.matches.length>0&&<p>Use the one you have, or give the new one a different name.</p>}
     {conflict.matches.map(m=><button key={m.id} type="button" onClick={()=>void choose({reuse:m.id})}
       style={{whiteSpace:"normal",overflowWrap:"anywhere",textAlign:"left"}}>
-      Link {conflict.name} · {m.id.slice(0,8)}<br/>{m.description}
+      Use this {conflict.name}<br/>{m.description}
     </button>)}
-    <label>New draft name<input maxLength={120} value={rename} onChange={e=>setRename(e.target.value)} style={{width:"100%"}}/></label>
+    <label>A different name<input maxLength={120} value={rename} onChange={e=>setRename(e.target.value)} style={{width:"100%"}}/></label>
     <button type="button" disabled={!rename.trim()||rename.trim().toLowerCase()===conflict.name.toLowerCase()}
-      onClick={()=>void choose({rename})}>Rename draft and links</button>
+      onClick={()=>void choose({rename})}>Use this name</button>
   </fieldset>;
 }
 

@@ -4,7 +4,7 @@
  * server agree on what changed.
  */
 import type { Point } from "@/lib/desk/viewport";
-import { holds, isColour, linkId, type Beat, type CardFace, type EntityLink, type Fold, type Link, type PieceKind, type Pressure, type Saga, type Scene, type StoryDoc, type Thread, type Way } from "./model";
+import { holds, isColour, linkId, type Arc, type Beat, type CardFace, type EntityLink, type Fold, type Link, type PieceKind, type Pressure, type Saga, type Scene, type StoryDoc, type Thread, type Way } from "./model";
 
 export type Canvas = Readonly<{
   name: string;
@@ -16,6 +16,7 @@ export type Canvas = Readonly<{
   kept?: readonly string[];
   folds: readonly Fold[];
   sagas?: readonly Saga[];
+  arcs?: readonly Arc[];
   cards: CardFace;
   whatIf?: string;
   asked?: number;
@@ -88,6 +89,8 @@ function mergeMap<T>(base: Readonly<Record<string, T>>, mine: Readonly<Record<st
   return next;
 }
 const optional = <T extends object>(v: T): T => Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined)) as T;
+const asKeyed = (arcs: readonly Arc[] | undefined) => (arcs ?? []).map(a => ({ id: String(a.session), arc: a }));
+const planned = (arcs: readonly Arc[]) => arcs.length ? { arcs: [...arcs].sort((a, b) => a.session - b.session) } : {};
 const held = (ids: readonly string[] | undefined) => ids?.length ? { kept: ids } : {};
 const pickOne = <T,>(base: T, mine: T, theirs: T): T => same(base, mine) ? theirs : mine;
 
@@ -110,6 +113,7 @@ export function merge(base: StoryDoc, mine: StoryDoc, theirs: StoryDoc): StoryDo
       shelf: pickOne(base.layout.shelf, mine.layout.shelf, theirs.layout.shelf).filter(id => here.has(id)),
       folds: mergeList(base.layout.folds, mine.layout.folds, theirs.layout.folds).map(f => ({ ...f, members: f.members.filter(id => here.has(id) && !seen.has(id) && seen.add(id)) })).filter(holds),
       cards: pickOne(base.layout.cards, mine.layout.cards, theirs.layout.cards), ...(sagas.length ? { sagas } : {}),
+      ...planned(mergeList(asKeyed(base.layout.arcs), asKeyed(mine.layout.arcs), asKeyed(theirs.layout.arcs)).map(k => k.arc)),
       ...held(pickOne(base.layout.kept, mine.layout.kept, theirs.layout.kept)),
       ...optional({ whatIf: pickOne(base.layout.whatIf, mine.layout.whatIf, theirs.layout.whatIf), asked: pickOne(base.layout.asked, mine.layout.asked, theirs.layout.asked) })
     }
@@ -186,6 +190,7 @@ export function readCanvas(v: unknown): Canvas {
       return isId(f.id) && members.length > (session ? 0 : 1) ? [{ id: f.id, name: words(f.name, 120) || "Gathered scenes", members, ...(session ? { session } : {}) }] : [];
     })),
     ...(sagas.length ? { sagas } : {}),
+    ...planned([...new Map(list(c.arcs, 60).flatMap(a => { const session = number(a.session, 1, 100000), x = number(a.x, -1e6, 1e6); return session === undefined || x === undefined ? [] : [[Math.round(session), { session: Math.round(session), x: Math.round(x), ...(words(a.name, 120) ? { name: words(a.name, 120) } : {}), ...(words(a.aim, 600) ? { aim: words(a.aim, 600) } : {}) }] as const]; })).values()]),
     cards: c.cards === "prose" || c.cards === "picture" ? c.cards : "mixed",
     ...optional({ whatIf: words(c.whatIf, 200) || undefined, asked: number(c.asked, 1, 100000) }),
     colours: Object.fromEntries(Object.entries(obj(c.colours)).filter((e): e is [string, string] => isId(e[0]) && isColour(e[1]))),

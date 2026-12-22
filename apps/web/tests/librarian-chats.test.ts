@@ -2,7 +2,7 @@
 import {randomBytes,randomUUID} from "node:crypto";
 import {afterAll,describe,expect,it} from "vitest";
 import {archiveChat,carryOn,condense,listChats,nameFrom,newChat,openChat,readChat,remembered,renameChat,reopen} from "@/lib/librarian/chats";
-import {decideSuggestion,NOTES_LENGTH,readNotes,readSuggestions,saveNotes} from "@/lib/librarian/notes";
+import {decideSuggestion,NOTES_LENGTH,notesFor,readNotes,readSuggestions,saveNotes} from "@/lib/librarian/notes";
 import type {LibrarianProvider,LibrarianTool,Turn,WireEvent} from "@/lib/librarian/model";
 import {beginTask,type Task} from "@/lib/librarian/tasks";
 import {runTurn} from "@/lib/librarian/turn";
@@ -140,6 +140,18 @@ describe.skipIf(MEMORY_REPOSITORY)("notes for the Librarian",()=>{
     expect(asked[2]!.soul).not.toMatch(/three hours|How this GM likes to work/);
   });
 
+  it("gives a world its own voice when asked, and leaves records of play in plain words",async()=>{
+    const {world,turn}=await scene(),other=await scene(),chat=(await openChat(world)).id;
+    const {provider,asked}=saying(async(_,use)=>use("set_voice",{manner:"Clipped, dry and quick.",words:["graft (work)"],avoid:["speeches"]}),"Ready.");
+    await turn(provider,chat,"Talk like a dock worker here");
+    expect(await readNotes(world)).toEqual({world:"",everywhere:"",voice:"Clipped, dry and quick.\nPeople say: graft (work).\nNever: speeches."});
+    await turn(provider,chat,"Who runs the docks?");
+    expect(asked[0]!.soul).not.toContain("How this world sounds");
+    expect(asked[1]!.soul).toMatch(/How this world sounds[\s\S]*graft \(work\)[\s\S]*stay in plain words/);
+    expect(await notesFor(world,{voiced:false})).toBe("");
+    expect((await readNotes(other.world)).voice).toBe("");
+  });
+
   it("only suggests a line, and the GM decides where it goes",async()=>{
     const {world,owner,turn}=await scene(),chat=(await openChat(world)).id;
     const {provider}=saying(async(_,use)=>use("suggest_note",{line:"No undead",everywhere:true}));
@@ -147,7 +159,7 @@ describe.skipIf(MEMORY_REPOSITORY)("notes for the Librarian",()=>{
     await turn(provider,chat,"I never want undead, remember");
     const [suggested,...more]=await readSuggestions(world);
     expect(more).toEqual([]);
-    expect(await readNotes(world)).toEqual({world:"",everywhere:""});
+    expect(await readNotes(world)).toEqual({world:"",everywhere:"",voice:""});
     expect(await decideSuggestion(world,ownerDigest(randomBytes(32).toString("hex"))!,suggested!.id,"world")).toEqual({});
     await saveNotes(world,owner,{world:"x".repeat(NOTES_LENGTH)});
     expect((await decideSuggestion(world,owner,suggested!.id,"world")).told).toMatch(/full/);

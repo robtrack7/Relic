@@ -120,7 +120,7 @@ export const BUILT_IN_TEMPLATES: Readonly<Record<RepresentationKind, Template>> 
   thread: {
     kind: "thread",
     name: "Thread",
-    labelPrompt: "What is the unresolved pressure?",
+    labelPrompt: "What is still open?",
     fields: [],
     claims: [
       { key: "status", label: "Status" },

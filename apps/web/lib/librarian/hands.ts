@@ -629,7 +629,7 @@ function deepenTool(hands: Hands): LibrarianTool {
       const card = after && cardFor(after, ref.objectId);
 
       return {
-        told: `${ref.label} is now a ${kind}. Same identity, same writing.`,
+        told: `${ref.label} is now a ${kind}. Nothing written about it was lost.`,
         ...(card ? { effect: { kind: "cards" as const, cards: [card] } } : {})
       };
     }

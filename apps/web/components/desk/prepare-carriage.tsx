@@ -24,9 +24,11 @@ export type PrepControls = Readonly<{
 }>;
 
 /** What the Canvas lens needs: tonight's objects, and what to call them. */
-export type PrepLens = Readonly<{ objectIds: ReadonlySet<string>; count: number; sessionNumber: number }>;
+export type PrepLens = Readonly<{ objectIds: ReadonlySet<string>; count: number; sessionNumber: number; /** Scenes of the story this session holds. */ scenes?: ReadonlySet<string> }>;
 
 const FACES = 10;
+/** A plan made on a thread is known by the thread and the scene together. */
+const sceneOf = (source: string) => source.split("/").at(-1) as string;
 
 /**
  * The Prepare carriage (PREP-002, Figma 64:69): the structured left dock that
@@ -44,6 +46,7 @@ export function PrepareCarriage({
   onReveal,
   onLens,
   onEnterStage,
+  onAddPlanned,
   onCollapse,
   carriage
 }: {
@@ -57,6 +60,8 @@ export function PrepareCarriage({
   onLens?: (lens: PrepLens) => void;
   /** After the Session has gone live. */
   onEnterStage?: (session: Session) => void;
+  /** Brings in everything planned for this session. Says what went wrong, or nothing. */
+  onAddPlanned?: (session: number) => Promise<string | null>;
   onCollapse: () => void;
   carriage?: WorkspaceCarriageRenderProps;
 }) {
@@ -67,13 +72,23 @@ export function PrepareCarriage({
   // What the story has planned that this session doesn't hold yet.
   const waiting = (initial.plans ?? []).filter(plan => !prep.beats.some(b => b.storySource === plan.id));
 
+  const mine = new Set(initial.planned?.scenes), planned = waiting.filter(plan => mine.has(sceneOf(plan.id))), others = waiting.filter(plan => !mine.has(sceneOf(plan.id)));
+  const [adding, setAdding] = useState<string | true | null>(null);
+  const addPlanned = async () => { setAdding(true); setAdding(await onAddPlanned!(session.number).catch(() => "Couldn’t reach the world. Try again.")); };
+  const plans = (list: typeof waiting) => list.map(plan => <div key={plan.id} className={styles.plan}>
+    <p className={styles.brief}>{plan.title}</p>
+    {plan.refs.length ? <p className={styles.meta}>{plan.refs.map(r=>r.label).join(" · ")}</p> : null}
+    <Button density="compact" onClick={() => prep.add(plan.title,plan.refs,null,plan)}>Add to beats</Button>
+  </div>);
+
   const objects = useMemo(() => contextObjects(prep.prep), [prep.prep]);
   const ids = useMemo(() => objects.map(ref => ref.objectId).join("|"), [objects]);
+  const held = prep.beats.flatMap(beat => beat.storySource ? [sceneOf(beat.storySource)] : []).join("|");
   useEffect(() => {
-    onLens?.({ objectIds: new Set(objects.map(ref => ref.objectId as string)), count: objects.length, sessionNumber: session.number });
-    // `ids` stands for the set: the lens moves only when the context does.
+    onLens?.({ objectIds: new Set(objects.map(ref => ref.objectId as string)), count: objects.length, sessionNumber: session.number, scenes: new Set(held ? held.split("|") : []) });
+    // `ids` and `held` stand for the sets: the lens moves only when what is in the session does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ids, session.number, onLens]);
+  }, [ids, held, session.number, onLens]);
 
   return (
     <CarriageShell {...carriage} side="left" id="carriage-prepare" variant="prepare" ariaLabel="Prepare"
@@ -89,13 +104,16 @@ export function PrepareCarriage({
           <a className={styles.prompt} href={"/settlement?session=" + initial.previous.sessionId}>Review session</a>
         </details>}
         <Brief prep={prep} />
-        {waiting.length ? <details className={styles.section}>
-          <summary>From the story ({waiting.length})</summary>
-          {waiting.map(plan => <div key={plan.id} className={styles.plan}>
-            <p className={styles.brief}>{plan.title}</p>
-            {plan.refs.length ? <p className={styles.meta}>{plan.refs.map(r=>r.label).join(" · ")}</p> : null}
-            <Button density="compact" onClick={() => prep.add(plan.title,plan.refs,null,plan)}>Add to beats</Button>
-          </div>)}
+        {planned.length || initial.planned?.aim && initial.planned.aim !== session.intent ? <section className={styles.section} aria-label="Planned on the Story canvas">
+          <Head title={initial.planned?.name || "Planned for this session"} meta={planned.length ? `${planned.length} to add` : undefined} />
+          {initial.planned?.aim && initial.planned.aim !== session.intent ? <p className={styles.brief}>{initial.planned.aim}</p> : null}
+          {typeof adding === "string" ? <p className={styles.problem} role="alert">{adding}</p> : null}
+          {planned.length > 1 && onAddPlanned ? <Button density="compact" variant="primary" disabled={adding === true} onClick={() => void addPlanned()}>{adding === true ? "Adding…" : `Add all ${planned.length} scenes`}</Button> : null}
+          {plans(planned)}
+        </section> : null}
+        {others.length ? <details className={styles.section}>
+          <summary>{planned.length ? "Elsewhere in the story" : "From the story"} ({others.length})</summary>
+          {plans(others)}
         </details> : null}
         <Scenes prep={prep} selected={selected} />
         <InContext prep={prep} objects={objects} selected={selected} onReveal={onReveal} />
@@ -210,8 +228,8 @@ function BeatLine({ beat, first, last, prep }: { beat: Beat; first: boolean; las
     </div>
   </li>;
   return <li className={styles.beat}>
-    <button type="button" className={styles.beatButton} onClick={() => setEditing(true)} title={beat.refs.length ? `About ${beat.refs.map(ref => ref.label).join(", ")}` : undefined}>
-      · {beat.body}{beat.storySource?<span className={styles.proposed}> · From the story{beat.sourceTitle!==beat.body?", reworded for this session":""}{beat.sourceChange===null?" · Source no longer planned. Saved wording retained.":""}</span>:null}{beat.author === "librarian" ? <span className={styles.proposed}> · proposed</span> : null}
+    <button type="button" className={styles.beatButton} onClick={() => setEditing(true)} title={[beat.refs.length ? `About ${beat.refs.map(ref => ref.label).join(", ")}` : "", beat.author === "librarian" ? "Written by the Librarian" : ""].filter(Boolean).join(". ") || undefined}>
+      · {beat.body}{beat.sourceChange === null ? <span className={styles.proposed}> (no longer on the Story canvas)</span> : null}
     </button>
   </li>;
 }
@@ -223,10 +241,10 @@ function InContext({ prep, objects, selected, onReveal }: { prep: PrepStore; obj
   const shown = objects.slice(0, FACES);
   return <section className={styles.section} aria-label="In context">
     <Head title="In context" meta={String(objects.length)}>
-      <IconButton className={styles.headAction} label={selected.length ? `Bring ${selected.length === 1 ? selected[0]!.label : `${selected.length} cards`} into the session` : "Select cards on the Canvas to bring them into the session"}
+      <IconButton className={styles.headAction} label={selected.length ? `Bring ${selected.length === 1 ? selected[0]!.label : `${selected.length} cards`} into the session` : "Select something on the canvas to bring it into the session"}
         disabled={selected.length === 0} onClick={() => prep.bring(selected)}><Glyph name="plus" size={16} /></IconButton>
     </Head>
-    {objects.length === 0 ? <p className={styles.empty}>Nothing brought forward yet. Select cards on the Canvas and press +.</p> : <>
+    {objects.length === 0 ? <p className={styles.empty}>Nothing brought forward yet. Select something on the canvas and press +.</p> : <>
       <ul className={styles.faces} aria-label={`${objects.length} in context`}>
         {shown.map(ref => <li key={ref.objectId}>
           <button type="button" className={styles.face} aria-label={ref.label} title={ref.label} data-initials={ref.image ? undefined : initials(ref.label)} onClick={() => onReveal(ref)}>

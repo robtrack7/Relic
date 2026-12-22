@@ -23,7 +23,7 @@ export const SessionEleven: Story = {
     const scene = within(canvasElement);
     await expect(scene.getByRole("button", { name: "Sessions" })).toHaveAttribute("aria-current", "page");
     await expect(scene.getByRole("button", { name: "Current Context: Session 11 · Settlement" })).toBeDefined();
-    await expect(scene.getByText(/9 of 14 reviewed/)).toBeDefined();
+    await expect(scene.getByText(/9 of 14 decided/)).toBeDefined();
     await expect(scene.getByText("5 beats set aside, 2 to revise")).toBeDefined();
   }
 };
@@ -34,7 +34,7 @@ export const ReviewChangesThePreview: Story = {
     const scene = within(canvasElement);
     await userEvent.click(scene.getByRole("button", { name: "Keep" }));
     await expect(scene.getByText("3 beats set aside, 2 to revise")).toBeDefined();
-    await expect(scene.getByText(/11 of 14 reviewed/)).toBeDefined();
+    await expect(scene.getByText(/11 of 14 decided/)).toBeDefined();
     await userEvent.click(scene.getByRole("button", { name: /^Undo: “Aldren rings/ }));
     await expect(scene.getByText("5 beats set aside, 2 to revise")).toBeDefined();
     await userEvent.click(scene.getByRole("button", { name: "Revise…" }));

@@ -18,7 +18,7 @@ export async function settleEvents(sessionId: string, revision: number, entries:
     if ("revision" in result) { revalidatePath("/narrative"); revalidatePath("/session/[sessionId]", "page"); }
     return result;
   } catch {
-    return { error: "Couldn’t confirm the save. Your edits are still here. Try again." };
+    return { error: "That may not have been saved. Your edits are still here; try again." };
   }
 }
 

@@ -1,7 +1,8 @@
 import {randomUUID} from "node:crypto";
 import type {Sql,TransactionSql} from "postgres";
 import type {WorldId} from "@/lib/world/model";
-import type {Scene,StoryDoc} from "@/lib/story/model";
+import {plannedSessions} from "@/lib/story/arcs";
+import type {Scene,StoryDoc,StorySession} from "@/lib/story/model";
 import {MAX_SKETCH,readSketch,sayScenes,sketchInto,type SketchPlan} from "@/lib/story/sketch";
 import {buildSketch} from "@/lib/story/sketch-store";
 import {putOnThread} from "./story-shape";
@@ -130,7 +131,7 @@ export async function readSketches(sql:Sql,world:WorldId):Promise<{waiting:Pendi
 }
 
 /** What the Librarian is told about the canvas: names and joins, never positions. */
-export function describeCanvas(doc:StoryDoc,names:ReadonlyMap<string,string>,waiting:PendingSketch|null,id?:string){
+export function describeCanvas(doc:StoryDoc,names:ReadonlyMap<string,string>,waiting:PendingSketch|null,id?:string,sessions:readonly StorySession[]=[]){
   const title=new Map(doc.story.scenes.map(s=>[s.id,s.title||"Untitled"])),thread=new Map(doc.story.threads.map(t=>[t.id,t.name||"Unnamed thread"]));
   const say=(s:Scene,full:boolean)=>({
     title:title.get(s.id),...(s.kind==="anchor"?{kind:doc.story.links.some(l=>l.from===s.id)?"checkpoint":"ending"}:s.kind!=="scene"?{kind:s.kind}:{}),state:s.state,...(s.session?{session:s.session}:{}),
@@ -149,6 +150,7 @@ export function describeCanvas(doc:StoryDoc,names:ReadonlyMap<string,string>,wai
   const left=scenes.filter(s=>s.state==="happened"&&!s.record&&doc.layout.at[s.id]).sort((a,b)=>(b.session??0)-(a.session??0)||doc.layout.at[b.id]!.x-doc.layout.at[a.id]!.x)[0];
   // Before the first session, an opening belongs at the front of the plan, not beyond its end.
   const begins=scenes.some(s=>s.state==="happened")?undefined:scenes.filter(s=>doc.layout.at[s.id]&&doc.story.links.some(l=>l.from===s.id)&&!doc.story.links.some(l=>l.to===s.id)).sort((a,b)=>doc.layout.at[a.id]!.x-doc.layout.at[b.id]!.x)[0];
+  const planned=plannedSessions(doc,sessions);
   const played=Math.max(0,...scenes.map(s=>s.state==="happened"?s.session??0:0));
   return {
     selected:selected?say(selected,true):null,
@@ -160,6 +162,7 @@ export function describeCanvas(doc:StoryDoc,names:ReadonlyMap<string,string>,wai
     threads:doc.story.threads.filter(t=>t.name).map(t=>({name:t.name,colour:t.colour,...((doc.layout.sagas??[]).find(g=>g.threads.includes(t.id))?{saga:(doc.layout.sagas??[]).find(g=>g.threads.includes(t.id))!.name}:{})})),
     stacks:doc.layout.folds.map(f=>({name:f.name,scenes:f.members.map(m=>title.get(m)).filter(Boolean)})),
     looseIdeas:doc.layout.shelf.map(i=>title.get(i)).filter(Boolean).slice(0,30),
+    ...(planned.length?{plannedSessions:planned.map(p=>({session:p.session,...(p.name?{name:p.name}:{}),...(p.aim?{wants:p.aim}:{}),scenes:p.scenes.map(i=>title.get(i))}))}:{}),
     pressures:doc.story.pressures.map(p=>({name:p.name,next:p.next,at:`${p.filled} of ${p.steps}`})),
     sketchWaiting:waiting?{title:waiting.plan.title,scenes:waiting.plan.scenes.map(s=>({title:s.scene.title,text:s.scene.text}))}:null
   };

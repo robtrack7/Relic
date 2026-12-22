@@ -90,10 +90,10 @@ export function EntityFocus({ entity, session, page = "overview", onPageChange, 
           {/* Reference before reading: what is true now, who they are, and the numbers a table asks for. */}
           <section className={styles.keyFacts} data-key-facts>
             <h2 className={styles.focusSection}>Essentials</h2>
-            <EntityState entity={entity} session={session} stated={role} label={locked ? "Current state, previewed" : undefined}/><EntityDetails entity={entity} session={session} readOnly={locked} omit={pages.some(item => item.id === "content") ? ["excerpt", "quote"] : ["quote"]}/>
+            <EntityState entity={entity} session={session} stated={role} label={locked ? "Now" : undefined}/><EntityDetails entity={entity} session={session} readOnly={locked} omit={pages.some(item => item.id === "content") ? ["excerpt", "quote"] : ["quote"]}/>
             {family === "character" && mechanicsProfile ? <MechanicsVitals profile={mechanicsProfile}/> : null}
             {/* The full record lives on Provenance; Overview keeps only the evidence standing. */}
-            {family === "source" ? <p className={styles.caption}>Evidence; not automatically established truth.</p> : null}
+            {family === "source" ? <p className={styles.caption}>What a source says is not always true in your world.</p> : null}
           </section>
           {prose.length ? prose.map(block => <EditableText key={block.id} block={block} session={session} readOnly={locked} onReference={onFollow} showTitle={block.role !== "narrative" || !written} heading={block.role === "narrative" ? "About" : undefined} onEditingChange={editing => editingChanged(block.id, editing)}/>) : <p className={styles.quiet}>A thought waiting to take shape.</p>}
           <FocusDigest entity={entity} pages={pages} onFollow={onFollow} onPage={turnTo}/>
@@ -101,8 +101,8 @@ export function EntityFocus({ entity, session, page = "overview", onPageChange, 
         {selected === "mechanics" ? <EntityMechanics entity={entity} session={session} foldEmpty onReference={onFollow}/> : null}
         {selected === "relationships" ? <><h2 className={styles.focusSection}>{pages.find(item => item.id === selected)?.label}</h2><EntityRelationships entity={entity} session={session} onFollow={onLink} readOnly={locked}/></> : null}
         {selected === "history" ? <><h2 className={styles.focusSection}>{family === "thread" ? "Developments" : "History"}</h2><EntityHistory entity={entity} session={session} allowAdd={family === "thread" && !locked} onFollow={onLink}/></> : null}
-        {selected === "notes" ? <><p className={styles.privateNote}>Private GM material</p>{visibleWriting.filter(block => block.role === "notes").map(block => <EditableText key={block.id} block={block} session={session} readOnly={locked} onReference={onFollow} onEditingChange={editing => editingChanged(block.id, editing)}/>)}</> : null}
-        {selected === "sources" ? <><h2 className={styles.focusSection}>{family === "source" ? "Provenance" : "Sources & evidence"}</h2>{family === "source" ? <SourceRecord entity={entity}/> : null}<EntityRelationships entity={entity} session={session} onFollow={onLink} sources readOnly={locked}/></> : null}
+        {selected === "notes" ? <><p className={styles.privateNote}>Only you see this</p>{visibleWriting.filter(block => block.role === "notes").map(block => <EditableText key={block.id} block={block} session={session} readOnly={locked} onReference={onFollow} onEditingChange={editing => editingChanged(block.id, editing)}/>)}</> : null}
+        {selected === "sources" ? <><h2 className={styles.focusSection}>{family === "source" ? "Where it came from" : "Sources"}</h2>{family === "source" ? <SourceRecord entity={entity}/> : null}<EntityRelationships entity={entity} session={session} onFollow={onLink} sources readOnly={locked}/></> : null}
         {selected === "content" ? <><h2 className={styles.focusSection}>{family === "source" ? "Content" : "Participants & consequences"}</h2>{entity.representation?.fields.excerpt ? <blockquote>{String(entity.representation.fields.excerpt)}</blockquote> : null}{entity.representation?.fields.participants ? <p>{String(entity.representation.fields.participants)}</p> : null}<EntityRelationships entity={entity} session={session} onFollow={onLink} readOnly={locked}/></> : null}
       </div>
     </div>
@@ -127,8 +127,8 @@ function FocusDigest({ entity, pages, onFollow, onPage }: { entity: EntitySnapsh
         ? <img src={link.other.image} alt="" loading="lazy" draggable={false}/> : objectInitials(link.other.label)}</span>
       <span>{link.other.label}</span><small>{relationshipPhrase(link.claimKind, link.direction)}</small></button></li>)}</ul></section> : null}
     {threads.length ? <section className={styles.digest} aria-label="Threads"><h2 className={styles.focusSection}>Threads</h2><div className={styles.threadChips}>{threads.map(link => <button type="button" key={link.other.objectId} onClick={() => onFollow(link.other.objectId)}><Glyph name="thread" size={13}/>{link.other.label}</button>)}</div></section> : null}
-    {turns.length ? <section className={styles.digest} aria-label="Latest history">{head("History", "history", turns.length, 0)}<ol className={styles.turns}>{turns.map(claim => <li key={claim.id}><span>{claim.story.label || "Unplaced in story time"}</span><p>{claim.claimKind.startsWith("development") ? claim.value : `${claimKindLabel(claim.claimKind)}: ${claim.value}`}</p></li>)}</ol></section> : null}
-    {sources.length ? <section className={styles.digest} aria-label="Evidence">{head("Sources", "sources", sources.length, 3)}<div className={styles.sourceThumbs}>{sources.slice(0, 3).map(link => <button type="button" key={link.other.objectId} onClick={() => onFollow(link.other.objectId)}><span aria-hidden="true">{link.other.image
+    {turns.length ? <section className={styles.digest} aria-label="Latest history">{head("History", "history", turns.length, 0)}<ol className={styles.turns}>{turns.map(claim => <li key={claim.id}><span>{claim.story.label || "No date yet"}</span><p>{claim.claimKind.startsWith("development") ? claim.value : `${claimKindLabel(claim.claimKind)}: ${claim.value}`}</p></li>)}</ol></section> : null}
+    {sources.length ? <section className={styles.digest} aria-label="Sources">{head("Sources", "sources", sources.length, 3)}<div className={styles.sourceThumbs}>{sources.slice(0, 3).map(link => <button type="button" key={link.other.objectId} onClick={() => onFollow(link.other.objectId)}><span aria-hidden="true">{link.other.image
       // eslint-disable-next-line @next/next/no-img-element
       ? <img src={link.other.image} alt="" loading="lazy" draggable={false}/> : <ObjectGlyph family="source"/>}</span>{link.other.label}</button>)}</div></section> : null}
   </>;
@@ -136,6 +136,6 @@ function FocusDigest({ entity, pages, onFollow, onPage }: { entity: EntitySnapsh
 
 function SourceRecord({ entity }: { entity: EntitySnapshot }) {
   const fields = entity.representation?.fields ?? {};
-  return <dl className={styles.sourceRecord}>{["sourceType", "origin", "page", "citation", "url"].filter(key => fields[key]).map(key => <div key={key}><dt>{key === "sourceType" ? "Kind" : key}</dt><dd>{String(fields[key])}</dd></div>)}<div><dt>Authority</dt><dd>Evidence; not automatically established truth</dd></div></dl>;
+  return <dl className={styles.sourceRecord}>{["sourceType", "origin", "page", "citation", "url"].filter(key => fields[key]).map(key => <div key={key}><dt>{key === "sourceType" ? "Kind" : key}</dt><dd>{String(fields[key])}</dd></div>)}</dl>;
 }
 

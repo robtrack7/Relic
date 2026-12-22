@@ -128,10 +128,10 @@ export const ThreadDevelopment: Story = { play: async ({ canvasElement }) => {
   await userEvent.click(panel.getByRole("tab", { name: "Developments" }));
   await userEvent.click(panel.getByRole("button", { name: "Add development" }));
   await userEvent.type(panel.getByLabelText("What changed?"), "The same bell is heard on the inland road.");
-  await userEvent.type(panel.getByLabelText("Story position"), "After leaving the harbour");
+  await userEvent.type(panel.getByLabelText("When?"), "After leaving the harbour");
   await userEvent.click(panel.getByRole("button", { name: "Add development" }));
   await waitFor(() => expect(panel.getByText("The same bell is heard on the inland road.")).toBeVisible());
-  await waitFor(() => expect(panel.getAllByText(/Pending interpretation/).length).toBeGreaterThan(0));
+  await waitFor(() => expect(panel.getAllByText(/Not settled/).length).toBeGreaterThan(0));
 } };
 
 const statusProposal: ObjectProposal = {
@@ -148,12 +148,12 @@ function ProposalWorkspace({ arrangement = false }: { arrangement?: boolean }) {
 }
 export const ContextualProposal: Story = { render: () => <ProposalWorkspace/>, play: async ({ canvasElement }) => {
   const c = within(canvasElement);
-  const proposal = within(c.getByRole("region", { name: "Object proposal" }));
-  await userEvent.click(proposal.getByRole("button", { name: "Edit proposal" }));
+  const proposal = within(c.getByRole("region", { name: "Suggestion" }));
+  await userEvent.click(proposal.getByRole("button", { name: "Edit" }));
   await userEvent.clear(proposal.getByRole("textbox"));
   await userEvent.type(proposal.getByRole("textbox"), "Sailing for Greyhaven");
   await userEvent.click(proposal.getByRole("button", { name: "Apply" }));
-  await expect(c.queryByRole("region", { name: "Object proposal" })).toBeNull();
+  await expect(c.queryByRole("region", { name: "Suggestion" })).toBeNull();
   const card = within(c.getByRole("article", { name: "character: Mara Veyra" }));
 } };
 export const BoardArrangementProposal: Story = { render: () => <ProposalWorkspace arrangement/> };

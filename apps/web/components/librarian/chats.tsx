@@ -105,10 +105,10 @@ export function SuggestedNote({suggestion,decide}:{suggestion:Suggestion;decide:
   </div>;
 }
 
-const MOST=2000;
-/** One short page about how the GM likes to work. The Librarian reads it before every request. */
-export function NotesPage({request,onDone}:{request:typeof fetch;onDone:()=>void}){
-  const [saved,setSaved]=useState<Notes|null>(null),[page,setPage]=useState<Notes>({world:"",everywhere:""}),[told,setTold]=useState(""),[saving,setSaving]=useState(false);
+const MOST={world:2000,everywhere:2000,voice:700} as const;
+/** One short page about how the GM likes to work and how this world sounds. The Librarian reads it before every request. */
+export function NotesPage({request,onDone,onSuggest}:{request:typeof fetch;onDone:()=>void;/** Has the Librarian think up a voice. */onSuggest?:()=>void}){
+  const [saved,setSaved]=useState<Notes|null>(null),[page,setPage]=useState<Notes>({world:"",everywhere:"",voice:""}),[told,setTold]=useState(""),[saving,setSaving]=useState(false);
   useEffect(()=>{
     let live=true;
     void (async()=>{
@@ -121,7 +121,7 @@ export function NotesPage({request,onDone}:{request:typeof fetch;onDone:()=>void
     })();
     return()=>{live=false;};
   },[request]);
-  const changed=saved!==null&&(page.world!==saved.world||page.everywhere!==saved.everywhere);
+  const changed=saved!==null&&(page.world!==saved.world||page.everywhere!==saved.everywhere||page.voice!==saved.voice);
   const save=async()=>{
     setSaving(true);setTold("");
     try{
@@ -132,16 +132,21 @@ export function NotesPage({request,onDone}:{request:typeof fetch;onDone:()=>void
     }catch{setTold("Your notes couldn’t be saved. They are still here to try again.");}
     finally{setSaving(false);}
   };
-  const field=(scope:keyof Notes,label:string,hint:string)=><label className={styles.field}>
+  const field=(scope:keyof Notes,label:string,hint:string,rows=6)=><label className={styles.field}>
     <span>{label}</span>
-    <textarea value={page[scope]} maxLength={MOST} rows={6} placeholder={hint} disabled={saved===null} onChange={e=>{setTold("");setPage(was=>({...was,[scope]:e.target.value}));}}/>
-    {page[scope].length>MOST*0.8?<small>{MOST-page[scope].length} characters left</small>:null}
+    <textarea value={page[scope]} maxLength={MOST[scope]} rows={rows} placeholder={hint} disabled={saved===null} onChange={e=>{setTold("");setPage(was=>({...was,[scope]:e.target.value}));}}/>
+    {page[scope].length>MOST[scope]*0.8?<small>{MOST[scope]-page[scope].length} characters left</small>:null}
   </label>;
   return <section className={styles.page} aria-label="Notes for the Librarian">
     <h3>Notes for the Librarian</h3>
     <p>How you like to work, in your own words. The Librarian reads this before every request. Facts about the world belong on its cards.</p>
     {field("world","This world","Nobody casts spells here. Keep names easy to say.")}
     {field("everywhere","All your worlds","We play for three hours. I improvise, so keep descriptions short.")}
+    <div className={styles.voice}>
+      {field("voice","How this world sounds","Clipped street talk. People say chrome for implants and choom for a friend. Never old-fashioned.",4)}
+      <p>Colours names, speech and descriptions. Clues, rules and warnings stay plain.</p>
+      {onSuggest?<Button variant="secondary" density="compact" disabled={saved===null||changed} onClick={onSuggest}>{saved?.voice?"Suggest another":"Suggest one"}</Button>:null}
+    </div>
     <div className={styles.saving}>
       <Button variant="primary" density="compact" disabled={!changed||saving} onClick={()=>void save()}>Save</Button>
       <Button variant="quiet" density="compact" onClick={onDone}>{changed?"Close without saving":"Close"}</Button>

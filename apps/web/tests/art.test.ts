@@ -138,9 +138,9 @@ it.skipIf(MEMORY_REPOSITORY)("lets an asked-for picture replace an automatic one
   await paint();
   expect(sent[2]).toContain("At sea");
   expect((await now()).fields.image).not.toBe(asked);
-  expect((await undoTask(world,owner,second.task.id)).told).toContain("undone");
+  expect((await undoTask(world,owner,second.task.id)).told).toContain("is undone");
   expect((await now()).fields.image).toBe(asked);
-  expect((await undoTask(world,owner,first.task.id)).told).toContain("undone");
+  expect((await undoTask(world,owner,first.task.id)).told).toContain("is undone");
   expect((await now()).fields.image).toBe(automatic);
 });
 it("paints from the record's own description, in whole sentences, and never the GM's notes",()=>{
