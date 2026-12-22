@@ -151,7 +151,7 @@ export function Librarian({
       .then(response=>{
         if(!response.ok)throw Error();
         if(!activeTask.current)setLoaded(false);
-      }).catch(()=>setReviewError("Could not confirm Stop. Check Review before retrying."));
+      }).catch(()=>setReviewError("That may not have stopped. Look in Review to see what was done."));
   }
   const [steps,setSteps]=useState<Step[]>([]);
   const [acceptInk,setAcceptInk]=useState(true);
@@ -181,12 +181,12 @@ export function Librarian({
       if(result.effect?.kind==="session"&&steps.some(s=>s.id===id&&s.operation==="start_session")){
         window.location.assign("/session/"+result.effect.sessionId);return;
       }
-      if(showConflict){showConflict(result.told||"Could not confirm undo. Check Review.");return;}
+      if(showConflict){showConflict(result.told||"That may not have been undone. Look in Review to see.");return;}
       if(result.effect) acted.current(result.effect);
       setReviewError(result.told??"");
       setLoaded(false);
       changed.current?.();
-    }catch{(showConflict??setReviewError)("Could not confirm this change. Check recent work before retrying.")}
+    }catch{(showConflict??setReviewError)("That change may not have been saved. Look in Review before you try again.")}
   }
   /** Go to another chat, or change this one. What is being answered carries on where it was asked. */
   const act:ChatAct=async(action,id,title)=>{
@@ -488,7 +488,7 @@ export function Librarian({
       } catch {
         // The connection went, or the GM pressed Stop. The checklist says how far it got.
         if (working) { completed = true; setTurn(IDLE); }
-        if (!completed && !failed) fail(abort.current?.signal.aborted?"Request stopped. Check Review for saved changes.":"The conversation was interrupted. Your question is kept below.");
+        if (!completed && !failed) fail(abort.current?.signal.aborted?"Stopped. Anything already done is in Review.":"The conversation was interrupted. Your question is kept below.");
       } finally {
         if (!completed && !failed) fail("The conversation ended before the answer was complete. Your question is kept below.");
         requestPending.current = false;
@@ -529,7 +529,7 @@ export function Librarian({
             <div role="tablist" aria-label="Librarian views" className={styles.librarianTabs}>
               <button type="button" role="tab" id="librarian-tab-conversation" aria-controls="librarian-conversation" aria-selected={view==="conversation"} onClick={()=>setView("conversation")}>Conversation</button>
               <button type="button" role="tab" id="librarian-tab-review" aria-controls="librarian-review" aria-selected={view==="review"} onClick={()=>setView("review")}>
-                Review{pendingCount?<span className={styles.librarianCount} aria-label={pendingCount+" awaiting review"}>{pendingCount}</span>:null}
+                Review{pendingCount?<span className={styles.librarianCount} aria-label={pendingCount+" waiting for you"}>{pendingCount}</span>:null}
               </button>
             </div>
           </div>
@@ -542,8 +542,8 @@ export function Librarian({
             {models.length?null:<span className={styles.librarianModeLabel}>Mode</span>}
             <select className={styles.librarianSelect} aria-label="Working mode" title={MODES[mode]} value={mode} disabled={Boolean(turn&&!turn.failure)} onChange={e=>setMode(e.target.value)}>
               <option value="auto">Auto</option>
-              <option value="autonomous">Autonomous</option>
-              <option value="collaborative">Collaborative</option>
+              <option value="autonomous">Go ahead</option>
+              <option value="collaborative">Ask first</option>
             </select>
             <Chevron/>
           </label>
@@ -583,7 +583,7 @@ export function Librarian({
         {chat?<CarriedOver chat={chat} onOpen={id=>void act("open",id)}/>:null}
         {loaded && ready && messages.length === 0 && !asked ? (
           <p className={styles.carriageNote}>
-            Ask about this world to find records and sources. Ask for a character, a board or a session plan. Auto protects existing continuity. Only you can establish Ink.{chat ? " What was said in your other chats stays there." : ""}
+            Ask about your world, or ask for something new: a character, a place, a whole session. New things arrive in pencil. Only you put them in ink.{chat ? " What was said in your other chats stays there." : ""}
           </p>
         ) : null}
 
@@ -620,7 +620,7 @@ export function Librarian({
               {!asked.said && !asked.consulting && asked.did.length === 0 && !settled ? (
                 <p className={styles.consulting}>Reading…</p>
               ) : null}
-              {settled ? <p className={styles.carriageProblem} role="alert">{settled} Review any changes above before sending again.</p> : null}
+              {settled ? <p className={styles.carriageProblem} role="alert">{settled} Look over what was done above before you send it again.</p> : null}
             </article>
           </>
         ) : null}
@@ -637,14 +637,14 @@ export function Librarian({
         </div>:null}
         {ready&&!(turn&&!turn.failure)?suggestions.slice(0,1).map(s=><SuggestedNote key={s.id} suggestion={s} decide={where=>void decideNote(s.id,where)}/>):null}
         {pendingCount>0&&!sketchOnly&&!(turn&&!turn.failure)?<div className={styles.librarianPending} role="status">
-          <span>{pendingCount===1?"1 proposal is":pendingCount+" proposals are"} waiting for your decision.</span>
+          <span>{pendingCount===1?"1 suggestion is":pendingCount+" suggestions are"} waiting for you.</span>
           <Button variant="secondary" density="compact" onClick={()=>setView("review")}>Review</Button>
         </div>:null}
         {reviewError&&view==="conversation"?<p className={styles.carriageNote} role="status">{reviewError}</p>:null}
         {/* The one place that explains the outage, where the answer would have appeared. */}
         {loaded && !ready ? <div className={styles.librarianRecovery}>
-          <span>The Librarian is unavailable in this workspace. Your draft and manual tools remain available.</span>
-          <Button variant="quiet" onClick={() => { setLoaded(false); setReady(true); }}>Retry connection</Button>
+          <span>The Librarian can’t be reached right now. What you typed is still here, and everything else works.</span>
+          <Button variant="quiet" onClick={() => { setLoaded(false); setReady(true); }}>Try again</Button>
         </div> : null}
       </div>
 
@@ -661,8 +661,8 @@ function readAgain(to?:string){
 }
 const PICKED="relic:librarian-model";
 const MODES:Record<string,string>={
-  auto:"Builds new work in pencil, and asks before changing what is already written",
-  autonomous:"Acts on your request, and asks only before changing ink",
+  auto:"Adds new things in pencil. Asks before changing what is already written",
+  autonomous:"Does what you ask. Stops only before changing something in ink",
   collaborative:"Asks before every change"
 };
 function Chevron(){return <svg aria-hidden="true" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="m3 4.5 3 3 3-3"/></svg>;}
@@ -811,7 +811,7 @@ function Evidence({id,index,revision}:{id:string;index:number;revision:string}){
       const line=data.passages[index];
       const time=new Date(Date.parse(data.started_at)+data.position_ms+line.start*1000);
       setQuote(data.title+" · "+time.toLocaleString()+" · "+line.speaker+" “"+line.text+"”");
-    }catch{setQuote("Passage unavailable.")}
+    }catch{setQuote("That passage could not be found.")}
   }}>Passage</button>{quote?<span> {quote} </span>:null}</>;
 }
 const CITATION = /\[(?:(\d{1,3})|voice:([\da-f-]{36}):(\d+):(\d+))\]/g;

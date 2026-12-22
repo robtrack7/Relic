@@ -57,14 +57,14 @@ const row = async (canvasElement: HTMLElement) => (await within(canvasElement).f
 
 export const Populated: Story = {
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement), shelf = within(await canvas.findByRole("navigation", { name: "World objects" }));
+    const canvas = within(canvasElement), shelf = within(await canvas.findByRole("navigation", { name: "In this world" }));
     await row(canvasElement);
     await userEvent.click(shelf.getByRole("button", { name: /^Characters/ }));
     await expect(await canvas.findByRole("heading", { name: "Characters" })).toBeVisible();
     await waitFor(() => expect(canvas.getAllByRole("listitem").filter(item => item.querySelector("[data-open]"))).toHaveLength(entries.filter(entry => kindOf(entry) === "character").length));
     await userEvent.click(shelf.getByRole("button", { name: /^All/ }));
     // Each narrowing reads back as a chip that takes it off again.
-    await userEvent.selectOptions(canvas.getByRole("combobox", { name: "Maturity" }), "pencil");
+    await userEvent.selectOptions(canvas.getByRole("combobox", { name: "Pencil or Ink" }), "pencil");
     await userEvent.click(await canvas.findByRole("button", { name: "Remove: Pencil only" }));
     await expect(canvas.queryByRole("button", { name: /Pencil only/ })).toBeNull();
   }
@@ -97,7 +97,7 @@ export const OpensFocus: Story = {
     await userEvent.click(within(item).getByRole("button", { name: new RegExp(`^${title}`) }));
     await expect(canvas.findByRole("complementary", { name: "Character Focus" })).resolves.toBeTruthy();
     await userEvent.click(within(item).getByRole("button", { name: "Open in Builder" }));
-    const builder = await canvas.findByRole("region", { name: /Character Entity Builder/i });
+    const builder = await canvas.findByRole("region", { name: /Character Builder/i });
     // The Builder fades in; judge its contrast once it has arrived.
     await waitFor(() => expect(builder.ownerDocument.getAnimations().filter(item => item.playState === "running")).toHaveLength(0));
   }
@@ -115,7 +115,7 @@ export const BringSeveralIn: Story = {
 
 export const CreateEntity: Story = {
   play: async ({ args, canvasElement }) => {
-    await userEvent.click(await within(canvasElement).findByRole("button", { name: "New object" }));
+    await userEvent.click(await within(canvasElement).findByRole("button", { name: "New card" }));
     await expect(args.onCreateEntity).toHaveBeenCalled();
   }
 };

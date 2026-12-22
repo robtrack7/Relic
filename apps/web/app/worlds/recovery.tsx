@@ -14,7 +14,7 @@ export function RecoveryKey() {
       const value = await makeRecoveryKey();
       if (!value) throw new Error();
       setKey(value);
-    } catch { setError("Couldn’t confirm the new key. Try again before leaving this browser."); }
+    } catch { setError("The new key could not be made. Try again before you leave this browser."); }
     finally { setBusy(false); }
   }
   return <details>

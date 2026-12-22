@@ -75,7 +75,7 @@ describe("useStageAudio", () => {
       });
       expect(suspended).toHaveBeenCalledOnce();
       expect(close).toHaveBeenCalledOnce();
-      expect(result.current.cloudMessage).toMatch(/Recording locally/);
+      expect(result.current.cloudMessage).toMatch(/Still recording on this device/);
       expect(result.current.state.status).toBe("recording");
       await act(async()=>result.current.stop());
     }finally{vi.useRealTimers();vi.unstubAllGlobals()}

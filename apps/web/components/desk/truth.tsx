@@ -30,7 +30,7 @@ const MATURITY_MARK: Record<Maturity, { label: string; glyph: string }> = {
 };
 
 const TRUTH_MARK: Record<TruthState, { label: string; glyph: string }> = {
-  pencil: { label: "Pending", glyph: "◌" },
+  pencil: { label: "Not settled", glyph: "◌" },
   ink: { label: "Settled", glyph: "●" },
   disputed: { label: "Disputed", glyph: "≠" }
 };
@@ -45,7 +45,7 @@ const TRUTH_MARK: Record<TruthState, { label: string; glyph: string }> = {
 export function MaturityCue({ state }: { state: Maturity }) {
   const mark = MATURITY_MARK[state];
   return (
-    <span className={styles.truth} data-maturity={state} aria-label={`Maturity: ${mark.label}`}>
+    <span className={styles.truth} data-maturity={state} aria-label={mark.label}>
       <span aria-hidden="true">{mark.glyph}</span>
       <span className={styles.truthLabel}>{mark.label}</span>
     </span>
@@ -64,7 +64,7 @@ export function ContestedCue({ count }: { count: number }) {
   return (
     <span
       className={styles.contested}
-      aria-label={`${count} disputed ${count === 1 ? "claim" : "claims"}`}
+      aria-label={`${count} disputed ${count === 1 ? "fact" : "facts"}`}
     >
       <span aria-hidden="true">≠ {count}</span>
       <span className={styles.truthLabel}>disputed</span>
@@ -76,8 +76,8 @@ export function ContestedCue({ count }: { count: number }) {
 export function TruthMark({ state }: { state: TruthState }) {
   const mark = TRUTH_MARK[state];
   return (
-    <span className={styles.claimTruth} data-truth={state} aria-label={`Truth: ${mark.label}`}>
-      <span aria-hidden="true">{mark.glyph}</span> {mark.label.toUpperCase()}
+    <span className={styles.claimTruth} data-truth={state} aria-label={mark.label}>
+      <span aria-hidden="true">{mark.glyph}</span> {mark.label}
     </span>
   );
 }
@@ -90,16 +90,16 @@ const AUTHOR: Record<AuthorKind, string> = {
 };
 
 const RULING: Record<TruthState, string> = {
-  ink: "established",
+  ink: "settled",
   disputed: "disputed",
-  pencil: "returned to pending"
+  pencil: "reopened"
 };
 
 const ARRIVAL: Record<Provenance["kind"], string> = {
-  gm_capture: "captured",
-  gm_assertion: "asserted",
+  gm_capture: "noted",
+  gm_assertion: "written",
   import: "imported",
-  librarian: "inferred",
+  librarian: "suggested",
   session: "from play"
 };
 

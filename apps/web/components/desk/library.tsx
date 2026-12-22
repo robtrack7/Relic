@@ -289,12 +289,12 @@ export function Library({
     setError(null);
     try {
       const landed = await pullIn(refs.map(entry => entry.ref), controls.current?.landing() ?? { x: 0, y: 0 });
-      if (!landed.length) throw new Error("No object could be placed.");
+      if (!landed.length) throw new Error("Nothing could be placed.");
       setChosen(new Map());
       onArrive(landed);
       onClose();
     } catch {
-      setError("That material could not be brought in. Try again.");
+      setError("Those could not be brought in. Try again.");
     } finally {
       setWorking(false);
     }
@@ -366,22 +366,22 @@ export function Library({
 
   const narrowing = <>
     <NarrowBy label="Thread" value={narrow.thread} options={threadOptions} onChange={thread => change({ thread })} />
-    <NarrowBy label="Maturity" value={narrow.maturity} options={[{ value: "", label: "Ink · Pencil" }, { value: "ink", label: "Ink" }, { value: "pencil", label: "Pencil" }]} onChange={value => change({ maturity: value as Narrow["maturity"] })} />
+    <NarrowBy label="Pencil or Ink" value={narrow.maturity} options={[{ value: "", label: "Ink · Pencil" }, { value: "ink", label: "Ink" }, { value: "pencil", label: "Pencil" }]} onChange={value => change({ maturity: value as Narrow["maturity"] })} />
     {sessions.length ? <NarrowBy label="Appears in" value={narrow.session} options={sessionOptions} onChange={session => change({ session })} /> : null}
     {boards.length ? <NarrowBy label="On board" value={narrow.board} options={boardOptions} onChange={board => change({ board })} /> : null}
     <NarrowBy label="Show" value={narrow.scope} options={(Object.keys(SCOPES) as Scope[]).map(value => ({ value, label: SCOPES[value] }))} onChange={value => change({ scope: value as Scope })} />
   </>;
 
   const make = <>
-    {onCreateEntity ? <button type="button" className={css.create} onClick={onCreateEntity}><Glyph name="plus" size={14} />New object</button> : null}
+    {onCreateEntity ? <button type="button" className={css.create} onClick={onCreateEntity}><Glyph name="plus" size={14} />New card</button> : null}
     {worldId ? <MechanicsLibrary world={worldId} className={css.quiet!} /> : null}
   </>;
 
   const rail = (
     <div className={css.navigator}>
       {searchField}
-      <nav aria-label="World objects">
-        <h3>World objects</h3>
+      <nav aria-label="In this world">
+        <h3>In this world</h3>
         <ul>
           {[{ kind: null, label: "All", glyph: "canvas" as GlyphName }, ...FAMILIES].map(item => {
             const count = counts ? item.kind ? counts.kinds[item.kind] ?? 0 : counts.all : null;
@@ -466,7 +466,7 @@ export function Library({
                       <Thumb line={line} title={entry.ref.label} />
                       <span className={css.identity}>
                         <span className={css.name}>{entry.ref.label}</span>
-                        <span className={css.line}><Glyph name={glyph(line)} size={12} /><span>{line.kind}{pencil ? " · Pencil" : ""}{entry.lifecycle === "archived" ? " · archived" : ""}</span></span>
+                        <span className={css.line}><Glyph name={glyph(line)} size={12} /><span>{line.kind}{entry.lifecycle === "archived" ? " · archived" : ""}</span></span>
                       </span>
                       <span className={css.fact}>{line.fact}</span>
                       <span className={css.threads}>{entry.threads ? <span><Glyph name="thread" size={12} />{entry.threads} {entry.threads === 1 ? "thread" : "threads"}</span> : null}</span>

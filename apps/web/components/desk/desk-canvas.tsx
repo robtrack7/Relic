@@ -631,7 +631,7 @@ export function DeskCanvas({
           const epoch = liftEpoch.current;
           void store.commitCollectionMove(active.ids, active.collectionId ? undefined : destination?.id ?? null, active.before).then(ok => {
             if (epoch === liftEpoch.current) { setLiftedCards(new Set()); setFrozenOrigins(undefined); }
-            setAnnouncement(ok ? destination ? `Added to ${destination.title}.` : "Collection arrangement saved." : "The arrangement could not be saved. Review the Board and try again.");
+            setAnnouncement(ok ? destination ? `Added to ${destination.title}.` : "Collection arrangement saved." : "That move could not be saved. Try it again.");
           });
           setDropCollection(null);
           return;
@@ -884,7 +884,7 @@ export function DeskCanvas({
     <Button variant="quiet" aria-label="Open Focus" onClick={() => onFocusChange(selectedCard.cardId)}>Focus</Button>
     <IconButton data-tray-priority="1" label="Expand card" onClick={() => toggleExpanded(selectedCard.cardId)}><CanvasGlyph name="fit" /></IconButton>
     <IconButton data-tray-priority="2" label="Open in Builder" onClick={() => onEditingChange(selectedCard.cardId)}><CanvasGlyph name="edit" /></IconButton>
-    <IconButton data-tray-priority="3" label="Connect selected object" onClick={() => changeTool("connect")}><CanvasGlyph name="connect" /></IconButton>
+    <IconButton data-tray-priority="3" label="Connect this card" onClick={() => changeTool("connect")}><CanvasGlyph name="connect" /></IconButton>
     <ToolbarSpacer />
     <IconButton label="More selection actions" aria-haspopup="menu" aria-expanded={Boolean(contextMenu)} onClick={event => openContextMenu(event, selectedCard.cardId)}><CanvasGlyph name="more" /></IconButton>
   </> : <>
@@ -893,7 +893,7 @@ export function DeskCanvas({
       ? <IconButton data-tray-priority="1" label="Collapse card" onClick={() => toggleExpanded(selectedCard.cardId)}><CanvasGlyph name="collapse" /></IconButton>
       : <Button variant="quiet" onClick={() => toggleExpanded(selectedCard.cardId)}>Expand card</Button>}
     <IconButton data-tray-priority="2" label="Open in Builder" onClick={() => onEditingChange(selectedCard.cardId)}><CanvasGlyph name="edit" /></IconButton>
-    <IconButton data-tray-priority="3" label="Connect selected object" onClick={() => changeTool("connect")}><CanvasGlyph name="connect" /></IconButton>
+    <IconButton data-tray-priority="3" label="Connect this card" onClick={() => changeTool("connect")}><CanvasGlyph name="connect" /></IconButton>
     <ToolbarSpacer />
     <IconButton label="More selection actions" aria-haspopup="menu" aria-expanded={Boolean(contextMenu)} onClick={event => openContextMenu(event, selectedCard.cardId, selectedCollection?.id)}><CanvasGlyph name="more" /></IconButton>
   </>) : <>
@@ -983,7 +983,7 @@ export function DeskCanvas({
   const menuCard = contextMenu?.cardId ? store.byId.get(contextMenu.cardId) : selectedCard;
   const menuCollection = contextMenu?.collectionId ? collections.find(item => item.id === contextMenu.collectionId) : null;
   const menuIds = menuCollection?.cardIds ?? (contextMenu?.cardId && !selection.has(contextMenu.cardId) ? [contextMenu.cardId] : [...selection]);
-  const menuGroups: DeskMenuGroup[] = !contextMenu ? [] : contextMenu.page === "create" ? [{ actions: [{ label: "Back", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: undefined }) }] }, { label: "Create world material", actions: (["character", "place", "faction", "artifact", "event", "thread", "note", "source"] as const).map(kind => ({ label: kind.charAt(0).toUpperCase() + kind.slice(1), onSelect: () => createMaterial(kind, contextMenu.world) })) }] : contextMenu.page === "paper" ? [
+  const menuGroups: DeskMenuGroup[] = !contextMenu ? [] : contextMenu.page === "create" ? [{ actions: [{ label: "Back", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: undefined }) }] }, { label: "New card", actions: (["character", "place", "faction", "artifact", "event", "thread", "note", "source"] as const).map(kind => ({ label: kind.charAt(0).toUpperCase() + kind.slice(1), onSelect: () => createMaterial(kind, contextMenu.world) })) }] : contextMenu.page === "paper" ? [
     { actions: [{ label: "Back", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: undefined }) }] },
     { label: "Paper tint · this Board", actions: ([['paper', 'Natural paper', '#fbf9f4'], ['sand', 'Warm sand', '#f4ecdc'], ['sage', 'Pale sage', '#edf0e7'], ['slate', 'Soft slate', '#eaf0f2'], ['rose', 'Dusty rose', '#f4e9e5']] as const).map(([tint, label, swatch]) => ({ label, swatch, onSelect: () => { void store.setCardTint(menuIds, tint); } })) }
   ] : contextMenu.page === "size" ? [
@@ -998,7 +998,7 @@ export function DeskCanvas({
   ] : contextMenu.cardId ? [
     { actions: [{ label: "Open Focus", shortcut: "F", onSelect: () => onFocusChange(contextMenu.cardId!) }, { label: "Open in Builder", shortcut: "Enter", onSelect: () => onEditingChange(contextMenu.cardId!) }, { label: expandedCards.has(contextMenu.cardId) ? "Collapse card" : "Expand card", shortcut: "E", onSelect: () => toggleExpanded(contextMenu.cardId!) }, { label: "Connect to…", shortcut: "L", onSelect: () => { onSelectionChange(only(contextMenu.cardId!)); setConnectionSource(contextMenu.cardId!); setTool("connect"); } }] },
     { label: "On this Board", actions: [{ label: "Bring to front", onSelect: () => bringForward(contextMenu.cardId!) }, { label: "Card size…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "size" }) }, { label: "Paper tint…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "paper" }) }, ...(menuIds.length > 1 ? [{ label: "Arrange…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "arrange" }) }] : []), { label: "Collect in stack", onSelect: () => collectSelection(true) }, { label: "Create Section", onSelect: () => collectSelection(false) }, ...(collections.length ? [{ label: "Add to collection…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "organize" as const }) }] : []), ...(menuIds.some(id => collectionFor(collections, id)) ? [{ label: "Take out of collection", onSelect: () => { void store.changeCollection({ kind: "transfer", id: null, cardIds: menuIds }); } }] : [])] },
-    { label: "Relationship visibility", actions: (menuCard?.links ?? []).filter(link => link.relationshipId).map(link => {
+    { label: "Connections shown", actions: (menuCard?.links ?? []).filter(link => link.relationshipId).map(link => {
       const relationshipId = link.relationshipId!;
       const owner = cards.find(card => card.presentation?.semanticEdges?.includes(relationshipId));
       const otherHere = cards.some(card => card.objectId === link.other.objectId);
@@ -1007,7 +1007,7 @@ export function DeskCanvas({
     }) },
     { actions: [...(shelf ? [{ label: "Set aside on the shelf", onSelect: () => { shelf.aside(menuIds); onSelectionChange(EMPTY_SELECTION); } }] : []), { label: "Remove from Board", destructive: true, shortcut: "Delete", onSelect: () => { store.remove(menuIds); onSelectionChange(EMPTY_SELECTION); } }] }
   ] : [
-    { actions: [{ label: "New fragment", shortcut: "N", onSelect: () => createMaterial("fragment", contextMenu.world) }, { label: "Create world material…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "create" }) }, ...(selection.size ? [{ label: "Collect selection in stack", onSelect: () => collectSelection(true) }] : [])] },
+    { actions: [{ label: "New fragment", shortcut: "N", onSelect: () => createMaterial("fragment", contextMenu.world) }, { label: "New card…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "create" }) }, ...(selection.size ? [{ label: "Collect selection in stack", onSelect: () => collectSelection(true) }] : [])] },
     { actions: [{ label: selection.size > 1 ? "Tidy up selected cards" : `Tidy up this ${surfaceName}`, shortcut: "Shift T", disabled: cards.length < 2, onSelect: straighten }] },
     { actions: [{ label: "Undo arrangement", shortcut: "Ctrl Z", disabled: !store.canUndo, onSelect: () => { void store.undo(); } }, { label: "Redo arrangement", shortcut: "Ctrl Shift Z", disabled: !store.canRedo, onSelect: () => { void store.redo(); } }] },
     { actions: [{ label: "Fit Board", shortcut: "0", onSelect: fit }, { label: "Actual size", shortcut: "1", onSelect: () => zoom(1 / viewport.scale) }, { label: gridVisible ? "Hide dot grid" : "Show dot grid", onSelect: () => setGridVisible(current => !current) }] }
@@ -1292,8 +1292,8 @@ export function DeskCanvas({
         {selectionActions}
       </CanvasSelectionToolbar> : null}
 
-      {tool === "connect" && source && target ? <section className={styles.connectionEditor} aria-label="New semantic connection" onPointerDown={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
-        <h2 className={styles.connectionHeading}>Connect world objects</h2>
+      {tool === "connect" && source && target ? <section className={styles.connectionEditor} aria-label="New connection" onPointerDown={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
+        <h2 className={styles.connectionHeading}>How are they connected?</h2>
         <RelationshipComposer key={`${source.cardId}-${target.cardId}`} card={source} store={store} initialTarget={cardRef(target)} boardProjection
           onCancel={() => { changeTool("select"); surface.current?.focus(); }} onSaved={() => { changeTool("select"); surface.current?.focus(); }}/>
       </section> : null}

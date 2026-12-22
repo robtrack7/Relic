@@ -295,8 +295,8 @@ export function CarriageLauncher({ label, side, variant, controls, onOpen, compa
 }
 
 export function CarriageEmpty({
-  title = "This carriage is clear",
-  detail = "Useful context will gather here as the work takes shape."
+  title = "Nothing here yet",
+  detail = "What you need for this will show up here."
 }: {
   title?: string;
   detail?: string;

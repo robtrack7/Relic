@@ -78,7 +78,7 @@ export function useStageAudio({ onError }: { onError?: (message: string) => void
   const startSpeech = useCallback(async (request: number) => {
     const constructor = (window as SpeechWindow).SpeechRecognition ?? (window as SpeechWindow).webkitSpeechRecognition;
     if (!constructor?.available) {
-      setState(current => ({ ...current, message: "On-device transcription is unavailable here. Audio remains local." }));
+      setState(current => ({ ...current, message: "This browser can’t transcribe on its own. The recording stays on this device." }));
       return;
     }
     const availability = await constructor.available({ langs: ["en-US"], processLocally: true });
@@ -156,11 +156,11 @@ export function useStageAudio({ onError }: { onError?: (message: string) => void
           await manifest(localKey,()=>{},true);
           finish=await pcm(nextStream,60,(blob,offset)=>{
             saved=saved.then(()=>saveClip(localKey,blob,offset)).then(schedule).catch(()=>{
-              broken=true;control.abort();setCloudMessage("Segment storage failed. Check free space. Local recording continues.");
+              broken=true;control.abort();setCloudMessage("A clip could not be stored. Check free space. The recording goes on.");
             });
           });
           status("OpenAI · waiting for first minute");
-        }catch{broken=true;setCloudMessage("Cloud capture unavailable. Recording locally.")}
+        }catch{broken=true;setCloudMessage("OpenAI could not be reached. Still recording on this device.")}
       }
       if(pendingStart.current!==request){control.abort();await finish?.();mic.release();return false}
       function command(event:Event){
@@ -198,7 +198,7 @@ export function useStageAudio({ onError }: { onError?: (message: string) => void
                 m.sealed=!broken&&!fatal.current;
                 if(m.sealed&&m.days&&m.clips.every(c=>c.done))m.expires??=Date.now()+m.days*86400000;
               });
-            }catch{status("Audio kept locally. Segmentation was interrupted.")}
+            }catch{status("The audio is kept on this device, but not all of it was split into clips.")}
           }
           await Promise.allSettled(writes.current);
           const stored = key.current ? await loadLocalAudioChunks(key.current).catch(() => []) : [];

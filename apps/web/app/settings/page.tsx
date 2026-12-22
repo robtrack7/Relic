@@ -40,12 +40,12 @@ async function update(form:FormData){
 export default async function Page({searchParams}:{searchParams:Promise<{status?:string}>}){
  const world=await currentWorld(), row=await settings(db(),world);
  const status=(await searchParams).status;
- if(!row) return <main className={styles.library}><a href="/worlds">Your worlds</a><p>Paid tools require a private workspace. Development worlds have no spending account.</p></main>;
+ if(!row) return <main className={styles.library}><a href="/worlds">Your worlds</a><p>Paid tools work only in a world of your own. This one is a sample.</p></main>;
  const rows=await ledger(db(),row.id);
  return <main className={styles.library}>
  <a href="/">← Desk</a><h1>AI usage and settings</h1>
- <p>Monthly limits in USD reset on the first day of the month (UTC). Leave a limit blank for no cap. Enter zero to pause paid requests. Reserved funds include unconfirmed charges. Estimates use configured rates.</p>
- {status && <p role="status">{status==="saved"?"Settings saved.":status==="stale"?"Settings changed elsewhere. Check the values and try again.":"Check the active world and values."}</p>}
+ <p>Limits are in US dollars and start over on the first of each month (UTC). Leave one blank for no limit, or enter zero to pause. “Reserved” is for requests still running or not yet billed. Amounts are estimates.</p>
+ {status && <p role="status">{status==="saved"?"Settings saved.":status==="stale"?"Settings changed elsewhere. Check the values and try again.":"Check the amounts and try again."}</p>}
  <form action={update}>
  <input type="hidden" name="world" value={world}/><input type="hidden" name="version" value={row.version}/>
  {(["global","campaign"] as const).map(scope=><section key={scope}>
@@ -59,13 +59,13 @@ export default async function Page({searchParams}:{searchParams:Promise<{status?
   </div>;
  })}</section>)}
  <h2>Campaign preferences</h2>
- <label><input type="checkbox" name="acceptInk" defaultChecked={row.acceptInk}/> Accepting Librarian work marks it as Ink</label>
- <p>Turn this off to accept Librarian work in Pencil. Review then also offers Accept as Ink.</p>
+ <label><input type="checkbox" name="acceptInk" defaultChecked={row.acceptInk}/> What I accept from the Librarian goes in as ink</label>
+ <p>When this is off, it goes in as pencil and you can choose ink each time.</p>
  <label>Automatic artwork <select name="art" defaultValue={row.art}>
- <option value="selective">Prioritize important objects</option><option value="all">Every eligible new object</option><option value="off">Off</option></select></label>
- <p>When enabled on the server, automatic artwork sends the name, type and description of a new record to OpenAI, never your notes. Selective covers characters and places. All also includes artifacts and factions. Unused generated candidates expire after 30 days. Choose Off to stop new requests.</p>
+ <option value="selective">Characters and places</option><option value="all">Artifacts and factions too</option><option value="off">Off</option></select></label>
+ <p>New cards get a picture on their own. Their name, kind and description go to OpenAI; your notes never do. Pictures you don’t use are deleted after 30 days.</p>
  <PictureStyleFields saved={styleOf(row.picture)}/>
  <div><label>Delete audio after transcription (days) <input name="days" type="number" min={1} max={3650} required defaultValue={row.days}/></label></div>
- <p>Pending and preserved recordings are exempt. Transcripts remain searchable.</p>
+ <p>Recordings you chose to keep, or that are not transcribed yet, stay. Transcripts always do.</p>
  <button type="submit">Save settings</button></form></main>;
 }

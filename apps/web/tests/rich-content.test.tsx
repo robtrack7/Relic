@@ -123,7 +123,7 @@ describe("RichContentEditor", () => {
       />);
       const editor = await screen.findByRole("textbox", { name: "Narrative" });
       fireEvent.keyDown(editor, { key: "@" });
-      const search = await screen.findByRole("combobox", { name: "Find an entity" });
+      const search = await screen.findByRole("combobox", { name: "Find a card" });
       await screen.findByRole("option", { name: /mara vey/i });
       fireEvent.keyDown(search, { key: "Enter" });
       await waitFor(() => expect(onChange).toHaveBeenCalled());

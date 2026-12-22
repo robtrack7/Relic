@@ -4,7 +4,7 @@ import type {ObjectRef} from "@/lib/world/model";
 import {Button} from "@/components/ui/control";
 import styles from "./job-progress.module.css";
 
-const SAID={done:"Done",review:"In Review",left:"Left out",open:"To do"} as const;
+const SAID={done:"Done",review:"Waiting for you",left:"Left out",open:"To do"} as const;
 
 /**
  * The checklist of a request with several parts. Relic ticks an item when its
@@ -26,7 +26,7 @@ export function JobProgress({job,onFollow,onContinue,onClose}:{job:JobView;onFol
           <span className={styles.what}>
             {first?<button type="button" onClick={()=>onFollow(first)}>{item.title}</button>:item.title}
             <span className={styles.hidden}>. {now?"In progress":SAID[item.status]}</span>
-            {item.note?<small>{item.note}</small>:item.status==="review"?<small>Waiting for you in Review</small>:null}
+            {item.note?<small>{item.note}</small>:item.status==="review"?<small>Waiting for you</small>:null}
           </span>
         </li>;
       })}

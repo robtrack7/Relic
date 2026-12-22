@@ -322,7 +322,7 @@ export function WorkspaceShell({ children, chrome, canvasChrome, navigation, ove
     {focusPanel ? <div ref={focusNode} className={styles.focusDock} hidden={!focusPresent} inert={!focusOpen || !focusVisible} aria-hidden={focusOpen && !focusVisible || undefined} data-focus-panel-region data-focus-visible={focusVisible || undefined} data-focus-suppressed={focusOpen && !focusVisible || undefined} data-focus-mode={focusMode} style={{ "--focus-right-offset": `${focusRightOffset}px` } as CSSProperties}>
       {focusPanel}
     </div> : null}
-    {split ? <><h1 className={styles.screenReaderOnly}>Carriage workspace</h1><p className={styles.splitHint}>Collapse either carriage to return to the Canvas</p></> : null}
+    {split ? <><h1 className={styles.screenReaderOnly}>Workspace</h1><p className={styles.splitHint}>Close either side to get back to the canvas</p></> : null}
     {chrome ? <div className={styles.globalChrome}>{renderLayer(chrome)}</div> : null}
     {navigation ? <div className={styles.navigation}>{renderLayer(navigation)}</div> : null}
     <div className={styles.launchers} role="group" aria-label="Workspace carriages" data-focus-visible={focusVisible || focusPresent || undefined}>

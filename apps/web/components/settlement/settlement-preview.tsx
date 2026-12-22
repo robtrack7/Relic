@@ -21,7 +21,7 @@ export function SettlementPreview({ after, diff, note }: { after: Saga; diff: Se
   return <section className={styles.after} aria-labelledby="after-settling-title" tabIndex={0}>
     <header className={styles.afterHeader}>
       <h2 id="after-settling-title">After settling</h2>
-      <p>The story after settling: a preview; nothing is written yet.</p>
+      <p>How the story will look. Nothing is saved yet.</p>
     </header>
 
     <figure className={styles.preview} aria-label={`The story ${diff.now.to}, preview`}>

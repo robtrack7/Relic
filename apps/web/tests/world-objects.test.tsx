@@ -133,7 +133,7 @@ describe("contextual proposals", () => {
     const dismiss = vi.fn();
     render(<ObjectProposalPreview card={MARA} proposal={proposal} onApply={apply} onDismiss={dismiss}/>);
     expect(apply).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: "Edit proposal" }));
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
     await userEvent.clear(screen.getByRole("textbox"));
     await userEvent.type(screen.getByRole("textbox"), "At sea");
     await userEvent.click(screen.getByRole("button", { name: /^Apply$/ }));

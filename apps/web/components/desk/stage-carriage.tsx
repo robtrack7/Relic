@@ -60,7 +60,7 @@ export function StageCarriage({
     try {
       const receipt=rollReceipt(roll(expression, Math.random, "Sheet"));
       const saved=await prep.capture("roll",receipt);
-      return saved ? receipt : receipt+" · Capture unconfirmed";
+      return saved ? receipt : receipt+" · May not be saved";
     } catch { return "Could not roll this expression."; }
   };
   useImperativeHandle(controls, () => ({ absorb: prep.absorb, rollSheet }));
@@ -187,7 +187,7 @@ function Now({ prep, scene, layout, onLayout }: { prep: PrepStore; scene: Scene 
         <option value="focused">Focused</option><option value="current-next">Current &amp; next</option><option value="running-order">Running order</option>
       </select></label>
     </Head>
-    {prep.scenes.length === 0 && !beats.length ? <p className={styles.empty}>No scenes prepared. Play on; capture what happens.</p> : <>
+    {prep.scenes.length === 0 && !beats.length ? <p className={styles.empty}>No scenes prepared. Play on, and write down what happens.</p> : <>
       <button type="button" className={styles.sceneTitle} aria-expanded={choosing} aria-label={scene ? `${scene.title}: change scene` : "Choose the current scene"} onClick={() => setChoosing(was => !was)}>
         {scene ? scene.title : current ? "Loose beats" : "Unscripted play"}
       </button>
@@ -218,9 +218,9 @@ function Now({ prep, scene, layout, onLayout }: { prep: PrepStore; scene: Scene 
       {at >= 0 ? <div className={styles.beatDetail}>
         {beats[at]!.body === scene?.title ? null : <p>{beats[at]!.body}</p>}
         {current&&change!==undefined&&<aside className={styles.sourceNotice}>
-          <strong>Playing saved version {current.storyRevision}</strong>
-          {change===null?"This source is no longer planned.":<a href={"/narrative?source="+encodeURIComponent(current.storySource!)}>
-            Story version {change.revision} · {change.title}
+          <strong>You’re playing the version you prepared</strong>
+          {change===null?"This is no longer planned.":<a href={"/narrative?source="+encodeURIComponent(current.storySource!)}>
+            Now: {change.title}
           </a>}
         </aside>}
         <div className={styles.beatNav}><Button density="compact" variant="secondary" disabled={at === 0} onClick={() => prep.setPosition(scene?.id??null, beats[at - 1]!.id)}>Previous beat</Button><Button density="compact" variant="secondary" disabled={at === beats.length - 1} onClick={() => prep.setPosition(scene?.id??null, beats[at + 1]!.id)}>Next beat</Button></div>
@@ -400,7 +400,7 @@ function LiveActions({ prep, now, onEnded }: { prep: PrepStore; now: number; onE
   return <footer className={styles.live}>
     {recording&&audio.cloudMessage?<p role="status">{audio.cloudMessage} {!audio.paused?<button type="button" onClick={audio.pauseCloud}>Pause uploads</button>:null}</p>:null}
     {recording && audio.state.status === "recording" && audio.state.message && <p role="status" className={styles.meta}>{audio.state.message}</p>}
-    {recording && audio.state.status === "idle" && <p className={styles.notice} role="status">No microphone is active in this tab. Stop the open segment before starting another.</p>}
+    {recording && audio.state.status === "idle" && <p className={styles.notice} role="status">No microphone is active in this tab. Stop this recording before you start another.</p>}
     {panel === "capture" ? <LinePanel label="Capture" placeholder="What happened?" onDone={async value => {
       if (!value || await prep.capture("fragment", value)) setPanel(null);
     }} /> : null}
@@ -509,15 +509,15 @@ export function TranscriptPanel({ audio, error, onCapture, onClose }: { onClose?
   const { state } = audio;
   const transcript = state.transcript.trim();
   const ready = state.status === "review" || state.status === "error" || state.status === "idle";
-  return <div className={styles.panel} role="dialog" aria-label="Review transcript">
-    <p><strong>Review the transcript</strong></p>
-    {state.status === "stopping" ? <p role="status">Finishing local audio…</p> : null}
-    <textarea className={styles.input} aria-label="Transcript draft" rows={5} value={state.transcript} onChange={event => audio.updateTranscript(event.target.value)} placeholder={state.message ?? "On-device speech will appear here when available."} disabled={!ready || saving} />
+  return <div className={styles.panel} role="dialog" aria-label="Check the transcript">
+    <p><strong>Check the transcript</strong></p>
+    {state.status === "stopping" ? <p role="status">Finishing the recording…</p> : null}
+    <textarea className={styles.input} aria-label="Transcript draft" rows={5} value={state.transcript} onChange={event => audio.updateTranscript(event.target.value)} placeholder={state.message ?? "What was said will appear here."} disabled={!ready || saving} />
     {error ? <p className={styles.rollError} role="alert">{error}</p> : null}
     {state.message && !error ? <p className={styles.meta}>{state.message}</p> : null}
     {state.audioUrl && <><audio controls src={state.audioUrl} style={{width:"100%"}} />
       <a download="session-audio" href={state.audioUrl}>Download audio</a>
-      <p className={styles.meta}>Capture keeps audio. Discard deletes this recording from the browser.</p></>}
+      <p className={styles.meta}>Discard deletes this recording from the browser.</p></>}
     {transcript.length > 12000 && <p role="alert">Shorten the transcript to 12,000 characters before capture. Download the audio first to keep the full recording.</p>}
     <div className={styles.panelActions} style={{flexDirection:"column"}}>
       <Button variant="primary" disabled={!ready || !transcript || transcript.length > 12000 || saving} onClick={() => { setSaving(true); void onCapture(transcript).finally(() => setSaving(false)); }}>{saving ? "Saving…" : "Capture transcript"}</Button>

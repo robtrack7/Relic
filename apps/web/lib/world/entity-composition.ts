@@ -22,9 +22,9 @@ export function focusPages(entity: EntitySnapshot): readonly FocusPage[] {
   if (family === "thread" && (former.length || entity.claims.some(claim => claim.claimKind.startsWith("development")))) base.push({ id: "history", label: "Developments" });
   if (family === "event" && (fields.participants || entity.links.length)) base.push({ id: "content", label: "Participants & consequences" });
   const relationships = ties.filter(link => link.other.kind !== "source");
-  if (relationships.length) base.push({ id: "relationships", label: family === "place" || family === "faction" ? "People & connections" : family === "source" ? "Linked material" : family === "fragment" || family === "note" ? "Connections" : "Relationships" });
+  if (relationships.length) base.push({ id: "relationships", label: family === "place" || family === "faction" ? "People & connections" : family === "source" ? "Linked to" : family === "fragment" || family === "note" ? "Connections" : "Relationships" });
   if (family !== "thread" && (former.length || entity.claims.some(claim => claim.story.order !== null || claim.claimKind.startsWith("development")))) base.push({ id: "history", label: "History" });
   if (textBlocks(entity, ["notes"]).length) base.push({ id: "notes", label: "Notes" });
-  if (family === "source" || ties.some(link => link.other.kind === "source") || entity.document.blocks.some(block => block.kind === "sources")) base.push({ id: "sources", label: family === "source" ? "Provenance" : "Sources" });
+  if (family === "source" || ties.some(link => link.other.kind === "source") || entity.document.blocks.some(block => block.kind === "sources")) base.push({ id: "sources", label: family === "source" ? "Origin" : "Sources" });
   return base;
 }

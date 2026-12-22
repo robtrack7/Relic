@@ -18,7 +18,7 @@ const KIND:Record<string,string>={
   shape_story:"Story changes",prepare_from_story:"Scenes prepared",make_board:"New board",make_artwork:"Picture",
   build_place:"New place",connect:"Connections",note_play:"Note from play",next_scene:"Scene change",encounter:"Encounter"
 };
-const STATUS:Record<string,string>={saved:"Accepted",skipped:"Not applied",failed:"Failed",undone:"Undone",pending:"Awaiting review"};
+const STATUS:Record<string,string>={saved:"Accepted",skipped:"Not applied",failed:"Failed",undone:"Undone",pending:"Waiting for you"};
 // Identifiers and bookkeeping a GM never needs to read.
 const PROSE=new Set(["text","narrative","body","premise","intent","description","purpose"]);
 const HIDDEN=/^(subject|within|exits|here|launchId|launchVersion|reuse|shared|.*Id|.*_id)$/;
@@ -88,7 +88,7 @@ function Proposal({step,review,inkByDefault}:{step:Step;review:Review;inkByDefau
     {step.conflict?<ResolveName key={"resolve-"+step.conflict.name} conflict={step.conflict} resolve={choice=>review(step.id,"resolve-name",choice)}/>:null}
     {editable
       ?<details className={styles.edit} open={step.operation==="prepare_session"}>
-        <summary>Review and edit wording</summary>
+        <summary>Read it and change the wording</summary>
         <SagaPreview key={step.conflict?"preview-"+step.conflict.name:"review"} inkByDefault={inkByDefault}
           sessionLabels={step.operation==="prepare_session"?step.source_labels??[]:undefined} proposal={step.proposal}
           apply={step.conflict?undefined:(draft,ink)=>accept(ink,draft)} reject={reject}/>
@@ -108,16 +108,16 @@ function Earlier({step,review,onFollowSource,together}:{/** Changes the same req
         <span className={styles.earlierTitle}><span className={styles.kind}>{kindOf(step)}</span> {titleOf(step)}</span>
       </summary>
       <div className={styles.earlierBody}>
-        {step.receipt?<p>{step.status==="undone"?"Original receipt: ":""}{step.receipt}</p>:null}
+        {step.receipt?<p>{step.status==="undone"?"Before that: ":""}{step.receipt}</p>:null}
         <div className={styles.links}>
-          {saved&&step.object_id?<button type="button" onClick={()=>onFollowSource({objectId:step.object_id!,label:titleOf(step),kind:null})}>Open record</button>:null}
+          {saved&&step.object_id?<button type="button" onClick={()=>onFollowSource({objectId:step.object_id!,label:titleOf(step),kind:null})}>Open card</button>:null}
           {saved&&step.story_id?<a href={"/narrative?source="+step.story_id}>See it in the story</a>:null}
           {saved&&step.board_id?<><a href={"/c/"+step.board_id}>Open board</a><a href={"/narrative?source="+step.arc_id}>Open arc</a></>:null}
           {saved&&step.session_id?<a href={"/session/"+step.session_id}>{step.operation==="start_session"?"Open Stage":"Open prepared session"}</a>:null}
         </div>
         {step.reversible?(step.plans?.length
           ?<UndoPreparation plans={step.plans} undo={show=>review(step.task,"undo",undefined,show)}/>
-          :<button type="button" className={styles.undo} onClick={()=>void review(step.task,"undo")}>{together>1?`Undo all ${together} changes from this request`:"Undo this task"}</button>):null}
+          :<button type="button" className={styles.undo} onClick={()=>void review(step.task,"undo")}>{together>1?`Undo all ${together} changes from this request`:"Undo this"}</button>):null}
       </div>
     </details>
   </li>;
@@ -136,10 +136,10 @@ export function RecentWork({steps,review,inkByDefault,onFollowSource,error}:{
     {/* The button that caused this may be far down the list. */}
     {error?<p key={error} ref={node=>node?.scrollIntoView?.({block:"nearest"})} className={styles.receipt} role="status">{error}</p>:null}
     <section aria-labelledby="review-pending">
-      <h2 id="review-pending" className={styles.heading}>Awaiting review</h2>
+      <h2 id="review-pending" className={styles.heading}>Waiting for you</h2>
       {pending.length
         ?<ol className={styles.proposals}>{pending.map(s=><Proposal key={s.id} step={s} review={review} inkByDefault={inkByDefault}/>)}</ol>
-        :<p className={styles.empty}>Nothing is waiting. When the Librarian proposes a change, it appears here until you accept or reject it.</p>}
+        :<p className={styles.empty}>Nothing is waiting. When the Librarian needs your say on something, it shows up here.</p>}
     </section>
     {earlier.length?<section aria-labelledby="review-earlier">
       <h2 id="review-earlier" className={styles.heading}>Earlier</h2>

@@ -37,14 +37,14 @@ export function HistoryEditor({event,close,inspectEvent,reviseEvent}:{event:Stor
         <div className={styles.propertyValue}><input className={styles.select} type="number" aria-label="Story position" required disabled={busy||withdraw} value={Number.isFinite(order)?order:""} onChange={e=>{setOrder(e.target.valueAsNumber);setImpact(null)}}/></div></div>
       <label className={styles.toggleRow} data-plain><input type="checkbox" checked={withdraw} disabled={busy} onChange={e=>{setWithdraw(e.target.checked);setImpact(null);setTitle(event.title);setOrder(event.order)}}/> <span>Take it out of the story</span></label>
     </div>
-    {impact&&<section className={styles.impact} aria-label="Impact">
+    {impact&&<section className={styles.impact} aria-label="Before you save">
       <h3>Before you save</h3>
-      <p>Original account: {event.title}</p>
-      <p>Evidence and earlier revisions stay in Settlement. Linked records keep their wording, so check them for contradictions.</p>
-      {impact.linked.length?<ul>{impact.linked.map((s,i)=><li key={i}>{s}</li>)}</ul>:<p>No direct links found.</p>}
-      <a href={"/settlement?session="+impact.session+"#"+event.id}>Review original evidence</a>
+      <p>It now says: {event.title}</p>
+      <p>Your notes from play and earlier wordings are kept. These mention it and won’t change on their own:</p>
+      {impact.linked.length?<ul>{impact.linked.map((s,i)=><li key={i}>{s}</li>)}</ul>:<p>Nothing else mentions it.</p>}
+      <a href={"/settlement?session="+impact.session+"#"+event.id}>See the notes from play</a>
     </section>}
     {error&&<p role="alert" className={styles.inlineError}>{error}</p>}
-    <div className={styles.formActions}><Button variant="primary" type="submit" disabled={busy}>{!impact?"Check what this affects":withdraw?"Confirm withdrawal":"Save correction"}</Button></div>
+    <div className={styles.formActions}><Button variant="primary" type="submit" disabled={busy}>{!impact?"Check what this affects":withdraw?"Take it out":"Save correction"}</Button></div>
   </form>;
 }

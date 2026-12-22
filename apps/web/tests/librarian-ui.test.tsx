@@ -182,13 +182,13 @@ describe("Librarian carriage UI boundary", () => {
     const request = vi.fn<typeof fetch>().mockResolvedValue(getResponse(false));
     const props = baseProps(request);
     render(<Librarian {...props} />);
-    await screen.findByText(/unavailable in this workspace/);
+    await screen.findByText(/can’t be reached right now/);
     const input = screen.getByRole("textbox", { name: "Ask the Librarian" });
     await userEvent.type(input, "Try a grounded search");
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     expect(request.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
     request.mockResolvedValueOnce(getResponse(true));
-    fireEvent.click(screen.getByRole("button", { name: "Retry connection" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect((screen.getByRole("button", { name: "Send message" }) as HTMLButtonElement).disabled).toBe(false));
     expect((input as HTMLTextAreaElement).value).toBe("Try a grounded search");
     expect(request.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);

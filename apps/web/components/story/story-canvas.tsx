@@ -526,7 +526,7 @@ export function StoryCanvas({ open, world, focus, viewKey, tonight, preparing: b
     if (!selection.size) return;
     const stuck = [...selection].filter(id => byId.get(id)?.record).length;
     apply(d => removeScenes(d, selection));
-    say(stuck === selection.size ? "That has been recorded. Correct it, or withdraw it there." : stuck ? "Removed. What has been recorded stays." : null);
+    say(stuck === selection.size ? "That is part of the story now. Open it to correct it or take it out." : stuck ? "Removed. What has been recorded stays." : null);
     surface.current?.focus({ preventScroll: true });
   };
   /** Join two chosen scenes left to right, without needing to drag. */

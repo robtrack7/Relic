@@ -13,7 +13,7 @@ type IdentityDraft = Readonly<{ label: string; fields: FieldValues }>;
 const sessions = new Map<string, EntitySession>();
 const committedListeners = new Set<(entity: EntitySnapshot) => void>();
 export function onEntityCommitted(listener: (entity: EntitySnapshot) => void) { committedListeners.add(listener); return () => { committedListeners.delete(listener); }; }
-const note = (result: { state: string; message?: string; reason?: string }) => result.message || result.reason || "This entity changed elsewhere. Your writing is still here.";
+const note = (result: { state: string; message?: string; reason?: string }) => result.message || result.reason || "This changed somewhere else. Your writing is still here.";
 
 /** One recoverable local authoring session shared by every projection of an identity. */
 export class EntitySession {
@@ -119,7 +119,7 @@ export class EntitySession {
           }
         } catch { /* Invalid recovery cache must not block a real entity. */ }
       }
-    } catch { this.emit({ status: "error", error: "This entity could not load. Try again; your workspace is unchanged." }); }
+    } catch { this.emit({ status: "error", error: "This could not be opened. Try again." }); }
   };
   setDocument = (document: EntityDocument) => {
     const entity = this.value.entity;

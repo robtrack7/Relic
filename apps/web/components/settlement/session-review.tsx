@@ -91,7 +91,7 @@ export function SessionReview({ carryOn = false, beats=[],decisions=[],inked={},
     setBusy(true);
     try {
       const result = await save(session.sessionId, saved.revision, draft, recap);
-      if ("error" in result) setError(result.error ?? "Review could not be saved.");
+      if ("error" in result) setError(result.error ?? "That could not be saved.");
       else {
         const entries = draft.map(e => ({ ...e, title: e.title.trim() }));
         setDraft(entries);
@@ -113,36 +113,36 @@ export function SessionReview({ carryOn = false, beats=[],decisions=[],inked={},
       const result = await createSessionAction({ worldId: workspace.worldId, sessionId, compositionId: crypto.randomUUID(), title: "Session " + number });
       if (result.state !== "ok") throw new Error();
       router.push("/session/" + sessionId);
-    } catch { setError("Couldn’t confirm session creation. Check Sessions before retrying."); setBusy(false); }
+    } catch { setError("The next session may not have been made. Look in Sessions before you try again."); setBusy(false); }
   }
   const body = <div className={styles.carriageBody}>
     <section><h3>{session.title}</h3>
-      <p className={styles.told}>Only accepted events become part of the story. Your original notes stay here.</p>
-      <p className={styles.meta}>{accepted.length + played.length} accepted · {pending} pending · {draft.filter(e=>e.decision==="unknown").length} unknown · {draft.filter(e=>e.decision==="declined").length} excluded</p>
+      <p className={styles.told}>Only what you say happened becomes part of the story. Your notes stay here either way.</p>
+      <p className={styles.meta}>{[[accepted.length + played.length, "in the story"], [pending, "to decide"], [draft.filter(e=>e.decision==="unknown").length, "not sure"], [draft.filter(e=>e.decision==="declined").length, "left out"]].filter(([n], i) => n || i < 2).map(([n, word]) => `${n} ${word}`).join(" · ")}</p>
     </section>
-    <section><h3><label htmlFor="recap">GM recap</label></h3>
+    <section><h3><label htmlFor="recap">Your recap</label></h3>
       <textarea id="recap" className={styles.recap} rows={5} maxLength={4000} disabled={busy}
         placeholder="What changed? What still needs attention?" value={recap} onChange={e => setRecap(e.target.value)} />
-      <p className={styles.meta}>Saved with the review for your next Prepare session. This text doesn’t establish events.</p>
+      <p className={styles.meta}>You’ll see this when you prepare the next session.</p>
       {view.recap && view.recap !== recap && <details open={!recap.trim()}><summary>The Librarian’s recap</summary><p className={styles.told}>{view.recap}</p>
         <Button variant="secondary" disabled={busy} onClick={() => setRecap(view.recap)}>{recap.trim() ? "Replace yours with this" : "Use this recap"}</Button></details>}
     </section>
-    {versions.length > 1 && <details><summary>Previous reviews</summary>
-      <p className={styles.meta}>Load an earlier review as a draft. Save to apply it.</p>
+    {versions.length > 1 && <details><summary>Earlier versions</summary>
+      <p className={styles.meta}>Nothing changes until you save.</p>
       {versions.slice(1).map(v => <Button key={v.revision} variant="quiet" disabled={dirty || busy}
-        onClick={() => {setRecap(v.recap ?? ""); setDraft(v.entries);}}>Load revision {v.revision}</Button>)}
+        onClick={() => {setRecap(v.recap ?? ""); setDraft(v.entries);}}>Go back to version {v.revision}</Button>)}
     </details>}
     <Transcripts sessionId={session.sessionId}/>
     <LocalRecordings sessionId={session.sessionId} />
-    <section><h3>Original captures</h3>
-      {!captures.length && <p className={styles.told}>No notes, marks or rolls were captured.</p>}
+    <section><h3>Notes from play</h3>
+      {!captures.length && <p className={styles.told}>Nothing was written down during play.</p>}
       <ol className={styles.evidence}>{[...captures].reverse().map(c =>
         <li key={c.id}>{Math.floor(c.elapsedMs / 60000)}m · {c.kind} · {c.body}</li>)}</ol>
     </section>
   </div>;
   const actions = <div className={styles.settleBlock}>
     {error && <p role="alert">{error}</p>}
-    <p role="status" className={styles.meta}>{dirty ? "Unsaved review" : saved.revision ? "Saved · revision " + saved.revision : "No decisions saved yet"}</p>
+    <p role="status" className={styles.meta}>{dirty ? "Not saved yet" : saved.revision ? "Saved" : "Nothing decided yet"}</p>
     <div className={styles.settleButtons}>
       <Button variant="primary" disabled={!dirty || busy} onClick={commit}>{busy ? "Saving…" : "Save & settle"}</Button>
       {dirty ? <Button variant="quiet" disabled={busy} onClick={() => {setDraft(saved.entries); setRecap(saved.recap); setError("");}}>Discard edits</Button>
@@ -152,19 +152,19 @@ export function SessionReview({ carryOn = false, beats=[],decisions=[],inked={},
   return <SettlementShell workspace={workspace} session={{ ...session, ended: "Played" }} carriageBody={body} carriageActions={actions}>
     <div className={styles.changeSet}>
     <WorldUpdates state={updates} />
-    <section className={styles.byHand} aria-label="Review events">
+    <section className={styles.byHand} aria-label="Events">
       <header className={styles.changeSetHeader}><h3>In your own words</h3>
-        <p className={styles.told}>{answered.size ? "Notes the changes above already cover aren’t repeated here. " : ""}Edit each account and set its place in story time. Events can share a position.</p>
+        <p className={styles.told}>{answered.size ? "Notes the changes above already cover aren’t repeated here. " : ""}Say what happened and put it in order. Two things can share a number.</p>
         <div><Button variant="secondary" disabled={busy} onClick={()=>add()}>Add event</Button></div>
       </header>
-      {!byHand.length && <p className={styles.told}>Add what happened, then accept it when you’re ready to add it to the story.</p>}
+      {!byHand.length && <p className={styles.told}>Add what happened. It joins the story when you choose “It happened”.</p>}
       {byHand.map((entry, index) => <fieldset disabled={busy} className={styles.review} key={entry.id}>
         <legend>Event {index + 1}</legend>
         <textarea id={entry.id} aria-label={"Event " + (index + 1)} value={entry.title} maxLength={12000}
           onChange={e => edit(entry.id, { title: e.target.value })} />
         <div>
           <Button variant="quiet" onClick={()=>add(entry)}>Split event</Button>
-          {entry.id.startsWith("gm-")&&!saved.entries.some(e=>e.id===entry.id)&&<Button variant="quiet" onClick={()=>setDraft(rows=>rows.filter(e=>e.id!==entry.id))}>Remove draft</Button>}
+          {entry.id.startsWith("gm-")&&!saved.entries.some(e=>e.id===entry.id)&&<Button variant="quiet" onClick={()=>setDraft(rows=>rows.filter(e=>e.id!==entry.id))}>Remove</Button>}
           {draft.length>1&&<label>Merge into <select value="" onChange={e=>{
             const target=draft.find(row=>row.id===e.target.value);
             if(!target)return;
@@ -172,25 +172,25 @@ export function SessionReview({ carryOn = false, beats=[],decisions=[],inked={},
             edit(entry.id,{decision:"declined"});
           }}><option value="">Choose event…</option>{draft.map((row,i)=>row.id!==entry.id?<option key={row.id} value={row.id}>{i+1} · {row.title.slice(0,40)}</option>:null)}</select></label>}
         </div>
-        <details><summary>Evidence · {links(entry).length}</summary>
-          <input type="search" aria-label="Filter evidence" value={filter} onChange={e=>setFilter(e.target.value)} placeholder="Find a passage or capture"/>
+        <details><summary>Notes behind this · {links(entry).length}</summary>
+          <input type="search" aria-label="Find a note" value={filter} onChange={e=>setFilter(e.target.value)} placeholder="Find something said or written"/>
           <div className={styles.sources}>{evidence.filter(c=>links(entry).includes(c.id)||(c.current&&c.label.toLowerCase().includes(filter.toLowerCase()))).map(c=>
             <label key={c.id}><input type="checkbox" disabled={c.id===entry.id} checked={links(entry).includes(c.id)}
               onChange={e=>edit(entry.id,{evidence:e.target.checked?[...entry.evidence??[],c.id]:(entry.evidence??[]).filter(id=>id!==c.id)})}/>
               {!c.current?"Earlier version · ":""}{c.label}</label>)}</div>
         </details>
-        {(subjects.length > 0 || entry.subjectId) && <div><label>Affected object <select value={entry.subjectId ?? ""}
+        {(subjects.length > 0 || entry.subjectId) && <div><label>About <select value={entry.subjectId ?? ""}
           onChange={e => edit(entry.id, { subjectId: e.target.value || undefined })}>
-          <option value="">No link</option>
-          {entry.subjectId && !subjects.some(s => s.id === entry.subjectId) && <option value={entry.subjectId}>Unavailable object</option>}
+          <option value="">No one in particular</option>
+          {entry.subjectId && !subjects.some(s => s.id === entry.subjectId) && <option value={entry.subjectId}>Something no longer here</option>}
           {subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select></label></div>}
-        <div><label>Story position <input type="number" step="1" value={Number.isFinite(entry.order) ? entry.order : ""}
+        <div><label>Order <input type="number" step="1" value={Number.isFinite(entry.order) ? entry.order : ""}
           onChange={e => edit(entry.id, { order: e.target.valueAsNumber })} /></label>
           {(["accepted", "declined", "pending","unknown"] as const).map(decision =>
             <Button key={decision} density="compact" variant={entry.decision === decision ? "primary" : "quiet"}
               aria-pressed={entry.decision === decision} onClick={() => edit(entry.id, { decision })}>
-              {{accepted: "Accept", declined: "Exclude", pending: "Pending",unknown:"Unknown"}[decision]}
+              {{accepted: "It happened", declined: "Leave out", pending: "Decide later",unknown:"Not sure"}[decision]}
             </Button>)}
         </div>
       </fieldset>)}

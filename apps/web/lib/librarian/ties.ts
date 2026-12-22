@@ -70,7 +70,7 @@ export async function forget(tx:TransactionSql,world:WorldId,claims:readonly str
   if(!claims.length)return;
   const [changed]=await tx`select 1 from claims c join world_objects o on o.id=c.subject_id where o.world_id=${world}
     and c.id=any(${claims as string[]}::uuid[]) and c.lifecycle in ('active','ended') and (c.version<>1 or c.truth_state<>'pencil') limit 1`;
-  if(changed)throw new Kept("Something recorded by this task was changed since. Your changes were preserved.");
+  if(changed)throw new Kept("You have changed something from this request since, so nothing was undone.");
   await tx`update claims c set lifecycle='archived',version=c.version+1 from world_objects o where o.id=c.subject_id and o.world_id=${world}
     and c.id=any(${claims as string[]}::uuid[]) and c.lifecycle='active'`;
 }

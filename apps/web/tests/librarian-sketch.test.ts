@@ -191,7 +191,7 @@ describe.skipIf(MEMORY_REPOSITORY)("a sketch on the Story canvas", () => {
     expect((await tool("sketch_story").run(middle)).effect).toMatchObject({ kind: "story", sketch: { items: [{}, {}, {}] } });
     await finish();
     expect((await recentSteps(s.world))[0]).toMatchObject({ operation: "sketch_story", reversible: true });
-    expect((await undoTask(s.world, s.owner, task.id)).told).toContain("undone");
+    expect((await undoTask(s.world, s.owner, task.id)).told).toContain("is undone");
     const now = await s.read(), shape = (d: StoryDoc) => [d.story.scenes.map(x => x.id).sort(), d.story.links.map(l => l.id).sort()];
     expect(shape(now.doc)).toEqual(shape(was.doc));
   });
@@ -227,6 +227,6 @@ describe.skipIf(MEMORY_REPOSITORY)("a sketch on the Story canvas", () => {
     const other = await scenario();
     await (await s.ask("Any ideas for the middle?")).tool("sketch_story").run(middle);
     const { waiting } = await readSketches(db(), s.world);
-    expect((await applyStep(other.world, other.owner, waiting!.id)).told).toMatch(/no longer pending/);
+    expect((await applyStep(other.world, other.owner, waiting!.id)).told).toMatch(/already been answered/);
   });
 });

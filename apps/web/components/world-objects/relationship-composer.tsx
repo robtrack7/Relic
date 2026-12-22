@@ -65,7 +65,7 @@ export function RelationshipComposer({
     // protects keyboard/programmatic submits without leaving the fieldset
     // permanently disabled.
     if (replacing.length > 0 && !confirmReplace) {
-      setError("Review the existing relationship before replacing it.");
+      setError("Tick the box to replace the one you have.");
       return;
     }
     setSaving(true);
@@ -88,7 +88,7 @@ export function RelationshipComposer({
     }
     setSaving(false);
     if (!ok) {
-      setError("This relationship changed while you were editing. Review it and try again.");
+      setError("This relationship changed while you were editing. Look at it again, then retry.");
       return;
     }
     onSaved?.();
@@ -98,22 +98,22 @@ export function RelationshipComposer({
     <fieldset className={styles.addForm} disabled={saving} aria-label={existing ? "Edit relationship" : "New relationship"}>
       <legend className={styles.visuallyHidden}>{existing ? "Edit relationship" : "New relationship"}</legend>
       <div className={styles.relationshipSentence}>
-        <strong>{card.representation?.label || card.body?.trim().split("\n")[0]?.slice(0, 100) || "This object"}</strong>
+        <strong>{card.representation?.label || card.body?.trim().split("\n")[0]?.slice(0, 100) || "This card"}</strong>
         <label className={styles.visuallyHidden} htmlFor={predicateId}>Relationship</label>
         <input id={predicateId} list={predicateListId} value={relation} maxLength={120} autoFocus placeholder="relationship" onChange={(event) => setRelation(event.target.value)} onKeyDown={(event) => {
           if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onCancel?.(); }
           if (event.key === "Enter" && relation.trim() && target && !(replacing.length > 0 && !confirmReplace)) { event.preventDefault(); void save(); }
         }} />
         <datalist id={predicateListId}>{RELATIONSHIP_TYPES.map((type) => <option key={type.key} value={type.label}>{type.group}</option>)}</datalist>
-        <span className={styles.relationshipTarget}><ObjectPicker store={store} subject={card.objectId} label="Connected object" value={target} kinds={kinds} onChange={setTarget}/></span>
+        <span className={styles.relationshipTarget}><ObjectPicker store={store} subject={card.objectId} label="Connected to" value={target} kinds={kinds} onChange={setTarget}/></span>
       </div>
-      {!selected && relation.trim() ? <p className={styles.composerHint}>Custom predicate · saved as typed, with this object as its subject.</p> : null}
-      {selected ? <p className={styles.composerHint}>{selected.group} · from this object: “{selected.label}” · inverse: “{selected.inverse}”</p> : null}
-      {replacing.length > 0 ? <label className={styles.replaceNotice}><input type="checkbox" checked={confirmReplace} onChange={(event) => setConfirmReplace(event.target.checked)} />This replaces {replacing.length} existing {replacing.length === 1 ? "relationship" : "relationships"} of this type. Review the affected rows before continuing.</label> : null}
+      {!selected && relation.trim() ? <p className={styles.composerHint}>Your own wording. It will be saved as you typed it.</p> : null}
+      {selected ? <p className={styles.composerHint}>Seen from the other side: “{selected.inverse}”</p> : null}
+      {replacing.length > 0 ? <label className={styles.replaceNotice}><input type="checkbox" checked={confirmReplace} onChange={(event) => setConfirmReplace(event.target.checked)} />This replaces {replacing.length} existing {replacing.length === 1 ? "relationship" : "relationships"} of the same kind.</label> : null}
       <details className={styles.optionalDetails} open={advanced} onToggle={(event) => setAdvanced(event.currentTarget.open)}>
-        <summary>Story context <span aria-hidden="true">{storyLabel ? "· added" : "· optional"}</span></summary>
+        <summary>When</summary>
         <label>When is this true?<input value={storyLabel} maxLength={160} placeholder="e.g. after the harbour fire" onChange={(event) => { const next = event.target.value; setStoryLabel(next); setStoryPosition((current) => current ? { ...current, label: next } : null); }} /></label>
-        <p className={styles.composerHint}>New assertions remain Pencil until a GM reviews them.</p>
+        
       </details>
       <div className={styles.localActions}>
         <button type="button" className={styles.strongAction} disabled={!relation.trim() || !target || (replacing.length > 0 && !confirmReplace)} onClick={() => void save()}>{saving ? "Saving…" : existing ? "Save relationship" : "Add relationship"}</button>

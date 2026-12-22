@@ -58,7 +58,7 @@ function Written({ view, media, prose }: { view: WorldCardView; media: CardMedia
 function Compact({ view, media }: { view: WorldCardView; media: CardMedia | null }) {
   return <div className={styles.row}>
     <span className={styles.thumb}>{media ? <Picture media={media} /> : <b aria-hidden="true">{objectInitials(view.title)}</b>}</span>
-    <span className={styles.rowText}><Title view={view} /><span>{[CUE[view.family].label, caption(view), view.pencil ? "Pencil" : null].filter(Boolean).join(" · ")}</span></span>
+    <span className={styles.rowText}><Title view={view} /><span>{[CUE[view.family].label, caption(view)].filter(Boolean).join(" · ")}</span>{view.pencil ? <span className={styles.unseen}>Pencil</span> : null}</span>
   </div>;
 }
 
@@ -149,7 +149,7 @@ function face(view: WorldCardView) {
         {view.question ? <div className={styles.question}><span>Open question</span><p>{view.question}</p></div> : null}
       </div>
       {view.progress || view.movedIn ? <footer className={styles.footer}>
-        {view.progress ? <span className={styles.progress} role="img" aria-label={`${view.progress.established} of ${view.progress.total} beats established`}>
+        {view.progress ? <span className={styles.progress} role="img" aria-label={`${view.progress.established} of ${view.progress.total} beats settled`}>
           <span className={styles.beads} aria-hidden="true">{threadBeads(view.progress).map((filled, index) => <i key={index} data-filled={filled || undefined} />)}</span>
           <span aria-hidden="true">{view.progress.established} of {view.progress.total}</span>
         </span> : null}
@@ -173,7 +173,8 @@ export function Cue({ view, children }: { view: WorldCardView; children?: React.
   return <div className={styles.header}>
     <span className={styles.cue}><Glyph name={cue.glyph} size={14} />{cue.label}</span>
     <span className={styles.spacer} />
-    {view.pencil ? <span className={styles.pencil}>Pencil</span> : null}
+    {/* The dashed edge says it to the eye; this says it to a screen reader. */}
+    {view.pencil ? <span className={styles.unseen}>Pencil</span> : null}
     {children}
   </div>;
 }

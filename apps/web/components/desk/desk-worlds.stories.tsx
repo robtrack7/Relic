@@ -182,8 +182,8 @@ export const StageSourceChanges:Story={
   },
   play:async({canvasElement,userEvent,loaded})=>{
     const ui=within(await within(canvasElement).findByRole("complementary",{name:"Stage"}));
-    await expect(ui.getByText("Playing saved version 3")).toBeVisible();
-    await expect(ui.getByRole("link",{name:/Story version 4/})).toHaveAttribute("href","/narrative?source=guard");
+    await expect(ui.getByText("You’re playing the version you prepared")).toBeVisible();
+    await expect(ui.getByRole("link",{name:/Now: The hidden guard/})).toHaveAttribute("href","/narrative?source=guard");
     await expect(ui.getByText("The bell cage is warm")).toBeVisible();
     await userEvent.selectOptions(ui.getByRole("combobox",{name:"Stage layout"}),"running-order");
     const order=within(ui.getByRole("list",{name:"Running order"}));
@@ -192,7 +192,7 @@ export const StageSourceChanges:Story={
     await expect(order.getByRole("button",{name:"Unscripted play"})).toBeEnabled();
     stageSourcesAction.mockResolvedValueOnce([{id:world(loaded).prep!.stage.beatId!,storyRevision:3,sourceChange:null}]);
     window.dispatchEvent(new Event("focus"));
-    await expect(await ui.findByText(/This source is no longer planned/)).toBeVisible();
+    await expect(await ui.findByText(/This is no longer planned/)).toBeVisible();
     await expect(ui.getByText("The bell cage is warm",{selector:"p"})).toBeVisible();
     await userEvent.selectOptions(ui.getByRole("combobox",{name:"Stage layout"}),"focused");
   }

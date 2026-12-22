@@ -19,8 +19,8 @@ const choiceId = (choice: BlockChoice) => `${choice.kind}:${choice.role ?? ""}`;
 const CHOICE_GROUPS: readonly [string, readonly string[]][] = [["Story", ["narrative", "roleplay", "goals", "custom"]], ["World", ["relationships", "state", "media"]], ["Record", ["history", "sources", "notes"]], ["Rules", ["mechanics"]]];
 const CHOICE_HINTS: Record<string, string> = {
   narrative: "Who or what this is", roleplay: "Voice, manner, tells", goals: "What they want, fear, owe", custom: "Anything else worth writing",
-  relationships: "Ties to other objects", state: "What is true of them now", media: "Pictures and the card face",
-  history: "What has happened, in story time", sources: "Evidence behind the facts", notes: "Never shown to players", mechanics: "Numbers for the table"
+  relationships: "Who and what they are tied to", state: "What is true of them now", media: "Pictures and the card face",
+  history: "What has happened, in story time", sources: "Where the facts come from", notes: "Never shown to players", mechanics: "Numbers for the table"
 };
 /** Details render as the property sheet under the title, so they never sit in the block flow. */
 const inFlow = (block: EntityBlock) => block.kind !== "details";
@@ -104,14 +104,14 @@ export function EntityBuilder({ entity, session, onClose, onFollow, onAsk }: { e
   };
   const enterBody = (id: string) => focusIn(id, "[data-block-body] :is(.ProseMirror, input, textarea, select, button, [tabindex='0'])");
 
-  return <section ref={root} className={styles.builder} tabIndex={-1} data-entity-builder data-object-id={entity.objectId} aria-label={`${FAMILY_LABELS[family]} Entity Builder`} onKeyDown={event => { if (event.key !== "Escape" || event.defaultPrevented) return; event.stopPropagation(); event.preventDefault(); if ((event.target as Element).closest("input, textarea, select")) { (event.target as HTMLElement).blur(); void session.flush(); } else onClose(); }}>
-    <header className={styles.builderHeader}><div className={styles.headerIdentity}><ObjectGlyph family={family}/><span>{FAMILY_LABELS[family]}</span><InkToggle maturity={entity.maturity} session={session}/></div><div className={styles.headerControls}><button type="button" className={styles.textAction} onClick={() => onFollow(entity.objectId)}>Preview</button><EntitySaveStatus session={session}/><button type="button" className={styles.iconButton} aria-label="Close Entity Builder" onClick={() => { void session.flush(); onClose(); }}><CloseGlyph/></button></div></header>
+  return <section ref={root} className={styles.builder} tabIndex={-1} data-entity-builder data-object-id={entity.objectId} aria-label={`${FAMILY_LABELS[family]} Builder`} onKeyDown={event => { if (event.key !== "Escape" || event.defaultPrevented) return; event.stopPropagation(); event.preventDefault(); if ((event.target as Element).closest("input, textarea, select")) { (event.target as HTMLElement).blur(); void session.flush(); } else onClose(); }}>
+    <header className={styles.builderHeader}><div className={styles.headerIdentity}><ObjectGlyph family={family}/><span>{FAMILY_LABELS[family]}</span><InkToggle maturity={entity.maturity} session={session}/></div><div className={styles.headerControls}><button type="button" className={styles.textAction} onClick={() => onFollow(entity.objectId)}>Preview</button><EntitySaveStatus session={session}/><button type="button" className={styles.iconButton} aria-label="Close Builder" onClick={() => { void session.flush(); onClose(); }}><CloseGlyph/></button></div></header>
     <div className={styles.builderBody}>
       <article className={styles.builderPage}>
-        <header className={styles.builderIdentity} onKeyDownCapture={event => { if (event.key !== "Enter" || !(event.target as Element).matches("textarea[aria-label='Entity name']")) return; /* The name commits on Enter; carry the writer on to the next field. */ requestAnimationFrame(() => root.current?.querySelector<HTMLElement>("input[aria-label='Role'], [data-block-heading]")?.focus()); }}>
+        <header className={styles.builderIdentity} onKeyDownCapture={event => { if (event.key !== "Enter" || !(event.target as Element).matches("textarea[aria-label='Name']")) return; /* The name commits on Enter; carry the writer on to the next field. */ requestAnimationFrame(() => root.current?.querySelector<HTMLElement>("input[aria-label='Role'], [data-block-heading]")?.focus()); }}>
           <NameEditor entity={entity} session={session}/>
           <EntityRole entity={entity} session={session}/>
-          {family === "fragment" ? <p>A thought can become anything. Its identity stays the same.</p> : null}
+          {family === "fragment" ? <p>A thought can become anything.</p> : null}
           {entity.representation ? <div className={styles.builderProperties} data-builder-properties>{blocks.some(block => block.kind === "state") ? null : <EntityState entity={entity} session={session} factsOnly stated={String(entity.representation.fields.role ?? "") || null}/>}<EntityDetails entity={entity} session={session} showEmpty/></div> : null}
         </header>
         <EntityRecovery session={session}/>

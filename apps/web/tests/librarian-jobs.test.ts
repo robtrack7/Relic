@@ -94,7 +94,7 @@ describe.skipIf(MEMORY_REPOSITORY)("a request with several parts",()=>{
     apart((await cards()).map(c=>({...c.layout,height:Math.max(c.layout.height,250)})));
     // Both on the board, so the ties are drawn there.
     expect(loft.presentation?.semanticEdges).toHaveLength(2);
-    expect((await undoTask(world,owner,task.id)).told).toMatch(/undone/);
+    expect((await undoTask(world,owner,task.id)).told).toMatch(/is undone/);
     expect(await cards()).toHaveLength(0);
   });
 
@@ -105,7 +105,7 @@ describe.skipIf(MEMORY_REPOSITORY)("a request with several parts",()=>{
     const {task}=await run(provider);
     const mill=(await repository.loadEntity(world,(await card("The Drowned Mill")).objectId))!;
     await repository.saveEntityDocument({worldId:world,objectId:mill.objectId,observedVersion:mill.document.version,document:{...mill.document,blocks:mill.document.blocks.map((b,i)=>i?b:{...b,title:"Mine"})}});
-    expect((await undoTask(world,owner,task.id)).told).toMatch(/preserved/);
+    expect((await undoTask(world,owner,task.id)).told).toMatch(/nothing was undone/);
     expect(await cards()).toHaveLength(2);
   });
 
@@ -140,7 +140,7 @@ describe.skipIf(MEMORY_REPOSITORY)("a request with several parts",()=>{
     });
     expect((await run(second.provider,{task,resume,ask:"Continue"})).body).toContain("All 2 done.");
     expect(await cards()).toHaveLength(2);
-    expect((await undoTask(world,owner,task.id)).told).toMatch(/undone/);
+    expect((await undoTask(world,owner,task.id)).told).toMatch(/is undone/);
     expect(await cards()).toHaveLength(0);
   });
 
@@ -226,10 +226,10 @@ describe.skipIf(MEMORY_REPOSITORY)("places and ties",()=>{
     // Settling a tie makes it the GM's.
     const {claimId}=(await card("Harl")).links[0]!;
     await db()`update claims set version=version+1 where id=${claimId}`;
-    expect((await undoTask(world,owner,task.id)).told).toMatch(/preserved/);
+    expect((await undoTask(world,owner,task.id)).told).toMatch(/nothing was undone/);
     expect((await repository.openDesk(world)).cards).toHaveLength(3);
     await db()`update claims set version=1 where id=${claimId}`;
-    expect((await undoTask(world,owner,task.id)).told).toMatch(/undone/);
+    expect((await undoTask(world,owner,task.id)).told).toMatch(/is undone/);
   });
 
   it("puts a replaced fact back when the change to it is undone",async()=>{
@@ -247,7 +247,7 @@ describe.skipIf(MEMORY_REPOSITORY)("places and ties",()=>{
     await applyStep(world,owner,step!.id);
     expect((await card("Harl")).claims.map(c=>c.value)).toEqual(["The Quay"]);
     await db()`update librarian_tasks set status='finished' where id=${second.task.id}`;
-    expect((await undoTask(world,owner,second.task.id)).told).toMatch(/undone/);
+    expect((await undoTask(world,owner,second.task.id)).told).toMatch(/is undone/);
     expect((await card("Harl")).claims.map(c=>c.value)).toEqual(["The Mill"]);
   });
 
@@ -263,7 +263,7 @@ describe.skipIf(MEMORY_REPOSITORY)("places and ties",()=>{
     expect((await use("arrange",{by:"ties"})).told).toMatch(/how they are joined/);
     apart((await cards()).map(c=>c.layout));
     await db()`update librarian_tasks set status='finished' where id=${task.id}`;
-    expect((await undoTask(world,owner,task.id)).told).toMatch(/undone/);
+    expect((await undoTask(world,owner,task.id)).told).toMatch(/is undone/);
     expect(await cards()).toHaveLength(0);
   });
 });

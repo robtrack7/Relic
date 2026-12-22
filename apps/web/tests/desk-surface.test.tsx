@@ -193,7 +193,7 @@ async function captureNewCard(user: ReturnType<typeof userEvent.setup>) {
 
 async function startConnection(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByLabelText("Source object"));
-  await user.click(screen.getByRole("button", { name: "Connect selected object" }));
+  await user.click(screen.getByRole("button", { name: "Connect this card" }));
   await user.click(screen.getByLabelText("Target object"));
   return screen.findByRole("group", { name: "New relationship" });
 }
@@ -340,7 +340,7 @@ describe("capture and edit", () => {
     await user.keyboard("{Enter}");
     const focus = await screen.findByRole("complementary", { name: "Fragment Focus" });
     await user.click(within(focus).getByRole("button", { name: "Open in Builder" }));
-    expect(await screen.findByRole("region", { name: "Fragment Entity Builder" })).toBeDefined();
+    expect(await screen.findByRole("region", { name: "Fragment Builder" })).toBeDefined();
     expect(screen.queryByRole("textbox", { name: "Card text" })).toBeNull();
     expect(editCardBodyAction).not.toHaveBeenCalled();
   });

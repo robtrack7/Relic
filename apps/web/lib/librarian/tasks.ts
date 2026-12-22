@@ -162,7 +162,7 @@ export function taskTools(hands:Hands,task:Task){
       if(tool.name==="compose_story"){
         const {action,kind,title,summary,order}=input;
         if(action!=="create"&&action!=="revise"&&action!=="extend")return {told:"Choose create, extend or revise."};
-        if(action==="revise"&&!task.storyTarget)return {told:"Select a planned story item first. Historical corrections require impact review."};
+        if(action==="revise"&&!task.storyTarget)return {told:"Select something planned in the story first. What has already happened is corrected in its own panel."};
         if(action==="extend"&&!task.storyTarget&&!task.storyThread)return {told:"Select a thread, arc or planned beat first."};
         const source=action==="create"?{}:task.storyTarget?
           {target:task.storyTarget.id,revision:task.storyTarget.revision}:
@@ -263,8 +263,8 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
         select s.operation,s.payload,t.composition_id from librarian_steps s join librarian_tasks t on t.id=s.task_id
         join world_access a using(world_id) where s.id=${id} and t.world_id=${world} and a.owner_digest=${owner}
         and s.status='pending' and t.status<>'undone' and (t.status<>'cancelled' or t.job is not null) for update of s,t`;
-      if(!step)return {told:"This change is no longer pending."};
-      if(step.payload.conflict)return {told:"Resolve the name in Review before applying the campaign."};
+      if(!step)return {told:"That has already been answered."};
+      if(step.payload.conflict)return {told:"Sort out the name in Review first."};
       if(step.operation==="roll_dice"){
         const [prior]=await tx`select receipt from librarian_steps where task_id=(select task_id from librarian_steps where id=${id}) and operation='roll_dice' and status='saved'`;
         if(prior){
@@ -275,7 +275,7 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
       const repository=scopedRepository(PostgresDeskRepository.within(tx),tx as unknown as Sql,async()=>world);
       if(draft!==undefined){
         if(!["build_saga","prepare_session"].includes(step.operation)||!safeRevision(step.payload.input,draft,step.operation==="prepare_session"))
-          return {told:"Check your edits. Only wording can change during review. Keep the original links."};
+          return {told:"Only the wording can be changed here. Leave the links as they are."};
         step.payload.input=draft;
         await tx`update librarian_steps set payload=${tx.json(step.payload as never)} where id=${id}`;
       }
@@ -298,7 +298,7 @@ export async function applyStep(world:WorldId,owner:string,id:string,sources?:Ha
           (previous.objectId===written&&!isDeepStrictEqual(part(now),part(previous)));
         if(changed){
           const label=refs.find(ref=>ref.objectId===previous.objectId)?.label??"A record";
-          const told=label+" changed after this was proposed. Nothing was saved. Ask the Librarian again to work from the latest version.";
+          const told=label+" has changed since this was suggested, so nothing was saved. Ask the Librarian again.";
           await tx`update librarian_steps set status='failed',receipt=${told} where id=${id}`;
           return {told};
         }
@@ -428,7 +428,7 @@ export async function undoLast(task:Task):Promise<Undone>{
 async function undoIn(tx:TransactionSql,world:WorldId,owner:string,id:string):Promise<Undone>{
   const [task]=await tx<{composition_id:CompositionId}[]>`select composition_id from librarian_tasks t join world_access a using(world_id)
     where t.id=${id} and t.world_id=${world} and a.owner_digest=${owner} and t.status in ('finished','cancelled') for update of t`;
-  if(!task)return {told:"Task unavailable or still running."};
+  if(!task)return {told:"That is still running, or is no longer here."};
   const steps=await tx<SavedStep[]>`select payload,operation,changes from librarian_steps where task_id=${id} and status='saved' order by seq for update`;
   steps.sort((a,b)=>(a.changes.at??0)-(b.changes.at??0));
   // Older receipts also list records a step only tied something to. Those were made earlier, so they stay out of it.
@@ -443,17 +443,17 @@ async function undoIn(tx:TransactionSql,world:WorldId,owner:string,id:string):Pr
   for(const {payload,changes:{effect,preparation}} of steps){
     if(!preparation||!effect.sessionId)continue;
     const current=await preparationReceipt(tx,world,{...effect,sessionId:effect.sessionId});
-    if(!current)return {told:"The session has started or the campaign changed. Your work was preserved."};
+    if(!current)return {told:"The session has started, or the campaign has changed, so nothing was undone."};
     const changed=Object.keys(preparation.hashes).find(key=>preparation.hashes[key]!==current.hashes[key]);
     if(changed==="Scenes"&&Array.isArray(payload.input.scenes)){
       const titles=await tx`select title from session_scenes where session_id=${current.session} and lifecycle='active' order by position,seq`;
       const before=payload.input.scenes.map(s=>s.title).join(" · ");
       const now=titles.map(s=>s.title).join(" · ");
-      if(before!==now)return {told:"Scenes changed. Original order — "+before+". Current order — "+(now||"No scenes")+". Later work preserved."};
+      if(before!==now)return {told:"You have changed the scenes since, so nothing was undone. They were "+before+". Now they are "+(now||"gone")+"."};
     }
-    if(changed||!isDeepStrictEqual(current,preparation))return {told:(changed??"Preparation")+" changed since this task. Later work preserved."};
+    if(changed||!isDeepStrictEqual(current,preparation))return {told:(changed??"Something in the session")+" changed since, so nothing was undone."};
     if((await tx`select 1 from librarian_tasks where composition_id=any(${current.compositions}::uuid[]) limit 1`).length)
-      return {told:"Later Librarian work uses this board or session. Changes preserved."};
+      return {told:"The Librarian has used this board or session again since, so nothing was undone."};
     preparations.push(current);
   }
   // Layout, boards, pictures and prepared scenes first, newest first, so records are as each step left them.
@@ -491,7 +491,7 @@ async function undoIn(tx:TransactionSql,world:WorldId,owner:string,id:string):Pr
       const found=payload.before.find(e=>e.objectId===last.objectId),before=found&&bare(found);
       // A picture this undo has just taken off may have arrived between two steps.
       const same=(a?:EntitySnapshot,b?:EntitySnapshot)=>alike(a,b)||Boolean(a&&b&&moved.pictures.has(last.objectId)&&alike(unpictured(a),unpictured(b)));
-      if(previous&&!same(previous.last,before))return {told:(last.representation?.label??"A record")+" was edited while this request ran. Your changes were preserved."};
+      if(previous&&!same(previous.last,before))return {told:(last.representation?.label??"A record")+" was edited while the Librarian was working, so nothing was undone."};
       edits.set(last.objectId,{first:previous?previous.first:before,last,created:previous?.created??(!before?(changes.effect.cards??changes.effect.createdCards??[]).find(c=>c.objectId===last.objectId):undefined)});
     }
   }
@@ -504,12 +504,12 @@ async function undoIn(tx:TransactionSql,world:WorldId,owner:string,id:string):Pr
     // Taking a painted picture off again moved the sheet on without changing it.
     const painted=now?.representation&&now.representation.version===moved.pictures.get(last.objectId);
     if(!alike(painted?unpictured(now!):now,painted?unpictured(last):last)){
-      return {told:"Later edits preserved. Saved document revision "+last.document.version+", current revision "+(current?.document.version??"unavailable")+". Saved sheet revision "+last.representation?.version+", current revision "+current?.representation?.version+"."};
+      return {told:"You have changed "+(last.representation?.label??"a card")+" since, so nothing was undone."};
     }
     if(!first){
       const [placements]=await tx`select count(*)::int as n from composition_items where object_id=${last.objectId} and lifecycle='active' and not (composition_id=any(${generatedBoards}::uuid[]))`;
       if(!created||placements?.n!==1||!view.cards.some(c=>c.cardId===created.cardId&&(c.cardVersion===(moved.cards.get(created.cardId)??created.cardVersion)||isDeepStrictEqual(c.layout,created.layout))))
-        return {told:"This card was moved or placed elsewhere. Your changes were preserved."};
+        return {told:"You have moved this card or used it elsewhere since, so nothing was undone."};
     }
   }
   // Validate every shared link before changing anything. A later holder,
@@ -527,7 +527,7 @@ async function undoIn(tx:TransactionSql,world:WorldId,owner:string,id:string):Pr
     const intact=group.every((link,index)=>link.version===group[0]!.version+index &&
       uses.some(u=>u.id===link.use&&u.version===1));
     if(!intact || record?.version!==group.at(-1)!.version || (group[0]!.created&&uses.length!==group.length))
-      return {told:"Shared mechanics changed after this task. Later edits and holders were preserved."};
+      return {told:"Rules that other cards share have changed since, so nothing was undone."};
   }
   // Undo dependent story items newest first. If any later link blocks retirement,
   // roll back the entire group before returning a comparison to the GM.
@@ -549,16 +549,16 @@ async function undoIn(tx:TransactionSql,world:WorldId,owner:string,id:string):Pr
             continue;
           }
           const {storyId,revision}=effect;
-          if(!storyId||revision===undefined)throw new StoryConflict("Missing story receipt. Changes preserved.");
+          if(!storyId||revision===undefined)throw new StoryConflict("This part of the story can’t be undone here. Nothing was changed.");
           const [current]=await scoped`select revision,title,state from story_items where world_id=${world} and id=${storyId} for update`;
           if(current?.revision!==revision||current.state!=="planned")
-            throw new StoryConflict("Later edits preserved. Saved revision "+revision+", current revision "+(current?.revision??"unavailable")+".");
+            throw new StoryConflict("You have changed "+(current?.title??"something in the story")+" since, so nothing was undone.");
           const [scheduled]=await scoped`select 1 from session_beats b join sessions s on s.id=b.session_id
             where s.world_id=${world} and b.story_source=${storyId} and b.lifecycle='active' limit 1`;
-          if(scheduled)throw new StoryConflict(current.title+" is in a session. Linked work preserved.");
+          if(scheduled)throw new StoryConflict(current.title+" is in a session now, so nothing was undone.");
           const restored=await authorStoryIn(scoped,world,{id:storyId,revision,undo:true,title:"",kind:"beat",summary:"",
             storyOrder:0,threadIds:[],arcId:null,participants:[],follows:[]},"gm");
-          if(!restored)throw new StoryConflict(current.title+" has dependent story changes. Linked work preserved.");
+          if(!restored)throw new StoryConflict(current.title+" has other things built on it, so nothing was undone.");
         }
       });
     } catch(error) {
@@ -603,7 +603,7 @@ async function undoIn(tx:TransactionSql,world:WorldId,owner:string,id:string):Pr
   await tx`update librarian_tasks set status='undone' where id=${id}`;
   // The campaign it built goes back to being ideas to choose from.
   await tx`update campaigns set stage=case when jsonb_array_length(pitches)>0 then 'pitching' else 'dropped' end,task_id=null,made='{}',revision=revision+1 where task_id=${id} and world_id=${world}`;
-  return {told:"Task undone. Provider charges are unchanged.",reload:true,
+  return {told:"That request is undone. What it cost is not refunded.",reload:true,
     removedCompositions:[...preparations.flatMap(p=>p.compositions),...steps.flatMap(s=>s.changes.reversal?.kind==="board"?[s.changes.reversal.id]:[])]};
 }
 
@@ -620,7 +620,7 @@ export async function resolveSagaName(world:WorldId,owner:string,id:string,choic
       and s.operation='build_saga' and s.status='pending' and t.status not in ('cancelled','undone')
       for update of s,t`;
     const conflict=step?.payload.conflict;
-    if(!step||!conflict||conflict.name!==name)return {told:"This draft changed. Check Review."};
+    if(!step||!conflict||conflict.name!==name)return {told:"This draft has changed. Look at it again in Review."};
     const payload=step.payload;
     const input=payload.input;
     const members=input[conflict.group];
@@ -634,7 +634,7 @@ export async function resolveSagaName(world:WorldId,owner:string,id:string,choic
       const rep=entity?.representation;
       if(!entity||!rep||entity.lifecycle!=="active"||rep.kind!==member.kind||rep.version!==candidate.version||
          entity.document.version!==candidate.document||rep.label?.trim().toLowerCase()!==conflict.name.toLowerCase())
-        return {told:"That record changed. Review it before linking or choose another name."};
+        return {told:"That card has changed. Look at it first, or choose another name."};
       const refs=catalogue();
       payload.refs.forEach(ref=>refs.cite(ref));
       member.reuse=refs.cite({objectId:entity.objectId,label:rep.label,kind:rep.kind});
@@ -660,7 +660,7 @@ export async function resolveSagaName(world:WorldId,owner:string,id:string,choic
       if(Array.isArray(input.future))input.future.forEach(updateBeat);
     }
     delete payload.conflict;
-    const told=reuse!==undefined?"Linked the existing record in the draft. Its sheet and narrative stay unchanged. Review and apply the campaign.":"Renamed the draft and its links. Check names in the prose before applying.";
+    const told=reuse!==undefined?"The draft now uses the one you have, unchanged. Accept the campaign when you are ready.":"Renamed. The old name may still appear in the text, so read it through.";
     await tx`update librarian_steps set payload=${tx.json(payload as never)},receipt=${told} where id=${id}`;
     return {told};
   });

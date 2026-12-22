@@ -215,8 +215,8 @@ describe("Focus Overview", () => {
     const { container } = render(<LiveFocus session={session}/>);
     const facts = container.querySelector("[data-key-facts]") as HTMLElement;
     expect(within(facts).queryByLabelText("Excerpt")).toBeNull();
-    expect(within(facts).getByText(/not automatically established truth/)).toBeTruthy();
-    expect(screen.queryAllByText(/not automatically established truth/)).toHaveLength(1);
+    expect(within(facts).getByText(/not always true in your world/)).toBeTruthy();
+    expect(screen.queryAllByText(/not always true in your world/)).toHaveLength(1);
   });
 });
 
@@ -227,9 +227,9 @@ describe("Entity Builder manuscript", () => {
     const { session } = sessionFor("builder-manuscript");
     await session.load();
     render(<LiveBuilder session={session}/>);
-    const builder = screen.getByRole("region", { name: /Entity Builder/ });
+    const builder = screen.getByRole("region", { name: /Builder/ });
     expect(await within(builder).findByRole("textbox", { name: "Narrative" })).toBeTruthy();
-    expect(within(builder).queryByText("Entity Builder")).toBeNull();
+    expect(within(builder).queryByText(/Builder$/)).toBeNull();
     expect(within(builder).queryByText(/Esc to leave editing/)).toBeNull();
     expect(within(builder).getByRole("textbox", { name: "Pronouns" })).toBeTruthy();
     expect(within(builder).queryByRole("textbox", { name: /Section title: Details/ })).toBeNull();

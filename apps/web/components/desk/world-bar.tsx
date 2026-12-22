@@ -235,7 +235,7 @@ export function WorldBar({
               A session *has* a Prep; offering the Prep on its own would be a
               way into tonight that arrived without knowing what tonight is. */}
           <p className={styles.switcherHeading}>Sessions</p>
-          <p className={styles.switcherDescription}>Prepare the next evening, or return to one already played. Story history stays with each object.</p>
+          <p className={styles.switcherDescription}>Prepare the next one, or go back to one you have played.</p>
           {workspace.sessions.length === 0 ? <p className={styles.switcherDescription}>No sessions yet.</p> : null}
           {workspace.sessions.map((session) => (
             <button

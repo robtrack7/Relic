@@ -12,7 +12,7 @@ async function transaction<T>(run:(tx:IDBTransaction,finish:(data:T)=>void)=>voi
     const tx=db.transaction(["manifests","clips","chunks"],"readwrite");
     let result:T;
     tx.oncomplete=()=>resolve(result);
-    tx.onabort=()=>reject(tx.error??new Error("Recording unavailable."));
+    tx.onabort=()=>reject(tx.error??new Error("That recording could not be found."));
     run(tx,value=>{result=value});
   })}finally{db.close()}
 }

@@ -88,9 +88,7 @@
 .toolMenu > span, .viewOptions > span { padding: 9px 10px 8px; color: var(--ink-faint); font-size: 11px; font-weight: 500; }
 .menuItem, .viewOptions button { display: flex !important; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 8px 10px !important; border: 0 !important; border-radius: var(--radius-inset) !important; background: transparent !important; box-shadow: none !important; color: var(--ink) !important; font: 500 13px/1.4 var(--font-ui) !important; text-align: left; }
 .menuItem:hover, .menuItem:focus-visible, .viewOptions button:hover, .viewOptions button:focus-visible { background: var(--chrome-hover) !important; }
-.menuItem[aria-disabled="true"] { color: var(--ink-faint) !important; cursor: not-allowed; }
-.menuItem[aria-disabled="true"]:hover { background: transparent !important; }
-.unavailable { color: var(--ink-faint); font: 11px var(--font-ui); }
+.menuHint { display: block; max-width: 210px; padding: 4px 10px 10px; color: var(--ink-soft); font: 400 12px/1.5 var(--font-ui); }
 .menuItem > .glyph { width: 13px; height: 13px; }
 .menuIdentity { display: flex; align-items: center; gap: 10px; }
 .menuIdentity .glyph { width: 17px; height: 17px; }

@@ -13,7 +13,7 @@ export function CloseGlyph() { return <svg aria-hidden="true" viewBox="0 0 20 20
 
 export function EntitySaveStatus({ session }: { session: EntitySession }) {
   const state = session.getSnapshot();
-  const labels: Record<SaveStatus, string> = { loading: "Opening…", saved: "Saved", saving: "Saving…", unsaved: "Saving shortly…", error: "Draft kept", conflict: "Review draft" };
+  const labels: Record<SaveStatus, string> = { loading: "Opening…", saved: "Saved", saving: "Saving…", unsaved: "Saving shortly…", error: "Draft kept", conflict: "Changed elsewhere" };
   return <span className={styles.saveStatus} data-state={state.status} role="status" aria-live="polite">{labels[state.status]}{state.status === "saved" ? <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"><path d="m3 8 3 3 7-7"/></svg> : null}</span>;
 }
 export function EntityRecovery({ session }: { session: EntitySession }) {
@@ -39,5 +39,5 @@ export function NameEditor({ entity, session, compact = false, readOnly = false 
     observer.observe(field);
     return () => { observer.disconnect(); cancelAnimationFrame(frame); };
   }, [entity.representation?.label]);
-  return entity.representation && !readOnly ? <textarea ref={name} rows={1} data-shared="title" className={compact ? styles.focusName : styles.builderName} aria-label="Entity name" value={entity.representation.label ?? ""} placeholder={`Unnamed ${objectFamily(entity)}`} onChange={event => session.setIdentityDraft(event.target.value.replace(/[\r\n]+/g, " "))} onBlur={() => { void session.flush(); }} onKeyDown={event => { event.stopPropagation(); if (event.key === "Enter" || event.key === "Escape") { event.preventDefault(); event.currentTarget.blur(); } }}/> : <h1 data-shared="title" className={compact ? styles.focusName : styles.builderName}>{entityTitle(entity)}</h1>;
+  return entity.representation && !readOnly ? <textarea ref={name} rows={1} data-shared="title" className={compact ? styles.focusName : styles.builderName} aria-label="Name" value={entity.representation.label ?? ""} placeholder={`Unnamed ${objectFamily(entity)}`} onChange={event => session.setIdentityDraft(event.target.value.replace(/[\r\n]+/g, " "))} onBlur={() => { void session.flush(); }} onKeyDown={event => { event.stopPropagation(); if (event.key === "Enter" || event.key === "Escape") { event.preventDefault(); event.currentTarget.blur(); } }}/> : <h1 data-shared="title" className={compact ? styles.focusName : styles.builderName}>{entityTitle(entity)}</h1>;
 }

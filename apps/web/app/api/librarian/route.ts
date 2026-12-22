@@ -57,11 +57,11 @@ const identifier = (value: unknown): value is string =>
 
 export async function GET(request: Request) {
   const compositionId = new URL(request.url).searchParams.get("composition");
-  if (!identifier(compositionId)) return bad("No composition named.");
+  if (!identifier(compositionId)) return bad("No board was named.");
 
   const repository = deskRepository();
   const view = await repository.openComposition(asCompositionId(compositionId));
-  if (!view) return bad("That composition does not exist.", 404);
+  if (!view) return bad("That board is no longer here.", 404);
   // Asked every few seconds while a job runs that this page is not the one streaming.
   if (new URL(request.url).searchParams.has("job")) return Response.json({ job: await currentJob(view.worldId, view.compositionId), cards: view.cards });
 
@@ -166,7 +166,7 @@ export async function POST(request: Request) {
   const ask = input.resume === true ? "Continue" : typeof input.ask === "string" ? input.ask.trim() : "";
   if (!ask) return bad("Nothing was asked.");
   if (ask.length > ASK_LIMIT) return bad("That is too long to ask at once.");
-  if (!identifier(input.compositionId)) return bad("No composition named.");
+  if (!identifier(input.compositionId)) return bad("No board was named.");
   // Optional: the Session being prepared on this Desk. Absent and null mean the
   // same thing; anything else that is not a uuid is a malformed request.
   const sessionId = input.sessionId ?? null;
@@ -188,7 +188,7 @@ export async function POST(request: Request) {
 
   const world=await currentWorld();
   const owner=ownerDigest((await cookies()).get(OWNER_COOKIE)?.value);
-  if(!owner) return bad("Use a private workspace to run the Librarian.",403);
+  if(!owner) return bad("The Librarian works only in a world of your own.",403);
   if(!["auto","autonomous","collaborative"].includes(input.mode??"auto")||!identifier(input.taskId)) return bad("Invalid request mode or ID.");
   const resume=input.resume===true?await resumeJob(world,owner,input.taskId,vantage.compositionId):null;
   if(input.resume===true&&!resume)return bad("There is nothing left to continue.",409);
@@ -199,7 +199,7 @@ export async function POST(request: Request) {
   let job=Boolean(resume),gone=false;
   const leave=()=>{gone=true;if(!job)stop.abort();};
   request.signal.addEventListener("abort",leave);
-  if(!resume&&!await beginTask(task,vantage.compositionId,ask))return bad("Request already received or workspace unavailable. Check recent work.",409);
+  if(!resume&&!await beginTask(task,vantage.compositionId,ask))return bad("That was already sent. Look in Review to see how it went.",409);
   const conversation = await (async()=>{
     const reviews = await readReviews(db(), world);
     const settledEvents = reviews.flatMap(r => r.entries.filter(e => e.decision === "accepted")
@@ -212,7 +212,7 @@ export async function POST(request: Request) {
   });
   if (!conversation || stop.signal.aborted) {
     await cancelTask(world,owner,task.id);
-    return bad("Conversation unavailable.", conversation ? 409 : 404);
+    return bad("That chat could not be opened.", conversation ? 409 : 404);
   }
 
   const encoder = new TextEncoder();

@@ -971,7 +971,7 @@ export function useDesk(initial: DeskView) {
       if (!subject) return Promise.resolve(false);
       const selectedClaims = intent.claims ?? [];
       if (selectedClaims.some(wanted => !subject.claims.some(claim => claim.id === wanted.claimId))) {
-        setSync({ kind: "problem", message: "A previewed assertion changed or was removed. Review it again before establishing." });
+        setSync({ kind: "problem", message: "One of those facts changed. Look again before you settle it." });
         return Promise.resolve(false);
       }
       const claims = selectedClaims.map((wanted) => {

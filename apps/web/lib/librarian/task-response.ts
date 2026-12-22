@@ -27,7 +27,7 @@ export async function* taskResponse(provider:LibrarianProvider,turn:Turn,tools:r
         else note(outcome.told,outcome.failed||!outcome.effect&&!outcome.already&&!outcome.conflict&&!outcome.reviewTitles,outcome.already);
         return outcome;
       }catch(error){
-        note("Could not confirm this operation. Check Review before retrying.");
+        note("That may not have been saved. Look in Review before you try again.");
         throw error;
       }
     }
@@ -36,9 +36,9 @@ export async function* taskResponse(provider:LibrarianProvider,turn:Turn,tools:r
   const summary=()=>[
     // "Already here" answers a question. After real work it is only noise.
     ...receipts.filter((r,_,all)=>!r.idle||all.every(x=>x.idle)).map(r=>r.text),...(proposals?[proposals===1
-    ?"1 proposal is waiting in Review. Nothing changes until you accept it."
-    :proposals+" proposals are waiting in Review. Nothing changes until you accept them."]:[])].join("\n\n");
-  const interrupted=():LibrarianEvent=>({type:"done",body:"The reply was interrupted. Check Review before retrying.\n\n"+summary()});
+    ?"1 suggestion is waiting in Review. Nothing changes until you accept it."
+    :proposals+" suggestions are waiting in Review. Nothing changes until you accept them."]:[])].join("\n\n");
+  const interrupted=():LibrarianEvent=>({type:"done",body:"The reply was cut off. Look in Review to see what was done.\n\n"+summary()});
   try{
     for await(const event of provider.converse(turn,checked)){
       if(turn.signal?.aborted)return;

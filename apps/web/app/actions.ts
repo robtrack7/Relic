@@ -979,9 +979,9 @@ export async function inspectObjectAction(raw: { worldId: string; objectId: stri
   try {
     const view = await deskRepository().inspectObject(
       asWorldId(id(raw.worldId, "worldId")), asWorldObjectId(id(raw.objectId, "objectId")));
-    return view ? { state: "ok", data: view } : { state: "failed", message: "This object is unavailable. Archived material must be restored before editing." };
+    return view ? { state: "ok", data: view } : { state: "failed", message: "That is no longer here. If you archived it, restore it first." };
   } catch {
-    return { state: "failed", message: "This object could not load. Your Library position is unchanged; try again." };
+    return { state: "failed", message: "That could not be opened. Try again." };
   }
 }
 

@@ -10,25 +10,25 @@ export function UndoPreparation({plans,undo}:{plans:PreparedWork[];undo:(showCon
   const [conflict,setConflict]=useState("");
   const [busy,setBusy]=useState(false);
   return <>
-    <button type="button" disabled={busy} onClick={()=>{setConflict("");dialog.current?.showModal()}}>Undo task…</button>
+    <button type="button" disabled={busy} onClick={()=>{setConflict("");dialog.current?.showModal()}}>Undo this…</button>
     <dialog ref={dialog} aria-labelledby={title} className={styles.review}
       onCancel={event=>{if(busy)event.preventDefault()}}>
-      <h2 id={title}>Undo this task?</h2>
-      <p>Relic will reverse the saved changes in this request, including the following preparation.</p>
+      <h2 id={title}>Undo all of this?</h2>
+      <p>This takes back everything the Librarian did for this request, including:</p>
       <ul>{plans.map((plan,i)=><li key={i}>
-        <strong>{plan.session}</strong> · Remove ready session
-        {plan.board&&<p><strong>{plan.board}</strong> · Remove board, retire story plans and archive new cards</p>}
+        <strong>{plan.session}</strong> · the prepared session
+        {plan.board&&<p><strong>{plan.board}</strong> · the board, its story plans and its new cards</p>}
       </li>)}</ul>
-      <p>Reused records stay in your world. If play has started or linked work has changed, Relic will keep the entire task. Provider charges stay on your account.</p>
+      <p>Cards you already had stay. If you have played it or changed any of it since, nothing is undone. What it cost is not refunded.</p>
       {conflict&&<p role="alert" className={styles.conflict}>{conflict}</p>}
       <footer>
-        <Button variant="quiet" disabled={busy} onClick={()=>dialog.current?.close()}>{conflict?"Close":"Keep changes"}</Button>
+        <Button variant="quiet" disabled={busy} onClick={()=>dialog.current?.close()}>{conflict?"Close":"Keep it"}</Button>
         {!conflict&&<Button variant="primary" disabled={busy} onClick={async()=>{
           setBusy(true);
           let blocked=false;
           try{await undo(message=>{blocked=true;setConflict(message)})}
           finally{setBusy(false);if(!blocked)dialog.current?.close()}
-        }}>{busy?"Checking changes…":"Undo entire task"}</Button>}
+        }}>{busy?"Checking changes…":"Undo all of it"}</Button>}
       </footer>
     </dialog>
   </>;

@@ -82,7 +82,7 @@ export function AfterSession({ session, scenes, answers, onAll, onInk, onLater }
       <p>{given ? `${given} of ${scenes.length} answered. ${inked ? "Setting it in ink makes it part of the world’s history." : "Scenes that haven’t happened stay planned."}` : `${scenes.length === 1 ? "One scene was" : `${scenes.length} scenes were`} ready for the table. Say what became of ${scenes.length === 1 ? "it" : "each"}.`}</p></div>
       <div className={styles.choices}>
         {given ? <button type="button" className={styles.primary} onClick={onInk}>{inked ? "Set it in ink" : "Done"}</button> : <button type="button" className={styles.primary} onClick={onAll}>All as planned</button>}
-        <a className={styles.plain} href={`/settlement?session=${session.id}`}>Full review</a>
+        <a className={styles.plain} href={`/settlement?session=${session.id}`}>Go through it all</a>
         <button type="button" className={styles.plain} onClick={onLater}>Later</button>
       </div>
     </section>

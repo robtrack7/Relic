@@ -36,6 +36,6 @@ export function ProposalActions({operation,updates=false,inkByDefault,accept,rej
         {busy==="reject"?"Rejecting…":"Reject"}
       </Button>
     </div>
-    {inks?<p className={styles.actionNote}>{inkByDefault?"Accepted work is marked Ink. Change this in AI settings.":"Accept saves new work in Pencil."}</p>:null}
+    {inks&&inkByDefault?<p className={styles.actionNote}>{"This goes in as ink. You can change that in Settings."}</p>:null}
   </div>;
 }
