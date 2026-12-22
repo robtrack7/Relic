@@ -98,19 +98,27 @@ export async function readStory(sql: Sql, world: WorldId, name: string, { placed
   const threads: Thread[] = [...named.map(t => ({ id: t.id, name: t.name })), ...canvas.unnamed.filter(id => !named.some(t => t.id === id)).map(id => ({ id, name: "" }))]
     .map((t, i) => ({ ...t, colour: canvas.colours[t.id] ?? THREAD_COLOURS[i % 7] as string }));
   const known = new Set(threads.map(t => t.id)), sagas = (canvas.sagas ?? []).map(s => ({ ...s, threads: s.threads.filter(id => known.has(id)) })).filter(s => s.threads.length);
+  const entities: Entity[] = things.flatMap(({ id, kind, name, image }) => { const as = KIND[kind], src = image ? safeMediaUrl(image) : undefined; return as ? [{ id, name, kind: as, ...(src ? { image: src } : {}) }] : []; });
+  // A fragment has no name of its own, so it goes by its first words. Only those the story mentions are worth reading.
+  const already = new Set(entities.map(e => e.id)), mentioned = [...new Set([...canvas.kept ?? [], ...scenes.flatMap(s => [...s.entities, ...s.beats.flatMap(b => b.entities ?? [])].map(e => e.entityId))])].filter(id => !already.has(id));
+  if (mentioned.length) for (const { id, body } of await sql<{ id: string; body: string | null }[]>`
+    select o.id,(select body from fragments where object_id=o.id) as body from world_objects o
+    where o.world_id=${world} and o.lifecycle='active' and o.id=any(${mentioned}::uuid[]) and not exists(select 1 from representations r where r.object_id=o.id and r.lifecycle='active') order by o.id`)
+    entities.push({ id, name: body?.trim().split("\n")[0]?.slice(0, 80) || "Untitled note", kind: "clue" });
+  const there = new Set(entities.map(e => e.id)), kept = canvas.kept?.filter(id => there.has(id)) ?? [];
   const doc: StoryDoc = {
     story: {
       name: canvas.name || name, scenes, links: joined, threads,
       pressures: rows[0] ? canvas.pressures : named.filter(t => t.plan.evidence.length).map(t => ({ id: t.id, name: t.name, next: t.plan.question ?? "", steps: Math.min(10, t.plan.threshold), filled: Math.min(10, t.plan.threshold, t.plan.evidence.length) }))
     },
     layout: {
-      at: Object.fromEntries(Object.entries(canvas.at).filter(([id]) => here.has(id))), shelf, cards: canvas.cards, ...(sagas.length ? { sagas } : {}), ...(canvas.whatIf ? { whatIf: canvas.whatIf } : {}), ...(canvas.asked ? { asked: canvas.asked } : {}),
+      at: Object.fromEntries(Object.entries(canvas.at).filter(([id]) => here.has(id))), shelf, ...(kept.length ? { kept } : {}), cards: canvas.cards, ...(sagas.length ? { sagas } : {}), ...(canvas.whatIf ? { whatIf: canvas.whatIf } : {}), ...(canvas.asked ? { asked: canvas.asked } : {}),
       folds: canvas.folds.map(f => ({ ...f, members: f.members.filter(id => here.has(id)) })).filter(holds)
     }
   };
   return {
     doc: arrange(doc, order), revisions, canvasRevision: rows[0]?.revision ?? 0,
-    entities: things.flatMap(({ id, kind, name, image }) => { const as = KIND[kind], src = image ? safeMediaUrl(image) : undefined; return as ? [{ id, name, kind: as, ...(src ? { image: src } : {}) }] : []; }),
+    entities,
     sessions: sessions.map(s => ({ ...s, scenes: s.scenes.map(source => source.split("/").at(-1) as string) }))
   };
 }
@@ -157,8 +165,8 @@ export async function saveStoryIn(tx: TransactionSql, world: WorldId, patch: Pat
   }
 
   const mentioned = [...new Set(patch.scenes.flatMap(({ scene }) => [...(scene.thread ? [scene.thread] : []), ...scene.entities.map(e => e.entityId), ...scene.beats.flatMap(b => b.entities?.map(e => e.entityId) ?? [])]))];
-  const known = new Map(mentioned.length ? (await tx<{ id: string; thread: boolean }[]>`select o.id,bool_or(r.kind='thread') as thread from world_objects o join representations r on r.object_id=o.id
-    where o.world_id=${world} and o.lifecycle='active' and r.lifecycle='active' and o.id=any(${mentioned}::uuid[]) group by o.id`).map(r => [r.id, r.thread]) : []);
+  const known = new Map(mentioned.length ? (await tx<{ id: string; thread: boolean }[]>`select o.id,coalesce(bool_or(r.kind='thread'),false) as thread from world_objects o left join representations r on r.object_id=o.id and r.lifecycle='active'
+    where o.world_id=${world} and o.lifecycle='active' and o.id=any(${mentioned}::uuid[]) group by o.id`).map(r => [r.id, r.thread]) : []);
 
   const going = new Set(patch.removed);
   const orders = new Map([...items.values()].filter(i => i.state !== "retired").map(i => [i.id, i.storyOrder]));

@@ -338,6 +338,12 @@ export const toShelf = (doc: StoryDoc, ids: ReadonlySet<string>): StoryDoc => {
   return withLayout(free, { shelf: [...free.layout.shelf.filter(id => !ids.has(id)), ...ids], folds: prune(free.layout.folds, ids) });
 };
 export const fromShelf = (doc: StoryDoc, id: string, at: Point): StoryDoc => withLayout(doc, { shelf: doc.layout.shelf.filter(s => s !== id), at: { ...doc.layout.at, [id]: at } });
+/** World records on the shelf: set aside from a board, or taken up again. */
+export const keepAside = (doc: StoryDoc, ids: readonly string[]): StoryDoc => withLayout(doc, { kept: [...new Set([...doc.layout.kept ?? [], ...ids])] });
+export const takeUp = (doc: StoryDoc, id: string): StoryDoc => {
+  const { kept = [], ...rest } = doc.layout, left = kept.filter(k => k !== id);
+  return kept.includes(id) ? { ...doc, layout: { ...rest, ...(left.length ? { kept: left } : {}) } } : doc;
+};
 export const setCards = (doc: StoryDoc, cards: StoryDoc["layout"]["cards"]): StoryDoc => withLayout(doc, { cards });
 
 export const sceneRect = (doc: StoryDoc, id: string, heights: Heights = {}): Rect => ({ ...placeOf(doc, id), width: CARD_WIDTH, height: heights[id] ?? CARD_HEIGHT });

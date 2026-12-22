@@ -128,3 +128,12 @@ History is saved as pencil events, tied to where it left its mark and gathered i
 - "New" is always offered from a scene. A newcomer is saved with one line, then offered the Desk and connections to the scene's cast (`lib/story/newcomer.ts`, `ties.ts`). A recorded location is never replaced.
 - The Library list fills the space up to Focus.
 - 795 app tests and 217 Storybook tests pass.
+
+### 2. One shelf (done)
+- `components/shelf/shelf.tsx` is the bar: 52px, chips and thumbnails, pictures enlarge on hover, sideways scroll. With no room beside the tools it stands just above them. The Desk's card count sits on top of it.
+- Contents are kept with the Story canvas: `layout.shelf` for scenes, and the new `layout.kept` for world records. Boards read and change it through `lib/story/shelf-store.ts`.
+- An idea becomes a note card exactly where it is dropped. A whole scene (with beats, people or choices) is refused, because a note would lose them.
+- Threads, and events with a place in time, can't be set aside.
+- Found in the app: removing a record's last card archived it, even when a scene used it. The shelf and the story now count as places a record lives.
+- A note card with a title and no text used to look blank. It now shows its title.
+- 805 app tests and 222 Storybook tests pass.

@@ -10,7 +10,7 @@ import { cubicAt, curveCrosses } from "@/lib/desk/tie-layout";
 import { boundsOf, clampScale, fitToBounds, panBy, rectContainsPoint, rectFromCorners, rectsIntersect, screenToWorld, wheelNavigationIntent, worldToScreen, zoomAboutCentre, zoomAt, zoomBy, type Point, type Rect, type Size } from "@/lib/desk/viewport";
 import { prefersReducedMotion } from "@/lib/motion/shared-element";
 import {
-  addBeat, addPiece, addToStack, answered, askWhatIf, bridgeTo, clearBelow, connect, disconnect, downstream, editBeat, editWords, fillGap, foldPast, foldScenes, fromShelf, GAP_X, insertOnLink, keepSheet, liftOut, linkEntity, moveBeat, moveScenes,
+  addBeat, addPiece, addToStack, answered, askWhatIf, bridgeTo, clearBelow, connect, disconnect, downstream, editBeat, editWords, fillGap, foldPast, foldScenes, fromShelf, GAP_X, insertOnLink, keepSheet, takeUp, liftOut, linkEntity, moveBeat, moveScenes,
   nameThread, onThread, pathThrough, placeBeside, putPressure, reconnect, removeBeat, removePressure, removeScenes, renameStory, sceneOf, sceneRect, setCards, setColour, setCondition, setPicture, setState as setSceneState, setThread, setWays, settleScene,
   takeWay, threadOf, throwAwaySheet, toShelf, unfold, unfoldPast, unlinkEntity, type Outcome, gatherThread, nameSaga, renameFold, sagaOf } from "@/lib/story/actions";
 import { anchorRole, CARD_HEIGHT, CARD_WIDTH, GAP_WORDS, isLoose, linkState, paint, textAfter, THREAD_COLOURS, type CardFace, type Entity, type Link, type PieceKind, type Scene, type SceneState, type StoryDoc } from "@/lib/story/model";
@@ -19,7 +19,9 @@ import { sketchInto, type SketchPlan } from "@/lib/story/sketch";
 import type { OpenStory } from "@/lib/story/store";
 import { offerTies, type OfferedTie } from "@/lib/story/ties";
 import { beatDots, boxFor, crowdedBelow, FOLD_HEIGHT, heightsOf, INSIDE, levelOf, makeWay, nowLine, pathOf, preparedFor, sessionAt, stacksOf, toSettle, wayMid, type Box, type Stack } from "@/lib/story/view";
-import { AfterSession, beneath, Following, HowItWent, Pin, SheetFrame, Shelf, StoryHeading, type Answer } from "./around";
+import { overNode, Shelf, useShelfOpen } from "@/components/shelf/shelf";
+import { shelfItems } from "@/lib/story/shelf";
+import { AfterSession, beneath, Following, HowItWent, Pin, SheetFrame, StoryHeading, type Answer } from "./around";
 import { Line } from "./beats";
 import { ColourPicker, ColourRow } from "./colour";
 import { FarView, linkTints, StoryMap, useRest, viewRect } from "./far";
@@ -45,7 +47,7 @@ type Gesture =
   | { kind: "move"; from: Point; ids: ReadonlySet<string>; pressed?: string; additive?: boolean; whole?: boolean }
   | { kind: "wire"; id: string; side: Side; way?: string }
   | { kind: "end"; link: string; end: "from" | "to"; anchor: string }
-  | { kind: "carry"; entity: Entity; part?: string }
+  | { kind: "carry"; entity: Entity; part?: string; /** Off the shelf, so linking it takes it up. */ kept?: boolean }
   | { kind: "beat"; sceneId: string; beatId: string; from: Point }
   | { kind: "unshelve"; id: string }
   | { kind: "now"; from: number };
@@ -150,7 +152,7 @@ export function StoryCanvas({ open, world, focus, viewKey, onPrepare, onOpenEnti
   const [back, setBack] = useState<{ x: number; session: number } | null>(null);
   const [answers, setAnswers] = useState<Record<string, Answer>>({});
   const [colour, setNextColour] = useState<string | undefined>();
-  const [shelfOpen, setShelfOpen] = useState(false);
+  const [shelfOpen, setShelfOpen] = useShelfOpen(!!world);
   const [preparing, setPreparing] = useState(false);
   const [travelling, setTravelling] = useState<"pan" | "zoom" | null>(null);
   const [space, setSpace] = useState(false);
@@ -513,6 +515,19 @@ export function StoryCanvas({ open, world, focus, viewKey, onPrepare, onOpenEnti
   };
   const gather = (ids: ReadonlySet<string>) => { const id = newId(); apply(d => foldScenes(d, { id, name: said(ids.size), members: [...ids] })); pick([]); };
   const shelve = (ids: ReadonlySet<string>) => { const ok = [...ids].filter(id => { const s = byId.get(id); return s && (s.record ? isLoose(s) : s.state !== "happened"); }); if (ok.length) { apply(d => toShelf(d, new Set(ok))); setShelfOpen(true); pick([]); } if (ok.length < ids.size) say("What has happened keeps its place in the story."); };
+  const place = (id: string) => { const m = middle(); apply(d => fromShelf(d, id, clearBelow(d, { x: Math.round(m.x - CARD_WIDTH / 2), y: Math.round(m.y - 40) }, heights.current))); pick([id]); focusCard(id); };
+  /** A card on the shelf joins the scene that is chosen. */
+  const linkKept = (id: string) => {
+    const [to] = selection, name = entities.get(id)?.name ?? "It";
+    if (!to || selection.size > 1 || !byId.has(to) || byId.get(to)?.record) { say(`Choose a scene first, then ${name} can join it.`); return; }
+    if (apply(d => takeUp(linkEntity(d, to, { entityId: id }), id))) say(`${name} joined the scene.`);
+  };
+  const shelfMenu = (id: string, point: Point) => {
+    const scene = byId.get(id), name = scene?.title || entities.get(id)?.name || "Picture";
+    openMenu(point, name, [{ actions: scene
+      ? [{ label: "Put on the canvas", onSelect: () => place(id) }, ...(scene.record ? [] : [{ label: "Throw away", destructive: true, onSelect: () => { apply(d => removeScenes(d, new Set([id]))); say("Thrown away. Ctrl+Z brings it back."); } }])]
+      : [{ label: "Link to the chosen scene", disabled: selection.size !== 1, onSelect: () => linkKept(id) }, ...(onOpenEntity ? [{ label: "Open", onSelect: () => onOpenEntity(id) }] : []), { label: "Take off the shelf", onSelect: () => apply(d => takeUp(d, id)) }] }]);
+  };
   const spare = () => THREAD_COLOURS.find(c => !doc.story.threads.some(t => t.colour === c)) ?? "blue";
   const nameLine = (sceneId: string) => {
     const known = sceneOf(current(), sceneId)?.thread;
@@ -641,7 +656,7 @@ export function StoryCanvas({ open, world, focus, viewKey, onPrepare, onOpenEnti
     const hit = lines.find(({ link, a, b }) => { const e = ends(a, b, link.way); return link.from === a && link.to === b && curveCrosses(curveBetween({ x: e.x1, y: e.y1 }, { x: e.x2, y: e.y2 }), centre); });
     return hit ? { link: hit.link.id } : undefined;
   };
-  const overShelf = (event: { clientX: number; clientY: number }) => [...(shelf.current?.querySelectorAll(`.${styles.tray}, .${styles.shelfTab}`) ?? [])].some(node => { const r = node.getBoundingClientRect(); return event.clientX >= r.left && event.clientX <= r.right && event.clientY >= r.top && event.clientY <= r.bottom; });
+  const overShelf = (event: { clientX: number; clientY: number }) => overNode(shelf.current, event);
   const beatDrop = (what: Extract<Gesture, { kind: "beat" }>, at: Point): BeatDrop => {
     const dx = (at.x - what.from.x) * view.current.scale, dy = (at.y - what.from.y) * view.current.scale;
     if (Math.hypot(dx, dy) < 84) return { to: Math.abs(dy) > dx ? "branch" : "next" };
@@ -728,7 +743,7 @@ export function StoryCanvas({ open, world, focus, viewKey, onPrepare, onOpenEnti
         return;
       }
       case "move": {
-        const dx = at.x - what.from.x, dy = at.y - what.from.y, over = !what.whole && shelfOpen && overShelf(event), stack = over || what.whole ? undefined : stackAt(what.ids, at), slot = over || stack ? undefined : slotFor(what.ids, dx, dy);
+        const dx = at.x - what.from.x, dy = at.y - what.from.y, over = !what.whole && overShelf(event), stack = over || what.whole ? undefined : stackAt(what.ids, at), slot = over || stack ? undefined : slotFor(what.ids, dx, dy);
         setLive({ move: { ids: what.ids, dx, dy }, into: slot?.link, target: stack?.id ?? slot?.gap, shelf: over, says: stack ? { text: `Into “${stack.name}”`, at: here } : undefined });
         return;
       }
@@ -763,7 +778,7 @@ export function StoryCanvas({ open, world, focus, viewKey, onPrepare, onOpenEnti
           else if (what.pressed && byId.has(what.pressed) && !event.shiftKey && !event.ctrlKey && !event.metaKey) pick([what.pressed]);
           return;
         }
-        if (!what.whole && shelfOpen && overShelf(event)) { shelve(what.ids); return; }
+        if (!what.whole && overShelf(event)) { shelve(what.ids); return; }
         const stack = what.whole ? undefined : stackAt(what.ids, at);
         if (stack) { apply(d => addToStack(d, stack.id, what.ids)); pick([]); return; }
         const dx = Math.round(at.x - what.from.x), dy = Math.round(at.y - what.from.y), slot = slotFor(what.ids, dx, dy), [only] = what.ids;
@@ -788,7 +803,7 @@ export function StoryCanvas({ open, world, focus, viewKey, onPrepare, onOpenEnti
       case "carry": {
         if (!moved) return;
         const target = sceneAt(at), beat = document.elementFromPoint(event.clientX, event.clientY)?.closest("[data-beat]")?.getAttribute("data-beat") ?? undefined;
-        if (target && !byId.get(target)?.record) apply(d => linkEntity(d, target, { entityId: what.entity.id }, sceneOf(d, target)?.beats.some(b => b.id === beat) ? beat : undefined));
+        if (target && !byId.get(target)?.record) apply(d => { const put = linkEntity(d, target, { entityId: what.entity.id }, sceneOf(d, target)?.beats.some(b => b.id === beat) ? beat : undefined); return what.kept ? takeUp(put, what.entity.id) : put; });
         return;
       }
       case "beat": {
@@ -931,7 +946,7 @@ export function StoryCanvas({ open, world, focus, viewKey, onPrepare, onOpenEnti
   const shown = (s: Scene): Scene => { const a = answers[s.id]; return a?.how === "different" && a.words ? { ...s, ...a.words } : s; };
   const empty = !scenes.length && !folds.length && !draft && !sketched;
   const step = gridStep(scale) * scale, hint = tool === "connect" ? "Drag from one scene to another. Esc to finish." : "";
-  const shelfScenes = doc.layout.shelf.flatMap(id => byId.get(id) ?? []), past = doc.layout.folds.some(f => f.session !== undefined);
+  const onShelf = shelfItems(doc, entities), past = doc.layout.folds.some(f => f.session !== undefined);
   const sessionsFolded = folds.filter(f => f.fold.session !== undefined).map(f => boxOf(f.fold.id)), firstFold = sessionsFolded.reduce<Box | undefined>((a, b) => !a || b.x < a.x ? b : a, undefined);
   const unfoldAt = firstFold && live === IDLE ? { x: firstFold.x, y: firstFold.y + firstFold.height + 22 / scale } : undefined;
   const faces: readonly { face: CardFace; label: string }[] = [{ face: "mixed", label: "Words and pictures" }, { face: "prose", label: "Words only" }, { face: "picture", label: "Pictures first" }];
@@ -1040,7 +1055,7 @@ export function StoryCanvas({ open, world, focus, viewKey, onPrepare, onOpenEnti
             </button>
           </div>
         ) : null}
-        {empty ? <p className={styles.empty}><strong>Start with whatever you have</strong>A line, a name, the ending. Type anything, or double-click where it should go.{!shelfOpen && shelfScenes.some(isLoose) ? <button type="button" className={styles.secondary} onClick={() => setShelfOpen(true)}>Use {(n => n === 1 ? "the event" : `the ${n} events`)(shelfScenes.filter(isLoose).length)} already in this world</button> : null}</p> : null}
+        {empty ? <p className={styles.empty}><strong>Start with whatever you have</strong>A line, a name, the ending. Type anything, or double-click where it should go.{!shelfOpen && onShelf.some(i => i.is === "event") ? <button type="button" className={styles.secondary} onClick={() => setShelfOpen(true)}>Use {(n => n === 1 ? "the event" : `the ${n} events`)(onShelf.filter(i => i.is === "event").length)} already in this world</button> : null}</p> : null}
         {live.carry ? <div className={styles.carried} style={{ transform: `translate(${live.carry.at.x}px, ${live.carry.at.y}px)` }}><span>{live.carry.entity.image ? <Picture src={live.carry.entity.image} width={104} /> : <KindGlyph kind={live.carry.entity.kind} />}</span><em>{live.carry.says}</em></div> : null}
         {live.says ? <div className={styles.carried} style={{ transform: `translate(${live.says.at.x + 14}px, ${live.says.at.y + 36}px)` }}><em>{live.says.text}</em></div> : null}
         {groupBounds && !draft && !editing && level !== "points" ? (p => <div className={styles.bar} data-editing style={{ transform: `translate(${p.x}px, ${p.y - 56 < 186 ? 186 : p.y - 56}px) translateX(-50%)` }}><div className={styles.pill} role="toolbar" aria-label={`${said(selection.size)} chosen`}>
@@ -1069,8 +1084,9 @@ export function StoryCanvas({ open, world, focus, viewKey, onPrepare, onOpenEnti
           {unsettled && !followed && !isBack && !sketched && !built ? <AfterSession {...unsettled} answers={answers} onLater={() => { setLater(true); setAnswers({}); }}
             onAll={() => { setAnswers(Object.fromEntries(unsettled.scenes.filter(s => s.kind !== "choice" && s.state !== "possible").map(s => [s.id, { how: "planned" as const }]))); fit(unsettled.scenes.map(s => s.id)); }}
             onInk={() => { const given = answers; apply(d => answered(unsettled.scenes.reduce((to, s) => { const a = given[s.id]; return !a || a.how === "not yet" ? to : a.how === "way" ? takeWay(settleScene(to, s.id, unsettled.session.number), s.id, a.way!) : settleScene(to, s.id, unsettled.session.number, a.words); }, d), unsettled.session.number)); setAnswers({}); setEditing(null); say("Set in ink. Ctrl+Z takes it back."); }} /> : null}
-          <Shelf ref={shelf} kept={shelfScenes} open={shelfOpen} ready={live.shelf} arriving={live.shelf ? [...selection].flatMap(id => byId.get(id)?.title ?? []) : undefined} onToggle={() => setShelfOpen(!shelfOpen)} onTake={(id, event) => take({ kind: "unshelve", id }, event)}
-            onPlace={id => { const m = middle(); apply(d => fromShelf(d, id, clearBelow(d, { x: Math.round(m.x - CARD_WIDTH / 2), y: Math.round(m.y - 40) }, heights.current))); pick([id]); focusCard(id); }}
+          <Shelf ref={shelf} items={onShelf} open={shelfOpen} ready={live.shelf} arriving={live.shelf ? [...selection].flatMap(id => byId.get(id)?.title ?? []) : undefined} onToggle={() => setShelfOpen(!shelfOpen)} verb={item => item.is === "card" ? "Link to a scene" : "Put on the canvas"} onMenu={shelfMenu}
+            onTake={(id, event) => { const card = byId.has(id) ? undefined : entities.get(id); take(card ? { kind: "carry", entity: card, kept: true } : { kind: "unshelve", id }, event); }}
+            onPlace={id => { if (!byId.has(id)) { linkKept(id); return; } place(id); }}
             onJot={title => { const id = newId(); apply(d => toShelf(addPiece(d, { id, kind: "idea", title, state: "possible" }, { x: 0, y: 0 }), new Set([id]))); }} onPicture={at => setOverlay({ kind: "picture", point: beneath(at) })} />
           {isBack ? <div className={styles.past} role="status">{looking ? `The story as it stood after Session ${looking}.` : "Before anything had happened."}<button type="button" className={styles.primary} onClick={() => setBack(null)}>Return to now</button></div> : null}
           {sketched && sketch ? <div className={styles.past} role="status">{`The Librarian suggests ${said(sketched.scenes.length)}.`}<span className={styles.choices}>{sketch.onChange ? <button type="button" className={styles.plain} onClick={sketch.onChange}>Change the plan</button> : null}<button type="button" className={styles.plain} disabled={sketch.busy} onClick={sketch.onDrop}>No thanks</button><button type="button" className={styles.primary} disabled={sketch.busy} onClick={sketch.onBuild}>{sketch.busy ? "Building…" : "Build it"}</button></span></div> : null}

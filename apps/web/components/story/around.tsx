@@ -1,7 +1,7 @@
 "use client";
 import { forwardRef, memo, useRef, useState, type ReactNode } from "react";
 import type { Point } from "@/lib/desk/viewport";
-import { isLoose, type Entity, type Pressure, type Scene, type StorySession } from "@/lib/story/model";
+import { type Entity, type Pressure, type Scene, type StorySession } from "@/lib/story/model";
 import { KindGlyph } from "./orbit";
 import { Picture } from "./picture";
 import styles from "./story.module.css";
@@ -42,43 +42,6 @@ export const StoryHeading = memo(function StoryHeading({ name, pressures, onRena
           ))}
         </div>
       ) : null}
-    </div>
-  );
-});
-
-/** Ideas and pictures kept close, off the canvas until they find their place. */
-export const Shelf = forwardRef<HTMLDivElement, {
-  kept: readonly Scene[]; open: boolean; ready?: boolean; arriving?: readonly string[]; onToggle: () => void;
-  onTake: (id: string, event: React.PointerEvent) => void; onPlace: (id: string) => void; onJot: (text: string) => void; onPicture: (at: Element) => void;
-}>(function Shelf({ kept, open, ready, arriving, onToggle, onTake, onPlace, onJot, onPicture }, ref) {
-  const [idea, setIdea] = useState("");
-  return (
-    <div ref={ref}>
-      {open ? (
-        <section className={styles.tray} data-ready={ready || undefined} aria-label="Shelf">
-          <div className={styles.trayRow}>
-            <div className={styles.jot}>
-              <input value={idea} maxLength={180} placeholder="Jot an idea" aria-label="Jot an idea" onChange={event => setIdea(event.target.value)}
-                onKeyDown={event => { event.stopPropagation(); if (event.key === "Enter" && idea.trim()) { onJot(idea.trim()); setIdea(""); } else if (event.key === "Escape") event.currentTarget.blur(); }} />
-              <button type="button" className={styles.secondary} onClick={event => onPicture(event.currentTarget)}>Add a picture</button>
-            </div>
-            {kept.map(s => (
-              <button key={s.id} type="button" className={styles.kept} data-picture={s.image ? "" : undefined} data-event={isLoose(s) || undefined} title={isLoose(s) ? "An event in this world. Drag it onto the canvas." : "Drag onto the canvas"} aria-label={`${s.title || "Picture"}. Put on the canvas`}
-                onPointerDown={event => onTake(s.id, event)} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); onPlace(s.id); } }}>
-                {s.image ? <Picture src={s.image} width={256} height={168} /> : s.title}
-              </button>
-            ))}
-            {ready ? arriving?.map((title, i) => <span key={i} className={styles.kept} data-arriving aria-hidden="true">{title || "Picture"}</span>) : null}
-            <div className={styles.trayNote}><h2>The shelf</h2><p>{!kept.length ? "Drag a scene here to set it aside, or jot something down before you lose it." : kept.some(isLoose) ? "Ideas and events with no place yet. Drag one onto the canvas when it fits." : "Ideas with no place yet. Drag one onto the canvas when it fits."}</p></div>
-          </div>
-        </section>
-      ) : null}
-      <div className={styles.shelf}>
-        <button type="button" className={styles.shelfTab} data-ready={ready || undefined} aria-expanded={open} onClick={onToggle}>
-          <svg width="17" height="15" viewBox="0 0 17 15" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M1.5 13h14M3.5 13V4h3v9M8 13V2h3v11M12.5 13l-1-8" /></svg>
-          Shelf{kept.length ? <span>{kept.length}</span> : null}
-        </button>
-      </div>
     </div>
   );
 });

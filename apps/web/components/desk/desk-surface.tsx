@@ -33,6 +33,7 @@ import type { FocusPageId } from "@/lib/world/entity-composition";
 import { PrepareCarriage, type PrepControls, type PrepLens } from "./prepare-carriage";
 import { StageCarriage } from "./stage-carriage";
 import type { SurfaceControls } from "./surface-controls";
+import { useDeskShelf } from "./desk-shelf";
 import { useDesk, type DeskStore } from "./use-desk";
 import { LiveSheetRoll } from "@/components/entities/shared-mechanics";
 import { WorkspaceShell } from "@/components/workspace/workspace-shell";
@@ -235,8 +236,10 @@ export function DeskSurface({
   const controls = useRef<SurfaceControls>({
     landing: () => (activeArrangement.current === "canvas" ? canvasControls : stackControls).current?.landing() ?? { x: 0, y: 0 },
     reveal: cardId => (activeArrangement.current === "canvas" ? canvasControls : stackControls).current?.reveal(cardId),
-    show: cardIds => (activeArrangement.current === "canvas" ? canvasControls : stackControls).current?.show(cardIds)
+    show: cardIds => (activeArrangement.current === "canvas" ? canvasControls : stackControls).current?.show(cardIds),
+    at: event => activeArrangement.current === "canvas" ? canvasControls.current?.at?.(event) : undefined
   });
+  const { shelf, element: shelfBar } = useDeskShelf({ store, controls, onLanded: ids => setSelection(new Set(ids)) });
   const prepControls = useRef<PrepControls | null>(null);
   // The Prep lens (PREP-003): tonight's context in front, the rest of the
   // Desk softened but still there. Dismissed for this visit only.
@@ -480,6 +483,16 @@ export function DeskSurface({
     setEditing(cardId);
   };
 
+  const shelved = arrangement === "canvas" && !staging && !libraryOpen;
+  const status = (
+    <footer className={styles.workspaceStatus} data-above-shelf={shelved || undefined}>
+      <span className={styles.tally}>{store.cards.length} {store.cards.length === 1 ? "card" : "cards"}{selection.size > 0 ? " · " + selection.size + " selected" : ""}</span>
+      {selection.size > 0 ? <SendToComposition workspace={workspace} store={store} selection={selection} here={initial.compositionId} /> : null}
+      <SyncBadge store={store} />
+      {faceProblem ? <span className={styles.problem} role="alert">The card face could not be saved.</span> : null}
+    </footer>
+  );
+
   return (
     <div className={styles.liveShell} data-library-open={libraryOpen || undefined}>
       <LiveSheetRoll.Provider value={prep?.session.state==="in_play" ? expression=>
@@ -570,7 +583,7 @@ export function DeskSurface({
               onInspect={cardId => setFocusId(cardId)} onPress={pressCard} onStep={stepCard} onFollow={follow} cardFace={{ value: cardFace, onChange: chooseCardFace }}
               editing={arrangement === "canvas" ? editing : null} onEditingChange={cardId => { const card = cardId ? store.byId.get(cardId) : null; if (card) openBuilder(card.objectId); else setEditing(cardId); }} focusId={focusId} onFocusChange={setFocusId}
               proposals={proposals} onApplyProposal={applyProposal} onDismissProposal={onDismissProposal}
-              neighbours={neighbours} controls={canvasControls} active={arrangement === "canvas"}
+              neighbours={neighbours} controls={canvasControls} shelf={staging ? undefined : shelf} active={arrangement === "canvas"}
               lens={prep && lensOn && lens?.count ? lens.objectIds : undefined}
               readingHistory={entityFocusId !== null && entityPages[entityFocusId] === "history"}
               firstDesk={initial.kind === "desk" && workspace.sessions.length === 0 ? { onOpenLibrarian: () => setLibrarianOpen(true), onPrepareSession: prepareFirstSession, preparing: preparingFirst } : undefined} /></BoardFaceContext.Provider>
@@ -589,12 +602,7 @@ export function DeskSurface({
               neighbours={neighbours} controls={stackControls} onCapture={captureFromChrome} />
           </div>
           <div hidden={!libraryOpen} inert={!libraryOpen}><Library navigator={libraryNavigator} sessions={workspace.sessions} boards={workspace.compositions.filter(item => item.kind === "board")} worldId={initial.worldId} activeEntityId={entityFocusId} onInspectEntity={id => openEntity(id)} onBuildEntity={openBuilder} onCreateEntity={() => { builderOrigin.current = { focusId: entityFocusId, page: "overview" }; setCreating(true); }} onCloseInspection={closeDetails} store={store} controls={controls} active={libraryOpen && !builderId && !creating} compositionName={initial.name ?? "this composition"} initialQuery={libraryQuery} onArrive={arrive} onClose={() => setLibraryOpen(false)} /></div>
-          <footer className={styles.workspaceStatus}>
-            <span className={styles.tally}>{store.cards.length} {store.cards.length === 1 ? "card" : "cards"}{selection.size > 0 ? " · " + selection.size + " selected" : ""}</span>
-            {selection.size > 0 ? <SendToComposition workspace={workspace} store={store} selection={selection} here={initial.compositionId} /> : null}
-            <SyncBadge store={store} />
-            {faceProblem ? <span className={styles.problem} role="alert">The card face could not be saved.</span> : null}
-          </footer>
+          {shelved ? shelfBar(status) : status}
         </div>
       </WorkspaceShell>
       </LiveSheetRoll.Provider>

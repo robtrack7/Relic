@@ -1,6 +1,6 @@
 /** Someone named on the Story canvas: into the Library with a line about them, then tied to the scene and brought to the Desk if the GM says so. */
 import { randomUUID } from "node:crypto";
-import type { Sql } from "postgres";
+import type { Sql, TransactionSql } from "postgres";
 import { richText } from "@/lib/world/entity-document";
 import { asClaimId, asWorldObjectId, type WorldId } from "@/lib/world/model";
 import { PostgresDeskRepository } from "@/lib/world/postgres-store";
@@ -11,16 +11,19 @@ import { WORLD_KIND } from "./store";
 
 class Refused extends Error {}
 
-export async function makeNewcomer(sql: Sql, world: WorldId, made: { id: string; name: string; kind: EntityKind; line?: string }): Promise<boolean> {
-  return sql.begin(async tx => {
-    const repo = PostgresDeskRepository.within(tx), entity = await repo.createEntity({ worldId: world, objectId: asWorldObjectId(made.id), kind: WORLD_KIND[made.kind], label: made.name });
-    if (entity.state !== "ok") return false;
-    if (!made.line) return true;
-    const { document } = entity.data, blocks = document.blocks.map(b => b.kind === "text" && b.role === "narrative" ? { ...b, content: richText(made.line!) } : b);
-    const saved = await repo.saveEntityDocument({ worldId: world, objectId: entity.data.objectId, author: "gm", observedVersion: document.version, document: { ...document, blocks } });
-    if (saved.state !== "ok") throw new Refused();
-    return true;
-  }).catch(error => { if (error instanceof Refused) return false; throw error; });
+type Made = Readonly<{ id: string; name: string; kind: EntityKind; line?: string }>;
+export const makeNewcomer = (sql: Sql, world: WorldId, made: Made): Promise<boolean> =>
+  sql.begin(tx => makeNewcomerIn(tx, world, made)).catch(error => { if (error instanceof Refused) return false; throw error; });
+
+/** The same, inside a transaction the caller holds. */
+export async function makeNewcomerIn(tx: TransactionSql, world: WorldId, made: Made): Promise<boolean> {
+  const repo = PostgresDeskRepository.within(tx), entity = await repo.createEntity({ worldId: world, objectId: asWorldObjectId(made.id), kind: WORLD_KIND[made.kind], label: made.name });
+  if (entity.state !== "ok") return false;
+  if (!made.line) return true;
+  const { document } = entity.data, blocks = document.blocks.map(b => b.kind === "text" && b.role === "narrative" ? { ...b, content: richText(made.line!) } : b);
+  const saved = await repo.saveEntityDocument({ worldId: world, objectId: entity.data.objectId, author: "gm", observedVersion: document.version, document: { ...document, blocks } });
+  if (saved.state !== "ok") throw new Refused();
+  return true;
 }
 
 export type Settling = Readonly<{ id: string; desk: boolean; ties: readonly { from: string; to: string; kind: string }[] }>;

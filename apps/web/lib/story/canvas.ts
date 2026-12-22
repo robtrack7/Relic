@@ -13,6 +13,7 @@ export type Canvas = Readonly<{
   links: readonly Omit<Link, "id">[];
   at: Readonly<Record<string, Point>>;
   shelf: readonly string[];
+  kept?: readonly string[];
   folds: readonly Fold[];
   sagas?: readonly Saga[];
   cards: CardFace;
@@ -87,6 +88,7 @@ function mergeMap<T>(base: Readonly<Record<string, T>>, mine: Readonly<Record<st
   return next;
 }
 const optional = <T extends object>(v: T): T => Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined)) as T;
+const held = (ids: readonly string[] | undefined) => ids?.length ? { kept: ids } : {};
 const pickOne = <T,>(base: T, mine: T, theirs: T): T => same(base, mine) ? theirs : mine;
 
 /** The same story changed in two places. What this GM just did wins; everything else is kept. */
@@ -108,6 +110,7 @@ export function merge(base: StoryDoc, mine: StoryDoc, theirs: StoryDoc): StoryDo
       shelf: pickOne(base.layout.shelf, mine.layout.shelf, theirs.layout.shelf).filter(id => here.has(id)),
       folds: mergeList(base.layout.folds, mine.layout.folds, theirs.layout.folds).map(f => ({ ...f, members: f.members.filter(id => here.has(id) && !seen.has(id) && seen.add(id)) })).filter(holds),
       cards: pickOne(base.layout.cards, mine.layout.cards, theirs.layout.cards), ...(sagas.length ? { sagas } : {}),
+      ...held(pickOne(base.layout.kept, mine.layout.kept, theirs.layout.kept)),
       ...optional({ whatIf: pickOne(base.layout.whatIf, mine.layout.whatIf, theirs.layout.whatIf), asked: pickOne(base.layout.asked, mine.layout.asked, theirs.layout.asked) })
     }
   };
@@ -176,6 +179,7 @@ export function readCanvas(v: unknown): Canvas {
       return isId(id) && x !== undefined && y !== undefined ? [[id, { x: Math.round(x), y: Math.round(y) }]] : [];
     })),
     shelf: Array.isArray(c.shelf) ? [...new Set(c.shelf.filter(isId))] : [],
+    ...held(Array.isArray(c.kept) ? [...new Set(c.kept.filter((id): id is string => typeof id === "string" && UUID.test(id)))].slice(0, 500) : []),
     folds: once(list(c.folds, 500).flatMap(f => {
       const members = Array.isArray(f.members) ? f.members.filter((id): id is string => isId(id) && !seen.has(id) && !!seen.add(id)) : [];
       const session = number(f.session, 1, 100000);

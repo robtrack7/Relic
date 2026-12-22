@@ -3016,6 +3016,11 @@ export class PostgresDeskRepository implements DeskRepository {
             update world_objects
                set lifecycle = 'archived', version = version + 1
              where id = ${row.object_id}
+               -- Set aside on the shelf, or in a scene of the story, it still has somewhere to be.
+               and not exists (select 1 from story_canvas s where s.world_id = world_objects.world_id
+                 and s.canvas->'kept' @> to_jsonb(world_objects.id::text))
+               and not exists (select 1 from story_items i where i.world_id = world_objects.world_id
+                 and i.state <> 'retired' and i.metadata->'participants' @> to_jsonb(world_objects.id::text))
           `;
         }
       }

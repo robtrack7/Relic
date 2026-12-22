@@ -1,6 +1,6 @@
 /* The Story canvas. Motion is translate, scale and opacity only. */
 /* --story-right: everything standing on the right, the Librarian and Focus alike. */
-.stage { --story-right: calc(var(--workspace-right-inset, 0px) + var(--workspace-focus-inset, 0px)); position: absolute; inset: 0; overflow: hidden; background: var(--paper); color: var(--ink); font-family: var(--font-ui); }
+.stage { --story-right: calc(var(--workspace-right-inset, 0px) + var(--workspace-focus-inset, 0px)); --shelf-room: calc((100% - var(--workspace-left-inset, 0px) - var(--story-right)) / 2 - var(--workspace-edge) - 145px); position: absolute; inset: 0; overflow: hidden; background: var(--paper); color: var(--ink); font-family: var(--font-ui); }
 .surface { position: absolute; inset: 0; overflow: hidden; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; }
 .surface[data-tool="hand"], .surface[data-tool="hand"] .card { cursor: grab; }
 .surface[data-tool="connect"] .card { cursor: crosshair; }
@@ -300,37 +300,14 @@
 .settle p { margin: 1px 0 0; color: var(--ink-quiet); font: 400 13.5px/19px var(--font-reading); }
 .settle .choices { flex: none; }
 
-/* The shelf */
-.shelf { position: absolute; z-index: 6; left: calc(var(--workspace-left-inset, 0px) + 104px); bottom: var(--workspace-edge); transition: left 240ms var(--ease-standard); }
-.shelfTab { display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 8px 18px; border: 1px solid var(--chrome-rule); border-radius: 999px; background: var(--chrome-surface); box-shadow: var(--chrome-lift); color: var(--ink); font: 500 13px/18px var(--font-ui); }
-.shelfTab:is(:hover, [data-ready]) { border-color: var(--ink); }
-.shelfTab[data-ready] { border-color: var(--orange); }
-.shelfTab:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.shelfTab span { color: var(--ink-quiet); }
-.tray { position: absolute; z-index: 5; left: calc(var(--workspace-left-inset, 0px) + 92px); right: calc(var(--story-right, 0px) + var(--workspace-edge)); bottom: calc(var(--workspace-edge) + 72px); border: 1px solid var(--chrome-rule); border-radius: 20px; background: var(--chrome-surface); box-shadow: var(--chrome-lift); }
-.tray[data-ready] { border-color: var(--orange); }
-.trayRow { display: flex; align-items: center; gap: 14px; overflow-x: auto; padding: 16px 18px; scrollbar-width: thin; scrollbar-color: var(--rule-strong) transparent; }
-.trayRow p { margin: 0; color: var(--ink-quiet); font: 400 14px/20px var(--font-reading); }
-.kept { flex: none; width: 150px; max-height: 92px; overflow: hidden; padding: 11px 13px; border: 1px solid var(--rule-strong); border-radius: 11px; background: var(--canvas-note); box-shadow: none; color: var(--ink); font: 600 16px/19px var(--font-editorial); text-align: left; cursor: grab; touch-action: none; }
-.kept[data-picture] { width: 128px; height: 84px; padding: 4px; background: var(--canvas-surface); }
-.kept[data-picture] img { display: block; width: 100%; height: 100%; border-radius: 7px; object-fit: cover; }
-.kept[data-event] { background: var(--canvas-surface); }
-.trayNote { flex: 1 0 210px; max-width: 280px; margin-left: 4px; }
-.trayNote h2 { margin: 0 0 4px; font: 600 18px/21px var(--font-editorial); }
-.kept[data-arriving] { border-style: dashed; border-color: var(--orange); background: transparent; }
 .surface[data-shelving] .slot:is([data-dragging], [data-lifted]) { opacity: 0; }
-.kept:hover { border-color: var(--ink); background: var(--canvas-note); }
-.kept:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.jot { flex: none; display: grid; gap: 8px; width: 200px; }
-.jot input { min-height: 36px; padding: 6px 12px; border: 1px solid var(--rule-strong); border-radius: 11px; background: var(--canvas-surface); box-shadow: none; color: var(--ink); font: 400 13px/18px var(--font-ui); }
-.jot input::placeholder { color: var(--ink-faint); opacity: 1; }
 
 @media (prefers-reduced-motion: reduce) {
-  .card, .slot, .port::after, .wayPort::after, .heading, .dock, .corner, .shelf { transition-duration: 1ms; }
+  .card, .slot, .port::after, .wayPort::after, .heading, .dock, .corner { transition-duration: 1ms; }
   .card[data-pressed], .slot[data-dragging] .card { scale: 1; rotate: none; }
   .offer, .peek { animation: none; }
 }
-:global(:root[data-relic-motion="reduced"]) :is(.card, .slot, .heading, .dock, .corner, .shelf) { transition-duration: 1ms; }
+:global(:root[data-relic-motion="reduced"]) :is(.card, .slot, .heading, .dock, .corner) { transition-duration: 1ms; }
 :global(:root[data-relic-motion="reduced"]) :is(.card[data-pressed], .slot[data-dragging] .card) { scale: 1; rotate: none; }
 :global(:root[data-relic-motion="reduced"]) :is(.offer, .peek) { animation: none; }
 @media (max-width: 1180px) { .pressures { gap: 6px 20px; } .pressure { width: auto; max-width: 260px; } .pressure small { display: none; } .heading { right: calc(var(--story-right, 0px) + 160px); } }

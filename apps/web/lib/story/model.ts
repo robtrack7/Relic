@@ -80,6 +80,8 @@ export const holds = (f: Fold) => f.members.length > (f.session === undefined ? 
 export type Saga = Readonly<{ id: string; name: string; threads: readonly string[] }>;
 export type CardFace = "mixed" | "prose" | "picture";
 export type Layout = Readonly<{ at: Readonly<Record<string, Point>>; shelf: readonly string[]; folds: readonly Fold[]; cards: CardFace;
+  /** World records set aside from a board. They share the shelf with ideas, but they are not scenes. */
+  kept?: readonly string[];
   sagas?: readonly Saga[];
   /** What the What if sheet is asking. */
   whatIf?: string;
