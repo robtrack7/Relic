@@ -6,7 +6,10 @@
 .expanded[data-family="source"] .lead { flex-direction: row-reverse; }
 .body { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 5px; padding: 16px 18px 18px; }
 .body h2 { font-size: max(30px, var(--title-floor, 0px)); line-height: 1.06; }
-.prose { display: -webkit-box; margin: 4px 0 0; overflow: hidden; font: var(--type-card-body); overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 6; }
+/* Expansion is the deliberate opt-in reading view. Keep the authored
+   paragraph intact so a longer entity can be read from the Board without
+   opening Focus. */
+.prose { margin: 4px 0 0; font: var(--type-card-body); overflow-wrap: anywhere; }
 .words { margin: 6px 0 0; font: var(--type-fragment); font-size: max(25px, var(--title-floor, 0px)); overflow-wrap: anywhere; white-space: pre-wrap; }
 
 .portrait { position: relative; display: grid; width: 37%; min-height: 232px; flex: none; place-items: center; overflow: hidden; background: var(--family-tint-warm); }

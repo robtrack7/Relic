@@ -69,7 +69,7 @@ export async function saveReviewIn(tx: TransactionSql, world: WorldId, sessionId
   if (typeof recap !== "string" || recap.length > 4000) return {error: "Keep the recap under 4,001 characters."};
   const [session] = await tx`
     select id from sessions where id = ${sessionId} and world_id = ${world}
-    and state = 'played' and ended_at <= now() - interval '60 seconds' for update`;
+    and state = 'played' and (settlement_confirmed_at is not null or ended_at <= now() - interval '60 seconds') for update`;
   if (!session) return { error: "Wait until the session’s undo period ends, then try again." };
   const [latest] = await tx`select coalesce(max(revision), 0) as revision from session_reviews where session_id = ${sessionId}`;
   if (revision !== latest?.revision) return { error: "This changed in another tab. Copy your edits, then reload." };

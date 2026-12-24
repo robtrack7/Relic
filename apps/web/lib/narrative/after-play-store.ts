@@ -133,7 +133,8 @@ const latestRun = async (sql: Sql | TransactionSql, world: WorldId, session: str
 export async function beginReading(sql: Sql, world: WorldId, session: string, again = false): Promise<{ run: string } | { problem: string }> {
   return sql.begin(async tx => {
     await tx`select id from worlds where id=${world} for update`;
-    const [played] = await tx`select id from sessions where id=${session} and world_id=${world} and state='played' and ended_at<=now()-interval '60 seconds' for update`;
+    const [played] = await tx`select id from sessions where id=${session} and world_id=${world} and state='played'
+      and (settlement_confirmed_at is not null or ended_at<=now()-interval '60 seconds') for update`;
     if (!played) return { problem: "Wait until the session’s undo period ends, then try again." };
     const last = await latestRun(tx, world, session);
     if (last?.state === "reading" && !last.stalled) return { problem: "The Librarian is already reading this session." };

@@ -2,9 +2,9 @@
 
 import { memo, useContext, useMemo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { cardTitle, type DeskCard as DeskCardModel } from "@/lib/world/model";
+import { cardTitle, DEFAULT_CARD_HEIGHT, type DeskCard as DeskCardModel } from "@/lib/world/model";
 import type { Tier } from "@/lib/desk/zoom";
-import { FAMILY_LABELS, objectFamily, resolveDisclosure, wornFace } from "@/lib/world/object-presentation";
+import { FAMILY_LABELS, objectFamily, objectMedia, resolveDisclosure, wornFace } from "@/lib/world/object-presentation";
 import { BoardFaceContext } from "@/components/world-objects/world-card";
 import { WorldObjectCard } from "@/components/world-objects/world-object-card";
 import { WritingEditor } from "../ui/text-editor";
@@ -23,6 +23,12 @@ type Props = {
   expanded?: boolean;
   /** The selection actions hang beneath this card as its tray. */
   trayed?: boolean;
+  /** In the GM's hand: picked up off the table, not slid along it. */
+  carried?: boolean;
+  /** A connection being drawn would land here. */
+  wired?: boolean;
+  /** Taking hold of the dot at the edge. `from` is where on the card it sits, 0 to 1. */
+  onConnectStart?: (from: { x: number; y: number }, event: React.PointerEvent<HTMLElement>) => void;
   focused?: boolean;
   neighbour?: boolean;
   receded?: boolean;
@@ -46,7 +52,7 @@ type Props = {
 };
 
 /** The placement owns geometry and gestures; family projections own their content. */
-export function DeskCard({ card, source, tier = "mid", selected, editing, expanded = false, trayed = false, focused = false, neighbour = false, receded = false, stacked = false, rotation = 0, onPointerDown, onContextMenu, onResizeStart, onResizeKeyDown, onOpen, onExpand, onFollow, onMeasure, onRequestEdit, onTitleChange, onBodyChange, onEndEdit }: Props) {
+export function DeskCard({ card, source, tier = "mid", selected, editing, expanded = false, trayed = false, carried = false, wired = false, onConnectStart, focused = false, neighbour = false, receded = false, stacked = false, rotation = 0, onPointerDown, onContextMenu, onResizeStart, onResizeKeyDown, onOpen, onExpand, onFollow, onMeasure, onRequestEdit, onTitleChange, onBodyChange, onEndEdit }: Props) {
   const node = useRef<HTMLElement>(null);
   const [titleEditing, setTitleEditing] = useState(false);
   const [titleDraft, setTitleDraft] = useState(() => cardTitle(card));
@@ -65,6 +71,7 @@ export function DeskCard({ card, source, tier = "mid", selected, editing, expand
     follow: (link: Parameters<NonNullable<Props["onFollow"]>>[0]) => handlers.current.onFollow?.(link),
     expand: () => handlers.current.onExpand?.()
   }), []);
+  const edge = useEdgeDot(!!onConnectStart && !editing);
   const editingRef = useRef(editing);
   editingRef.current = editing;
   const stableFootprint = useRef<{ width: number; height: number } | null>(null);
@@ -110,10 +117,11 @@ export function DeskCard({ card, source, tier = "mid", selected, editing, expand
     data-editing={editing || undefined} data-kind={card.representation?.kind} data-tier={tier}
     data-paper-tint={card.presentation?.tint || undefined}
     data-disclosure={disclosure} data-trayed={trayed || undefined} data-focused={focused || undefined} data-neighbour={neighbour || undefined} data-receded={receded || undefined}
-    data-stacked={stacked || undefined}
-    style={{ left: 0, top: 0, transform: `translate(${card.layout.x}px, ${card.layout.y}px) rotate(${rotation}deg)`, width: card.layout.width, height: editing ? stableFootprint.current?.height ?? card.layout.height : undefined, minHeight: editing ? (stableFootprint.current?.height ?? card.layout.height) : disclosure === "expanded" || hugs ? undefined : card.layout.height, zIndex: expanded ? card.z + 100 : card.z }}
+    data-stacked={stacked || undefined} data-carried={carried || undefined} data-wired={wired || undefined} data-sized={card.layout.height !== DEFAULT_CARD_HEIGHT || undefined}
+    onPointerMove={edge.move} onPointerLeave={edge.leave}
+    style={{ left: 0, top: 0, transform: `translate(${card.layout.x}px, ${card.layout.y}px) rotate(${rotation}deg)`, width: card.layout.width, height: editing ? stableFootprint.current?.height ?? card.layout.height : undefined, minHeight: editing ? (stableFootprint.current?.height ?? card.layout.height) : disclosure === "expanded" || hugs ? undefined : card.layout.height, zIndex: expanded ? card.z + 100 : card.z, "--carry-turn": `${Math.min(1.1, 280 / card.layout.width)}deg`, "--carry-grow": 1 + Math.min(.025, 7 / card.layout.width) } as React.CSSProperties}
     tabIndex={editing ? -1 : 0} aria-description={selected ? "Selected" : undefined}
-    aria-label={card.representation ? `${card.representation.kind}: ${cardTitle(card) || "unnamed"}` : cardTitle(card) ? cardTitle(card).slice(0, 120) : "Empty card"}
+    aria-label={card.representation ? `${card.representation.kind}: ${cardTitle(card) || "unnamed"}` : cardTitle(card) ? cardTitle(card).slice(0, 120) : objectMedia(card) ? "Picture" : "Empty card"}
     onPointerDown={event => {
       if ((event.target as Element).closest("[data-resize-handle]")) { onResizeStart?.(event); return; }
       if ((event.target as Element).closest("button, a, input, textarea, [contenteditable]")) { event.stopPropagation(); return; }
@@ -142,6 +150,33 @@ export function DeskCard({ card, source, tier = "mid", selected, editing, expand
       <header className={styles.editingHeader}><span>{FAMILY_LABELS[objectFamily(card)]}</span><span>{card.maturity}</span></header>
       <div className={styles.writing}><WritingEditor value={card.body} ariaLabel="Card text" placeholder="Write what the Desk should remember" className={styles.writingFrame} editorClassName={styles.editor} onCommit={body => { flushSync(() => onBodyChange(body)); onEndEdit(); }} onCancel={onEndEdit}/></div>
     </div> : <CardFace card={source ?? card} disclosure={disclosure} selected={selected} onExpand={onExpand && actions.expand} onFocus={onOpen && actions.focus} onFollow={onFollow && actions.follow}/>}
+    {edge.at && onConnectStart ? <span className={styles.edgeDot} data-edge-dot title="Drag to a card to connect them" style={{ left: `${edge.at.x * 100}%`, top: `${edge.at.y * 100}%` }}
+      onPointerDown={event => { event.stopPropagation(); onConnectStart(edge.at!, event); edge.leave(); }}/> : null}
     {selected && !editing && (onResizeStart || onResizeKeyDown) ? <button type="button" className={styles.resizeHandle} data-resize-handle aria-label="Resize card" title="Resize card" onPointerDown={event => { event.preventDefault(); event.stopPropagation(); onResizeStart?.(event); }} onKeyDown={event => { event.stopPropagation(); onResizeKeyDown?.(event); }}><span aria-hidden="true" /></button> : null}
   </article>;
+}
+
+/** How near the edge counts as resting on it, on screen, and how long to rest there. */
+const EDGE = 12, REST_MS = 700;
+
+/** Rest the pointer on a card's edge and a dot comes up there, to draw a connection from. */
+function useEdgeDot(ready: boolean) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), spot = useRef({ x: 0, y: 0 });
+  const stop = () => { clearTimeout(timer.current); timer.current = undefined; };
+  const leave = () => { stop(); setAt(null); };
+  useEffect(() => { if (!ready) leave(); return stop; }, [ready]);
+  const move = (event: React.PointerEvent<HTMLElement>) => {
+    if (!ready || event.pointerType === "touch" || event.buttons) return;
+    if ((event.target as Element).closest("[data-edge-dot]")) return;
+    const box = event.currentTarget.getBoundingClientRect(), x = event.clientX - box.left, y = event.clientY - box.top;
+    const near = Math.min(x, y, box.width - x, box.height - y);
+    // Once it is up it stays within reach, so a hand that wanders a little doesn't lose it.
+    if (near > (at ? EDGE * 2.5 : EDGE) || (event.target as Element).closest("button, a, input, textarea")) { leave(); return; }
+    const px = Math.min(1, Math.max(0, x / box.width)), py = Math.min(1, Math.max(0, y / box.height));
+    const next = near === x ? { x: 0, y: py } : near === box.width - x ? { x: 1, y: py } : near === y ? { x: px, y: 0 } : { x: px, y: 1 };
+    spot.current = next;
+    if (!at && !timer.current) timer.current = setTimeout(() => { timer.current = undefined; setAt(spot.current); }, REST_MS);
+  };
+  return { at, move, leave };
 }

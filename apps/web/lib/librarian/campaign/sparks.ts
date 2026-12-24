@@ -7,7 +7,7 @@ import {readFile} from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import {getArt} from "@/lib/art/store";
-import type {DeskCard} from "@/lib/world/model";
+import {cardSheet,cardTitle,type DeskCard} from "@/lib/world/model";
 import {db} from "@/lib/world/db";
 import {objectMedia,objectProse} from "@/lib/world/object-presentation";
 import type {LibrarianEvent,Picture} from "../model";
@@ -32,7 +32,7 @@ export const meansAll=(ask:string)=>/\b(?:these|those|everything|all (?:of )?(?:
 export function brought(cards:readonly DeskCard[],selected:readonly string[]):Spark[]{
   const picked=cards.filter(c=>selected.includes(c.cardId)),rows=picked.length?picked:[...cards].sort((a,b)=>Math.round((a.layout.y-b.layout.y)/160)||a.layout.x-b.layout.x);
   return rows.flatMap((card):Spark[]=>{
-    const media=objectMedia(card),body=words(objectProse(card),1200),label=card.representation?.label?.trim()||body.split("\n")[0]!.replace(/^#+\s*/,"").slice(0,80)||media?.alt||"";
+    const media=objectMedia(card),body=words(objectProse(card),1200),label=cardSheet(card).label?.trim()||body.split("\n")[0]!.replace(/^#+\s*/,"").slice(0,80)||(media?cardTitle(card)||"Picture":"");
     return label||body||media?[{object:card.objectId,label:words(label,200),kind:card.representation?.kind??(media&&!body?"picture":"note"),text:body===label?"":body,...(media?{image:media.src}:{})}]:[];
   }).slice(0,MOST_SPARKS);
 }

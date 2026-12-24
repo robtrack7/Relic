@@ -717,7 +717,7 @@ export async function removeChecklistItemAction(raw: { itemId: string }): Promis
   return sessionWrite(() => deskRepository().removeChecklistItem({ itemId: asChecklistItemId(id(raw.itemId, "itemId")) }));
 }
 
-const SESSION_MOVES: readonly SessionMove[] = ["ready", "unready", "start", "end", "undo_end"];
+const SESSION_MOVES: readonly SessionMove[] = ["ready", "unready", "start", "end", "undo_end", "confirm_end"];
 
 /** Ready, back to planning, enter Stage, End, or Undo an End. The rules are the store's. */
 export async function moveSessionAction(raw: { sessionId: string; move: string; observedVersion: number }): Promise<ActionResult<Session>> {

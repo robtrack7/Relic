@@ -23,7 +23,7 @@ export function ExpandedCard({ card, claims, links, developments, onFollow }: { 
       <div className={styles.body}>
         <Cue view={view}>{view.family === "thread" && view.pressure ? <span className={face.pressure}><Pressure level={view.pressure} />{view.pressure}</span> : null}</Cue>
         {view.family === "event" && view.date ? <p className={face.date}>{view.date}</p> : null}
-        {view.family === "fragment" || view.family === "note" ? view.text ? <p className={styles.words} data-card-title>{view.text}</p> : null : <Title view={view} />}
+        {(view.family === "fragment" && view.name) || (view.family !== "fragment" && view.family !== "note") ? <Title view={view} /> : view.text ? <p className={styles.words} data-card-title>{view.text}</p> : null}
         {more.label ? <p className={face.labelLine}>{more.label}</p> : null}
         {view.family === "character" && view.byline ? <p className={face.byline}>{view.byline}</p> : null}
         {"quote" in view && view.quote ? <p className={face.quote}>{view.quote}</p> : null}

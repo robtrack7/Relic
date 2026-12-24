@@ -70,6 +70,16 @@ export const Populated: Story = {
   }
 };
 
+export const Wiki: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await row(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Wiki" }));
+    await expect(canvas.getByRole("button", { name: "Wiki" })).toHaveAttribute("aria-pressed", "true");
+    await expect(canvasElement.querySelector("article h3")).toBeTruthy();
+  }
+};
+
 /** The family's own card, not a second design for it. */
 export const AsCards: Story = {
   play: async ({ canvasElement }) => {

@@ -27,11 +27,30 @@
 }
 .farMark { display: grid; }
 
-/* The lead keeps the side the Card gave it, so zooming out moves nothing. */
-.far:is([data-family="character"], [data-family="faction"]) { flex-direction: row; }
-.far[data-family="source"][data-media] { flex-direction: row-reverse; }
-.far:is([data-family="character"], [data-family="faction"], [data-family="source"]) :is(.farImage, .farMark) { width: 32%; flex: none; }
-.far:is([data-family="fragment"], [data-family="note"]) { background: var(--canvas-note); }
+/* An image remains useful orientation material at far zoom. Let it occupy the
+   whole placement and keep the identity lockup readable in a quiet lower
+   overlay. This keeps semantic zoom a rendering simplification of the same
+   card while avoiding a tiny cropped thumbnail beside a second reduced card. */
+.far[data-media] { background: #15120f; }
+.far[data-media] .farImage { position: absolute; inset: 0; }
+.far[data-media] .farName {
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  box-sizing: border-box;
+  padding-top: calc(var(--far-name) * 1.2);
+  background: linear-gradient(to bottom, transparent, color-mix(in srgb, #15120f 88%, transparent) 62%);
+  color: var(--over-image, #fbf8f1);
+}
+.far[data-media] .farName :is(.farGlyph, .farTicks) { color: inherit; }
+.far[data-media] .farName h2 { color: inherit; }
+
+/* Only a monogram shares the row with the name. */
+.far:has(.farMark):is([data-family="character"], [data-family="faction"]) { flex-direction: row; }
+.far:is([data-family="character"], [data-family="faction"]) .farMark { width: 32%; flex: none; }
+.far:not([data-media]):is([data-family="fragment"], [data-family="note"]) { background: var(--canvas-note); }
 
 .farName {
   display: flex;
@@ -42,7 +61,7 @@
   container-type: inline-size;
 }
 /* Beside a lead, or alone, the name has the height to itself. */
-.far:is([data-family="character"], [data-family="faction"], [data-family="source"]) .farName,
+.far:has(.farMark):is([data-family="character"], [data-family="faction"]) .farName,
 .far:not([data-media]):not(:has(.farMark)) .farName { flex: 1; flex-direction: column; justify-content: center; }
 
 .farGlyph { flex: none; width: calc(var(--far-name) * .7); height: calc(var(--far-name) * .7); margin-top: calc(var(--far-name) * .12); color: var(--ink-quiet); }
@@ -66,6 +85,7 @@
 }
 .far:is([data-family="place"], [data-family="artifact"], [data-family="thread"]) .farName h2 { -webkit-line-clamp: 2; }
 .far:not([data-media]):not(:has(.farMark)) .farName h2 { font-size: min(calc(var(--far-name) * 1.15), var(--fit)); }
-.far:is([data-family="fragment"], [data-family="note"]) .farName h2 { font-weight: 500; -webkit-line-clamp: 4; }
+.far:not([data-media]):is([data-family="fragment"], [data-family="note"]) .farName h2 { font-weight: 500; -webkit-line-clamp: 4; }
+.far[data-media] .farName h2 { -webkit-line-clamp: 2; }
 /* A Fragment is its words; the glyph returns only when the words are too far to read. */
 :not([data-overview]) > * .far[data-family="fragment"] .farGlyph { display: none; }

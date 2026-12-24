@@ -158,7 +158,7 @@ export function SessionReview({ carryOn = false, beats=[],decisions=[],inked={},
         <div><Button variant="secondary" disabled={busy} onClick={()=>add()}>Add event</Button></div>
       </header>
       {!byHand.length && <p className={styles.told}>Add what happened. It joins the story when you choose “It happened”.</p>}
-      {byHand.map((entry, index) => <fieldset disabled={busy} className={styles.review} key={entry.id}>
+      {byHand.map((entry, index) => <fieldset disabled={busy} className={`${styles.review} ${styles.event}`} key={entry.id}>
         <legend>Event {index + 1}</legend>
         <textarea id={entry.id} aria-label={"Event " + (index + 1)} value={entry.title} maxLength={12000}
           onChange={e => edit(entry.id, { title: e.target.value })} />
@@ -179,14 +179,17 @@ export function SessionReview({ carryOn = false, beats=[],decisions=[],inked={},
               onChange={e=>edit(entry.id,{evidence:e.target.checked?[...entry.evidence??[],c.id]:(entry.evidence??[]).filter(id=>id!==c.id)})}/>
               {!c.current?"Earlier version · ":""}{c.label}</label>)}</div>
         </details>
-        {(subjects.length > 0 || entry.subjectId) && <div><label>About <select value={entry.subjectId ?? ""}
+        <div className={styles.eventFields}>
+          {(subjects.length > 0 || entry.subjectId) && <label>About <select value={entry.subjectId ?? ""}
           onChange={e => edit(entry.id, { subjectId: e.target.value || undefined })}>
           <option value="">No one in particular</option>
           {entry.subjectId && !subjects.some(s => s.id === entry.subjectId) && <option value={entry.subjectId}>Something no longer here</option>}
           {subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select></label></div>}
-        <div><label>Order <input type="number" step="1" value={Number.isFinite(entry.order) ? entry.order : ""}
+        </select></label>}
+          <label>Order <input type="number" step="1" value={Number.isFinite(entry.order) ? entry.order : ""}
           onChange={e => edit(entry.id, { order: e.target.valueAsNumber })} /></label>
+        </div>
+        <div className={styles.eventAnswers} role="group" aria-label={`Decision for event ${index + 1}`}>
           {(["accepted", "declined", "pending","unknown"] as const).map(decision =>
             <Button key={decision} density="compact" variant={entry.decision === decision ? "primary" : "quiet"}
               aria-pressed={entry.decision === decision} onClick={() => edit(entry.id, { decision })}>

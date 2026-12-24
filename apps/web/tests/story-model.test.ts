@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addBeat, addPiece, gatherThread, nameSaga, bridgeTo, connect, editWords, fillGap, addToStack, foldPast, foldScenes, renameFold, fromShelf, insertOnLink, liftOut, moveBeat, moveScenes, placeBeside, reconnect, removeBeat, removeScenes, setState, setThread, settleScene, takeWay, toShelf, type Outcome } from "@/lib/story/actions";
+import { addBeat, addPiece, gatherThread, nameSaga, bridgeTo, connect, editWords, fillGap, addToStack, foldPast, foldScenes, renameFold, fromShelf, insertOnLink, liftOut, moveBeat, moveScenes, placeBeside, reconnect, removeBeat, removeScenes, resizeScene, setState, setThread, settleScene, takeWay, toShelf, type Outcome } from "@/lib/story/actions";
 import { arrange } from "@/lib/story/arrange";
 import { stepsOf } from "@/components/story/open-card";
 import { canvasOf, diff, loops, merge, readCanvas, readPatch } from "@/lib/story/canvas";
@@ -29,6 +29,12 @@ describe("building a story", () => {
     const doc = three(), moved = moveScenes(doc, ["a"], 10, 20);
     expect(moved.story).toBe(doc.story);
     expect(moved.layout.at.a).toEqual({ x: 10, y: 20 });
+  });
+  it("resizes a story card as presentation state and round-trips it through the canvas", () => {
+    const doc = three(), sized = resizeScene(doc, "b", 420, 260);
+    expect(sized.story).toBe(doc.story);
+    expect(sized.layout.sizes?.b).toEqual({ width: 420, height: 260 });
+    expect(readCanvas(JSON.parse(JSON.stringify(canvasOf(sized)))).sizes?.b).toEqual({ width: 420, height: 260 });
   });
   it("refuses loops with a reason and ignores a repeated line", () => {
     const doc = three();

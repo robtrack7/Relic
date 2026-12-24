@@ -17,9 +17,9 @@ export const TITLE_WIDTH = 206;
 
 const box = (r: Rect, mid = r.y + r.height / 2): Box => ({ ...r, mid });
 
-export function boxFor(level: Level, scale: number, at: Point, height = CARD_HEIGHT): Box {
-  if (level === "cards") return box({ ...at, width: CARD_WIDTH, height });
-  const x = at.x + CARD_WIDTH / 2, y = at.y + height / 2;
+export function boxFor(level: Level, scale: number, at: Point, height = CARD_HEIGHT, width = CARD_WIDTH): Box {
+  if (level === "cards") return box({ ...at, width, height });
+  const x = at.x + width / 2, y = at.y + height / 2;
   if (level === "points") return box({ x, y, width: 0, height: 0 });
   const tall = 46 / scale;
   return box({ x: x - TITLE_WIDTH / 2, y: y - tall / 2, width: TITLE_WIDTH, height: tall });

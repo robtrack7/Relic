@@ -37,7 +37,7 @@ const easeAside = (seat: Seat, pointed: Seat | undefined) => {
  * under the pointer and making room are separate movements on the layers inside
  * it, so neither can interrupt the journey.
  */
-export function Orbit({ label, entities, card, phase, tuning = ORBIT_TUNING, arrangement = "orbit", takeFocus = false, owner, onEnter, onLeave, onClose, onPick, onMore, onAdd }: {
+export function Orbit({ label, entities, card, phase, tuning = ORBIT_TUNING, arrangement = "orbit", takeFocus = false, owner, held = false, onEnter, onLeave, onClose, onPick, onMore, onAdd }: {
   label: string;
   entities: readonly Orbiter[];
   card: { width: number; height: number };
@@ -48,6 +48,8 @@ export function Orbit({ label, entities, card, phase, tuning = ORBIT_TUNING, arr
   takeFocus?: boolean;
   /** The beat these belong to, when it is a beat's fan rather than a scene's orbit. */
   owner?: string;
+  /** The menu of one of them is open: that one stays grown, and nothing here lets go. */
+  held?: boolean;
   onEnter: () => void;
   onLeave: () => void;
   onClose: (restoreFocus: boolean) => void;
@@ -89,7 +91,7 @@ export function Orbit({ label, entities, card, phase, tuning = ORBIT_TUNING, arr
         if (step) { event.preventDefault(); event.stopPropagation(); focusBy(step); }
         else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(true); }
       }}
-      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setPointed(null); }}>
+      onBlur={event => { if (!held && !event.currentTarget.contains(event.relatedTarget)) setPointed(null); }}>
       {/* One sheet of paper over everything else, so a busy canvas costs no more to quieten than an empty one. */}
       <div className={styles.veil} aria-hidden="true" />
       {/* Keeps the way from the card to an entity unbroken. */}
@@ -101,7 +103,7 @@ export function Orbit({ label, entities, card, phase, tuning = ORBIT_TUNING, arr
         const on = pointed === i;
         return (
           <div key={entity.id} className={styles.star} style={common(seat, i)} data-side={seat.side} data-on={on || undefined} data-receded={(pointed !== null && !on) || undefined}
-            onPointerEnter={() => open && setPointed(i)} onPointerLeave={() => setPointed(now => now === i ? null : now)} onFocus={() => setPointed(i)}
+            onPointerEnter={() => open && !held && setPointed(i)} onPointerLeave={() => { if (!held) setPointed(now => now === i ? null : now); }} onFocus={() => setPointed(i)}
             onContextMenu={onMore ? event => { event.preventDefault(); event.stopPropagation(); onMore(entity, event.currentTarget); } : undefined}>
             <div className={styles.seat}>
               <button type="button" className={styles.who} data-star data-entity={entity.members ? undefined : entity.id} data-beat-owner={owner}

@@ -70,6 +70,15 @@
 .empty p { margin: 0; font: 400 20px/26px var(--font-editorial); }
 .empty button { margin-left: -8px; color: var(--workflow-ink); }
 
+.article { padding: 20px 28px; border-bottom: 1px solid var(--chrome-rule); overflow-wrap: anywhere; }
+.article h3 { margin: 4px 0 8px; font: 600 24px/1.15 var(--font-editorial); }
+.article button { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.article button:hover, .related button { text-decoration: underline; text-underline-offset: 3px; }
+.article strong { font: 600 13px/1.5 var(--font-ui); }
+.article p { max-width: 70ch; margin: 6px 0; white-space: pre-wrap; font: 400 16px/1.5 var(--font-editorial); }
+.related { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 12px; color: var(--ink-quiet); font: 400 13px/1.5 var(--font-ui); }
+.related button { color: var(--ink); }
+.article ~ .actions { top: 16px; transform: none; }
 .rows { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; }
 .row { position: relative; border-radius: 12px; }
 .open { display: grid; width: 100%; min-height: 68px; box-sizing: border-box; grid-template-columns: 48px minmax(0, 1.2fr) minmax(0, 1fr) 84px 36px; align-items: center; gap: 14px; padding: 10px 12px; border: 0; border-radius: 12px; background: none; color: inherit; text-align: left; cursor: pointer; }

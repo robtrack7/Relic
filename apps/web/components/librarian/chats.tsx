@@ -139,12 +139,12 @@ export function NotesPage({request,onDone,onSuggest}:{request:typeof fetch;onDon
   </label>;
   return <section className={styles.page} aria-label="Notes for the Librarian">
     <h3>Notes for the Librarian</h3>
-    <p>How you like to work, in your own words. The Librarian reads this before every request. Facts about the world belong on its cards.</p>
-    {field("world","This world","Nobody casts spells here. Keep names easy to say.")}
-    {field("everywhere","All your worlds","We play for three hours. I improvise, so keep descriptions short.")}
+    <p>These go to the Librarian with every request. Write down how you run games and what to leave out. Put facts about the world on cards.</p>
+    {field("world","This world","For example: no spellcasters, and names I can say out loud.")}
+    {field("everywhere","All your worlds","For example: sessions run three hours. Two lines per scene is enough, I improvise the rest.")}
     <div className={styles.voice}>
-      {field("voice","How this world sounds","Clipped street talk. People say chrome for implants and choom for a friend. Never old-fashioned.",4)}
-      <p>Colours names, speech and descriptions. Clues, rules and warnings stay plain.</p>
+      {field("voice","How this world sounds","For example: dockside slang and short sentences. Nobody talks like a noble.",4)}
+      <p>Used for names, dialogue and descriptions. Clues and rules are written plainly.</p>
       {onSuggest?<Button variant="secondary" density="compact" disabled={saved===null||changed} onClick={onSuggest}>{saved?.voice?"Suggest another":"Suggest one"}</Button>:null}
     </div>
     <div className={styles.saving}>

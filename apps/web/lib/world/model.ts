@@ -234,6 +234,32 @@ export type Template = Readonly<{
 /** Sheet values, keyed by `FieldDef.key`. Absent means unset, never zero. */
 export type FieldValues = Readonly<Record<string, string | number>>;
 
+/**
+ * What the GM has put on a fragment before saying what it is: a name, a role,
+ * a picture and a face. The same shape as a representation, so it can become one.
+ */
+export type FragmentSheet = Readonly<{ version: number; label: string | null; fields: FieldValues }>;
+const BLANK_SHEET: FragmentSheet = { version: 1, label: null, fields: {} };
+
+/** The name and fields a card goes by: its type's, or its own while it has none. */
+export function cardSheet(card: Readonly<{ representation: Representation | null; sheet?: FragmentSheet }>): FragmentSheet {
+  return card.representation ?? card.sheet ?? BLANK_SHEET;
+}
+
+/** A picture's name, unless it is only what a camera, a phone or a download called the file. */
+export function pictureName(text: string): string {
+  const name = text.trim(), packed = name.replace(/[\s_.()-]+/g, "");
+  const machine = /^[\da-f]{16,}$/i.test(packed) || (/^\S{20,}$/.test(name) && /\d/.test(name) && !/[_-]/.test(name))
+    || /^(?:img|dsc[nf]?|pxl|image|picture|photo|screenshot|untitled|download|unnamed|whatsappimage|gemini_?generated_?image|chatgptimage)?(?:\d|at|am|pm)*$/i.test(packed);
+  return machine ? "" : name;
+}
+
+/** What the capture says first. A picture says what it is of, not its Markdown. */
+export function captureLine(body: string | null): string {
+  const text = (body ?? "").trim(), picture = /^!\[([^\]]*)\]\([^\s)]+\)\s*/.exec(text);
+  return text.slice(picture?.[0].length ?? 0).split("\n")[0]?.trim() || pictureName(picture?.[1] ?? "") || (picture ? "Picture" : "");
+}
+
 export type Representation = Readonly<{
   id: RepresentationId;
   objectId: WorldObjectId;
@@ -450,6 +476,8 @@ export type DeskCard = Readonly<{
    * Null is the ordinary state of a captured thought and not a lesser one.
    */
   representation: Representation | null;
+  /** Its own name and picture while it has no type. Absent until something is written there. */
+  sheet?: FragmentSheet;
   /** Narrative assertions about the object, at the current story position. */
   claims: readonly Claim[];
   /**
@@ -463,12 +491,12 @@ export type DeskCard = Readonly<{
 }>;
 
 /** What a card shows as its name, falling back through what it actually has. */
-export function cardTitle(card: DeskCard): string {
-  const label = card.representation?.label?.trim();
+export function cardTitle(card: Pick<DeskCard, "representation" | "sheet" | "body">): string {
+  const label = cardSheet(card).label?.trim();
   if (label) return label;
   const image = /^!\[([^\]]*)\]\([^\s)]+\)\s*/.exec(card.body.trim());
   const firstLine = card.body.trim().replace(/^!\[[^\]]*\]\([^\s)]+\)\s*/, "").split("\n")[0]?.trim() ?? "";
-  return firstLine || image?.[1] || "";
+  return firstLine || pictureName(image?.[1] ?? "");
 }
 
 /**
@@ -481,7 +509,7 @@ export function cardRef(card: DeskCard): ObjectRef {
   const title = cardTitle(card);
   return {
     objectId: card.objectId,
-    label: title === "" ? "Unnamed" : title,
+    label: title || (/^!\[/.test(card.body.trim()) ? "Picture" : "Unnamed"),
     kind: card.representation?.kind ?? null
   };
 }
@@ -570,6 +598,8 @@ export type Session = Readonly<{
   startedAt: string | null;
   /** When play ended. Inside the undo window this can still be taken back. */
   endedAt: string | null;
+  /** When the GM explicitly confirmed the end and entered Settlement. */
+  settlementConfirmedAt?: string | null;
   version: number;
   createdAt: string;
 }>;

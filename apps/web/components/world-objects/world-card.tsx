@@ -41,7 +41,8 @@ export function WorldCard({ card, claims, links }: { card: DeskCard; claims: rea
 function FullArt({ view, media }: { view: WorldCardView; media: CardMedia }) {
   return <div className={styles.fullArt}>
     <Picture media={media} />
-    <div className={styles.overArt}><Cue view={view} /><Title view={view} />{caption(view) ? <p className={styles.labelLine}>{caption(view)}</p> : null}</div>
+    {/* A picture with no name of its own is left alone. */}
+    {view.family === "fragment" && !view.name && !view.text ? null : <div className={styles.overArt}>{view.family === "fragment" ? <span className={styles.unseen}>Fragment</span> : <Cue view={view} />}<Title view={view} />{caption(view) ? <p className={styles.labelLine}>{caption(view)}</p> : null}</div>}
   </div>;
 }
 
@@ -161,7 +162,9 @@ function face(view: WorldCardView) {
       {view.image ? <div className={styles.lead}><Picture media={view.image} /></div> : null}
       <div className={styles.body} data-spacious>
         <Cue view={view} />
-        {view.text ? <p className={styles.fragment} data-card-title data-compact={view.image ? true : undefined}>{view.text}</p> : null}
+        {view.name ? <Title view={view} /> : null}
+        {view.name && view.label ? <p className={styles.labelLine}>{view.label}</p> : null}
+        {view.text ? view.name ? <p className={styles.prose}>{view.text}</p> : <p className={styles.fragment} data-card-title data-compact={view.image ? true : undefined}>{view.text}</p> : null}
         {view.context ? <p className={styles.context}>{view.context}</p> : null}
       </div>
     </>;

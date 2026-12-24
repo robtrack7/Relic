@@ -374,9 +374,17 @@ function LiveActions({ prep, now, onEnded }: { prep: PrepStore; now: number; onE
     }
   }, [ended, remaining, session, onEnded]);
 
-  if (ended) return <footer className={styles.undoBar} role="status">
-    <span>Session ended · Settlement starts in {clock(remaining)}</span>
-    <Button variant="secondary" onClick={() => void prep.move("undo_end")}>Undo</Button>
+  const [changingEnd, setChangingEnd] = useState(false);
+  const changeEnd = async (move: "confirm_end" | "undo_end") => {
+    setChangingEnd(true);
+    try { await prep.move(move); }
+    finally { if (mounted.current) setChangingEnd(false); }
+  };
+
+  if (ended) return <footer className={styles.undoBar}>
+    <span role="status">Session ended · Settlement starts in {clock(remaining)}</span>
+    <Button variant="primary" disabled={!remaining || changingEnd} onClick={() => void changeEnd("confirm_end")}>Continue to Settlement</Button>
+    <Button variant="secondary" disabled={!remaining || changingEnd} onClick={() => void changeEnd("undo_end")}>Undo</Button>
   </footer>;
 
   const toggle = (next: Panel) => { setRolled(null); setRollError(null); setAudioError(null); setPanel(was => (was === next ? null : next)); };
@@ -463,7 +471,9 @@ export function DiceTray({ onRoll, onError, rolled, error }: DiceTrayProps) {
       onError("");
       setOutcome(result);
       setSequence(s=>s+1);
-      setRolling(mode==="animated" && !window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+      const animate = mode === "animated" && !window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+      setRolling(animate);
+      // Persist immediately so a carriage close or route change cannot lose a roll.
       onRoll(result);
     } catch (e) { onError(e instanceof DiceError ? e.message : "That is not a roll."); }
   };
@@ -473,10 +483,10 @@ export function DiceTray({ onRoll, onError, rolled, error }: DiceTrayProps) {
     <div className={styles.diceExpression} aria-live="polite">{expression || "Choose a die"}</div>
     <div className={styles.modifier}><span>Modifier</span><button type="button" aria-label="Decrease modifier" onClick={() => setModifier(value => value - 1)}>−</button><strong>{modifier >= 0 ? "+" : ""}{modifier}</strong><button type="button" aria-label="Increase modifier" onClick={() => setModifier(value => value + 1)}>+</button></div>
     <div className={styles.panelActions}><Button variant="secondary" onClick={() => { setDice({}); setModifier(0); }}>Clear</Button>{rolling?<Button variant="quiet" onClick={()=>setRolling(false)}>Skip</Button>:<Button variant="primary" onClick={rollNow}>Roll dice</Button>}</div>
-    {outcome?<div key={sequence} className={styles.faces} data-rolling={rolling||undefined}>
-      {outcome.terms.flatMap(t=>t.kind==="dice"?t.rolls:[]).map((die,i)=><span key={die.id} data-sides={die.sides} data-kept={die.kept} data-critical={die.kept&&die.sides===20&&die.value===20||undefined} style={{animationDelay:Math.min(i,6)*32+"ms"}} title={"d"+die.sides+(die.kept?"":" · discarded")}>{die.value}</span>)}
-    </div>:null}
-    {rolled && !rolling ? <p className={styles.rolled} role="status">{rolled}</p> : null}{error ? <p className={styles.rollError} role="alert">{error}</p> : null}
+    <div key={sequence} className={styles.faces} data-rolling={rolling||undefined} aria-hidden={!outcome}>
+      {outcome ? outcome.terms.flatMap(t=>t.kind==="dice"?t.rolls:[]).map((die,i)=><span key={die.id} data-sides={die.sides} data-kept={die.kept} data-critical={die.kept&&die.sides===20&&die.value===20||undefined} style={{animationDelay:Math.min(i,6)*32+"ms"}} title={"d"+die.sides+(die.kept?"":" · discarded")}>{die.value}</span>) : null}
+    </div>
+    <p className={styles.rolled} role={rolled && !rolling ? "status" : undefined} aria-hidden={!rolled}>{rolled ?? "\u00a0"}</p>{error ? <p className={styles.rollError} role="alert">{error}</p> : null}
   </div>;
 }
 

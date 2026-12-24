@@ -90,7 +90,7 @@ it("keeps evidence separate, saves only explicit history and protects revisions"
       sceneId: null, kind: "fragment", body }), "capture");
   }
   must(await repo.capture({ sessionId, captureId: asCaptureId(randomUUID()), sceneId: null, kind: "roll", body: "d20 = 17" }), "roll");
-  must(await repo.moveSession({ sessionId, move: "end", observedVersion: live.version }), "end");
+  const ended = must(await repo.moveSession({ sessionId, move: "end", observedVersion: live.version }), "end");
   const workspace = await repo.openWorld(world);
   const captures = (await repo.openPrep(compositionId))!.stage.captures;
   const entries = reviewEntries(captures, [], 5);
@@ -105,7 +105,9 @@ it("keeps evidence separate, saves only explicit history and protects revisions"
   if (MEMORY_REPOSITORY) return;
   const sql = db();
   expect(await saveReview(sql, world, sessionId, 0, entries)).toHaveProperty("error");
-  await sql`update sessions set ended_at = now() - interval '2 minutes', started_at = now() - interval '3 minutes' where id = ${sessionId}`;
+  const confirmed = must(await repo.moveSession({ sessionId, move: "confirm_end", observedVersion: ended.version }), "confirm");
+  expect((await repo.openPrep(compositionId))?.session.settlementConfirmedAt).toBe(confirmed.settlementConfirmedAt);
+  expect((await repo.moveSession({ sessionId, move: "undo_end", observedVersion: confirmed.version })).state).toBe("refused");
   expect(await saveReview(sql, asWorldId(randomUUID()), sessionId, 0, entries)).toHaveProperty("error");
   const target=must(await repo.createSession({worldId:world,sessionId:asSessionId(randomUUID()),compositionId:asCompositionId(randomUUID()),title:"Return"}),"next");
   const resolution={beat:beat.id,session:sessionId,version:beat.version,revision:0,disposition:"deferred" as const,evidence:[]};

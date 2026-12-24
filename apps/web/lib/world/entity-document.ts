@@ -48,7 +48,7 @@ export type MechanicsProfile = Readonly<{
   /** The template's own layout. Without one, the ruleset decides. */
   modules?: readonly MechanicsModule[];
 }>;
-export type EntityContent = Pick<DeskCard, "objectId" | "body" | "bodyVersion" | "maturity" | "settled" | "written" | "representation" | "claims" | "links" | "former">;
+export type EntityContent = Pick<DeskCard, "objectId" | "body" | "bodyVersion" | "maturity" | "settled" | "written" | "representation" | "sheet" | "claims" | "links" | "former">;
 export type EntitySnapshot = EntityContent & Readonly<{ worldId: WorldId; lifecycle: Lifecycle; document: EntityDocument }>;
 
 export const emptyRichText = (): RichDocument => ({ type: "doc", content: [{ type: "paragraph" }] });

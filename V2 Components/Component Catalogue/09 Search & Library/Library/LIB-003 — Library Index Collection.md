@@ -34,7 +34,7 @@ Library owns outer collection geometry and interaction state.
 
 ## Layout modes
 
-Support two useful modes where the category warrants them:
+Available layouts depend on the category.
 
 **List**
 - default for systematic scanning;
@@ -42,6 +42,9 @@ Support two useful modes where the category warrants them:
 
 **Visual Grid**
 - useful for image-forward categories such as Characters, Places, Artifacts, and visual Sources.
+
+**Wiki**
+- Read longer entries and follow Ink relationships in Focus while retaining the current search and filters.
 
 A category can declare its preferred default.
 

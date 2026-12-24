@@ -4,7 +4,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { createSessionAction, setCardFaceAction } from "@/app/actions";
-import { asWorldObjectId, cardRef, cardTitle } from "@/lib/world/model";
+import { isPicture } from "./picture-size";
+import { asWorldObjectId, cardRef, cardSheet, cardTitle } from "@/lib/world/model";
 import { add, EMPTY_SELECTION, only, type Selection } from "@/lib/desk/selection";
 import type { Effect } from "@/lib/librarian/model";
 import type {
@@ -198,7 +199,7 @@ export function DeskSurface({
   const [asking, setAsking] = useState<{ text: string } | null>(null);
   useEffect(() => onEntityCommitted(entity => {
     if (entity.worldId !== initial.worldId) return;
-    const cards = store.cards.filter(card => card.objectId === entity.objectId).map(card => ({ ...card, body: entity.body, bodyVersion: entity.bodyVersion, representation: entity.representation, claims: entity.claims, links: entity.links, former: entity.former, maturity: entity.maturity, settled: entity.settled, written: entity.written }));
+    const cards = store.cards.filter(card => card.objectId === entity.objectId).map(card => ({ ...card, body: entity.body, bodyVersion: entity.bodyVersion, representation: entity.representation, sheet: entity.sheet, claims: entity.claims, links: entity.links, former: entity.former, maturity: entity.maturity, settled: entity.settled, written: entity.written }));
     if (cards.length) store.absorbObjects(cards);
     void store.refreshObjects();
   }), [initial.worldId, store.cards, store.absorbObjects, store.refreshObjects]);
@@ -561,7 +562,7 @@ export function DeskSurface({
             compositionId={initial.compositionId} compositionName={initial.name ?? "this composition"}
             sessionId={prep?.session.id ?? null} sessionLabel={prep ? `Session ${prep.session.number}` : null}
             focusCardId={focusId} focusLabel={focused ? cardTitle(focused) || "Unnamed" : null}
-            selectedCardIds={[...selection]} onFollowSource={followSource} onActed={librarianActed}
+            selectedCardIds={[...selection]} chosen={(focused ? [focused] : [...selection].flatMap(id => store.byId.get(id) ?? [])).map(card => ({ name: cardTitle(card), picture: !card.representation && isPicture(card, cardFace) }))} onFollowSource={followSource} onActed={librarianActed}
             here={() => controls.current?.landing() ?? null} carriage={carriage} />
         }}
         chrome={(dock) => <WorkspaceTopbar
@@ -583,8 +584,9 @@ export function DeskSurface({
       >
         <div className={styles.liveSurface} data-detail-open={Boolean(focused) || undefined}>
           <div className={styles.surfaceProjection} hidden={arrangement !== "canvas"} data-view="canvas">
-            <BoardFaceContext.Provider value={cardFace}><DeskCanvas store={store} surfaceName={surfaceName} selection={selection} onSelectionChange={setSelection}
+            <BoardFaceContext.Provider value={cardFace}><DeskCanvas worldId={initial.worldId} store={store} surfaceName={surfaceName} selection={selection} onSelectionChange={setSelection}
               onInspect={cardId => setFocusId(cardId)} onPress={pressCard} onStep={stepCard} onFollow={follow} cardFace={{ value: cardFace, onChange: chooseCardFace }}
+              onCardLook={async (cardId, face) => { const card = store.byId.get(cardId); if (!card) return; const session = entitySession(initial.worldId, card.objectId, card); await session.load(true); const now = session.getSnapshot().entity; if (now) await session.saveIdentity(cardSheet(now).label ?? "", { composition: face ?? "" }); }}
               editing={arrangement === "canvas" ? editing : null} onEditingChange={cardId => { const card = cardId ? store.byId.get(cardId) : null; if (card) openBuilder(card.objectId); else setEditing(cardId); }} focusId={focusId} onFocusChange={setFocusId}
               proposals={proposals} onApplyProposal={applyProposal} onDismissProposal={onDismissProposal}
               neighbours={neighbours} controls={canvasControls} shelf={staging ? undefined : shelf} active={arrangement === "canvas"}

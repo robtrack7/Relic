@@ -10,7 +10,7 @@ import { cubicAt, curveCrosses } from "@/lib/desk/tie-layout";
 import { boundsOf, clampScale, fitToBounds, panBy, rectContainsPoint, rectFromCorners, rectsIntersect, screenToWorld, wheelNavigationIntent, worldToScreen, zoomAboutCentre, zoomAt, zoomBy, type Point, type Rect, type Size } from "@/lib/desk/viewport";
 import { prefersReducedMotion } from "@/lib/motion/shared-element";
 import {
-  addBeat, addPiece, addToStack, answered, askWhatIf, bridgeTo, clearBelow, connect, disconnect, downstream, editBeat, editWords, fillGap, foldPast, foldScenes, fromShelf, GAP_X, insertOnLink, keepSheet, takeUp, liftOut, linkEntity, moveBeat, moveScenes,
+  addBeat, addPiece, addToStack, answered, askWhatIf, bridgeTo, clearBelow, connect, disconnect, downstream, editBeat, editWords, fillGap, foldPast, foldScenes, fromShelf, GAP_X, insertOnLink, keepSheet, takeUp, liftOut, linkEntity, moveBeat, moveScenes, resizeScene,
   nameThread, onThread, pathThrough, placeBeside, putPressure, reconnect, removeBeat, removePressure, removeScenes, renameStory, sceneOf, sceneRect, setCards, setColour, setCondition, setPicture, setState as setSceneState, setThread, setWays, settleScene,
   takeWay, threadOf, throwAwaySheet, toShelf, unfold, unfoldPast, unlinkEntity, type Outcome, gatherThread, nameSaga, renameFold, sagaOf } from "@/lib/story/actions";
 import { anchorRole, CARD_HEIGHT, CARD_WIDTH, GAP_WORDS, isLoose, linkState, paint, textAfter, THREAD_COLOURS, type CardFace, type Entity, type Link, type PieceKind, type Scene, type SceneState, type StoryDoc } from "@/lib/story/model";
@@ -57,15 +57,16 @@ type Gesture =
   | { kind: "carry"; entity: Entity; part?: string; /** Off the shelf, so linking it takes it up. */ kept?: boolean }
   | { kind: "beat"; sceneId: string; beatId: string; from: Point }
   | { kind: "unshelve"; id: string }
-  | { kind: "now"; from: number };
+  | { kind: "now"; from: number }
+  | { kind: "resize"; id: string; from: Point; original: Size };
 type BeatDrop = { to: "next" } | { to: "branch" } | { to: "own" } | { to: "scene"; id: string };
 type Live = {
-  band?: Rect; move?: { ids: ReadonlySet<string>; dx: number; dy: number }; into?: string;
+  band?: Rect; move?: { ids: ReadonlySet<string>; dx: number; dy: number }; resize?: { id: string; width: number; height: number }; into?: string;
   wire?: { from: Point; to: Point }; target?: string; held?: string; shelf?: boolean;
   carry?: { entity: Entity; at: Point; says: string }; says?: { text: string; at: Point }; now?: number; arc?: { session: number; x: number }; guides?: readonly Guide[];
 };
 type Overlay =
-  | { kind: "menu"; point: Point; label: string; groups: readonly DeskMenuGroup[] }
+  | { kind: "menu"; point: Point; label: string; groups: readonly DeskMenuGroup[]; /** The orbit or fan it was opened from, which stays out under it. */ from?: { sceneId: string; beatId?: string } }
   | { kind: "create" }
   | { kind: "arc"; point: Point; session: number }
   | { kind: "colour"; point: Point; ids: readonly string[]; thread: string }
@@ -220,12 +221,12 @@ export function StoryCanvas({ open, world, focus, viewKey, tonight, preparing: b
   const boxes = useMemo(() => {
     const map = new Map<string, Box>(), scale = 1 / unzoom;
     for (const s of scenes) {
-      const at = (sketched ?? doc.layout).at[s.id] ?? { x: 0, y: 0 }, moved = live.move?.ids.has(s.id);
-      map.set(s.id, boxFor(level, scale, moved ? { x: at.x + live.move!.dx, y: at.y + live.move!.dy } : at, heightsOf(heights.current, s.id)));
+      const at = (sketched ?? doc.layout).at[s.id] ?? { x: 0, y: 0 }, moved = live.move?.ids.has(s.id), custom = live.resize?.id === s.id ? live.resize : doc.layout.sizes?.[s.id], width = custom?.width ?? CARD_WIDTH, height = custom?.height ?? heightsOf(heights.current, s.id);
+      map.set(s.id, boxFor(level, scale, moved ? { x: at.x + live.move!.dx, y: at.y + live.move!.dy } : at, height, width));
     }
     for (const s of points) {
-      const at = doc.layout.at[s.id] ?? { x: 0, y: 0 }, moved = live.move?.ids.has(s.id);
-      map.set(s.id, boxFor("points", scale, moved ? { x: at.x + live.move!.dx, y: at.y + live.move!.dy } : at, heightsOf(heights.current, s.id)));
+      const at = doc.layout.at[s.id] ?? { x: 0, y: 0 }, moved = live.move?.ids.has(s.id), custom = doc.layout.sizes?.[s.id], width = custom?.width ?? CARD_WIDTH, height = custom?.height ?? heightsOf(heights.current, s.id);
+      map.set(s.id, boxFor("points", scale, moved ? { x: at.x + live.move!.dx, y: at.y + live.move!.dy } : at, height, width));
     }
     for (const s of folds) {
       const first = s.thread && map.get(s.scenes[0]!.id);
@@ -239,9 +240,9 @@ export function StoryCanvas({ open, world, focus, viewKey, tonight, preparing: b
     }
     return map;
     // `measured` stands for the heights, which live in a ref.
-  }, [doc.layout.at, folds, level, live.move, measured, opening.height, opening.id, opening.t, points, scenes, sketched, unzoom]);
+  }, [doc.layout.at, doc.layout.sizes, folds, level, live.move, live.resize, measured, opening.height, opening.id, opening.t, points, scenes, sketched, unzoom]);
   /** Where each scene is, whatever the zoom: what the story map draws. */
-  const spots = useMemo(() => new Map(scenes.map(s => { const at = (sketched ?? doc.layout).at[s.id] ?? { x: 0, y: 0 }, b = boxFor("points", 1, at, heightsOf(heights.current, s.id)); return [s.id, { x: b.x, y: b.y }] as const; })), [doc.layout, measured, scenes, sketched]);
+  const spots = useMemo(() => new Map(scenes.map(s => { const at = (sketched ?? doc.layout).at[s.id] ?? { x: 0, y: 0 }, custom = doc.layout.sizes?.[s.id], b = boxFor("points", 1, at, custom?.height ?? heightsOf(heights.current, s.id), custom?.width ?? CARD_WIDTH); return [s.id, { x: b.x, y: b.y }] as const; })), [doc.layout, measured, scenes, sketched]);
   const boxOf = (id: string): Box => draft?.id === id ? boxFor("cards", 1, draft.at, heightsOf(heights.current, id)) : boxes.get(id) ?? boxFor(level, viewport.scale, doc.layout.at[id] ?? { x: 0, y: 0 });
 
   const byId = useMemo(() => new Map(doc.story.scenes.map(s => [s.id, s])), [doc.story.scenes]);
@@ -566,7 +567,10 @@ export function StoryCanvas({ open, world, focus, viewKey, tonight, preparing: b
   };
 
   /* ——— Menus ——— */
-  const openMenu = (point: Point, label: string, groups: readonly DeskMenuGroup[]) => setOverlay({ kind: "menu", point, label, groups });
+  const openMenu = (point: Point, label: string, groups: readonly DeskMenuGroup[], from?: { sceneId: string; beatId?: string }) => setOverlay({ kind: "menu", point, label, groups, from });
+  /** Something in an orbit's menu was chosen, so the orbit goes in. */
+  const [chosen, setChosen] = useState(false);
+  useEffect(() => { if (chosen) setChosen(false); }, [chosen]);
   /** Which saga a thread belongs to. Only a named thread can be gathered. */
   const sagaActions = (id: string, point: Point): DeskMenuGroup[] => {
     const all = current().layout.sagas ?? [], mine = sagaOf(current(), id);
@@ -617,12 +621,13 @@ export function StoryCanvas({ open, world, focus, viewKey, tonight, preparing: b
     ]);
   };
   const entityMenu = (sceneId: string, beatId: string | undefined, who: Orbiter, at: Element) => {
-    const point = beneath(at), scene = sceneOf(current(), sceneId);
-    if (who.members) { openMenu(point, who.name, [{ actions: who.members.flatMap(id => { const e = entities.get(id); return e ? [{ label: e.name, keepOpen: true, onSelect: () => entityMenu(sceneId, beatId, e, at) }] : []; }) }]); return; }
-    openMenu(point, who.name, [
+    const point = beneath(at), scene = sceneOf(current(), sceneId), from = { sceneId, beatId };
+    const chooses = (groups: readonly DeskMenuGroup[]) => groups.map(g => ({ ...g, actions: g.actions.map(a => ({ ...a, onSelect: () => { setChosen(true); a.onSelect(); } })) }));
+    if (who.members) { openMenu(point, who.name, [{ actions: who.members.flatMap(id => { const e = entities.get(id); return e ? [{ label: e.name, keepOpen: true, onSelect: () => entityMenu(sceneId, beatId, e, at) }] : []; }) }], from); return; }
+    openMenu(point, who.name, chooses([
       { label: who.part, actions: [...(onOpenEntity ? [{ label: "Open", onSelect: () => onOpenEntity(who.id) }] : []), { label: "Follow through the story", onSelect: () => { setInside(null); follow(who.id); } }, ...(scene?.record ? [] : [{ label: who.part ? "Change their part…" : "Why are they here?", onSelect: () => setOverlay({ kind: "part", point, sceneId, beatId, entityId: who.id }) }])] },
       ...(scene?.record ? [] : [{ actions: [{ label: beatId ? "Take out of this beat" : "Take out of this scene", destructive: true, onSelect: () => apply(d => unlinkEntity(d, sceneId, who.id, beatId)) }] }])
-    ]);
+    ]), from);
   };
   /** A picture or a name takes the GM to who or what it is, beside the story. Everything else is in their menu. */
   const openWho = (sceneId: string, beatId: string | undefined, who: Orbiter, at: Element) => {
@@ -716,6 +721,15 @@ export function StoryCanvas({ open, world, focus, viewKey, tonight, preparing: b
   };
   const dropSays = (drop: BeatDrop) => drop.to === "next" ? "What happens next" : drop.to === "branch" ? "Another way it could go" : drop.to === "own" ? "Its own scene" : `Move into “${byId.get(drop.id)?.title}”`;
   const stop = () => { gesture.current = null; setLive(IDLE); };
+  const beginResize = (scene: Scene, event: React.PointerEvent<HTMLElement>) => {
+    if (event.button !== 0 || gesture.current || editing || level !== "cards") return;
+    event.preventDefault(); event.stopPropagation();
+    const box = boxOf(scene.id), original = doc.layout.sizes?.[scene.id] ?? { width: box.width, height: box.height };
+    surface.current?.setPointerCapture(event.pointerId);
+    gesture.current = { start: local(event), moved: false, pointer: event.pointerId, what: { kind: "resize", id: scene.id, from: screenToWorld(view.current, local(event)), original } };
+    setSelection(new Set([scene.id]));
+    setLive({ resize: { id: scene.id, width: original.width, height: original.height } });
+  };
   const hold = (event: { pointerId: number; clientX: number; clientY: number }, what: Gesture) => { gesture.current = { start: local(event), moved: false, pointer: event.pointerId, what }; };
   /** Some things are picked up from outside the canvas and carried onto it. */
   const take = (what: Gesture, event: React.PointerEvent) => { if (event.button !== 0) return; event.preventDefault(); event.stopPropagation(); hold(event, what); surface.current?.setPointerCapture(event.pointerId); };
@@ -801,6 +815,11 @@ export function StoryCanvas({ open, world, focus, viewKey, tonight, preparing: b
         setLive({ move: { ids: what.ids, dx: put.dx, dy: put.dy }, guides: put.guides, into: slot?.link, target: stack?.id ?? slot?.gap, shelf: over, says: stack ? { text: `Into “${stack.name}”`, at: here } : undefined });
         return;
       }
+      case "resize": {
+        const width = Math.max(140, Math.min(900, what.original.width + (at.x - what.from.x))), height = Math.max(72, Math.min(900, what.original.height + (at.y - what.from.y)));
+        setLive({ resize: { id: what.id, width, height } });
+        return;
+      }
       case "carry": {
         const target = sceneAt(at), scene = target ? byId.get(target) : undefined, beat = document.elementFromPoint(event.clientX, event.clientY)?.closest("[data-beat]")?.getAttribute("data-beat"), title = scene?.beats.find(b => b.id === beat)?.title;
         const name = what.entity.name.split(" ")[0];
@@ -839,6 +858,10 @@ export function StoryCanvas({ open, world, focus, viewKey, tonight, preparing: b
     const { what, moved } = held, at = screenToWorld(view.current, local(event));
     stop();
     switch (what.kind) {
+      case "resize": {
+        if (moved && live.resize?.id === what.id) apply(d => resizeScene(d, what.id, live.resize!.width, live.resize!.height), `resize:${what.id}`);
+        return;
+      }
       case "move": {
         if (!moved) {
           if (what.additive) setSelection(was => new Set([...was].filter(id => id !== what.pressed)));
@@ -988,7 +1011,7 @@ export function StoryCanvas({ open, world, focus, viewKey, tonight, preparing: b
   const { scale } = viewport, visible = viewRect(viewport, size, 260);
   const seen = level === "points" ? [] : scenes.filter(s => rectsIntersect(boxOf(s.id), visible) || editing === s.id);
   const ready = useGently(level === "cards" ? seen : NO_SCENES, travelling === "zoom" ? 0 : 6);
-  const busy = !!travelling || live !== IDLE || tool !== "select" || space || !!editing || !!draft || !!overlay || !!growing || !!offers || !!opening.id || selection.size > 1 || !!naming || !!writing;
+  const busy = !!travelling || live !== IDLE || tool !== "select" || space || !!editing || !!draft || !!overlay || chosen || !!growing || !!offers || !!opening.id || selection.size > 1 || !!naming || !!writing;
   const ghost: Scene | null = useMemo(() => draft ? { id: draft.id, kind: draft.kind, title: draft.seed ?? "", text: "", state: draft.state, beats: [], entities: [], ...(draft.sheet ? { sheet: true } : {}) } : null, [draft]);
   const drawLink = ({ link, a, b }: (typeof lines)[number]) => {
     const e = ends(a, b, link.way), from = byId.get(link.from)!, to = byId.get(link.to)!;
@@ -1001,7 +1024,7 @@ export function StoryCanvas({ open, world, focus, viewKey, tonight, preparing: b
   const farLines = useMemo(() => level === "points" ? lines.filter(l => !onSheet(l)).map(drawLink) : null, [boxes, byId, draft, faded, level, lines, live.held, live.into, pickedLink, tints]);
   const middleOf = (l: (typeof lines)[number]) => { const e = ends(l.a, l.b, l.link.way); return cubicAt(curveBetween({ x: e.x1, y: e.y1 }, { x: e.x2, y: e.y2 }), 0.5); };
   /** Its lower edge rests just inside the top of the scene it guards, at any zoom. Several stack upwards. */
-  const conditionAt = (l: (typeof lines)[number]) => { const b = boxOf(l.b), above = lines.filter(o => o.b === l.b && (o.link.condition || writing === o.link.id)).indexOf(l); return { x: b.x + (b.width && CARD_WIDTH / 2), y: b.y + (b.width ? 7 : -12 / scale) - Math.max(0, above) * 28 / scale }; };
+  const conditionAt = (l: (typeof lines)[number]) => { const b = boxOf(l.b), above = lines.filter(o => o.b === l.b && (o.link.condition || writing === o.link.id)).indexOf(l); return { x: b.x + (b.width && b.width / 2), y: b.y + (b.width ? 7 : -12 / scale) - Math.max(0, above) * 28 / scale }; };
   const label = (p: Point): CSSProperties => ({ transform: `translate(${p.x}px, ${p.y}px) scale(${1 / scale})` });
   const firsts = doc.story.threads.flatMap(t => { const on = scenes.filter(s => s.thread === t.id && !s.sheet && s.kind !== "idea"), first = on.reduce<Scene | undefined>((a, s) => !a || boxOf(s.id).x < boxOf(a.id).x ? s : a, undefined), row = folds.find(f => f.thread === t.id); return first ? [{ thread: t, box: boxOf(first.id), beside: level !== "cards", faded: faded.has(first.id) }] : row ? [{ thread: t, box: boxOf(row.fold.id), beside: true, faded: row.scenes.every(s => faded.has(s.id)) }] : []; });
   /* Far enough out to see threads whole, a saga stands to the left of their names, level with its highest, and a bracket reaches each one. Measured in pixels on screen. */
@@ -1052,7 +1075,12 @@ export function StoryCanvas({ open, world, focus, viewKey, tonight, preparing: b
               if (editing !== s.id && (level === "titles" || !ready.has(s.id))) return <TitleCard key={s.id} scene={scene} x={b.x} mid={b.mid} width={b.width} hands={hands} role={s.kind === "anchor" ? anchorRole(doc.story.links, s.id) : undefined}
                 selected={selection.has(s.id)} dragging={!!live.move?.ids.has(s.id)} faded={faded.has(s.id)} target={live.target === s.id} />;
               return <SceneCard key={s.id} scene={scene} x={b.x} y={b.y} entities={entities} hands={hands} face={doc.layout.cards} level={level} role={s.kind === "anchor" ? anchorRole(doc.story.links, s.id) : undefined}
-                selected={selection.has(s.id)} editing={editing === s.id} dragging={!!live.move?.ids.has(s.id)} faded={faded.has(s.id)} target={live.target === s.id} busy={busy || faded.has(s.id)} calm={calm}
+                selected={selection.has(s.id)} editing={editing === s.id} dragging={!!live.move?.ids.has(s.id)} faded={faded.has(s.id)} target={live.target === s.id} busy={busy || faded.has(s.id)} held={overlay?.kind === "menu" && overlay.from?.sceneId === s.id ? overlay.from.beatId ?? "scene" : undefined} calm={calm} size={live.resize?.id === s.id ? live.resize : doc.layout.sizes?.[s.id]}
+                onResizeStart={event => beginResize(s, event)}
+                onResizeBy={(dx, dy) => {
+                  const box = boxOf(s.id);
+                  apply(d => resizeScene(d, s.id, box.width + dx, box.height + dy), `resize:${s.id}`);
+                }}
                 wiredIn={wired.in.has(s.id)} wiredOut={wired.out.has(s.id)} beatsAbove={crowded.has(s.id)} growing={growing?.sceneId === s.id ? growing : null}>
                 {asking && level === "cards" ? <HowItWent scene={s} answer={answers[s.id]} onAnswer={a => { setAnswers(was => { const { [s.id]: _, ...rest } = was; return a ? { ...rest, [s.id]: was[s.id]?.how === "different" && a.how === "different" ? was[s.id]! : a } : rest; }); if (a?.how === "different") setEditing(s.id); }} /> : undefined}
               </SceneCard>;

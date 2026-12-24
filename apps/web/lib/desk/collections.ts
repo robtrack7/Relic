@@ -99,7 +99,8 @@ export function collectionBounds(collection: SpatialCollection, cards: readonly 
 
 export function hitCollection(point: { x: number; y: number }, collections: readonly SpatialCollection[], cards: readonly DeskCard[], excluded: ReadonlySet<CardId>): SpatialCollection | undefined {
   return [...collections].reverse().find(collection => {
-    if (collection.cardIds.every(id => excluded.has(id))) return false;
+    // An open section grows with its members. Only a different section is a transfer.
+    if (collection.cardIds.some(id => excluded.has(id))) return false;
     const rect = collectionBounds(collection, cards.filter(card => !excluded.has(card.cardId)));
     return rect && point.x >= rect.x && point.y >= rect.y && point.x <= rect.x + rect.width && point.y <= rect.y + rect.height;
   });

@@ -11,6 +11,7 @@ import { CarriageFooter, CarriageHeader, CarriageLauncher, CarriageSection, Carr
 import { Button } from "@/components/ui/control";
 import {JobProgress} from "@/components/librarian/job-progress";
 import type {JobView} from "@/lib/librarian/job";
+import {promptsFor,type Chosen} from "@/components/librarian/prompts";
 import {CarriedOver,ChatBar,NotesPage,SuggestedNote,type ChatAct} from "@/components/librarian/chats";
 import type {Chat} from "@/lib/librarian/chats";
 import type {Suggestion} from "@/lib/librarian/notes";
@@ -76,6 +77,7 @@ export function Librarian({
   focusCardId,
   focusLabel,
   selectedCardIds,
+  chosen,
   onFollowSource,
   onActed,
   onChanged,
@@ -103,6 +105,8 @@ export function Librarian({
   /** What the focused thing is called, so the carriage says it the same way. */
   focusLabel: string | null;
   selectedCardIds: readonly CardId[];
+  /** What is open or selected, by name, so an empty chat can suggest something about it. */
+  chosen?: readonly Chosen[];
   onFollowSource: (ref: ObjectRef) => void;
   /** Something the Librarian changed, already committed, for the Desk to adopt. */
   onActed: (effect: Effect, /** One of many. Take it in without moving the GM's view. */ quiet?: boolean) => void;
@@ -262,6 +266,7 @@ export function Librarian({
   // While a Session is being prepared, it is the scope the GM is working in —
   // the Desk is only where that work is laid out.
   const session = sessionId ? (sessionLabel ?? "this Session") : null;
+  const prompts = promptsFor({ chosen, session, staging, story: story?.view });
   const where = session ?? compositionName;
   const scope = [where, focusLabel ? `Focus: ${focusLabel}` : null, selectedCardIds.length ? `${selectedCardIds.length} selected` : null].filter(Boolean).join(" · ");
   // A running stream must use current workspace visibility, even after collapse.
@@ -618,9 +623,14 @@ export function Librarian({
 
         {chat?<CarriedOver chat={chat} onOpen={id=>void act("open",id)}/>:null}
         {loaded && ready && messages.length === 0 && !asked ? (
-          <p className={styles.carriageNote}>
-            Ask about your world, or ask for something new: a character, a place, a whole session. New things arrive in pencil. Only you put them in ink.{chat ? " What was said in your other chats stays there." : ""}
-          </p>
+          <div className={styles.beginnings}>
+            <p className={styles.carriageNote}>Ask a question, or ask for something new. Anything the Librarian makes starts in pencil.</p>
+            {/* Not while the GM is writing something of their own: choosing one would replace it. */}
+            {!draft || prompts.includes(draft) ? <ul aria-label="Things to ask">{prompts.map(text => <li key={text}><button type="button" onClick={() => {
+              setDraft(text);
+              requestAnimationFrame(() => { field.current?.focus({ preventScroll: true }); field.current?.setSelectionRange(text.length, text.length); });
+            }}>{text}</button></li>)}</ul> : null}
+          </div>
         ) : null}
 
         {messages.map((message, i) => (

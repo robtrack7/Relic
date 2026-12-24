@@ -1,5 +1,6 @@
 "use client";
 
+import { cardSize, isBackdrop } from "./picture-size";
 import { useCallback, useMemo, useRef, useState } from "react";
 
 import {
@@ -78,10 +79,6 @@ export type SyncState =
   | { kind: "problem"; message: string };
 
 const BODY_DEBOUNCE_MS = 400;
-export const MIN_CARD_WIDTH = 180;
-export const MAX_CARD_WIDTH = 720;
-export const MIN_CARD_HEIGHT = 120;
-export const MAX_CARD_HEIGHT = 640;
 
 type Versions = { cardVersion: number; bodyVersion: number };
 
@@ -276,14 +273,14 @@ export function useDesk(initial: DeskView) {
 
   /** Capture: one new World Object, one Fragment, one card placing it. */
   const capture = useCallback(
-    (x: number, y: number, body = "", kind?: RepresentationKind): CardId => {
+    (x: number, y: number, body = "", kind?: RepresentationKind, size?: { width: number; height: number }): CardId => {
       const cardId = asCardId(crypto.randomUUID());
       const objectId = asWorldObjectId(crypto.randomUUID());
       // Every new placement starts from the same calm editorial footprint.
       // Family projections may still express hierarchy after deliberate
       // disclosure or a Board-specific resize.
-      const width = DEFAULT_CARD_WIDTH;
-      const height = DEFAULT_CARD_HEIGHT;
+      const width = size?.width ?? DEFAULT_CARD_WIDTH;
+      const height = size?.height ?? DEFAULT_CARD_HEIGHT;
       const layout = {
         x: Math.round(x - width / 2),
         y: Math.round(y - height / 2),
@@ -465,11 +462,10 @@ export function useDesk(initial: DeskView) {
   }, []);
 
   /** Board presentation resize. The object and its relationships are untouched. */
-  const resizeCard = useCallback((cardId: CardId, width: number, height: number) => {
+  const resizeCard = useCallback((cardId: CardId, width: number, height: number, picture = false) => {
     const current = cardsRef.current.find(card => card.cardId === cardId);
     if (!current || !Number.isFinite(width) || !Number.isFinite(height)) return false;
-    const nextWidth = Math.round(Math.max(MIN_CARD_WIDTH, Math.min(MAX_CARD_WIDTH, width)));
-    const nextHeight = Math.round(Math.max(MIN_CARD_HEIGHT, Math.min(MAX_CARD_HEIGHT, height)));
+    const { width: nextWidth, height: nextHeight } = cardSize(width, height, picture);
     if (nextWidth === current.layout.width && nextHeight === current.layout.height) return true;
     pushHistory();
     const nextCards = cardsRef.current.map(card => card.cardId === cardId
@@ -614,7 +610,7 @@ export function useDesk(initial: DeskView) {
         if (spatialRef.current.collections.some(group => group.cardIds.every(id => moving.has(id)))) {
           const result = await moveCollectionCardsAction({ compositionId, moves, observedSpatialVersion: savedSpatial.current.version, preserveMembership: true, destinationId: null });
           absorb(result, saved => { savedSpatial.current = saved.spatial; rebaseSpatial(); accept(saved.cards); });
-        } else absorb(await moveCardsAction({ compositionId, moves, bringToFront: true }), accept);
+        } else absorb(await moveCardsAction({ compositionId, moves, bringToFront: !cardsRef.current.some(card => moving.has(card.cardId) && isBackdrop(card)) }), accept);
       }, `move:${[...ids].sort().join(",")}`, true);
       historyReady.current = true;
     },
@@ -1208,6 +1204,19 @@ export function useDesk(initial: DeskView) {
     return { cards: entry.cards, spatial: spatialRef.current };
   }, [absorb, compositionId, remember]);
 
+  /** Under everything else here, so other cards can stand on it. */
+  const sendToBack = useCallback(async (ids: readonly CardId[]) => {
+    await queue.current;
+    const under = new Set<string>(ids), low = Math.min(0, ...cardsRef.current.map(card => card.z)) - ids.length;
+    const order = cardsRef.current.filter(card => under.has(card.cardId)).sort((a, b) => a.z - b.z).map(card => card.cardId);
+    if (!order.length) return false;
+    pushHistory();
+    const persisted = await persistHistoryEntry({ cards: cardsRef.current.map(snapshotPlacement).map(frame => under.has(frame.cardId) ? { ...frame, z: low + order.indexOf(frame.cardId) } : frame), spatial: spatialRef.current });
+    if (persisted) restoreHistory(persisted);
+    historyReady.current = true;
+    return Boolean(persisted);
+  }, [persistHistoryEntry, pushHistory, restoreHistory]);
+
   const undo = useCallback(async () => {
     if (historyBusy.current) return false;
     historyBusy.current = true;
@@ -1311,6 +1320,7 @@ export function useDesk(initial: DeskView) {
     nudge,
     cancelMove,
     resizeCard,
+    sendToBack,
     setCardTint,
     arrangeCards,
     shiftCards,

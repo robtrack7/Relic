@@ -71,6 +71,8 @@ import {
   type ObjectRef,
   type Prep,
   type ProvenanceKind,
+  captureLine,
+  type FragmentSheet,
   type Representation,
   type RepresentationKind,
   type RelationshipId,
@@ -205,6 +207,7 @@ type CardRow = {
   edited_at: string | Date | null;
   superseded_body: string | null;
   presentation: unknown;
+  sheet: unknown;
 };
 
 type EntityRow = {
@@ -219,6 +222,7 @@ type EntityRow = {
   edited_by: string | null;
   edited_at: string | Date | null;
   superseded_body: string | null;
+  sheet: unknown;
 };
 
 /**
@@ -237,6 +241,7 @@ const cardSelect = (sql: Sql) => sql`
     ci.presentation,
     ci.version     as card_version,
     f.body         as body,
+    f.sheet        as sheet,
     wo.maturity    as maturity,
     wo.settled_by  as settled_by,
     wo.settled_at  as settled_at,
@@ -382,7 +387,8 @@ type ObjectRefRow = {
  * Desk last week would be Relic editing their notes.
  */
 const objectRefSelect = (sql: Sql, scope: "active" | "present" = "active") => sql`
-  select wo.id as id, r.kind as kind, r.label as label, f.body as body, r.image as image
+  select wo.id as id, r.kind as kind, coalesce(r.label, case when r.kind is null then f.sheet->>'label' end) as label, f.body as body,
+         coalesce(r.image, case when r.kind is null then coalesce(f.sheet->'fields'->>'image', substring(f.body from '^!\\[[^]]*\\]\\(([^[:space:])]+)\\)')) end) as image
     from world_objects wo
     left join fragments f on f.object_id = wo.id
     left join lateral (
@@ -423,7 +429,7 @@ function toWorldEntry(row: WorldEntryRow): WorldEntry {
 
 function toObjectRef(row: ObjectRefRow): ObjectRef {
   const named = row.label?.trim() ?? "";
-  const firstLine = (row.body ?? "").trim().split("\n")[0]?.trim() ?? "";
+  const firstLine = captureLine(row.body);
   const image = row.image?.trim();
   return {
     objectId: asWorldObjectId(row.id),
@@ -431,6 +437,11 @@ function toObjectRef(row: ObjectRefRow): ObjectRef {
     kind: (row.kind as RepresentationKind | null) ?? null,
     ...(image ? { image } : {})
   };
+}
+
+function toSheet(value: unknown): { sheet?: FragmentSheet } {
+  const sheet = value as FragmentSheet | null;
+  return sheet ? { sheet: { version: sheet.version, label: sheet.label ?? null, fields: sheet.fields ?? {} } } : {};
 }
 
 function toRepresentation(row: RepresentationRow): Representation {
@@ -493,6 +504,7 @@ function toDeskCard(
     written: toAuthorship(row.edited_by, row.edited_at, row.superseded_body),
     cardVersion: row.card_version,
     bodyVersion: row.body_version,
+    ...toSheet(row.sheet),
     representation,
     claims,
     links,
@@ -513,6 +525,7 @@ type SessionRow = {
   ready_at: string | Date | null;
   started_at: string | Date | null;
   ended_at: string | Date | null;
+  settlement_confirmed_at: string | Date | null;
   version: number;
   created_at: string | Date;
   current_scene_id: string | null;
@@ -521,7 +534,7 @@ type SessionRow = {
 };
 
 const sessionColumns = (sql: Sql) => sql`
-  id, world_id, composition_id, number, title, intent, state, ready_at, started_at, ended_at, version, created_at,
+  id, world_id, composition_id, number, title, intent, state, ready_at, started_at, ended_at, settlement_confirmed_at, version, created_at,
   current_scene_id, current_beat_id, recording_consent_at
 `;
 
@@ -539,6 +552,7 @@ function toSession(row: SessionRow): Session {
     readyAt: stamp(row.ready_at),
     startedAt: stamp(row.started_at),
     endedAt: stamp(row.ended_at),
+    settlementConfirmedAt: stamp(row.settlement_confirmed_at),
     version: row.version,
     createdAt: asTimestamp(row.created_at)
   };
@@ -1015,7 +1029,7 @@ export class PostgresDeskRepository implements DeskRepository {
     const rows = (await sql`
       select wo.id as object_id, wo.world_id, wo.lifecycle, wo.maturity,
              wo.settled_by, wo.settled_at,
-             f.body, f.version as body_version,
+             f.body, f.sheet, f.version as body_version,
              f.edited_by, f.edited_at, f.superseded_body
         from world_objects wo
         join fragments f on f.object_id = wo.id
@@ -1046,7 +1060,7 @@ export class PostgresDeskRepository implements DeskRepository {
     const links = await this.#linksFor(sql, [objectId], claimRows, inboundRows);
     const former = (await this.#formerFor(sql, [objectId])).get(objectId);
     const content = {
-      objectId: asWorldObjectId(row.object_id), body: row.body, bodyVersion: row.body_version,
+      objectId: asWorldObjectId(row.object_id), body: row.body, bodyVersion: row.body_version, ...toSheet(row.sheet),
       maturity: row.maturity as Maturity,
       settled: toSettlement(row.settled_by, row.settled_at),
       written: toAuthorship(row.edited_by, row.edited_at, row.superseded_body),
@@ -1413,18 +1427,30 @@ export class PostgresDeskRepository implements DeskRepository {
          order by r.seq asc limit 1 for no key update of r
       `) as unknown as RepresentationRow[];
       const row = rows[0];
-      if (!row) return missing<EntitySnapshot>();
-      if (row.version !== input.observedVersion) return conflict<EntitySnapshot>([]);
-      const mergedFields: Record<string, string | number> = { ...(row.fields ?? {}) };
+      // No type yet: what is written is kept on the fragment itself.
+      const loose = row ? undefined : ((await tx`
+        select f.sheet from fragments f join world_objects wo on wo.id = f.object_id
+         where f.object_id = ${input.objectId} and wo.world_id = ${input.worldId} and wo.lifecycle = 'active'
+         for no key update of f
+      `) as unknown as { sheet: FragmentSheet | null }[])[0];
+      if (!row && !loose) return missing<EntitySnapshot>();
+      const held = row ?? loose!.sheet ?? { version: 1, fields: {} };
+      if (held.version !== input.observedVersion) return conflict<EntitySnapshot>([]);
+      const mergedFields: Record<string, string | number> = { ...(held.fields ?? {}) };
       for (const [key, value] of Object.entries(input.fields)) {
         if (value === "") delete mergedFields[key];
         else mergedFields[key] = value;
       }
-      await tx`
+      if (row) await tx`
         update representations
            set label = ${input.label}, fields = ${JSON.stringify(mergedFields)}::text::jsonb,
                version = version + 1
          where id = ${row.id}
+      `;
+      else await tx`
+        update fragments
+           set sheet = ${JSON.stringify({ version: held.version + 1, label: input.label, fields: mergedFields })}::text::jsonb, updated_at = ${now()}
+         where object_id = ${input.objectId}
       `;
       const snapshot = await this.#entitySnapshot(tx, input.worldId, input.objectId);
       if (!snapshot) throw new Error("saveEntityIdentity: identity vanished inside its own transaction");
@@ -1953,7 +1979,7 @@ export class PostgresDeskRepository implements DeskRepository {
       const updated = (await tx`
         update sessions
            set state = ${to}, ready_at = ${stamps.readyAt}, started_at = ${stamps.startedAt},
-               ended_at = ${stamps.endedAt}, version = version + 1
+               ended_at = ${stamps.endedAt}, settlement_confirmed_at = ${stamps.settlementConfirmedAt}, version = version + 1
          where id = ${input.sessionId}
         returning ${sessionColumns(tx)}
       `) as unknown as SessionRow[];
@@ -3059,10 +3085,16 @@ export class PostgresDeskRepository implements DeskRepository {
       `) as unknown as RepresentationRow[];
       if (existing[0]) return ok(toRepresentation(existing[0]));
 
+      // Its first type takes over whatever name and picture the fragment already had.
+      const sheet = ((await tx`
+        select sheet from fragments
+         where object_id = ${input.objectId}
+           and not exists (select 1 from representations where object_id = ${input.objectId} and lifecycle = 'active')
+      `) as unknown as { sheet: FragmentSheet | null }[])[0]?.sheet;
       const inserted = (await tx`
         insert into representations (id, object_id, kind, label, fields, version, lifecycle, created_at)
         values (${input.representationId}, ${input.objectId}, ${input.kind},
-                ${input.label}, '{}'::jsonb, 1, 'active', ${now()})
+                ${input.label?.trim() ? input.label : sheet?.label ?? input.label}, ${JSON.stringify(sheet?.fields ?? {})}::text::jsonb, 1, 'active', ${now()})
         returning id, object_id, kind, label, template_id, fields, mechanics, version
       `) as unknown as RepresentationRow[];
 
@@ -3526,16 +3558,16 @@ export class PostgresDeskRepository implements DeskRepository {
         wo.lifecycle     as lifecycle,
         wo.created_at    as created_at,
         r.kind           as kind,
-        r.label          as label,
+        coalesce(r.label, f.sheet->>'label') as label,
         k.kinds          as kinds,
         f.body           as body,
         coalesce(f.updated_at, wo.created_at) as updated_at,
         ci.id            as card_here,
         case
           when ${query === ""} then 4
-          when lower(coalesce(r.label, '')) = lower(${query}) then 0
-          when coalesce(r.label, '') ilike ${prefix} then 1
-          when coalesce(r.label, '') ilike ${like} then 2
+          when lower(coalesce(r.label, f.sheet->>'label', '')) = lower(${query}) then 0
+          when coalesce(r.label, f.sheet->>'label', '') ilike ${prefix} then 1
+          when coalesce(r.label, f.sheet->>'label', '') ilike ${like} then 2
           when exists (
             select 1 from representations rl
              where rl.object_id = wo.id and rl.lifecycle = 'active'
@@ -3589,7 +3621,7 @@ export class PostgresDeskRepository implements DeskRepository {
           query === ""
             ? sql``
             : sql`and (
-                coalesce(r.label, '') ilike ${like}
+                coalesce(r.label, f.sheet->>'label', '') ilike ${like}
                 or coalesce(f.body, '') ilike ${like}
                 or exists (
                   select 1 from representations rl
@@ -3600,7 +3632,7 @@ export class PostgresDeskRepository implements DeskRepository {
         }
       order by
         rank asc,
-        ${(input.sort ?? (query === "" ? "name" : "recent")) === "name" ? sql`r.label asc nulls last` : sql`coalesce(f.updated_at, wo.created_at) desc`},
+        ${(input.sort ?? (query === "" ? "name" : "recent")) === "name" ? sql`coalesce(r.label, f.sheet->>'label') asc nulls last` : sql`coalesce(f.updated_at, wo.created_at) desc`},
         wo.created_at desc,
         wo.id asc
       limit ${limit} offset ${offset}
@@ -3614,7 +3646,7 @@ export class PostgresDeskRepository implements DeskRepository {
     if (ids.length === 0) return [];
     const rows = (await this.#sql`
       select wo.id as card_id, wo.id as object_id, 0 as x, 0 as y, 0 as width, 0 as height, 0 as z,
-             null as presentation, 1 as card_version, f.body as body, wo.maturity as maturity,
+             null as presentation, 1 as card_version, f.body as body, f.sheet as sheet, wo.maturity as maturity,
              wo.settled_by as settled_by, wo.settled_at as settled_at, f.version as body_version,
              f.edited_by as edited_by, f.edited_at as edited_at, f.superseded_body as superseded_body
         from world_objects wo join fragments f on f.object_id = wo.id

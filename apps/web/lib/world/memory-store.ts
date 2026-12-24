@@ -81,6 +81,8 @@ import {
   type Prep,
   type ProvenanceKind,
   type RelationshipId,
+  captureLine,
+  type FragmentSheet,
   type Representation,
   type RepresentationKind,
   type Session,
@@ -209,6 +211,7 @@ type FragmentRow = Readonly<{
   editedBy: AuthorKind | null;
   editedAt: string | null;
   supersededBody: string | null;
+  sheet?: FragmentSheet;
 }>;
 
 type CompositionRow = Readonly<{
@@ -295,6 +298,7 @@ type SessionRow = Readonly<{
   readyAt: string | null;
   startedAt: string | null;
   endedAt: string | null;
+  settlementConfirmedAt: string | null;
   version: number;
   createdAt: string;
   seq: number;
@@ -620,6 +624,7 @@ function toSession(row: SessionRow): Session {
     readyAt: row.readyAt,
     startedAt: row.startedAt,
     endedAt: row.endedAt,
+    settlementConfirmedAt: row.settlementConfirmedAt,
     version: row.version,
     createdAt: row.createdAt
   };
@@ -728,8 +733,8 @@ function toLibrarianMessage(row: MessageRow): LibrarianMessage {
 
 function objectRef(id: string, kind: RepresentationKind | null, label: string | null, body: string | null, image?: unknown): ObjectRef {
   const named = label?.trim() ?? "";
-  const firstLine = (body ?? "").trim().split("\n")[0]?.trim() ?? "";
-  const picture = typeof image === "string" ? image.trim() : "";
+  const firstLine = captureLine(body);
+  const picture = typeof image === "string" ? image.trim() : kind === null ? /^!\[[^\]]*\]\(([^\s)]+)\)/.exec(body ?? "")?.[1] ?? "" : "";
   return {
     objectId: asWorldObjectId(id),
     label: named !== "" ? named : firstLine !== "" ? firstLine : "Unnamed",
@@ -879,7 +884,8 @@ export class MemoryDeskRepository implements DeskRepository {
     if (!object) return null;
     if (scope === "active" ? object.lifecycle !== "active" : object.lifecycle === "deleted") return null;
     const representation = this.#firstRepresentation(objectId);
-    return objectRef(object.id, representation?.kind ?? null, representation?.label ?? null, this.#t.fragments.get(objectId)?.body ?? null, representation?.fields?.image);
+    const fragment = this.#t.fragments.get(objectId), sheet = representation ?? fragment?.sheet;
+    return objectRef(object.id, representation?.kind ?? null, sheet?.label ?? null, fragment?.body ?? null, sheet?.fields?.image);
   }
 
   #claimsAbout(objectId: string): ClaimRow[] {
@@ -957,6 +963,7 @@ export class MemoryDeskRepository implements DeskRepository {
         written: toAuthorship(fragment.editedBy, fragment.editedAt, fragment.supersededBody),
         cardVersion: item.version,
         bodyVersion: fragment.version,
+        ...(fragment.sheet ? { sheet: fragment.sheet } : {}),
         representation: representation ? toRepresentation(representation) : null,
         claims: outbound.map(toClaim),
         links: this.#linksFor(outbound, this.#claimsPointingAt(object.id)),
@@ -982,6 +989,7 @@ export class MemoryDeskRepository implements DeskRepository {
       objectId: asWorldObjectId(object.id),
       body: fragment.body,
       bodyVersion: fragment.version,
+      ...(fragment.sheet ? { sheet: fragment.sheet } : {}),
       maturity: object.maturity,
       settled: toSettlement(object.settledBy, object.settledAt),
       written: toAuthorship(fragment.editedBy, fragment.editedAt, fragment.supersededBody),
@@ -1363,14 +1371,18 @@ export class MemoryDeskRepository implements DeskRepository {
     uuid(input.objectId);
     return this.#tx(() => {
       const row = this.#entityRepresentation(input.worldId, input.objectId);
-      if (!row) return missing<EntitySnapshot>();
-      if (row.version !== input.observedVersion) return conflict<EntitySnapshot>([]);
-      const merged: Record<string, string | number> = { ...(row.fields ?? {}) };
+      const object = this.#t.objects.get(input.objectId), fragment = this.#t.fragments.get(input.objectId);
+      // No type yet: what is written is kept on the fragment itself.
+      if (!row && (!fragment || object?.worldId !== input.worldId || object.lifecycle !== "active")) return missing<EntitySnapshot>();
+      const held = row ?? fragment?.sheet ?? { version: 1, fields: {} };
+      if (held.version !== input.observedVersion) return conflict<EntitySnapshot>([]);
+      const merged: Record<string, string | number> = { ...(held.fields ?? {}) };
       for (const [key, value] of Object.entries(input.fields)) {
         if (value === "") delete merged[key];
         else merged[key] = value;
       }
-      this.#t.representations.set(row.id, { ...row, label: checkLabel(input.label), fields: checkFields(merged), version: row.version + 1 });
+      if (row) this.#t.representations.set(row.id, { ...row, label: checkLabel(input.label), fields: checkFields(merged), version: row.version + 1 });
+      else this.#t.fragments.set(input.objectId, { ...fragment!, sheet: { version: held.version + 1, label: checkLabel(input.label), fields: checkFields(merged) ?? {} }, updatedAt: now() });
       const snapshot = this.#entitySnapshot(input.worldId, input.objectId);
       if (!snapshot) throw new Error("saveEntityIdentity: identity vanished inside its own transaction");
       return ok(snapshot);
@@ -1690,6 +1702,7 @@ export class MemoryDeskRepository implements DeskRepository {
         readyAt: null,
         startedAt: null,
         endedAt: null,
+        settlementConfirmedAt: null,
         version: 1,
         createdAt: now(),
         seq: this.#next(),
@@ -2473,14 +2486,18 @@ export class MemoryDeskRepository implements DeskRepository {
         row.objectId === input.objectId && row.kind === input.kind && row.lifecycle === "active"
       );
       if (existing) return ok(toRepresentation(existing));
+      // Its first type takes over whatever name and picture the fragment already had.
+      const sheet = this.#firstRepresentation(input.objectId) ? undefined : this.#t.fragments.get(input.objectId)?.sheet;
       const row = this.#insertRepresentation({
         id: input.representationId,
         objectId: input.objectId,
         kind: input.kind,
-        label: input.label,
+        label: input.label?.trim() ? input.label : sheet?.label ?? input.label,
         createdAt: now()
       });
-      return ok(toRepresentation(row));
+      const seeded = sheet ? { ...row, fields: sheet.fields } : row;
+      this.#t.representations.set(row.id, seeded);
+      return ok(toRepresentation(seeded));
     });
   }
 
@@ -2744,7 +2761,7 @@ export class MemoryDeskRepository implements DeskRepository {
 
         const first = representations[0] ?? null;
         const fragment = this.#t.fragments.get(object.id) ?? null;
-        const label = first?.label ?? null;
+        const sheet = first ?? fragment?.sheet, label = sheet?.label ?? null;
         const anyLabel = representations.some(row => contains(row.label));
         if (query !== "" && !(contains(label) || contains(fragment?.body) || anyLabel)) return [];
 
@@ -2768,7 +2785,7 @@ export class MemoryDeskRepository implements DeskRepository {
           label,
           updatedAt: fragment?.updatedAt ?? object.createdAt,
           entry: {
-            ref: objectRef(object.id, first?.kind ?? null, label, fragment?.body ?? null, first?.fields?.image),
+            ref: objectRef(object.id, first?.kind ?? null, label, fragment?.body ?? null, sheet?.fields?.image),
             maturity: object.maturity,
             lifecycle: object.lifecycle,
             kinds: objectKinds,

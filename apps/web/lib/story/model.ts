@@ -79,9 +79,11 @@ export const holds = (f: Fold) => f.members.length > (f.session === undefined ? 
 /** Threads that belong together, under one name. Gathering them changes nothing about the story. */
 export type Saga = Readonly<{ id: string; name: string; threads: readonly string[] }>;
 export type CardFace = "mixed" | "prose" | "picture";
+/** A deliberate card size on the Story canvas. Position and size are presentation state. */
+export type CardSize = Readonly<{ width: number; height: number }>;
 /** A session being planned: `x` is where it ends on the canvas. */
 export type Arc = Readonly<{ session: number; x: number; name?: string; /** What the GM wants from it. */ aim?: string }>;
-export type Layout = Readonly<{ at: Readonly<Record<string, Point>>; shelf: readonly string[]; folds: readonly Fold[]; cards: CardFace;
+export type Layout = Readonly<{ at: Readonly<Record<string, Point>>; shelf: readonly string[]; folds: readonly Fold[]; cards: CardFace; sizes?: Readonly<Record<string, CardSize>>;
   /** World records set aside from a board. They share the shelf with ideas, but they are not scenes. */
   kept?: readonly string[];
   sagas?: readonly Saga[];

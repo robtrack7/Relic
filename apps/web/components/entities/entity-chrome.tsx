@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef } from "react";
 import type { EntitySnapshot } from "@/lib/world/entity-document";
+import { cardSheet } from "@/lib/world/model";
 import { entityTitle } from "@/lib/world/entity-composition";
 import { objectFamily } from "@/lib/world/object-presentation";
 import type { EntitySession, SaveStatus } from "./entity-session";
@@ -38,6 +39,6 @@ export function NameEditor({ entity, session, compact = false, readOnly = false 
     });
     observer.observe(field);
     return () => { observer.disconnect(); cancelAnimationFrame(frame); };
-  }, [entity.representation?.label]);
-  return entity.representation && !readOnly ? <textarea ref={name} rows={1} data-shared="title" className={compact ? styles.focusName : styles.builderName} aria-label="Name" value={entity.representation.label ?? ""} placeholder={`Unnamed ${objectFamily(entity)}`} onChange={event => session.setIdentityDraft(event.target.value.replace(/[\r\n]+/g, " "))} onBlur={() => { void session.flush(); }} onKeyDown={event => { event.stopPropagation(); if (event.key === "Enter" || event.key === "Escape") { event.preventDefault(); event.currentTarget.blur(); } }}/> : <h1 data-shared="title" className={compact ? styles.focusName : styles.builderName}>{entityTitle(entity)}</h1>;
+  }, [cardSheet(entity).label]);
+  return !readOnly ? <textarea ref={name} rows={1} data-shared="title" className={compact ? styles.focusName : styles.builderName} aria-label="Name" value={cardSheet(entity).label ?? ""} placeholder={entity.representation ? `Unnamed ${objectFamily(entity)}` : entityTitle(entity)} onChange={event => session.setIdentityDraft(event.target.value.replace(/[\r\n]+/g, " "))} onBlur={() => { void session.flush(); }} onKeyDown={event => { event.stopPropagation(); if (event.key === "Enter" || event.key === "Escape") { event.preventDefault(); event.currentTarget.blur(); } }}/> : <h1 data-shared="title" className={compact ? styles.focusName : styles.builderName}>{entityTitle(entity)}</h1>;
 }

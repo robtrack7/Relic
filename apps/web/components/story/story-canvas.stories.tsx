@@ -52,6 +52,25 @@ export const AskAboutAScene: Story = {
     expect(args.onAsk).toHaveBeenCalledWith("About “The lower door”: ");
   }
 };
+/** The orbit stays out while the menu of someone in it is open. Escape leaves it there, and choosing something puts it away. */
+export const TheOrbitWaitsForItsMenu: Story = {
+  play: async ({ canvasElement }) => {
+    const root = within(canvasElement), page = within(document.body), orbit = () => canvasElement.querySelector('[data-orbit][data-arrangement="orbit"]');
+    const card = await waitFor(() => { const e = canvasElement.querySelector<HTMLElement>('[data-scene="door"]:not([data-level="titles"] *)'); expect(e).not.toBeNull(); return e!; });
+    card.focus();
+    await userEvent.keyboard("e");
+    await waitFor(() => expect(orbit()).toHaveAttribute("data-phase", "open"), { timeout: 2000 });
+    const more = async () => { fireEvent.contextMenu(root.getByRole("button", { name: "Mara Veyra. Been here before" })); return page.findByRole("menuitem", { name: "Follow through the story" }); };
+    await more();
+    await new Promise(resolve => setTimeout(resolve, 600));
+    await expect(orbit()).toHaveAttribute("data-phase", "open");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(page.queryByRole("menu")).toBeNull());
+    await expect(orbit()).toHaveAttribute("data-phase", "open");
+    await userEvent.click(await more());
+    await waitFor(() => expect(orbit()).toBeNull(), { timeout: 2000 });
+  }
+};
 /** Dropping a scene on a stack puts it in, and the stack does not move. */
 export const IntoAStack: Story = {
   play: async ({ canvasElement }) => {

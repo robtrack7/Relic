@@ -1,10 +1,11 @@
+import { cardSheet, pictureName } from "./model";
 import { objectFamily } from "./object-presentation";
 import { richPlainText, type EntityBlock, type EntitySnapshot, type TextRole } from "./entity-document";
 
 export type FocusPageId = "overview" | "mechanics" | "relationships" | "history" | "notes" | "sources" | "content";
 export type FocusPage = Readonly<{ id: FocusPageId; label: string }>;
-export function entityTitle(entity: Pick<EntitySnapshot, "representation" | "body">): string {
-  return entity.representation?.label?.trim() || entity.body.replace(/^!\[[^\]]*\]\([^\s)]+\)\s*/, "").trim().split("\n")[0]?.slice(0, 100) || "Untitled fragment";
+export function entityTitle(entity: Pick<EntitySnapshot, "representation" | "sheet" | "body">): string {
+  return cardSheet(entity).label?.trim() || entity.body.replace(/^!\[[^\]]*\]\([^\s)]+\)\s*/, "").trim().split("\n")[0]?.slice(0, 100) || pictureName(/^!\[([^\]]*)\]\(/.exec(entity.body)?.[1] ?? "") || "Untitled fragment";
 }
 export function textBlocks(entity: EntitySnapshot, roles?: readonly TextRole[]): readonly (EntityBlock & { kind: "text" })[] {
   return entity.document.blocks.filter((block): block is EntityBlock & { kind: "text" } => block.kind === "text" && (!roles || roles.includes(block.role)) && !!richPlainText(block.content).trim());

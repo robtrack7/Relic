@@ -27,10 +27,11 @@ export const PRESETS={
     palette:"Desaturated earth, iron grey and bone, with small touches of dirty amber.",
     avoid:"Bright saturated colour, ornate fantasy armour, cartoon shapes, 3D renders."}
 } as const satisfies Record<string,PictureWording&{name:string}>;
-export type PresetId=keyof typeof PRESETS;
-export const PRESET_IDS=Object.keys(PRESETS) as PresetId[];
-export const wordingOf=(preset:PresetId):PictureWording=>{const {look,palette,avoid}=PRESETS[preset];return {look,palette,avoid};};
-export const USUAL:PictureStyle={on:true,preset:"painted",...wordingOf("painted")};
+/** "yours" is the look of the pictures the GM has added. It has no wording until those have been looked at. */
+export type PresetId=keyof typeof PRESETS|"yours";
+export const PRESET_IDS=Object.keys(PRESETS) as (keyof typeof PRESETS)[];
+export const wordingOf=(preset:PresetId):PictureWording=>{if(preset==="yours")return {look:"",palette:"",avoid:""};const {look,palette,avoid}=PRESETS[preset];return {look,palette,avoid};};
+export const USUAL:PictureStyle={on:true,preset:"ink",...wordingOf("ink")};
 
 export const FRAMES={
   portrait:{name:"Portrait",words:"Portrait from the chest up. The face is in the upper third, well lit and easy to read at a small size. Clothing and one held or worn detail say who they are."},
@@ -52,7 +53,7 @@ export function frameFor(kind:RepresentationKind,variant?:string):FrameId{
 /** A saved style, whatever shape it is in. Missing or damaged parts fall back to the preset's own. */
 export function styleOf(saved:unknown):PictureStyle{
   const raw=(saved&&typeof saved==="object"?saved:{}) as Record<string,unknown>;
-  const preset=typeof raw.preset==="string"&&Object.hasOwn(PRESETS,raw.preset)?raw.preset as PresetId:USUAL.preset;
+  const preset=typeof raw.preset==="string"&&(raw.preset==="yours"||Object.hasOwn(PRESETS,raw.preset))?raw.preset as PresetId:USUAL.preset;
   const own=wordingOf(preset);
   const said=(key:keyof PictureWording)=>typeof raw[key]==="string"?(raw[key] as string).replace(/\s+/g," ").trim().slice(0,LIMITS[key]):own[key];
   return {on:raw.on!==false,preset,look:said("look")||own.look,palette:said("palette"),avoid:said("avoid")};
@@ -62,7 +63,9 @@ const sentence=(text:string)=>/[.!?]$/.test(text)?text:text+".";
 export type PictureRequest=Readonly<{name:string;frame:FrameId;/** What was asked for. */show?:string;/** What the record says about itself. */about?:string}>;
 
 /** The one place a picture's words are put together. What it returns is what is sent, and what is saved with the picture. */
-export function picturePrompt(style:PictureStyle,{name,frame,show,about}:PictureRequest):string{
+export function picturePrompt(chosen:PictureStyle,{name,frame,show,about}:PictureRequest):string{
+  // Nothing to match yet, so it is painted the usual way.
+  const style=chosen.look?chosen:{...USUAL,on:chosen.on};
   const words=(show||about||"").trim();
   if(!style.on)return show?.trim()||[name,words].filter(Boolean).join(". ");
   return [

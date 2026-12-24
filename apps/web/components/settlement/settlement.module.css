@@ -138,6 +138,24 @@
 .review select { max-width: 100%; font: inherit; }
 .told, .evidence li { overflow-wrap: anywhere; }
 
+.byHand { container: events / inline-size; }
+.event { padding: 16px 18px; }
+.event legend { padding: 0 5px; font-weight: 600; }
+.event textarea { display: block; padding: 10px 12px; border-radius: var(--radius-inset); }
+.event summary { width: fit-content; padding: 6px 0; color: var(--ink-quiet); cursor: pointer; }
+.event > div > label { display: flex; align-items: center; gap: 8px; }
+.event select { min-width: 0; }
+.event .eventFields { margin-block: 10px 16px; gap: 12px; }
+.eventFields label { margin: 0; }
+.eventFields label:has(select), .eventFields select { flex: 1; }
+.eventFields input[type=number] { width: 64px; }
+.event .eventAnswers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding-top: 12px; border-top: 1px solid var(--rule); }
+.event .eventAnswers button, .event > div > button { min-height: 34px; padding: 0 6px; white-space: normal; }
+@container events (max-width: 432px) {
+  .event .eventAnswers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .eventFields label:has(select) { flex-basis: 100%; }
+}
+
 /* Threads in the preview */
 .line { fill: none; stroke-linecap: round; }
 .line[data-tone="settled"] { stroke: var(--ink-quiet); stroke-width: 1.5; }

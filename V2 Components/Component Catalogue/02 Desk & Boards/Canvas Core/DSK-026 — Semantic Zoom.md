@@ -31,6 +31,10 @@ Typical example:
 
 As the camera moves beyond the useful reading scale for a Card, the placement transitions to its Marker representation. Zooming back restores the Card.
 
+An image fills the marker when available. At miniature scale the image stands alone. Expanding a card deliberately reveals longer prose without changing the default face.
+
+An image fills the marker when available. At miniature scale the image stands alone. Expanding a card deliberately reveals longer prose without changing the default face.
+
 ## Boundaries
 
 Semantic Zoom should primarily handle **far / normal** representation changes.

@@ -16,8 +16,14 @@
 .card[data-composition="cinematic"] .lead { height: 240px; }
 .fullArt { position: relative; display: flex; min-height: max(228px, 122cqi); flex: 1; flex-direction: column; justify-content: flex-end; background: #15120f; color: var(--over-image, #fbf8f1); }
 .fullArt > .picture { position: absolute; inset: 0; }
+/* Once it has been given a size, or is only a picture, the picture's own shape decides. */
+:global([data-sized]) .fullArt, .card[data-family="fragment"] .fullArt { min-height: 0; }
+.card[data-family="fragment"] .fullArt > .picture { position: relative; inset: auto; flex: 1 1 auto; height: auto; }
+:global([data-sized]) .card[data-family="fragment"] .fullArt > .picture { position: absolute; inset: 0; height: 100%; }
 .overArt { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 72px 16px 16px; background: linear-gradient(to bottom, transparent, color-mix(in srgb, #15120f 86%, transparent) 62%); }
 .overArt :is(.title, .cue, .labelLine) { color: inherit; }
+/* A map or a picture keeps its own light. Its name sits on a small label instead of a shadow. */
+.card[data-family="fragment"] .overArt { position: absolute; left: 10px; bottom: 10px; width: max-content; max-width: calc(100% - 20px); box-sizing: border-box; padding: 7px 12px; border-radius: 8px; background: color-mix(in srgb, #15120f 84%, transparent); }
 .written { display: flex; flex: 1; flex-direction: column; gap: 6px; padding: 18px 20px 16px; }
 .written .title { font-size: max(28px, var(--title-floor, 0px)); }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

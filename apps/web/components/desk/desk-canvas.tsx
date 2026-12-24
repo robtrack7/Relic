@@ -47,10 +47,13 @@ import {
   type Selection
 } from "@/lib/desk/selection";
 import { artFields } from "@/lib/art/media";
-import {objectMedia} from "@/lib/world/object-presentation";
+import { cardFacePreference, objectField, objectMedia, type CardFacePreference } from "@/lib/world/object-presentation";
 import {overviewFor,clusterCards,type Overview, tierFor, type Tier } from "@/lib/desk/zoom";
-import { cardRef, cardTitle, DEFAULT_CARD_WIDTH, DEFAULT_CARD_HEIGHT, type BoardFace, type CardId, type RepresentationKind } from "@/lib/world/model";
+import { groupName } from "@/lib/desk/group-name";
+import { cardRef, cardTitle, pictureName, DEFAULT_CARD_WIDTH, DEFAULT_CARD_HEIGHT, type BoardFace, type CardId, type RepresentationKind } from "@/lib/world/model";
 
+import { cardSize, fitInto, BACKDROP, isBackdrop, isPicture, naturalSize, rowsAround } from "./picture-size";
+import { PictureViewer } from "./picture-viewer";
 import { DeskCard } from "./desk-card";
 import { ObjectProposalPreview } from "@/components/world-objects/object-proposal";
 import { previewObjectProposal, type CanvasObjectProposal, type ObjectProposalReviewAction } from "@/lib/world/object-proposal";
@@ -64,6 +67,7 @@ type Gesture =
   | { kind: "none" }
   | { kind: "pan"; pointerId: number; lastScreen: Point }
   | { kind: "pinch"; pointerId: number; pointerIds: readonly number[]; lastMid: Point; lastDistance: number }
+  | { kind: "wire"; pointerId: number; from: CardId; start: Point; moved: boolean }
   | { kind: "marquee"; pointerId: number; origin: Point; base: Selection; additive: boolean }
   | { kind: "resize"; pointerId: number; cardId: CardId; startWorld: Point; original: Size }
   | { kind: "drag"; pointerId: number; ids: readonly CardId[]; startWorld: Point; lastWorld: Point; moved: boolean; pressed?: CardId; collectionId?: string; liftOffset?: Point; /** Where it was picked up, what it may line up with, and how far it has been put so far. */ held?: { base: Rect; others: readonly Rect[]; put: Point }; before: readonly import("@/lib/world/model").DeskCard[] };
@@ -74,6 +78,7 @@ const WHEEL_ZOOM_SENSITIVITY = 0.0022;
 type Props = {
   store: DeskStore;
   /** What this composition calls itself when it is empty. */
+  worldId?: string;
   surfaceName: string;
   selection: Selection;
   onSelectionChange: (selection: Selection) => void;
@@ -92,6 +97,8 @@ type Props = {
   /** The face this Board gives cards that have not chosen one. */
   cardFace?: { value: BoardFace; onChange: (face: BoardFace) => void };
   onFollow?: (link: import("@/lib/world/model").Link) => void;
+  /** Gives a card its own face, wherever it is placed. Null leaves it to each board. */
+  onCardLook?: (cardId: CardId, face: CardFacePreference | null) => Promise<unknown>;
   /** Cards the focused object is connected to. They do not recede. */
   neighbours: ReadonlySet<string>;
   /** Filled in here, so the chrome can place and reveal things on this canvas. */
@@ -117,6 +124,7 @@ type Props = {
 
 export function DeskCanvas({
   store,
+  worldId,
   surfaceName,
   selection,
   onSelectionChange,
@@ -128,6 +136,7 @@ export function DeskCanvas({
   onPress,
   onStep,
   cardFace,
+  onCardLook,
   onInspect,
   onFollow,
   neighbours,
@@ -158,7 +167,7 @@ export function DeskCanvas({
   const [tool, setTool] = useState<PersistentCanvasTool>("select");
   const [connectionSource, setConnectionSource] = useState<CardId | null>(null);
   const [connectionTarget, setConnectionTarget] = useState<CardId | null>(null);
-  const [contextMenu, setContextMenu] = useState<{ point: Point; world: Point; cardId?: CardId; collectionId?: string; page?: "paper" | "create" | "organize" | "size" | "arrange" } | null>(null);
+  const [contextMenu, setContextMenu] = useState<{ point: Point; world: Point; cardId?: CardId; collectionId?: string; page?: "placement" | "connections" | "paper" | "look" | "create" | "organize" | "size" | "arrange" } | null>(null);
   const [renameRequests, setRenameRequests] = useState<ReadonlyMap<string, number>>(new Map());
   const contextReturn = useRef<HTMLElement | null>(null);
   const [resizePreview, setResizePreview] = useState<{ cardId: CardId; width: number; height: number } | null>(null);
@@ -167,6 +176,20 @@ export function DeskCanvas({
   const collections = useMemo(() => store.spatial?.collections ?? [], [store.spatial?.collections]);
   const collectionsRef = useRef(collections);
   collectionsRef.current = collections;
+  /** Being carried: past the first few pixels, not merely pressed. */
+  const [carrying, setCarrying] = useState(false);
+  /** A connection being drawn from a card's edge, and the card it would land on. */
+  const [wire, setWire] = useState<{ from: Point; to: Point; target: CardId | null } | null>(null);
+  const [looking, setLooking] = useState<CardId | null>(null);
+  const paletteKey = worldId && `relic.paper.${worldId}`;
+  const [palette, setPalette] = useState(PALETTES[0]!);
+  useEffect(() => {
+    try {
+      const name = paletteKey && localStorage.getItem(paletteKey);
+      setPalette(PALETTES.find(item => item.name === name) ?? PALETTES[0]!);
+    } catch { setPalette(PALETTES[0]!); }
+  }, [paletteKey]);
+  const boardFace = cardFace?.value ?? "editorial";
   const [liftedCards, setLiftedCards] = useState<ReadonlySet<CardId>>(new Set());
   const [frozenOrigins, setFrozenOrigins] = useState<ReadonlyMap<string, Point> | undefined>();
   const [dropCollection, setDropCollection] = useState<string | null>(null);
@@ -213,6 +236,7 @@ export function DeskCanvas({
   };
   const cardsRef = useRef(cards);
   cardsRef.current = cards;
+  const cardAt = (point: Point, except?: CardId) => [...cardsRef.current].sort((a, b) => b.z - a.z).find(({ cardId, layout }) => cardId !== except && point.x >= layout.x && point.y >= layout.y && point.x <= layout.x + layout.width && point.y <= layout.y + layout.height);
   /** What something held can line up with: the cards in view, and each stack as one thing. */
   const neighboursOf = (ids: readonly CardId[]): Rect[] => {
     const held = new Set(ids), stacks = collectionsRef.current.filter(group => group.collapsed), stacked = new Set(stacks.flatMap(group => group.cardIds)), v = viewportRef.current;
@@ -405,16 +429,21 @@ export function DeskCanvas({
     const images = files.filter(file => /^image\/(png|jpeg|webp)$/.test(file.type)).slice(0, 12);
     if (!files.length) return;
     // Left unselected: a selection would tell the Librarian that only these are meant.
-    const across = Math.ceil(Math.sqrt(images.length));
     let missed = files.length - images.length;
+    // Each lands as large as it is, or as large as this view has room for among the others.
+    const across = Math.ceil(Math.sqrt(images.length)), scale = viewportRef.current.scale, room = { width: Math.max(260, sizeRef.current.width * .72 / scale / across), height: Math.max(180, sizeRef.current.height * .72 / scale / Math.ceil(images.length / across)) };
+    const sizes = await Promise.all(images.map(async file => { const url = URL.createObjectURL(file), real = await naturalSize(url); URL.revokeObjectURL(url); return fitInto(real ?? { width: DEFAULT_CARD_WIDTH, height: DEFAULT_CARD_HEIGHT }, room); }));
+    const places = rowsAround(sizes, at);
     for (const [i, file] of images.entries()) {
       setAdding(images.length > 1 ? `Adding picture ${i + 1} of ${images.length}…` : "Adding your picture…");
       try {
-        const name = file.name.replace(/\.\w+$/, "").replace(/[-_[\]]+/g, " ").trim().slice(0, 200) || "Picture";
+        const name = pictureName(file.name.replace(/\.\w+$/, "").replace(/[-_[\]]+/g, " ").trim().slice(0, 200)) || "Picture";
         const response = await fetch("/api/art", { method: "POST", headers: { "x-description": encodeURIComponent(name) }, body: file });
         if (!response.ok) throw new Error();
         const { image } = artFields(await response.json());
-        store.capture(at.x + (i % across) * (DEFAULT_CARD_WIDTH + 24), at.y + Math.floor(i / across) * (DEFAULT_CARD_HEIGHT + 24), `![${name}](${image})`);
+        const id = store.capture(places[i]!.x, places[i]!.y, `![${name}](${image})`, undefined, sizes[i]);
+        // A large one is something to put cards on, so it goes under those already there.
+        if (sizes[i]!.width >= BACKDROP && cardsRef.current.length) void store.sendToBack([id]);
       } catch { missed++; }
     }
     setAdding(missed ? `${missed === 1 ? "One picture" : `${missed} pictures`} couldn’t be added. Use JPG, PNG or WebP files up to 12 MB.` : "");
@@ -557,7 +586,17 @@ export function DeskCanvas({
             width += snap.dx; height += snap.dy;
             setGuides(snap.guides);
           }
-          setResizePreview({ cardId: active.cardId, width: Math.round(Math.min(720, Math.max(180, width))), height: Math.round(Math.min(640, Math.max(120, height))) });
+          const card = store.byId.get(active.cardId), picture = !!card && isPicture(card, boardFace);
+          // A picture keeps its shape, following whichever way it is pulled further. Shift lets it be cropped.
+          if (picture && !event.shiftKey) { const by = Math.max(width / active.original.width, height / active.original.height); width = active.original.width * by; height = active.original.height * by; }
+          setResizePreview({ cardId: active.cardId, ...cardSize(Math.max(1, width), Math.max(1, height), picture) });
+          return;
+        }
+        case "wire": {
+          if (!active.moved && Math.hypot(event.clientX - active.start.x, event.clientY - active.start.y) < 4) return;
+          active.moved = true;
+          const to = toWorld(event), target = cardAt(to, active.from);
+          setWire(now => now && { ...now, to, target: target?.cardId ?? null });
           return;
         }
         case "marquee": {
@@ -589,6 +628,7 @@ export function DeskCanvas({
             }
           }
           active.lastWorld = world;
+          if (!active.moved) setCarrying(true);
           active.moved = true;
           if (!active.held) {
             const group = active.collectionId ? collectionsRef.current.find(item => item.id === active.collectionId) : undefined, held = new Set(active.ids);
@@ -599,7 +639,7 @@ export function DeskCanvas({
           const { base, others, put } = active.held, dx = world.x - active.startWorld.x, dy = world.y - active.startWorld.y, scale = viewportRef.current.scale;
           const shelving = !active.collectionId && !!shelf?.over(event);
           const into = active.collectionId || shelving ? null : hitCollection(world, collectionsRef.current, cardsRef.current, new Set(active.ids))?.id ?? null;
-          // On its way into a collection or onto the shelf, where it lines up doesn't matter.
+          // Keep guides while moving within an open collection.
           const snap = snappingRef.current.snap({ ...base, x: base.x + dx, y: base.y + dy }, others, scale, gridStep(scale), event.altKey || shelving || !!into);
           const to = { x: dx + snap.dx, y: dy + snap.dy };
           if (to.x !== put.x || to.y !== put.y) { store.nudge(active.ids, to.x - put.x, to.y - put.y); active.held.put = to; }
@@ -609,7 +649,7 @@ export function DeskCanvas({
         }
       }
     },
-    [onSelectionChange, shelf, store, toWorld]
+    [boardFace, onSelectionChange, shelf, store, toWorld]
   );
 
   const cancelGesture = useCallback(() => {
@@ -617,6 +657,8 @@ export function DeskCanvas({
     gesture.current = { kind: "none" };
     liftEpoch.current += 1;
     setInteracting("none");
+    setCarrying(false);
+    setWire(null);
     setGuides([]);
     setResizePreview(null);
     touches.current.clear();
@@ -644,13 +686,23 @@ export function DeskCanvas({
       if (active.kind === "none" || active.pointerId !== event.pointerId) return;
       gesture.current = { kind: "none" };
       setInteracting("none");
+      setCarrying(false);
+      setWire(null);
       setGuides([]);
       if (event.currentTarget.hasPointerCapture(event.pointerId)) {
         event.currentTarget.releasePointerCapture(event.pointerId);
       }
       setMarquee(null);
+      if (active.kind === "wire") {
+        // Let go over a card and it asks how they are connected. A click leaves the choice for the next click.
+        const target = active.moved ? cardAt(toWorld(event), active.from) : undefined;
+        if (active.moved && !target) return;
+        onSelectionChange(only(active.from));
+        setConnectionSource(active.from); setConnectionTarget(target?.cardId ?? null); setTool("connect");
+        return;
+      }
       if (active.kind === "resize") {
-        if (resizePreview?.cardId === active.cardId) void store.resizeCard(active.cardId, resizePreview.width, resizePreview.height);
+        if (resizePreview?.cardId === active.cardId) { const card = store.byId.get(active.cardId); void store.resizeCard(active.cardId, resizePreview.width, resizePreview.height, !!card && isPicture(card, boardFace)); }
         setResizePreview(null);
         return;
       }
@@ -664,7 +716,7 @@ export function DeskCanvas({
         const destination = active.collectionId ? undefined : hitCollection(toWorld(event), collectionsRef.current, cardsRef.current, new Set(active.ids));
         if (active.collectionId || destination || active.ids.some(id => collectionFor(collectionsRef.current, id))) {
           const epoch = liftEpoch.current;
-          void store.commitCollectionMove(active.ids, active.collectionId ? undefined : destination?.id ?? null, active.before).then(ok => {
+          void store.commitCollectionMove(active.ids, destination?.id, active.before).then(ok => {
             if (epoch === liftEpoch.current) { setLiftedCards(new Set()); setFrozenOrigins(undefined); }
             setAnnouncement(ok ? destination ? `Added to ${destination.title}.` : "Collection arrangement saved." : "That move could not be saved. Try it again.");
           });
@@ -680,7 +732,7 @@ export function DeskCanvas({
       }
       setLiftedCards(new Set()); setFrozenOrigins(undefined); setDropCollection(null);
     },
-    [store, toWorld, resizePreview, onPress, shelf, cancelGesture]
+    [boardFace, store, toWorld, resizePreview, onPress, onSelectionChange, shelf, cancelGesture]
   );
 
   useEffect(() => {
@@ -729,7 +781,7 @@ export function DeskCanvas({
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "g" && ids.length) {
         event.preventDefault();
         if (event.shiftKey) void store.changeCollection({ kind: "transfer", id: null, cardIds: ids });
-        else void store.changeCollection({ kind: "create", id: crypto.randomUUID(), title: "Research collection", cardIds: ids, collapsed: false });
+        else void store.changeCollection({ kind: "create", id: crypto.randomUUID(), title: groupName(ids.flatMap(id => store.byId.get(id) ?? []), collections.map(group => group.title)), cardIds: ids, collapsed: false });
         return;
       }
 
@@ -906,6 +958,7 @@ export function DeskCanvas({
   const selectedCard = selectedCards.length === 1 ? selectedCards[0] : null;
   const source = cards.find(card => card.cardId === connectionSource);
   const target = cards.find(card => card.cardId === connectionTarget);
+  const lookedAt = looking ? store.byId.get(looking) : undefined, lookedMedia = lookedAt && objectMedia(lookedAt);
   const fitSelected = () => navigate(fitClear(selectionBounds, size, insetsRef.current));
   const selectedCollection = collections.find(collection => collection.cardIds.length === selection.size && collection.cardIds.every(id => selection.has(id)));
   const toolbarCollection = selectedCollection ?? (selectedCard && collectionFor(collections, selectedCard.cardId)?.collapsed ? collectionFor(collections, selectedCard.cardId) : undefined);
@@ -919,6 +972,7 @@ export function DeskCanvas({
     <Button variant="quiet" aria-label="Open Focus" onClick={() => onFocusChange(selectedCard.cardId)}>Focus</Button>
     <IconButton data-tray-priority="1" label="Expand card" onClick={() => toggleExpanded(selectedCard.cardId)}><CanvasGlyph name="fit" /></IconButton>
     <IconButton data-tray-priority="2" label="Open in Builder" onClick={() => onEditingChange(selectedCard.cardId)}><CanvasGlyph name="edit" /></IconButton>
+    {objectMedia(selectedCard) ? <IconButton data-tray-priority="4" label="Look at the picture" onClick={() => setLooking(selectedCard.cardId)}><CanvasGlyph name="image" /></IconButton> : null}
     <IconButton data-tray-priority="3" label="Connect this card" onClick={() => changeTool("connect")}><CanvasGlyph name="connect" /></IconButton>
     <ToolbarSpacer />
     <IconButton label="More selection actions" aria-haspopup="menu" aria-expanded={Boolean(contextMenu)} onClick={event => openContextMenu(event, selectedCard.cardId)}><CanvasGlyph name="more" /></IconButton>
@@ -928,6 +982,7 @@ export function DeskCanvas({
       ? <IconButton data-tray-priority="1" label="Collapse card" onClick={() => toggleExpanded(selectedCard.cardId)}><CanvasGlyph name="collapse" /></IconButton>
       : <Button variant="quiet" onClick={() => toggleExpanded(selectedCard.cardId)}>Expand card</Button>}
     <IconButton data-tray-priority="2" label="Open in Builder" onClick={() => onEditingChange(selectedCard.cardId)}><CanvasGlyph name="edit" /></IconButton>
+    {objectMedia(selectedCard) ? <IconButton data-tray-priority="4" label="Look at the picture" onClick={() => setLooking(selectedCard.cardId)}><CanvasGlyph name="image" /></IconButton> : null}
     <IconButton data-tray-priority="3" label="Connect this card" onClick={() => changeTool("connect")}><CanvasGlyph name="connect" /></IconButton>
     <ToolbarSpacer />
     <IconButton label="More selection actions" aria-haspopup="menu" aria-expanded={Boolean(contextMenu)} onClick={event => openContextMenu(event, selectedCard.cardId, selectedCollection?.id)}><CanvasGlyph name="more" /></IconButton>
@@ -939,7 +994,7 @@ export function DeskCanvas({
   </>;
   const collectSelection = (collapsed: boolean) => {
     if (!selection.size) { setAnnouncement("Select cards, then collect them into a Section or Stack."); return; }
-    void store.changeCollection({ kind: "create", id: crypto.randomUUID(), title: "Research collection", cardIds: [...selection].sort((a, b) => (store.byId.get(a)?.z ?? 0) - (store.byId.get(b)?.z ?? 0)), collapsed });
+    void store.changeCollection({ kind: "create", id: crypto.randomUUID(), title: groupName(selectedCards, collections.map(group => group.title)), cardIds: [...selection].sort((a, b) => (store.byId.get(a)?.z ?? 0) - (store.byId.get(b)?.z ?? 0)), collapsed });
     setAnnouncement(collapsed ? "Cards gathered into a stack." : "Collection created. Drag its heading to move it together.");
   };
   const bringForward = (id: CardId) => {
@@ -1004,6 +1059,33 @@ export function DeskCanvas({
     setResizePreview({ cardId: card.cardId, width: card.layout.width, height: card.layout.height });
     setInteracting("resize");
   };
+  const beginWire = (card: import("@/lib/world/model").DeskCard, from: Point, event: React.PointerEvent<HTMLElement>) => {
+    if (event.button !== 0 || gesture.current.kind !== "none" || editing) return;
+    event.preventDefault(); event.stopPropagation(); stopCamera();
+    setContextMenu(null);
+    surface.current?.setPointerCapture(event.pointerId);
+    gesture.current = { kind: "wire", pointerId: event.pointerId, from: card.cardId, start: { x: event.clientX, y: event.clientY }, moved: false };
+    setWire({ from: { x: card.layout.x + from.x * card.layout.width, y: card.layout.y + from.y * card.layout.height }, to: toWorld(event), target: null });
+    setInteracting("wire");
+  };
+  /** Its own face. As a picture it takes the picture's shape, and gives it back with any other. */
+  const chooseLook = async (ids: readonly CardId[], face: CardFacePreference | null) => {
+    for (const id of ids) {
+      const card = store.byId.get(id), media = card && objectMedia(card);
+      if (!card || (face === "full-art" && !media)) continue;
+      await onCardLook?.(id, face);
+      const real = face === "full-art" ? await naturalSize(media!.src) : null;
+      if (real) void store.resizeCard(id, card.layout.width, card.layout.width * real.height / real.width, true);
+      else if (face !== "full-art") void store.resizeCard(id, card.layout.width, card.layout.height);
+    }
+  };
+  const pictureWidth = async (id: CardId, wanted: number | "real" | "view") => {
+    const card = store.byId.get(id), media = card && objectMedia(card), real = media ? await naturalSize(media.src) : null;
+    if (!card || !real) return;
+    const view = { width: size.width * .8 / viewport.scale, height: size.height * .72 / viewport.scale };
+    const next = wanted === "view" ? { width: real.width * Math.min(view.width / real.width, view.height / real.height), height: real.height * Math.min(view.width / real.width, view.height / real.height) } : wanted === "real" ? real : { width: wanted, height: wanted * real.height / real.width };
+    void store.resizeCard(id, next.width, next.height, true);
+  };
   const arrangeCollection = (collectionId: string) => {
     const group = collections.find(item => item.id === collectionId);
     if (!group) return;
@@ -1018,28 +1100,57 @@ export function DeskCanvas({
   const menuCard = contextMenu?.cardId ? store.byId.get(contextMenu.cardId) : selectedCard;
   const menuCollection = contextMenu?.collectionId ? collections.find(item => item.id === contextMenu.collectionId) : null;
   const menuIds = menuCollection?.cardIds ?? (contextMenu?.cardId && !selection.has(contextMenu.cardId) ? [contextMenu.cardId] : [...selection]);
-  const menuGroups: DeskMenuGroup[] = !contextMenu ? [] : contextMenu.page === "create" ? [{ actions: [{ label: "Back", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: undefined }) }] }, { label: "New card", actions: (["character", "place", "faction", "artifact", "event", "thread", "note", "source"] as const).map(kind => ({ label: kind.charAt(0).toUpperCase() + kind.slice(1), onSelect: () => createMaterial(kind, contextMenu.world) })) }] : contextMenu.page === "paper" ? [
-    { actions: [{ label: "Back", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: undefined }) }] },
-    { label: "Paper tint · this Board", actions: ([['paper', 'Natural paper', '#fbf9f4'], ['sand', 'Warm sand', '#f4ecdc'], ['sage', 'Pale sage', '#edf0e7'], ['slate', 'Soft slate', '#eaf0f2'], ['rose', 'Dusty rose', '#f4e9e5']] as const).map(([tint, label, swatch]) => ({ label, swatch, onSelect: () => { void store.setCardTint(menuIds, tint); } })) }
-  ] : contextMenu.page === "size" ? [
-    { actions: [{ label: "Back", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: undefined }) }] },
-    { label: "Card dimensions · this Board", actions: ([['Standard', DEFAULT_CARD_WIDTH, DEFAULT_CARD_HEIGHT], ['Wide', 360, 220], ['Large', 440, 300]] as const).map(([label, width, height]) => ({ label, onSelect: () => { if (menuCard) void store.resizeCard(menuCard.cardId, width, height); } })) }
-  ] : contextMenu.page === "arrange" ? arrangeMenu(contextMenu.cardId ? () => setContextMenu({ ...contextMenu, page: undefined }) : undefined) : contextMenu.page === "organize" ? [
-    { actions: [{ label: "Back", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: undefined }) }] },
-    { label: "Add to collection", actions: collections.filter(group => !menuIds.every(id => group.cardIds.includes(id))).map(group => ({ label: group.title, onSelect: () => { void store.changeCollection({ kind: "transfer", id: group.id, cardIds: menuIds }); } })) }
-  ] : menuCollection ? [
-    { actions: [{ label: menuCollection.collapsed ? "Expand collection" : "Stack collection", shortcut: "E", onSelect: () => { void store.changeCollection({ kind: "collapse", id: menuCollection.id, collapsed: !menuCollection.collapsed }); } }, { label: "Arrange cards", onSelect: () => arrangeCollection(menuCollection.id) }, { label: "Rename collection", shortcut: "F2", onSelect: () => setRenameRequests(current => new Map(current).set(menuCollection.id, (current.get(menuCollection.id) ?? 0) + 1)) }] },
-    { actions: [{ label: "Paper tint…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "paper" }) }, { label: "Ungroup cards", onSelect: () => { void store.changeCollection({ kind: "dissolve", id: menuCollection.id }); } }] }
-  ] : contextMenu.cardId ? [
-    { actions: [{ label: "Open Focus", shortcut: "F", onSelect: () => onFocusChange(contextMenu.cardId!) }, { label: "Open in Builder", shortcut: "Enter", onSelect: () => onEditingChange(contextMenu.cardId!) }, { label: expandedCards.has(contextMenu.cardId) ? "Collapse card" : "Expand card", shortcut: "E", onSelect: () => toggleExpanded(contextMenu.cardId!) }, { label: "Connect to…", shortcut: "L", onSelect: () => { onSelectionChange(only(contextMenu.cardId!)); setConnectionSource(contextMenu.cardId!); setTool("connect"); } }] },
-    { label: "On this Board", actions: [{ label: "Bring to front", onSelect: () => bringForward(contextMenu.cardId!) }, { label: "Card size…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "size" }) }, { label: "Paper tint…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "paper" }) }, ...(menuIds.length > 1 ? [{ label: "Arrange…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "arrange" }) }] : []), { label: "Collect in stack", onSelect: () => collectSelection(true) }, { label: "Create Section", onSelect: () => collectSelection(false) }, ...(collections.length ? [{ label: "Add to collection…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "organize" as const }) }] : []), ...(menuIds.some(id => collectionFor(collections, id)) ? [{ label: "Take out of collection", onSelect: () => { void store.changeCollection({ kind: "transfer", id: null, cardIds: menuIds }); } }] : [])] },
-    { label: "Connections shown", actions: (menuCard?.links ?? []).filter(link => link.relationshipId).map(link => {
+  const relationships = (menuCard?.links ?? []).filter(link => link.relationshipId);
+  const back = (page?: "look" | "placement"): DeskMenuGroup => ({ actions: [
+    { label: "Back", keepOpen: true, onSelect: () => setContextMenu(contextMenu && { ...contextMenu, page }) }
+  ] });
+  const menuGroups: DeskMenuGroup[] = !contextMenu ? [] : contextMenu.page === "connections" ? [
+    back(),
+    { label: "Connections shown", actions: relationships.map(link => {
       const relationshipId = link.relationshipId!;
       const owner = cards.find(card => card.presentation?.semanticEdges?.includes(relationshipId));
       const otherHere = cards.some(card => card.objectId === link.other.objectId);
       return { label: `${owner ? "Hide" : "Show"} ${relationshipPhrase(link.claimKind, link.direction)} · ${link.other.label}`, disabled: !owner && !otherHere,
         onSelect: () => { if (menuCard) void store.setRelationshipVisible(owner?.cardId ?? menuCard.cardId, relationshipId, !owner); } };
     }) },
+  ] : contextMenu.page === "placement" ? [
+    back(),
+    { label: "On this Board", actions: [
+      { label: "Bring to front", onSelect: () => bringForward(contextMenu.cardId!) }, { label: "Send to back", onSelect: () => { void store.sendToBack(menuIds); } },
+      ...(menuIds.length > 1 ? [{ label: "Arrange…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "arrange" }) }] : []), { label: "Collect in stack", onSelect: () => collectSelection(true) }, { label: "Create Section", onSelect: () => collectSelection(false) }, ...(collections.length ? [{ label: "Add to collection…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "organize" as const }) }] : []), ...(menuIds.some(id => collectionFor(collections, id)) ? [{ label: "Take out of collection", shortcut: "Ctrl Shift G", onSelect: () => { void store.changeCollection({ kind: "transfer", id: null, cardIds: menuIds }); } }] : [])] },
+  ] : contextMenu.page === "create" ? [{ actions: [{ label: "Back", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: undefined }) }] }, { label: "New card", actions: (["character", "place", "faction", "artifact", "event", "thread", "note", "source"] as const).map(kind => ({ label: kind.charAt(0).toUpperCase() + kind.slice(1), onSelect: () => createMaterial(kind, contextMenu.world) })) }] : contextMenu.page === "paper" ? [
+    back(menuCollection ? undefined : "look"),
+    { label: "Paper tint · this Board", actions: palette.colors.map(([tint, label, swatch]) => ({
+      label, swatch, checked: menuIds.every(id => store.byId.get(id)?.presentation?.tint === tint),
+      onSelect: () => { void store.setCardTint(menuIds, tint); }
+    })) },
+    { label: "World palette · this device", actions: PALETTES.map(item => ({
+      label: item.name, checked: item === palette, keepOpen: true, onSelect: () => {
+        setPalette(item);
+        try { if (paletteKey) localStorage.setItem(paletteKey, item.name); } catch { /* Session only. */ }
+      }
+    })) }
+  ] : contextMenu.page === "size" ? [
+    back("look"),
+    menuCard && isPicture(menuCard, boardFace) ? { label: "Picture size · this Board", actions: ([["Small", DEFAULT_CARD_WIDTH], ["Medium", 520], ["Large", 960], ["Fill the view", "view"], ["Actual size", "real"]] as const).map(([label, wanted]) => ({ label, onSelect: () => { void pictureWidth(menuCard.cardId, wanted); } })) }
+    : { label: "Card dimensions · this Board", actions: ([['Standard', DEFAULT_CARD_WIDTH, DEFAULT_CARD_HEIGHT], ['Wide', 360, 220], ['Large', 440, 300]] as const).map(([label, width, height]) => ({ label, onSelect: () => { if (menuCard) void store.resizeCard(menuCard.cardId, width, height); } })) }
+  ] : contextMenu.page === "look" ? [
+    back(),
+    { actions: [{ label: "Card size…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "size" }) }, { label: "Paper tint…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "paper" }) }] },
+    { label: "Card look", actions: !onCardLook ? [] : LOOKS.filter(([face]) => face === "full-art" ? menuCard && objectMedia(menuCard) : menuCard?.representation || face === "editorial" || face === null).map(([face, label]) => ({ label, checked: (menuCard && objectField(menuCard, "composition") ? cardFacePreference(menuCard) : null) === face, onSelect: () => { void chooseLook(menuIds, face); } })) }
+  ] : contextMenu.page === "arrange" ? arrangeMenu(contextMenu.cardId ? () => setContextMenu({ ...contextMenu, page: undefined }) : undefined) : contextMenu.page === "organize" ? [
+    back("placement"),
+    { label: "Add to collection", actions: collections.filter(group => !menuIds.every(id => group.cardIds.includes(id))).map(group => ({ label: group.title, onSelect: () => { void store.changeCollection({ kind: "transfer", id: group.id, cardIds: menuIds }); } })) }
+  ] : menuCollection ? [
+    { actions: [{ label: menuCollection.collapsed ? "Expand collection" : "Stack collection", shortcut: "E", onSelect: () => { void store.changeCollection({ kind: "collapse", id: menuCollection.id, collapsed: !menuCollection.collapsed }); } }, { label: "Arrange cards", onSelect: () => arrangeCollection(menuCollection.id) }, { label: "Rename collection", shortcut: "F2", onSelect: () => setRenameRequests(current => new Map(current).set(menuCollection.id, (current.get(menuCollection.id) ?? 0) + 1)) }] },
+    { actions: [{ label: "Paper tint…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "paper" }) }, { label: "Ungroup cards", onSelect: () => { void store.changeCollection({ kind: "dissolve", id: menuCollection.id }); } }] }
+  ] : contextMenu.cardId ? [
+    { actions: [{ label: "Open Focus", shortcut: "F", onSelect: () => onFocusChange(contextMenu.cardId!) }, { label: "Open in Builder", shortcut: "Enter", onSelect: () => onEditingChange(contextMenu.cardId!) }, { label: expandedCards.has(contextMenu.cardId) ? "Collapse card" : "Expand card", shortcut: "E", onSelect: () => toggleExpanded(contextMenu.cardId!) }, ...(menuCard && objectMedia(menuCard) ? [{ label: "Look at the picture", onSelect: () => setLooking(contextMenu.cardId!) }] : []), { label: "Connect to…", shortcut: "L", onSelect: () => { onSelectionChange(only(contextMenu.cardId!)); setConnectionSource(contextMenu.cardId!); setTool("connect"); } }] },
+    { actions: [
+      ...(relationships.length ? [{ label: `Connections (${relationships.length})…`, keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "connections" as const }) }] : []),
+      { label: "Appearance…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "look" as const }) },
+      { label: "Arrange & group…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "placement" as const }) }
+    ] },
     { actions: [...(shelf ? [{ label: "Set aside on the shelf", onSelect: () => { shelf.aside(menuIds); onSelectionChange(EMPTY_SELECTION); } }] : []), { label: "Remove from Board", destructive: true, shortcut: "Delete", onSelect: () => { store.remove(menuIds); onSelectionChange(EMPTY_SELECTION); } }] }
   ] : [
     { actions: [{ label: "New fragment", shortcut: "N", onSelect: () => createMaterial("fragment", contextMenu.world) }, { label: "Add pictures…", onSelect: () => choosePictures(contextMenu.world) }, { label: "New card…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "create" }) }, ...(selection.size ? [{ label: "Collect selection in stack", onSelect: () => collectSelection(true) }] : [])] },
@@ -1105,7 +1216,7 @@ export function DeskCanvas({
   if (contextMenu) lastMenu.current = { point: contextMenu.point, label: menuCollection ? "Collection actions" : contextMenu.cardId ? "Card actions" : "Canvas actions", groups: menuGroups };
 
   return (
-    <div className={styles.canvasFrame} onKeyDown={event => {
+    <div className={styles.canvasFrame} style={Object.fromEntries(palette.colors.map(([key, , color]) => [`--tint-${key}`, color]))} onKeyDown={event => {
       if (event.key === "Escape" && !event.defaultPrevented && !surface.current?.contains(event.target as Node)) {
         event.preventDefault();
         if (contextMenu) setContextMenu(null); else onSelectionChange(EMPTY_SELECTION);
@@ -1155,7 +1266,7 @@ export function DeskCanvas({
           const point = toWorld(event);
           const section = sections.find(({ collection }) => { const r = tokenRects.get(collection.id)!; return point.x >= r.x && point.y >= r.y && point.x <= r.x + r.width && point.y <= r.y + r.height; });
           if (section) { goInto(section.bounds); return; }
-          const hit = [...cardsRef.current].sort((a, b) => b.z - a.z).find(card => point.x >= card.layout.x && point.y >= card.layout.y && point.x <= card.layout.x + card.layout.width && point.y <= card.layout.y + card.layout.height);
+          const hit = cardAt(point);
           if (hit) { onSelectionChange(only(hit.cardId)); onFocusChange(hit.cardId); }
           else captureAt(point);
         }}
@@ -1176,7 +1287,7 @@ export function DeskCanvas({
           } as React.CSSProperties}
         >
           {/* The tray lies just beneath its own card (D39) and above every neighbour, at screen size. */}
-          {trayCard ? <div style={{ position: "absolute", left: trayCard.layout.x, top: trayCard.layout.y, zIndex: activePlacementZ + (expandedCards.has(trayCard.cardId) ? 100 : 0) + 1, transform: `scale(${1 / viewport.scale})`, transformOrigin: "0 0" }}>
+          {trayCard ? <div style={{ position: "absolute", left: trayCard.layout.x, top: trayCard.layout.y, zIndex: isBackdrop(trayCard) && !expandedCards.has(trayCard.cardId) ? trayCard.z : activePlacementZ + (expandedCards.has(trayCard.cardId) ? 100 : 0) + 1, transform: `scale(${1 / viewport.scale})`, transformOrigin: "0 0" }}>
             <CanvasSelectionToolbar attach size={expandedCards.has(trayCard.cardId) && trayCard.layout.width * viewport.scale >= 320 ? "regular" : "compact"} scale={viewport.scale}
               bounds={{ x: 0, y: 0, width: trayCard.layout.width * viewport.scale, height: trayCard.layout.height * viewport.scale }} viewportSize={size}>
               {selectionActions}
@@ -1225,13 +1336,16 @@ export function DeskCanvas({
           {cards.filter(c=>!grouped.has(c.cardId)).map((card) => (
             <DeskCard
               key={card.cardId}
-              card={{ ...card, z: trayCardId === card.cardId ? activePlacementZ + 2 : expandedCards.has(card.cardId) || editing === card.cardId || (interacting === "drag" && selection.has(card.cardId)) || pulledLayout.has(card.cardId) ? activePlacementZ : card.z, layout: { ...(pulledLayout.get(card.cardId) ?? card.layout), height: resizePreview?.cardId === card.cardId ? resizePreview.height : store.byId.get(card.cardId)?.layout.height ?? card.layout.height } }}
+              card={{ ...card, z: isBackdrop(card) && !expandedCards.has(card.cardId) ? card.z : trayCardId === card.cardId ? activePlacementZ + 2 : expandedCards.has(card.cardId) || editing === card.cardId || (interacting === "drag" && selection.has(card.cardId)) || pulledLayout.has(card.cardId) ? activePlacementZ : card.z, layout: { ...(pulledLayout.get(card.cardId) ?? card.layout), height: resizePreview?.cardId === card.cardId ? resizePreview.height : store.byId.get(card.cardId)?.layout.height ?? card.layout.height } }}
               source={store.byId.get(card.cardId)}
               tier={tier}
               selected={selection.has(card.cardId)}
               editing={editing === card.cardId}
               expanded={expandedCards.has(card.cardId)}
               trayed={trayCardId === card.cardId}
+              carried={carrying && selection.has(card.cardId)}
+              wired={wire?.target === card.cardId}
+              onConnectStart={tool === "select" && interacting === "none" && !editing && !contextMenu ? (from, event) => beginWire(card, from, event) : undefined}
               stacked={Boolean(collectionFor(collections, card.cardId)?.collapsed) && !pulledLayout.has(card.cardId)}
               rotation={collectionFor(collections, card.cardId)?.collapsed && !liftedCards.has(card.cardId) && !pulledLayout.has(card.cardId) ? ((collectionFor(collections, card.cardId)!.cardIds.indexOf(card.cardId) % 3) - 1) * 1.1 : 0}
               onExpand={() => { onSelectionChange(only(card.cardId)); toggleExpanded(card.cardId); }}
@@ -1257,7 +1371,7 @@ export function DeskCanvas({
                 const step = event.shiftKey ? 32 : 8;
                 const dx = event.key === "ArrowRight" ? step : event.key === "ArrowLeft" ? -step : 0;
                 const dy = event.key === "ArrowDown" ? step : event.key === "ArrowUp" ? -step : 0;
-                if (dx || dy) { event.preventDefault(); const layout = store.byId.get(card.cardId)?.layout ?? card.layout; void store.resizeCard(card.cardId, layout.width + dx, layout.height + dy); }
+                if (dx || dy) { event.preventDefault(); const layout = store.byId.get(card.cardId)?.layout ?? card.layout; const picture = isPicture(card, boardFace), by = (layout.width + dx + dy) / layout.width; void store.resizeCard(card.cardId, picture ? layout.width * by : layout.width + dx, picture ? layout.height * by : layout.height + dy, picture); }
               }}
               onTitleChange={card.representation ? label => { void store.editSheet(card.objectId, label, card.representation!.fields); } : undefined}
               onOpen={(section) => {
@@ -1279,6 +1393,7 @@ export function DeskCanvas({
 
           {onApplyProposal && onDismissProposal ? proposals.map(({ card, proposal }) => { const preview = previewObjectProposal(card, proposal); return <div key={proposal.id} className={styles.objectProposalPlacement} data-proposal-id={proposal.id} style={{ left: preview.layout.x, top: preview.layout.y, width: Math.max(360, preview.layout.width) }} onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}><ObjectProposalPreview card={card} proposal={proposal} onApply={onApplyProposal} onDismiss={() => onDismissProposal(proposal.id)}/></div>; }) : null}
 
+          {wire ? <svg className={styles.wire} aria-hidden="true"><path d={`M${wire.from.x} ${wire.from.y}L${wire.to.x} ${wire.to.y}`} style={{ strokeWidth: 2 / viewport.scale, strokeDasharray: wire.target ? "none" : `${6 / viewport.scale} ${5 / viewport.scale}` }} /><circle cx={wire.from.x} cy={wire.from.y} r={5 / viewport.scale} /><circle cx={wire.to.x} cy={wire.to.y} r={5 / viewport.scale} /></svg> : null}
           <Guides guides={guides} scale={viewport.scale} />
           {marquee && marquee.width > 1 && marquee.height > 1 ? (
             <div
@@ -1329,6 +1444,9 @@ export function DeskCanvas({
         {selectionActions}
       </CanvasSelectionToolbar> : null}
 
+      {lookedAt && lookedMedia ? <PictureViewer src={lookedMedia.src} alt={lookedMedia.alt} name={cardTitle(lookedAt)} onClose={() => { setLooking(null); surface.current?.focus({ preventScroll: true }); }}
+        onShelve={shelf ? () => { setLooking(null); shelf.aside([lookedAt.cardId]); onSelectionChange(EMPTY_SELECTION); } : undefined} /> : null}
+
       {tool === "connect" && source && target ? <section className={styles.connectionEditor} aria-label="New connection" onPointerDown={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
         <h2 className={styles.connectionHeading}>How are they connected?</h2>
         <RelationshipComposer key={`${source.cardId}-${target.cardId}`} card={source} store={store} initialTarget={cardRef(target)} boardProjection
@@ -1369,6 +1487,13 @@ function isTextEntry(target: EventTarget | null): boolean {
   );
 }
 
+const PALETTES: readonly { name: string; colors: readonly [import("@/lib/world/model").CardTint, string, string][] }[] = [
+  { name: "Natural", colors: [["paper", "Natural paper", "#fbf9f4"], ["sand", "Warm sand", "#f4ecdc"], ["sage", "Pale sage", "#edf0e7"], ["slate", "Soft slate", "#eaf0f2"], ["rose", "Dusty rose", "#f4e9e5"]] },
+  { name: "Neon", colors: [["paper", "Cold white", "#f3f7ff"], ["sand", "Electric yellow", "#fff075"], ["sage", "Laser mint", "#80ffce"], ["slate", "Cyan", "#86eaff"], ["rose", "Hot pink", "#ffa3da"]] },
+  { name: "Ink wash", colors: [["paper", "Rice paper", "#faf6e8"], ["sand", "Ochre", "#edd4aa"], ["sage", "Jade", "#bedace"], ["slate", "Diluted ink", "#bdc5d0"], ["rose", "Vermilion", "#edb7aa"]] }
+];
+
+const LOOKS: readonly (readonly [CardFacePreference | null, string])[] = [[null, "The board’s choice"], ["editorial", "Standard"], ["written", "Editorial"], ["full-art", "Full picture"], ["compact", "Compact"]];
 const BOARD_FACE_LABELS: readonly (readonly [BoardFace, string])[] = [["editorial", "Standard"], ["written", "Editorial"], ["full-art", "Full art"], ["compact", "Compact"]];
 
 /** The closest card in one direction, preferring what lies straight ahead over what is merely near. */

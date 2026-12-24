@@ -34,8 +34,7 @@ export function EntityBuilder({ entity, session, onClose, onFollow, onAsk }: { e
   const root = useRef<HTMLElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const [adding, setAdding] = useState(false);
-  const [classification, setClassification] = useState<RepresentationKind>("character");
-  const [classificationName, setClassificationName] = useState("");
+  const [classification, setClassification] = useState<RepresentationKind | "">("");
   const [classifying, setClassifying] = useState(false);
   const [dragged, setDragged] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
@@ -111,11 +110,10 @@ export function EntityBuilder({ entity, session, onClose, onFollow, onAsk }: { e
         <header className={styles.builderIdentity} onKeyDownCapture={event => { if (event.key !== "Enter" || !(event.target as Element).matches("textarea[aria-label='Name']")) return; /* The name commits on Enter; carry the writer on to the next field. */ requestAnimationFrame(() => root.current?.querySelector<HTMLElement>("input[aria-label='Role'], [data-block-heading]")?.focus()); }}>
           <NameEditor entity={entity} session={session}/>
           <EntityRole entity={entity} session={session}/>
-          {family === "fragment" ? <p>A thought can become anything.</p> : null}
           {entity.representation ? <div className={styles.builderProperties} data-builder-properties>{blocks.some(block => block.kind === "state") ? null : <EntityState entity={entity} session={session} factsOnly stated={String(entity.representation.fields.role ?? "") || null}/>}<EntityDetails entity={entity} session={session} showEmpty/></div> : null}
         </header>
         <EntityRecovery session={session}/>
-        {!entity.representation ? <details className={styles.classification}><summary>Develop this fragment</summary><form className={styles.compactForm} onSubmit={event => { event.preventDefault(); setClassifying(true); void session.classify(classification, classificationName).finally(() => setClassifying(false)); }}><label>Family<select value={classification} onChange={event => setClassification(event.target.value as RepresentationKind)}>{REPRESENTATION_KINDS.map(kind => <option key={kind} value={kind}>{FAMILY_LABELS[kind]}</option>)}</select></label><label>Name<input value={classificationName} onChange={event => setClassificationName(event.target.value)} maxLength={200}/></label><div className={styles.rowActions}><button disabled={classifying}>{classifying ? "Developing…" : "Develop this identity"}</button></div></form></details> : null}
+        {!entity.representation ? <form className={styles.classification} aria-label="Type" onSubmit={event => { event.preventDefault(); if (!classification) return; setClassifying(true); void session.classify(classification, "").finally(() => setClassifying(false)); }}><label>Type<select value={classification} onChange={event => setClassification(event.target.value as RepresentationKind | "")}><option value="">Fragment</option>{REPRESENTATION_KINDS.map(kind => <option key={kind} value={kind}>{FAMILY_LABELS[kind]}</option>)}</select></label>{classification ? <button disabled={classifying}>{classifying ? "Changing…" : `Change to ${FAMILY_LABELS[classification].toLowerCase()}`}</button> : <p>Give it a type when you know what it is. What you write here stays with it.</p>}</form> : null}
         <div className={styles.builderBlocks}>{blocks.map((block, index) => <section key={block.id} className={styles.builderBlock} data-builder-block={block.id} data-collapsed={block.collapsed || undefined} data-dragging={dragged === block.id || undefined} data-private={block.kind === "text" && block.role === "notes" || undefined} onDragOver={event => { if (dragged) event.preventDefault(); }} onDrop={event => { event.preventDefault(); if (dragged) move(dragged, index); setDragged(null); }}>
           <div className={styles.blockHead}>
             <div className={styles.blockGutter}>

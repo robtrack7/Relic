@@ -1,6 +1,6 @@
 "use client";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { CARD_HEIGHT, CARD_WIDTH, textAfter, type CardFace, type Entity, type PieceKind, type Scene } from "@/lib/story/model";
+import { CARD_HEIGHT, CARD_WIDTH, textAfter, type CardFace, type CardSize, type Entity, type PieceKind, type Scene } from "@/lib/story/model";
 import { gather } from "@/lib/story/orbit";
 import { beatDots, TITLE_WIDTH, type Level } from "@/lib/story/view";
 import { Beats } from "./beats";
@@ -105,6 +105,8 @@ export type SceneCardProps = {
   target?: boolean;
   /** Something else is happening, so the orbit stays shut. */
   busy?: boolean;
+  /** A menu opened from this scene's orbit ("scene"), or from the fan of the beat with this id, is still up. */
+  held?: string;
   wiredIn?: boolean;
   wiredOut?: boolean;
   beatsAbove?: boolean;
@@ -116,6 +118,10 @@ export type SceneCardProps = {
   openOnClick?: boolean;
   /** Shown under the card, in step with it. */
   children?: ReactNode;
+  /** A deliberate canvas size, shown with the same corner affordance as Desk cards. */
+  size?: CardSize;
+  onResizeBy?: (dx: number, dy: number) => void;
+  onResizeStart?: (event: React.PointerEvent<HTMLButtonElement>) => void;
 };
 
 /** What a card is called when it is read aloud. */
@@ -151,7 +157,7 @@ export const TitleCard = memo(function TitleCard({ scene, x, mid, width, hands, 
   );
 });
 
-export const SceneCard = memo(function SceneCard({ scene, x, y, entities, hands, face = "mixed", level = "cards", ask, role, selected, editing, dragging, faded, target, busy, wiredIn, wiredOut, beatsAbove, growing, tuning = ORBIT_TUNING, calm, openOnClick, children }: SceneCardProps) {
+export const SceneCard = memo(function SceneCard({ scene, x, y, entities, hands, face = "mixed", level = "cards", ask, role, selected, editing, dragging, faded, target, busy, held, wiredIn, wiredOut, beatsAbove, growing, tuning = ORBIT_TUNING, calm, openOnClick, children, size, onResizeBy, onResizeStart }: SceneCardProps) {
   const card = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(CARD_HEIGHT);
   const [byKey, setByKey] = useState(false);
@@ -164,7 +170,7 @@ export const SceneCard = memo(function SceneCard({ scene, x, y, entities, hands,
   const people = linked.filter(e => e.kind === "person"), place = linked.find(e => e.kind === "place");
   const editable = !scene.record;
 
-  const { phase, enter, leave, open, close } = useDwell({ wait: calm ? NEVER_MS : tuning.wait, disabled: busy || editing || level !== "cards" || (!orbiters.length && !editable) });
+  const { phase, enter, leave, open, close } = useDwell({ wait: calm ? NEVER_MS : tuning.wait, held: held === "scene", disabled: (busy && held !== "scene") || editing || level !== "cards" || (!orbiters.length && !editable) });
   const opened = phase === "pressed" || phase === "open";
   const lifted = opened || phase === "closing";
 
@@ -178,7 +184,7 @@ export const SceneCard = memo(function SceneCard({ scene, x, y, entities, hands,
     watch.observe(node);
     return () => watch.disconnect();
   }, [hands, id, level]);
-  const size = useMemo(() => ({ width: CARD_WIDTH, height }), [height]);
+  const orbitSize = useMemo(() => ({ width: size?.width ?? CARD_WIDTH, height: size?.height ?? height }), [height, size]);
 
   /* E skips the wait for whichever card the pointer is resting on. */
   useEffect(() => {
@@ -194,7 +200,7 @@ export const SceneCard = memo(function SceneCard({ scene, x, y, entities, hands,
 
   /* Escape shuts an orbit opened by the pointer, when focus is somewhere else entirely. */
   useEffect(() => {
-    if (!opened) return;
+    if (!opened || held) return;
     const key = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || card.current?.parentElement?.contains(document.activeElement)) return;
       event.preventDefault();
@@ -204,7 +210,7 @@ export const SceneCard = memo(function SceneCard({ scene, x, y, entities, hands,
     };
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
-  }, [close, opened]);
+  }, [close, held, opened]);
 
   /* A finger has no way to rest above a card, so holding it there asks. It stays open until something else is touched. */
   const touch = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
@@ -244,11 +250,12 @@ export const SceneCard = memo(function SceneCard({ scene, x, y, entities, hands,
 
   return (
     <div className={styles.slot} data-lifted={lifted || undefined} data-dragging={dragging || undefined} data-faded={faded || undefined} data-sheet={scene.sheet || undefined} data-level={level}
-      style={{ transform: `translate(${x}px, ${y}px)`, width: titles ? TITLE_WIDTH : CARD_WIDTH }}>
-      <Orbit label={`In ${name}`} entities={orbiters} card={size} phase={phase} tuning={tuning} takeFocus={byKey} onEnter={enter} onLeave={leave}
+      style={{ transform: `translate(${x}px, ${y}px)`, width: titles ? TITLE_WIDTH : size?.width ?? CARD_WIDTH }}>
+      <Orbit label={`In ${name}`} entities={orbiters} card={orbitSize} phase={phase} tuning={tuning} takeFocus={byKey} held={held === "scene"} onEnter={enter} onLeave={leave}
         onPick={(entity, at) => hands.pick(id, undefined, entity, at)} onMore={(entity, at) => hands.more(id, undefined, entity, at)} onAdd={editable ? at => hands.link(id, undefined, at) : undefined}
         onClose={restore => { dismissed.current = true; close(); if (restore) card.current?.focus({ preventScroll: true }); }} />
-      <div ref={card} className={styles.card} data-scene={id} data-kind={kind} data-state={state} data-loose={loosePicture || undefined}
+      <div ref={card} className={styles.card} data-scene={id} data-kind={kind} data-state={state} data-loose={loosePicture || undefined} data-sized={size ? true : undefined}
+        style={size && !editing ? { width: size.width, height: size.height, minHeight: 0 } : undefined}
         data-selected={selected || undefined} data-target={target || undefined} data-pressed={phase === "pressed" || undefined} data-edit={editing || undefined}
         role={editing ? "group" : "button"} tabIndex={editing ? -1 : 0} aria-pressed={editing ? undefined : !!selected}
         aria-label={editing ? `Edit ${kind}` : undefined}
@@ -272,15 +279,25 @@ export const SceneCard = memo(function SceneCard({ scene, x, y, entities, hands,
           else if (event.key === "Escape" && opened) { event.preventDefault(); event.stopPropagation(); dismissed.current = true; close(); }
         }}>
         {editing ? null : <span className={styles.unseen}>{spoken}</span>}
-        {body}
+        {size && !editing && !loosePicture && kind !== "anchor" ? <div className={styles.sizedBody}>{body}</div> : body}
         {scene.maker && !editing && !titles ? <span className={styles.maker} title="Drafted by the Librarian. It becomes yours when you change it." aria-hidden="true" /> : null}
         {editing || openOnClick || level !== "cards" || loosePicture ? null : <>
           <span className={styles.port} data-port="before" data-wired={wiredIn || undefined} title="Drag to what came before" aria-hidden="true" />
           {kind === "choice" && scene.ways?.length ? null : <span className={styles.port} data-port="after" data-wired={wiredOut || undefined} title="Drag to what follows, or click for ideas" aria-hidden="true" />}
         </>}
       </div>
+      {selected && !editing && level === "cards" && !openOnClick && onResizeStart ? (
+        <button type="button" className={styles.resizeHandle} data-resize-handle aria-label="Resize card" title="Resize card with the arrow keys or drag"
+          onPointerDown={onResizeStart}
+          onKeyDown={event => {
+            const step = event.shiftKey ? 32 : 8;
+            const dx = event.key === "ArrowRight" ? step : event.key === "ArrowLeft" ? -step : 0;
+            const dy = event.key === "ArrowDown" ? step : event.key === "ArrowUp" ? -step : 0;
+            if (dx || dy) { event.preventDefault(); event.stopPropagation(); onResizeBy?.(dx, dy); }
+          }}><span aria-hidden="true" /></button>
+      ) : null}
       {editing || level !== "cards" || (kind !== "scene" && !scene.beats.length) ? null
-        : <Beats sceneId={id} beats={scene.beats} entities={entities} hands={hands} growing={growing} above={beatsAbove} calm={calm} quiet={(busy && !growing) || lifted} locked={!editable} />}
+        : <Beats sceneId={id} beats={scene.beats} entities={entities} hands={hands} growing={growing} above={beatsAbove} calm={calm} held={held === "scene" ? undefined : held} quiet={(busy && !growing && (!held || held === "scene")) || lifted} locked={!editable} />}
       {children}
     </div>
   );

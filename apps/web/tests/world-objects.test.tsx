@@ -69,6 +69,22 @@ describe("World Object disclosure and temporal presentation", () => {
     expect(safeMediaUrl("javascript:alert(1)")).toBeUndefined();
     expect(safeMediaUrl("//untrusted.example/image.png")).toBeUndefined();
   });
+  it("keeps an image fragment image-first through far, card and deliberate expanded disclosure", () => {
+    const picture = { ...LOOSE_FRAGMENT, body: "![The old spire](/desk/blackwater-harbour.webp)\nThe path appears at low tide." };
+    const { container, unmount } = render(<WorldObjectCard card={picture} disclosure="marker"/>);
+    const far = container.querySelector('[data-recognition="far"]')!;
+    expect(far.querySelector('img[data-shared="media"]')).toBeTruthy();
+    expect(far.querySelector('[data-card-title]')?.textContent).toContain("The path appears at low tide");
+    unmount();
+
+    const cardView = render(<WorldObjectCard card={picture} disclosure="card"/>);
+    expect(cardView.container.querySelector('[data-recognition="small"][data-composition="full-art"] img[data-shared="media"]')).toBeTruthy();
+    cardView.unmount();
+
+    render(<WorldObjectCard card={picture} disclosure="expanded"/>);
+    expect(screen.getByText("The path appears at low tide.")).toBeTruthy();
+    expect(screen.getByRole("img")).toBeTruthy();
+  });
 });
 
 describe("family faces", () => {
@@ -115,6 +131,10 @@ describe("family faces", () => {
     render(<WorldObjectCard card={BELL_THREAD} disclosure="expanded"/>);
     expect(screen.getByText("The bell sounds again beneath the spire.")).toBeTruthy();
     expect(screen.queryByText("A fourth vessel may have answered the bell.")).toBeNull();
+  });
+  it("keeps the authored paragraph readable in the deliberate expanded view", () => {
+    render(<WorldObjectCard card={MARA} disclosure="expanded"/>);
+    expect(screen.getByText(MARA.body)).toBeTruthy();
   });
 });
 

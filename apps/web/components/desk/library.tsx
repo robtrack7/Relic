@@ -10,6 +10,7 @@ import { Glyph, type GlyphName } from "@/components/ui/glyph";
 import { IconButton } from "@/components/ui/control";
 import { ObjectGlyph } from "@/components/world-objects/object-parts";
 import { WorldCard } from "@/components/world-objects/world-card";
+import { relationshipPhrase } from "@/lib/world/relationship-types";
 import { thumbnail } from "@/lib/art/media";
 import { libraryLine, sinceShort, type LibraryEntry, type LibraryLine } from "@/lib/world/library";
 import type { CardId, KindFilter, Maturity, SessionSummary, CompositionSummary, WorldCounts, WorldEntry, WorldObjectId } from "@/lib/world/model";
@@ -176,7 +177,7 @@ export function Library({
   const [query, setQuery] = useState(initialQuery ?? "");
   const [narrow, setNarrow] = useState<Narrow>(NOTHING);
   const [sort, setSort] = useState<"recent" | "name">("recent");
-  const [view, setView] = useState<"list" | "cards">("list");
+  const [view, setView] = useState<"list" | "cards" | "wiki">("list");
 
   const [entries, setEntries] = useState<readonly LibraryEntry[]>([]);
   const [counts, setCounts] = useState<WorldCounts | null>(null);
@@ -431,6 +432,7 @@ export function Library({
           <span className={css.view} role="group" aria-label="Show as">
             <button type="button" aria-pressed={view === "list"} onClick={() => setView("list")}>List</button>
             <button type="button" aria-pressed={view === "cards"} onClick={() => setView("cards")}>Cards</button>
+            <button type="button" aria-pressed={view === "wiki"} onClick={() => setView("wiki")}>Wiki</button>
           </span>
         </div>
 
@@ -443,7 +445,7 @@ export function Library({
               : onCreateEntity ? <button type="button" className={css.quiet} onClick={onCreateEntity}>Make the first one</button> : null}
           </div> : null}
 
-          <ul ref={list} className={view === "list" ? css.rows : css.cards} onKeyDown={walk}>
+          <ul ref={list} className={view === "cards" ? css.cards : css.rows} onKeyDown={walk}>
             {entries.map(entry => {
               const id = entry.ref.objectId;
               const picked = chosen.has(id);
@@ -458,6 +460,22 @@ export function Library({
               const pick = entry.cardHere ? null : <button type="button" className={css.pick} aria-label={`Choose ${entry.ref.label}`} aria-pressed={picked} onClick={() => toggleChosen(entry)}>
                 {picked ? <Glyph name="check" size={12} /> : null}
               </button>;
+              if (view === "wiki") {
+                const body = richPlainText(richText(entry.card?.body || entry.snippet)).trim();
+                const links = entry.card?.links.filter(link => link.truthState === "ink") ?? [];
+                return <li key={id} className={css.row} data-open-now={inspected === id || undefined} data-chosen={picked || undefined}>
+                  <article className={css.article}>
+                    <span className={css.line}>{line.kind}{entry.lifecycle === "archived" ? " · archived" : ""}</span>
+                    <h3><button type="button" data-open aria-expanded={inspected === id} onClick={() => inspect(id)}>{entry.ref.label}</button></h3>
+                    {line.fact && line.fact !== body ? <strong>{line.fact}</strong> : null}
+                    {body && body !== entry.ref.label ? <p>{body}</p> : null}
+                    {links.length ? <div className={css.related}>{links.map((link, index) =>
+                      <span key={link.relationshipId ?? index}>{relationshipPhrase(link.claimKind, link.direction)} <button type="button" onClick={() => inspect(link.other.objectId)}>{link.other.label}</button></span>
+                    )}</div> : null}
+                  </article>
+                  {pick}{actions}
+                </li>;
+              }
               return (
                 <li key={id} className={view === "list" ? css.row : css.tile} data-open-now={inspected === id || undefined} data-chosen={picked || undefined}>
                   <button type="button" data-open className={css.open} aria-expanded={inspected === id} aria-label={view === "cards" ? entry.ref.label : undefined}

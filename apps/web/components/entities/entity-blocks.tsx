@@ -10,7 +10,7 @@ import { projectEntity } from "@/lib/world/object-projection";
 import { ProvenanceLine, TruthMark } from "@/components/desk/truth";
 import { FormerConnections, ObjectConnections } from "@/components/world-objects/object-connections";
 import { ObjectPicker } from "@/components/world-objects/object-picker";
-import type { ObjectRef, Link } from "@/lib/world/model";
+import { cardSheet, type ObjectRef, type Link } from "@/lib/world/model";
 import { RichContent, RichContentEditor } from "./rich-content";
 import type { EntitySession } from "./entity-session";
 import styles from "./entity-workspace.module.css";
@@ -81,25 +81,25 @@ export function EntityMedia({ entity, session, editable = false }: { entity: Ent
   const [alt, setAlt] = useState(media?.alt ?? "");
   const [focus, setFocus] = useState(() => parseImagePosition(media?.position));
   const [face, setFace] = useState(() => ownFace(entity));
-  const label = entity.representation?.label ?? "";
+  const label = cardSheet(entity).label ?? "";
   useEffect(() => {
     setUrl(media?.src ?? "");
     setAlt(media?.alt ?? "");
     setFocus(parseImagePosition(media?.position));
     setFace(ownFace(entity));
-  }, [media?.src, media?.alt, media?.position, entity.representation?.fields.composition]);
-  const saveImage = (patch: Record<string, string>) => { if (entity.representation) void session.saveIdentity(label, patch); };
+  }, [media?.src, media?.alt, media?.position, cardSheet(entity).fields.composition]);
+  const saveImage = (patch: Record<string, string>) => { void session.saveIdentity(label, patch); };
   const saveFocus = () => saveImage({ image: url, imageAlt: alt, imagePosition: `${focus.x}% ${focus.y}%` });
   const previewPosition = `${focus.x}% ${focus.y}%`;
   return <section className={styles.mediaBlock}>
     {media ? <img src={media.src} alt={media.alt} style={{ objectPosition: previewPosition }} draggable={false}/> : null}
-    {editable && entity.representation ? <><button type="button" className={styles.revealAction} onClick={() => setEditing(current => !current)}>{media ? "Change image" : "Add image"}</button>{editing ? <div className={styles.compactForm}>
+    {editable ? <><button type="button" className={styles.revealAction} onClick={() => setEditing(current => !current)}>{media ? "Change image" : "Add image"}</button>{editing ? <div className={styles.compactForm}>
       <ArtCollection existing={!!media} attach={fields=>saveImage(fields)}/>
       {media?<PaintedFrom src={media.src}/>:null}
       <label>Image URL<input type="text" value={url} onChange={event => setUrl(event.target.value)} onBlur={() => { if (url !== media?.src) saveImage({ image: url, imageAlt: alt }); }}/></label>
       <label>Description<input value={alt} onChange={event => setAlt(event.target.value)} onBlur={() => { if (alt !== media?.alt) saveImage({ image: url, imageAlt: alt }); }}/></label>
       {media ? <fieldset className={styles.focalControls}><legend>Image focal point</legend><label>Horizontal <input type="range" min="0" max="100" value={focus.x} onChange={event => setFocus(current => ({ ...current, x: Number(event.target.value) }))} onBlur={saveFocus}/><output>{focus.x}%</output></label><label>Vertical <input type="range" min="0" max="100" value={focus.y} onChange={event => setFocus(current => ({ ...current, y: Number(event.target.value) }))} onBlur={saveFocus}/><output>{focus.y}%</output></label><p>Drag the sliders to keep the important part in the card crop.</p></fieldset> : null}
-      <label>Card face<select value={face} onChange={event => { const value = event.target.value as typeof face; setFace(value); saveImage({ composition: value }); }}><option value="">The board&rsquo;s choice</option><option value="editorial">Standard</option><option value="written">Editorial</option><option value="full-art">Full art</option><option value="compact">Compact</option>{entity.representation.kind === "place" ? <option value="cinematic">Cinematic</option> : null}</select></label>
+      <label>Card face<select value={face} onChange={event => { const value = event.target.value as typeof face; setFace(value); saveImage({ composition: value }); }}><option value="">The board&rsquo;s choice</option><option value="editorial">Standard</option><option value="written">Editorial</option><option value="full-art">Full art</option><option value="compact">Compact</option>{entity.representation?.kind === "place" ? <option value="cinematic">Cinematic</option> : null}</select></label>
       <button type="button" className={styles.textAction} onClick={() => setEditing(false)}>Done</button></div> : null}</> : null}
   </section>;
 }
@@ -129,9 +129,8 @@ export function EntityDetails({ entity, session, showEmpty = false, readOnly = f
 
 /** The line under the name on every card: what they are in this world. */
 export function EntityRole({ entity, session }: { entity: EntitySnapshot; session: EntitySession }) {
-  const representation = entity.representation;
-  if (!representation) return null;
-  return <input className={styles.roleInput} aria-label="Role" placeholder="Role or title" maxLength={160} value={String(representation.fields.role ?? "")} onChange={event => session.setIdentityDraft(representation.label ?? "", { role: event.target.value })} onBlur={() => { void session.flush(); }}/>;
+  const sheet = cardSheet(entity);
+  return <input className={styles.roleInput} aria-label="Role" placeholder="Role or title" maxLength={160} value={String(sheet.fields.role ?? "")} onChange={event => session.setIdentityDraft(sheet.label ?? "", { role: event.target.value })} onBlur={() => { void session.flush(); }}/>;
 }
 
 // Mechanics live in their own module; re-exported so existing imports stay stable.

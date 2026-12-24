@@ -1,4 +1,4 @@
-import type { Claim, DeskCard, Link, ObjectRef } from "./model";
+import { cardTitle, cardSheet, type Claim, type DeskCard, type Link, type ObjectRef } from "./model";
 import { cardFacePreference, objectFamily, objectField, objectInitials, objectMedia, objectProse, type ObjectFamily, type CardFacePreference } from "./object-presentation";
 import type { StoryDevelopment } from "./object-projection";
 import { relationshipTypeFor } from "./relationship-types";
@@ -18,7 +18,7 @@ export type CardFact = Readonly<{ label: string; value: string }>;
 export type ThreadPressure = "dormant" | "active" | "escalating" | "resolved";
 
 /** The parts of a record a face reads: a placed card has them, and so does an opened entity. */
-export type CardRecord = Pick<DeskCard, "body" | "maturity" | "representation" | "claims" | "links" | "threadPlan">;
+export type CardRecord = Pick<DeskCard, "body" | "maturity" | "representation" | "sheet" | "claims" | "links" | "threadPlan">;
 
 type Identity = Readonly<{ title: string; label: string | null; pencil: boolean; composition: CardFacePreference }>;
 
@@ -30,7 +30,7 @@ export type WorldCardView = Identity & (
   | Readonly<{ family: "source"; scan: CardMedia | null; pages: string | null; description: string | null; confidence: string | null; citedBy: number }>
   | Readonly<{ family: "event"; date: string | null; description: string | null; where: string | null }>
   | Readonly<{ family: "thread"; pressure: ThreadPressure | null; question: string | null; progress: Readonly<{ established: number; total: number }> | null; movedIn: number | null }>
-  | Readonly<{ family: "fragment" | "note"; image: CardMedia | null; text: string; context: string | null }>
+  | Readonly<{ family: "fragment" | "note"; image: CardMedia | null; name: string | null; text: string; context: string | null }>
 );
 
 /** How many faces a footer shows before "+N". */
@@ -43,7 +43,7 @@ const HELD_BY = "held by";
 
 export function worldCardView(card: CardRecord, claims: readonly Claim[], links: readonly Link[]): WorldCardView {
   const family = objectFamily(card);
-  const title = card.representation?.label?.trim() || firstLine(objectProse(card)) || "Untitled";
+  const title = cardSheet(card).label?.trim() || firstLine(objectProse(card)) || cardTitle(card) || "Untitled";
   const identity: Identity = { title, label: field(card, "role"), pencil: card.maturity === "pencil", composition: cardFacePreference(card) };
   const claim = (kind: string) => current(claims.filter(item => item.claimKind === kind))?.value ?? null;
   const description = firstSentence(objectProse(card));
@@ -109,7 +109,7 @@ export function worldCardView(card: CardRecord, claims: readonly Claim[], links:
     default: {
       // Who it came from is noted by the GM, settled or not: it is attribution, not an assertion.
       const heard = card.claims.find(item => item.claimKind === "heard_from")?.value ?? null;
-      return { ...identity, family: family === "note" ? "note" : "fragment", image: media, text: objectProse(card).trim() || (family === "note" ? card.representation?.label?.trim() ?? "" : ""), context: heard };
+      return { ...identity, family: family === "note" ? "note" : "fragment", image: media, name: family === "note" ? null : cardSheet(card).label?.trim() || (objectProse(card).trim() ? null : cardTitle(card) || null), text: objectProse(card).trim() || (family === "note" ? card.representation?.label?.trim() ?? "" : ""), context: heard };
     }
   }
 }

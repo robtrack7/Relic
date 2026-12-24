@@ -32,6 +32,5 @@
 .story header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; }
 .story h3 { margin: 0; font: 600 20px/1.25 var(--font-editorial); }
 .story header p { margin: 0; color: var(--ink-quiet); font: 13px/1.5 var(--font-ui); }
-.from { margin-left: 4px; color: var(--ink-quiet); font-style: normal; font-weight: 400; }
+.from { margin-left: 4px; color: var(--orange-deep); font-style: normal; font-weight: 400; }
 .from::before { content: "· "; }
-.from[data-from="guess"] { color: var(--orange-deep); }

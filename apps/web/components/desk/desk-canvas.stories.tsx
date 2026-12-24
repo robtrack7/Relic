@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, userEvent, within, waitFor } from "storybook/test";
+import { expect, fireEvent, userEvent, within, waitFor } from "storybook/test";
 
 import {asCardId,asWorldObjectId,asRepresentationId,type DeskView} from "@/lib/world/model";
 import { DeskSurface } from "./desk-surface";
@@ -55,7 +55,10 @@ export const InteractiveDesk: Story = {
     await expect(compact).toHaveAttribute("data-size", "compact");
     await userEvent.click(within(compact).getByRole("button", { name: "Expand card" }));
     await expect(mara).toHaveAttribute("data-disclosure", "expanded");
-    // …and Regular once the card is expanded.
+    // The expanded tray needs 320 screen pixels. The opening fit depends on the viewport.
+    for (let step = 0; step < 10 && mara.getBoundingClientRect().width < 320; step++) {
+      await userEvent.click(canvas.getByRole("button", { name: "Zoom in" }));
+    }
     const tray = canvas.getByRole("toolbar", { name: "Selection actions" });
     await expect(tray).toHaveAttribute("data-size", "regular");
     await userEvent.click(within(tray).getByRole("button", { name: "Collapse card" }));
@@ -280,5 +283,34 @@ export const PullForwardFromStack: Story = {
     await expect(canvasElement.querySelectorAll('[data-tie][data-tier="selected"]').length).toBeGreaterThan(0);
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(mara.style.transform).toBe(before));
+  }
+};
+
+/** A picture is held up over the board from its card's menu, and goes back with Escape. */
+export const LookAtThePicture: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement), page = within(canvasElement.ownerDocument.body);
+    await userEvent.pointer({ keys: "[MouseRight]", target: canvas.getByRole("article", { name: "character: Mara Veyra" }) });
+    await userEvent.click(await page.findByRole("menuitem", { name: "Look at the picture" }));
+    const viewer = await page.findByRole("dialog", { name: "Mara Veyra" });
+    await waitFor(() => expect(within(viewer).getByRole("img")).toBeVisible());
+    await userEvent.click(within(viewer).getByRole("button", { name: "Zoom in" }));
+    await expect(within(viewer).getByRole("button", { name: "See the whole picture" })).toHaveTextContent("125%");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(page.queryByRole("dialog", { name: "Mara Veyra" })).toBeNull());
+  }
+};
+
+/** Resting on a card's edge brings out a dot to connect from. Passing over it does not. */
+export const ConnectFromTheEdge: Story = {
+  play: async ({ canvasElement }) => {
+    const mara = within(canvasElement).getByRole("article", { name: "character: Mara Veyra" }), box = mara.getBoundingClientRect();
+    const over = (x: number) => fireEvent.pointerMove(mara, { clientX: box.left + x, clientY: box.top + box.height / 2, pointerType: "mouse", buttons: 0 });
+    const dot = () => mara.parentElement!.parentElement!.querySelector("[data-edge-dot]");
+    over(3); over(box.width / 2);
+    await new Promise(resolve => setTimeout(resolve, 900));
+    await expect(dot()).toBeNull();
+    over(3);
+    await waitFor(() => expect(dot()).not.toBeNull(), { timeout: 2000 });
   }
 };

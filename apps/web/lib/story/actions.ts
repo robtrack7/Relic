@@ -1,6 +1,6 @@
 /** Everything that can be done to a story. Each returns a new document, or a plain reason why not. */
 import type { Point, Rect } from "@/lib/desk/viewport";
-import { CARD_HEIGHT, CARD_WIDTH, GAP_WORDS, holds, linkId, type Beat, type EntityLink, type Fold, type Link, type PieceKind, type Pressure, type Saga, type Scene, type SceneState, type Story, type StoryDoc, type Thread } from "./model";
+import { CARD_HEIGHT, CARD_WIDTH, GAP_WORDS, holds, linkId, type Beat, type CardSize, type EntityLink, type Fold, type Link, type PieceKind, type Pressure, type Saga, type Scene, type SceneState, type Story, type StoryDoc, type Thread } from "./model";
 
 export type Outcome = { doc: StoryDoc; refused?: undefined } | { doc?: undefined; refused: string };
 export type Heights = Readonly<Record<string, number>>;
@@ -66,7 +66,7 @@ export function removeScenes(doc: StoryDoc, ids: ReadonlySet<string>): StoryDoc 
   if (!going.size) return doc;
   return {
     story: { ...doc.story, scenes: doc.story.scenes.filter(s => !going.has(s.id)), links: doc.story.links.filter(l => !going.has(l.from) && !going.has(l.to)) },
-    layout: { ...doc.layout, at: Object.fromEntries(Object.entries(doc.layout.at).filter(([id]) => !going.has(id))), shelf: doc.layout.shelf.filter(id => !going.has(id)), folds: prune(doc.layout.folds, going) }
+    layout: { ...doc.layout, at: Object.fromEntries(Object.entries(doc.layout.at).filter(([id]) => !going.has(id))), shelf: doc.layout.shelf.filter(id => !going.has(id)), folds: prune(doc.layout.folds, going), ...(doc.layout.sizes ? { sizes: Object.fromEntries(Object.entries(doc.layout.sizes).filter(([id]) => !going.has(id))) } : {}) }
   };
 }
 
@@ -346,7 +346,19 @@ export const takeUp = (doc: StoryDoc, id: string): StoryDoc => {
 };
 export const setCards = (doc: StoryDoc, cards: StoryDoc["layout"]["cards"]): StoryDoc => withLayout(doc, { cards });
 
-export const sceneRect = (doc: StoryDoc, id: string, heights: Heights = {}): Rect => ({ ...placeOf(doc, id), width: CARD_WIDTH, height: heights[id] ?? CARD_HEIGHT });
+export const sceneRect = (doc: StoryDoc, id: string, heights: Heights = {}): Rect => {
+  const size = doc.layout.sizes?.[id];
+  return { ...placeOf(doc, id), width: size?.width ?? CARD_WIDTH, height: size?.height ?? heights[id] ?? CARD_HEIGHT };
+};
+
+const MIN_CARD_WIDTH = 140, MAX_CARD_WIDTH = 900, MIN_CARD_HEIGHT = 72, MAX_CARD_HEIGHT = 900;
+export const resizeScene = (doc: StoryDoc, id: string, width: number, height: number): StoryDoc => {
+  if (!sceneOf(doc, id)) return doc;
+  const size: CardSize = { width: Math.round(Math.min(MAX_CARD_WIDTH, Math.max(MIN_CARD_WIDTH, width))), height: Math.round(Math.min(MAX_CARD_HEIGHT, Math.max(MIN_CARD_HEIGHT, height))) };
+  const previous = doc.layout.sizes?.[id];
+  if (previous?.width === size.width && previous?.height === size.height) return doc;
+  return withLayout(doc, { sizes: { ...doc.layout.sizes, [id]: size } });
+};
 
 /** The next clear space after (or before) a scene, stepping down past whatever is already there. */
 export function placeBeside(doc: StoryDoc, sceneId: string, side: "after" | "before", heights: Heights = {}, own = CARD_HEIGHT): Point {

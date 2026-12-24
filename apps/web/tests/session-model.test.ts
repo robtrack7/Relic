@@ -283,6 +283,16 @@ describe("Lifecycle (SES-001, STG-015)", () => {
     expect(back).toMatchObject({ state: "in_play", endedAt: null });
   });
 
+  it("explicitly confirming the end closes the undo window without changing when play ended", async () => {
+    const prep = await session();
+    const live = must(await repo.moveSession({ sessionId: prep.session.id, move: "start", observedVersion: prep.session.version }), "start");
+    const ended = must(await repo.moveSession({ sessionId: prep.session.id, move: "end", observedVersion: live.version }), "end");
+    const confirmed = must(await repo.moveSession({ sessionId: prep.session.id, move: "confirm_end", observedVersion: ended.version }), "confirm end");
+    expect(confirmed.endedAt).toBe(ended.endedAt);
+    expect(confirmed.settlementConfirmedAt).not.toBeNull();
+    expect(undoRemaining(confirmed, Date.now())).toBe(0);
+  });
+
   it("the undo window closes after a minute", () => {
     const endedAt = "2026-11-21T20:00:00.000Z";
     const ended = { state: "played" as const, endedAt };

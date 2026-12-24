@@ -35,7 +35,7 @@ Provides a deliberate recoverable seam from live Stage into post-session process
 
 After confirm:
 
-`Session ended · Processing starts in 0:58 · Undo`
+`Session ended · Settlement starts in 0:58 · Continue to Settlement · Undo`
 
 Use approximately 60 seconds.
 
@@ -43,6 +43,7 @@ During the window:
 - Stage remains visible;
 - local captures/audio remain safe;
 - Undo restores In Progress;
+- Continue to Settlement closes the window immediately and preserves the time play ended;
 - recording can resume as a new safe segment if needed.
 
 This is transient, not another long-term Session lifecycle category.
@@ -68,4 +69,4 @@ Build **STG-015 — End Session & Undo** as a two-step end action with a recover
 
 ## Implementation note (2026-11-21)
 
-- End confirms, then "Session ended · Settlement starts in 0:58 · Undo" for 60 seconds; Undo restores In play; afterwards the GM is taken to `/settlement?session=…`. The window is derived from `ended_at`. No closing note yet.
+- Settlement opens when the GM confirms or 60 seconds after `ended_at`, whichever comes first. Explicit confirmation is recorded in `settlement_confirmed_at`.

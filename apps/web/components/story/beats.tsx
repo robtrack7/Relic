@@ -14,12 +14,14 @@ const FAN = { width: 22, height: 22 };
  * A scene's beats, as connected dots beneath its card. Resting on a dot opens it
  * where it stands: the dot becomes its title and the ones after it move along.
  */
-export const Beats = memo(function Beats({ sceneId, beats, entities, hands, growing, above, quiet, calm, locked }: {
+export const Beats = memo(function Beats({ sceneId, beats, entities, hands, growing, above, quiet, held, calm, locked }: {
   sceneId: string; beats: readonly Beat[]; entities: ReadonlyMap<string, Entity>; hands: Hands;
   growing?: Growing | null;
   above?: boolean;
   /** Something else has the GM's attention. */
   quiet?: boolean;
+  /** The beat whose fan has a menu open. */
+  held?: string;
   calm?: boolean;
   /** A settled record's beats are history. */
   locked?: boolean;
@@ -52,7 +54,7 @@ export const Beats = memo(function Beats({ sceneId, beats, entities, hands, grow
   const beat = beats.find(b => b.id === shown);
   const linked = useMemo(() => (beat?.entities ?? []).flatMap(l => { const e = entities.get(l.entityId); return e ? [{ ...e, part: l.part }] : []; }), [beat, entities]);
   const orbiters = useMemo(() => gather(linked, 5), [linked]);
-  const { phase, enter, leave, open: fan, close } = useDwell({ wait: calm ? NEVER_MS : ORBIT_TUNING.wait, disabled: quiet || !!editing || !!(locked && beat && !orbiters.length) });
+  const { phase, enter, leave, open: fan, close } = useDwell({ wait: calm ? NEVER_MS : ORBIT_TUNING.wait, held: !!held, disabled: quiet || !!editing || !!(locked && beat && !orbiters.length) });
   const fanned = phase === "open" || phase === "pressed" || phase === "closing";
 
   if (!beats.length && !growing) return locked ? null : (
@@ -87,8 +89,8 @@ export const Beats = memo(function Beats({ sceneId, beats, entities, hands, grow
         const { id, title } = d.beat, wideHere = wide === id;
         return (
           <div key={id} className={styles.spot} data-open={wideHere || undefined} style={{ translate: `${d.x + push(d.x)}px ${d.y}px` }}>
-            {wideHere && fanned ? <div className={styles.fan}><Orbit label={`In ${title}`} arrangement="fan" card={FAN} phase={phase} entities={orbiters} owner={id} onEnter={enter} onLeave={() => { leave(); }}
-              onClose={() => { close(); setOpen(null); }} onPick={(entity, at) => hands.pick(sceneId, id, entity, at)} onMore={(entity, at) => hands.more(sceneId, id, entity, at)} onAdd={locked ? undefined : at => hands.link(sceneId, id, at)} /></div> : null}
+            {wideHere && fanned ? <div className={styles.fan}><Orbit label={`In ${title}`} arrangement="fan" card={FAN} phase={phase} entities={orbiters} owner={id} held={held === id} onEnter={enter} onLeave={() => { leave(); }}
+              onClose={() => { if (held) return; close(); setOpen(null); }} onPick={(entity, at) => hands.pick(sceneId, id, entity, at)} onMore={(entity, at) => hands.more(sceneId, id, entity, at)} onAdd={locked ? undefined : at => hands.link(sceneId, id, at)} /></div> : null}
             {id === "new" || editing === id ? (
               <div ref={pill} className={styles.pill} data-editing>
                 <i aria-hidden="true" />
@@ -97,7 +99,7 @@ export const Beats = memo(function Beats({ sceneId, beats, entities, hands, grow
               </div>
             ) : (
               <button type="button" className={styles.dot} data-first={i === 0 || undefined} data-beat={locked ? undefined : id} aria-label={title} aria-expanded={wideHere}
-                onPointerEnter={() => { if (quiet) return; if (open !== id && fanned) return; setOpen(id); enter(); }} onPointerLeave={leave}
+                onPointerEnter={() => { if (quiet || held) return; if (open !== id && fanned) return; setOpen(id); enter(); }} onPointerLeave={leave}
                 onFocus={event => { if (event.currentTarget.matches(":focus-visible")) setOpen(id); }} onBlur={() => { if (!fanned) setOpen(null); }}
                 onClick={() => { if (!locked) { close(); setEditing(id); } }}
                 onContextMenu={event => { if (locked) return; event.preventDefault(); event.stopPropagation(); close(); hands.beatMenu(sceneId, id, { x: event.clientX, y: event.clientY }); }}

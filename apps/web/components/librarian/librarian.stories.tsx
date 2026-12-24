@@ -210,17 +210,27 @@ export const TypingBesideQuestions: Story = { render: () => <ConversationStudy s
 export const TheStoryIHeard: Story = { render: () => <ConversationStudy state="heard" narrow />,
   play: async ({ canvasElement }) => {
     const ui = within(canvasElement), against = await ui.findByRole("textbox", { name: /^Who stands in the way.*Suggested$/ });
-    await expect(ui.getByText(/6 lines are my suggestion/)).toBeVisible();
+    await expect(ui.getByText(/6 lines are suggested/)).toBeVisible();
     await userEvent.clear(against);
     await userEvent.type(against, "The steward’s own family");
     await userEvent.tab();
-    await waitFor(() => expect(ui.getByRole("textbox", { name: /^Who stands in the way.*You said$/ })).toHaveValue("The steward’s own family"));
-    await expect(ui.getByText(/5 lines are my suggestion/)).toBeVisible();
+    await waitFor(() => expect(ui.getByRole("textbox", { name: /^Who stands in the way\?*$/ })).toHaveValue("The steward’s own family"));
+    await expect(ui.getByText(/5 lines are suggested/)).toBeVisible();
     await userEvent.click(ui.getByRole("button", { name: "Build this story" }));
     await expect(await ui.findByText("Build this story")).toBeVisible();
   }
 };
-export const EmptyConversation: Story = { render: () => <ConversationStudy state="empty" /> };
+/** A few things to ask, put in the box to be changed or sent. They step aside once the GM writes their own. */
+export const EmptyConversation: Story = { render: () => <ConversationStudy state="empty" />,
+  play: async ({ canvasElement }) => {
+    const ui = panelOf(canvasElement), box = await ui.findByRole("textbox", { name: "Ask the Librarian" });
+    const [first] = within(await ui.findByRole("list", { name: "Things to ask" })).getAllByRole("button");
+    await userEvent.click(first!);
+    await expect(box).toHaveValue(first!.textContent);
+    await userEvent.type(box, " by the harbour");
+    await expect(ui.queryByRole("list", { name: "Things to ask" })).toBeNull();
+  }
+};
 export const ScrollableHistory: Story = { render: () => <ConversationStudy state="overflow" /> };
 export const Unavailable: Story = { render: () => <ConversationStudy state="unavailable" /> };
 export const NarrowCarriage: Story = { render: () => <ConversationStudy narrow /> };

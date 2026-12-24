@@ -4,7 +4,7 @@
  * server agree on what changed.
  */
 import type { Point } from "@/lib/desk/viewport";
-import { holds, isColour, linkId, type Arc, type Beat, type CardFace, type EntityLink, type Fold, type Link, type PieceKind, type Pressure, type Saga, type Scene, type StoryDoc, type Thread, type Way } from "./model";
+import { holds, isColour, linkId, type Arc, type Beat, type CardFace, type CardSize, type EntityLink, type Fold, type Link, type PieceKind, type Pressure, type Saga, type Scene, type StoryDoc, type Thread, type Way } from "./model";
 
 export type Canvas = Readonly<{
   name: string;
@@ -12,6 +12,7 @@ export type Canvas = Readonly<{
   /** Lines with a settled record at either end. */
   links: readonly Omit<Link, "id">[];
   at: Readonly<Record<string, Point>>;
+  sizes?: Readonly<Record<string, CardSize>>;
   shelf: readonly string[];
   kept?: readonly string[];
   folds: readonly Fold[];
@@ -110,6 +111,7 @@ export function merge(base: StoryDoc, mine: StoryDoc, theirs: StoryDoc): StoryDo
     },
     layout: {
       at: Object.fromEntries(Object.entries(mergeMap(base.layout.at, mine.layout.at, theirs.layout.at)).filter(([id]) => here.has(id))),
+      ...optional({ sizes: Object.fromEntries(Object.entries(mergeMap(base.layout.sizes ?? {}, mine.layout.sizes ?? {}, theirs.layout.sizes ?? {})).filter(([id]) => here.has(id))) }),
       shelf: pickOne(base.layout.shelf, mine.layout.shelf, theirs.layout.shelf).filter(id => here.has(id)),
       folds: mergeList(base.layout.folds, mine.layout.folds, theirs.layout.folds).map(f => ({ ...f, members: f.members.filter(id => here.has(id) && !seen.has(id) && seen.add(id)) })).filter(holds),
       cards: pickOne(base.layout.cards, mine.layout.cards, theirs.layout.cards), ...(sagas.length ? { sagas } : {}),
@@ -182,6 +184,10 @@ export function readCanvas(v: unknown): Canvas {
       const x = number(obj(p).x, -1e6, 1e6), y = number(obj(p).y, -1e6, 1e6);
       return isId(id) && x !== undefined && y !== undefined ? [[id, { x: Math.round(x), y: Math.round(y) }]] : [];
     })),
+    ...optional({ sizes: Object.fromEntries(Object.entries(obj(c.sizes)).slice(0, 10000).flatMap(([id, value]) => {
+      const width = number(obj(value).width, 140, 900), height = number(obj(value).height, 72, 900);
+      return isId(id) && width !== undefined && height !== undefined ? [[id, { width: Math.round(width), height: Math.round(height) }]] : [];
+    })) }),
     shelf: Array.isArray(c.shelf) ? [...new Set(c.shelf.filter(isId))] : [],
     ...held(Array.isArray(c.kept) ? [...new Set(c.kept.filter((id): id is string => typeof id === "string" && UUID.test(id)))].slice(0, 500) : []),
     folds: once(list(c.folds, 500).flatMap(f => {

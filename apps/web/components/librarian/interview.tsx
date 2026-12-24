@@ -3,7 +3,7 @@ import {useId,useRef,useState} from "react";
 import {Words} from "@/components/story/campaign-plan";
 import {Button} from "@/components/ui/control";
 import {thumbnail} from "@/lib/art/media";
-import {ENOUGH,MAKE,type Answer,type From,type StoryView} from "@/lib/librarian/campaign/brief";
+import {ENOUGH,MAKE,type Answer,type StoryView} from "@/lib/librarian/campaign/brief";
 import styles from "./interview.module.css";
 
 /** What has been tapped or typed so far. Words typed for one answer stay when another is chosen, in case they come back to it. */
@@ -48,17 +48,16 @@ export function StoryQuestions({story,taps,onTaps,onSend,onLeave}:{story:StoryVi
   </section>;
 }
 
-const FROM:Record<From,string>={said:"You said",picked:"You chose",guess:"Suggested",open:"Still open"};
 /** The story read back, before anything is made from it. Every line can be put right where it stands. */
 export function StoryHeard({story,onLine,onLeave,onBuild}:{story:StoryView;onLine:(id:string,text:string)=>void;onLeave:(object:string)=>void;onBuild:()=>void}){
   const [building,setBuilding]=useState(false),guesses=story.lines.filter(l=>l.from==="guess"&&l.text).length;
   return <section data-offer className={styles.offer} aria-label="The story so far">
     <div className={styles.story}>
-      <header><h3>The story I heard</h3>{story.size?<p>{story.size}</p>:null}</header>
+      <header><h3>Your story so far</h3>{story.size?<p>{story.size}</p>:null}</header>
       <Brought sparks={story.sparks} onLeave={onLeave}/>
-      {story.lines.map(l=><Words key={l.id} label={<>{l.label} <em data-from={l.text?l.from:"open"} className={styles.from}>{l.text?FROM[l.from]:l.id==="avoid"?"Nothing yet":FROM.open}</em></>} value={l.text} placeholder={l.id==="avoid"?"Anything you don’t want in it":"Leave this to the Librarian, or say what you want"} onChange={text=>onLine(l.id,text)}/>)}
+      {story.lines.map(l=><Words key={l.id} label={l.text&&l.from==="guess"?<>{l.label} <em className={styles.from}>Suggested</em></>:l.label} value={l.text} placeholder={l.id==="avoid"?"Anything you don’t want in it":"Leave this to the Librarian, or say what you want"} onChange={text=>onLine(l.id,text)}/>)}
     </div>
     <div className={styles.foot}><Button variant="primary" loading={building} onClick={()=>{setBuilding(true);onBuild();}}>{MAKE}</Button></div>
-    <p className={styles.note}>{guesses?`${guesses===1?"One line is":`${guesses} lines are`} my suggestion. `:""}Change any line here, or tell me what to change.</p>
+    <p className={styles.note}>{guesses?`${guesses===1?"1 line is":`${guesses} lines are`} suggested. `:""}Change any line before you build.</p>
   </section>;
 }

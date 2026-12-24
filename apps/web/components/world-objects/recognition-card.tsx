@@ -39,10 +39,10 @@ export function FarRecognitionCard({ card, claims = [], links = [] }: { card: De
   return <div className={styles.far} data-recognition="far" data-family={view.family} data-media={media || undefined}>
     {media ? <div className={styles.farImage}><ObjectMedia card={card} className={styles.fill} focal={view.family === "character" ? PORTRAIT_FOCAL : undefined}/></div>
       : MARKED.has(view.family) ? <ObjectMonogram title={view.title} className={styles.farMark}/> : null}
-    <div className={styles.farName} style={{ "--far-letters": longestWord(words && view.text ? view.text : view.title) } as CSSProperties}>
+    {media && words && !view.name && !view.text ? null : <div className={styles.farName} style={{ "--far-letters": longestWord(words && view.text ? view.text : view.title) } as CSSProperties}>
       {view.family === "thread" && view.pressure ? <span className={styles.farTicks}><Pressure level={view.pressure}/></span> : <ObjectGlyph family={view.family} className={styles.farGlyph}/>}
       <h2 data-card-title>{words && view.text ? view.text : view.title}</h2>
-    </div>
+    </div>}
   </div>;
 }
 
