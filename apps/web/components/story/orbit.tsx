@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Glyph } from "@/components/ui/glyph";
 import { prefersReducedMotion } from "@/lib/motion/shared-element";
 import type { EntityKind } from "@/lib/story/model";
 import { fanSeats, orbitSeats, springEasing, type Orbiter, type Seat } from "@/lib/story/orbit";
@@ -110,7 +111,7 @@ export function Orbit({ label, entities, card, phase, tuning = ORBIT_TUNING, arr
                 tabIndex={open ? 0 : -1} aria-label={entity.part ? `${entity.name}. ${entity.part}` : entity.name}
                 onClick={event => { setPointed(i); onPick?.(entity, event.currentTarget); }}>
                 <span className={styles.disc} data-person={entity.kind === "person" || undefined}>
-                  {entity.image ? <Picture src={entity.image} width={64} /> : <KindGlyph kind={entity.kind} />}
+                  {entity.image ? <Picture src={entity.image} width={64} /> : entity.mark ? <b className={styles.mark}>{entity.mark}</b> : entity.glyph ? <Glyph name={entity.glyph} size={28} /> : <KindGlyph kind={entity.kind} />}
                 </span>
                 <span className={styles.words} aria-hidden="true">
                   <span className={styles.name}>{entity.name}</span>{" "}
@@ -126,7 +127,7 @@ export function Orbit({ label, entities, card, phase, tuning = ORBIT_TUNING, arr
         );
       })}
       {onAdd && seats[count - 1] ? (
-        <button type="button" data-star className={`${styles.star} ${styles.add}`} style={common(seats[count - 1] as Seat, count - 1)} tabIndex={open ? 0 : -1} aria-label="Link someone or something"
+        <button type="button" data-star className={`${styles.star} ${styles.add}`} style={common(seats[count - 1] as Seat, count - 1)} tabIndex={open ? 0 : -1} aria-label="Add a card"
           onPointerDown={event => event.stopPropagation()} onClick={event => onAdd(event.currentTarget)} onFocus={() => setPointed(null)}>
           <span className={styles.seat}><span className={styles.disc}><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true"><path d="M10 5v10M5 10h10" /></svg></span></span>
         </button>

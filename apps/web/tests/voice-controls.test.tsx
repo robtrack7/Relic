@@ -42,7 +42,7 @@ it("only sends a consented hold on release, and cancels after blur",async()=>{
   expect(mic.start).not.toHaveBeenCalled();
   // The first press asks; consent is kept for this device.
   fireEvent.click(screen.getByRole("button",{name:"Voice commands"}));
-  fireEvent.click(screen.getByRole("button",{name:"Allow on this device"}));
+  fireEvent.click(screen.getByRole("button",{name:"Allow"}));
   expect(store.get("relic.voice.commands")).toBe("true");
   expect(screen.getByRole("button",{name:"Hold to talk"})).toBeTruthy();
   act(()=>savePlayPreference("relic.voice.shortcut","F9"));

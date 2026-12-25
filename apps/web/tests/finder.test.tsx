@@ -83,7 +83,7 @@ describe("Finder", () => {
     const user = userEvent.setup();
 
     await user.click(screen.getByRole("button", { name: "Search this world ⌘K" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("Search could not load");
+    expect((await screen.findByRole("alert")).textContent).toContain("Couldn’t search");
     expect(screen.queryByText(/Nothing in this world yet/i)).toBeNull();
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("option", { name: /Recovered result/ })).toBeDefined();
@@ -110,8 +110,8 @@ describe("Finder", () => {
 
     await user.click(screen.getByRole("button", { name: "Search this world ⌘K" }));
     await waitFor(() => expect(screen.getByRole("option", { name: /The Lighthouse/ })).toBeDefined());
-    await user.click(screen.getByRole("button", { name: "Bring in" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("could not be brought in");
+    await user.click(screen.getByRole("button", { name: "Add to board" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Couldn’t add that");
     expect((screen.getByRole("combobox", { name: "Search this world" }) as HTMLInputElement).disabled).toBe(false);
   });
 
@@ -123,7 +123,7 @@ describe("Finder", () => {
 
     await user.click(screen.getByRole("button", { name: "Search this world ⌘K" }));
     await user.type(screen.getByRole("combobox", { name: "Search this world" }), "ironshore");
-    await user.click(screen.getByRole("button", { name: "Open the Library" }));
+    await user.click(screen.getByRole("button", { name: "Open Library" }));
     expect(onOpenLibrary).toHaveBeenCalledWith("ironshore");
   });
 });

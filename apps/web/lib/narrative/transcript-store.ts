@@ -41,7 +41,7 @@ export async function addTranscript(sql: Sql, world: WorldId, session: string, s
 export async function removeTranscript(sql: Sql, world: WorldId, session: string, id: string): Promise<{ removed: true } | { problem: string }> {
   return sql.begin(async tx => {
     const [row] = await tx`select r.id from session_recordings r join sessions s on s.id=r.session_id where r.id=${id} and s.id=${session} and s.world_id=${world} and r.imported is not null for update of s,r`;
-    if (!row) return { problem: "That transcript is no longer here." };
+    if (!row) return { problem: "That transcript is gone." };
     const [cited] = await tx`with segments as (select id from transcript_segments where recording_id=${id}), cites as (
         select e from (select entries from session_reviews where session_id=${session} order by revision desc limit 1) v,jsonb_array_elements(v.entries) x,jsonb_array_elements_text(coalesce(x->'evidence','[]')) e
         union all select e from beat_reviews b join session_beats sb on sb.id=b.beat_id,jsonb_array_elements_text(b.evidence) e where sb.session_id=${session}

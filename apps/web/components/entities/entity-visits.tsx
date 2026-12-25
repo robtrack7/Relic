@@ -21,7 +21,7 @@ export function EntityFocusVisit({ worldId, objectId, seed, active, open = activ
   const visit = useRef<HTMLDivElement>(null);
   // The object's picture and name travel in from its card, and back to it on close.
   useSharedArrival(visit, objectId, { shown: open && !!entity, returnOnClose: true });
-  return <div ref={visit} className={styles.visit} hidden={!active} inert={!active}>{entity ? <EntityFocus entity={entity} session={session} page={page} onPageChange={onPageChange} onClose={onClose} onBuilder={onBuilder} onFollow={onFollow} canBack={canBack} onBack={onBack} canForward={canForward} onForward={onForward} builderEntityId={builderEntityId} origin={origin} asOf={asOf} follow={follow} onShowOnDesk={onShowOnDesk}/> : <aside className={styles.focus} aria-label="Opening Focus"><div className={styles.loading}>{status === "loading" ? "Opening the world record…" : <EntityRecovery session={session}/>}</div></aside>}</div>;
+  return <div ref={visit} className={styles.visit} hidden={!active} inert={!active}>{entity ? <EntityFocus entity={entity} session={session} page={page} onPageChange={onPageChange} onClose={onClose} onBuilder={onBuilder} onFollow={onFollow} canBack={canBack} onBack={onBack} canForward={canForward} onForward={onForward} builderEntityId={builderEntityId} origin={origin} asOf={asOf} follow={follow} onShowOnDesk={onShowOnDesk}/> : <aside className={styles.focus} aria-label="Opening Focus"><div className={styles.loading}>{status === "loading" ? "Opening…" : <EntityRecovery session={session}/>}</div></aside>}</div>;
 }
 export function EntityBuilderVisit({ worldId, objectId, seed, active, onClose, onFollow, onAsk }: {
   worldId: string; objectId: string; seed?: EntityContent; active: boolean; onClose: () => void; onFollow: (id: string) => void; onAsk?: (passage: string) => void;
@@ -32,5 +32,5 @@ export function EntityBuilderVisit({ worldId, objectId, seed, active, onClose, o
   const present = useSurfaceTransition(active, surface, "point");
   // Builder arrives from Focus when it is open, otherwise from the card.
   useSharedArrival(surface, objectId, { shown: active && !!entity });
-  return <div ref={surface} className={styles.builderFrame} hidden={!present} inert={!active}>{entity ? <EntityBuilder entity={entity} session={session} onClose={onClose} onFollow={onFollow} onAsk={onAsk}/> : <section className={styles.builder} aria-label="Opening Builder"><div className={styles.loading}>{status === "loading" ? "Opening your writing workspace…" : <EntityRecovery session={session}/>}</div></section>}</div>;
+  return <div ref={surface} className={styles.builderFrame} hidden={!present} inert={!active}>{entity ? <EntityBuilder entity={entity} session={session} onClose={onClose} onFollow={onFollow} onAsk={onAsk}/> : <section className={styles.builder} aria-label="Opening card"><div className={styles.loading}>{status === "loading" ? "Opening…" : <EntityRecovery session={session}/>}</div></section>}</div>;
 }

@@ -1,7 +1,6 @@
 import type {
   AuthorKind,
   Authorship,
-  Maturity,
   Provenance,
   Settlement,
   TruthState
@@ -24,33 +23,11 @@ import styles from "./desk.module.css";
  * the table rather than the screen.
  */
 
-const MATURITY_MARK: Record<Maturity, { label: string; glyph: string }> = {
-  pencil: { label: "Pencil", glyph: "✎" },
-  ink: { label: "Ink", glyph: "◆" }
-};
-
 const TRUTH_MARK: Record<TruthState, { label: string; glyph: string }> = {
   pencil: { label: "Not settled", glyph: "◌" },
   ink: { label: "Settled", glyph: "●" },
   disputed: { label: "Disputed", glyph: "≠" }
 };
-
-/**
- * How settled the object is. Belongs on a card; never on a claim.
- *
- * The word sits in its own element so that far zoom can drop it and keep the
- * mark: at that distance the question is "what is over there", and the shape
- * answers it while a word only takes up room.
- */
-export function MaturityCue({ state }: { state: Maturity }) {
-  const mark = MATURITY_MARK[state];
-  return (
-    <span className={styles.truth} data-maturity={state} aria-label={mark.label}>
-      <span aria-hidden="true">{mark.glyph}</span>
-      <span className={styles.truthLabel}>{mark.label}</span>
-    </span>
-  );
-}
 
 /**
  * That something about this object is contested.
@@ -154,7 +131,7 @@ export function WrittenLine({
           type="button"
           className={styles.truthAction}
           onClick={onRestore}
-          title="Put back the words that were here before this rewrite."
+          title="Restore the earlier version"
         >
           Restore
         </button>

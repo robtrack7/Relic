@@ -22,6 +22,7 @@ BRD-008,Board Annotation,component,SYS-02,boards,02 Desk & Boards/Boards/BRD-008
 BRD-009,Board Link Card,component,SYS-02,boards,02 Desk & Boards/Boards/BRD-009 — Board Link Card.md
 BRD-010,Move or Copy to Board Picker,component,SYS-02,boards,02 Desk & Boards/Boards/BRD-010 — Move or Copy to Board Picker.md
 BRD-011,Board Preview Renderer,pattern,SYS-02,boards,02 Desk & Boards/Boards/BRD-011 — Board Preview Renderer.md
+BRD-012,Picture Pins,component,SYS-02,boards,02 Desk & Boards/Boards/BRD-012 — Picture Pins.md
 DSK-001,Desk Surface,scene,SYS-02,canvas-core,02 Desk & Boards/Canvas Core/DSK-001 — Desk Surface.md
 DSK-002,Canvas Viewport,scene,SYS-02,canvas-core,02 Desk & Boards/Canvas Core/DSK-002 — Canvas Viewport.md
 DSK-003,Canvas Background & Dot Grid,component,SYS-02,canvas-core,02 Desk & Boards/Canvas Core/DSK-003 — Canvas Background & Dot Grid.md

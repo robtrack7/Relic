@@ -4,6 +4,7 @@ import { DeskSurface } from "@/components/desk/desk-surface";
 import { prepareStorySession } from "@/app/narrative/actions";
 import { StoryView } from "@/app/narrative/story-view";
 import { plannedSessions } from "@/lib/story/arcs";
+import { hereIn, routeOf } from "@/lib/story/route";
 import { readStory } from "@/lib/story/store";
 import {preparedPlans} from "@/lib/narrative/prepared-links";
 import { db } from "@/lib/world/db";
@@ -18,7 +19,8 @@ export const dynamic = "force-dynamic";
  * the same Canvas, with the Prepare carriage beside it and the Prep lens over
  * it. There is no Session Board; the Session holds references, not a copy.
  *
- * In play it is on Stage, the same Desk with the Stage carriage. A played
+ * In play it opens on the board of the scene the table is in, with the Stage
+ * carriage beside it, or on the Desk when there is no such scene. A played
  * Session has moved on to Settlement once the undo window has closed.
  */
 export default async function SessionPage({ params, searchParams }: { params: Promise<{ sessionId: string }>; searchParams: Promise<{ view?: string }> }) {
@@ -36,8 +38,8 @@ export default async function SessionPage({ params, searchParams }: { params: Pr
   if (prep.session.state === "played" && undoRemaining(prep.session, Date.now()) === 0) redirect(`/settlement?session=${summary.sessionId}`);
 
   const preparing = prep.session.state === "planned" || prep.session.state === "ready";
-  const [reviews,plans,story] = await Promise.all([readReviews(db(),world),preparedPlans(db(),world),preparing ? readStory(db(),world,"") : null]);
-  const planned = story ? plannedSessions(story.doc, story.sessions).find(p => p.session === summary.number) : undefined;
+  const [reviews,plans,story] = await Promise.all([readReviews(db(),world),preparedPlans(db(),world),readStory(db(),world,"")]);
+  const planned = preparing ? plannedSessions(story.doc, story.sessions).find(p => p.session === summary.number) : undefined;
   const review = reviews.filter(r => r.number < summary.number)
     .sort((a,b) => b.number - a.number)[0];
   const previous = review && {
@@ -45,7 +47,10 @@ export default async function SessionPage({ params, searchParams }: { params: Pr
     events: review.entries.filter(e => e.decision === "accepted").sort((a,b) => a.order - b.order).map(e => e.title)
   };
   const full = { ...prep, previous, plans, planned };
+  // Played from the scene the table is in, unless the GM asked for the Desk.
+  const here = preparing ? null : hereIn(prep), at = here && story.doc.story.scenes.some(s => s.id === here.scene) ? here.scene : undefined;
+  if (!preparing && (view === "story" || at && view !== "desk")) return <StoryView world={world} prep={full} source={at} inside={!!at} />;
   // The same preparation, with the story beside it instead of the Desk.
   if (view === "story" && preparing) return <StoryView world={world} prep={full} />;
-  return <DeskSurface key={`session-${summary.sessionId}`} workspace={workspace} initial={desk} prep={full} prepareSession={prepareStorySession} />;
+  return <DeskSurface key={`session-${summary.sessionId}`} workspace={workspace} initial={desk} prep={full} prepareSession={prepareStorySession} route={preparing ? undefined : routeOf(story.doc)} />;
 }

@@ -1,0 +1,10 @@
+/* The way it was worked out has its room from the start, so showing it moves nothing. Only a tap lets a long one take more lines. */
+.rolled { display: flex; flex: 1; min-width: 0; min-height: 24px; align-items: baseline; gap: 8px; margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; box-shadow: none; color: inherit; text-align: left; cursor: pointer; }
+.rolled:hover { background: none; }
+.rolled:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.result { flex: none; color: var(--ink); font: 700 15px/24px var(--font-ui); font-variant-numeric: tabular-nums; }
+strong.result:only-child { flex: 1; }
+.how { min-width: 0; overflow: hidden; opacity: 0; color: var(--ink-quiet); font: 400 12px/24px var(--font-ui); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; transition: opacity 120ms var(--ease-standard); }
+.rolled:is(:hover, :focus-visible, [data-shown]) .how { opacity: 1; }
+.rolled[data-shown] .how { line-height: 18px; white-space: normal; }
+@media (prefers-reduced-motion: reduce) { .how { transition: none; } }

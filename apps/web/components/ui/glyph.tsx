@@ -2,7 +2,7 @@ import styles from "./glyph.module.css";
 
 /** The Relic glyph set (Figma page 06, `public/icons`): 24-grid strokes. */
 export type GlyphName =
-  | "character" | "place" | "fragment" | "faction" | "artifact" | "source" | "event" | "thread"
+  | "character" | "place" | "fragment" | "faction" | "artifact" | "source" | "event" | "thread" | "scene"
   | "check" | "connect" | "set-aside" | "history" | "canvas" | "collapse"
   | "sessions" | "collapse-left" | "edit" | "plus" | "stage" | "focus" | "close"
   | "pin" | "stack" | "chevron-right" | "more";

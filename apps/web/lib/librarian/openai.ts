@@ -175,7 +175,9 @@ export class OpenAILibrarian implements LibrarianProvider {
           if (event.type === "response.completed") reply = event.response;
           if (event.type === "response.incomplete") reply = event.response;
           if (event.type === "response.failed") {
-            yield { type: "failed", message: "The Librarian could not answer that." };
+            const { code, message } = event.response.error ?? {};
+            console.error("[librarian] OpenAI answer failed", code ?? "no reason given");
+            yield { type: "failed", message: outOfCredit(code, message) ?? "The Librarian could not answer that." };
             return;
           }
         }
@@ -404,7 +406,11 @@ function spent(usage: OpenAI.Responses.ResponseUsage, model: string): Spend {
  */
 function explain(error: unknown): string {
   if (error instanceof Error && error.name === "BudgetError") return error.message;
-  console.error("[librarian] OpenAI request failed", error instanceof OpenAI.APIError ? error.status : "unavailable");
+  console.error("[librarian] OpenAI request failed", error instanceof OpenAI.APIError ? error.status ?? "" : "unavailable", error instanceof OpenAI.APIError ? error.code ?? error.type ?? "" : "");
+
+  // Sent as an ordinary error or part-way through an answer, when it carries no status at all.
+  const spent = error instanceof OpenAI.APIError ? outOfCredit(error.code, error.type) : null;
+  if (spent) return spent;
 
   if (error instanceof OpenAI.AuthenticationError) {
     return "The Librarian's credentials were refused.";
@@ -432,4 +438,11 @@ function explain(error: unknown): string {
     return "The Librarian could not answer that.";
   }
   return "Something went wrong reaching the Librarian.";
+}
+
+/** The account behind the key has stopped paying. Only its owner can change that, so say where. */
+function outOfCredit(...said: (string | null | undefined)[]): string | null {
+  return said.some(word => word && /insufficient_quota|spend_limit|billing_hard_limit/.test(word))
+    ? "Your OpenAI account has reached its spending limit, so this was refused. Raise the limit in your OpenAI settings first."
+    : null;
 }

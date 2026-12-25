@@ -45,6 +45,7 @@ One shelf, with the same contents on the Desk, Boards and Story canvas. It holds
 - [[BRD-009 — Board Link Card]]
 - [[BRD-010 — Move or Copy to Board Picker]]
 - [[BRD-011 — Board Preview Renderer]]
+- [[BRD-012 — Picture Pins]]
 
 ### Canvas Core
 

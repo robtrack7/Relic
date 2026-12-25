@@ -28,6 +28,20 @@ async function converse(replies: { output: unknown[]; status?: string }[], turn:
   return { asked, ran, events };
 }
 
+describe("an OpenAI account that has reached its limit", () => {
+  it("says so plainly when the answer fails part-way", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const failing = async (error: { code: string; message: string }) => {
+      const client = { responses: { create: async () => (async function* () { yield { type: "response.failed", response: { error } }; })() } }, events: LibrarianEvent[] = [];
+      for await (const event of new OpenAILibrarian(undefined, client as never).converse({ worldId: "w", soul: "", brief: "", history: [], ask: "A drawing" } as unknown as Turn, [])) events.push(event);
+      return events.at(-1);
+    };
+    expect(await failing({ code: "insufficient_quota", message: "" })).toMatchObject({ type: "failed", message: expect.stringContaining("reached its spending limit") });
+    expect(await failing({ code: "server_error", message: "" })).toMatchObject({ type: "failed", message: "The Librarian could not answer that." });
+    vi.restoreAllMocks();
+  });
+});
+
 describe("a reply that hits its length limit", () => {
   it("carries on from where it stopped instead of counting as finished", async () => {
     const { asked, events } = await converse([{ output: [thinks, says("The first room", "incomplete")], status: "incomplete" }, { output: [says(" and the second.")] }]);

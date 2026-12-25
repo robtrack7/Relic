@@ -163,7 +163,7 @@ export function layoutSettlementPreview(after: Saga, diff: SettlementDiff, { wid
   }
 
   const wasText = diff.now.from;
-  const nowText = `Now · ${diff.now.to}`;
+  const nowText = `Present · ${diff.now.to}`;
   const wasPill = { id: "was", text: wasText, x: wasX, y: 19.5, width: measure(wasText) };
   const nowWidth = measure(nowText) + 14;
   const nowPill = { id: "now", text: nowText, x: Math.min(width - 2 - nowWidth / 2, nowX), y: 19.5, width: nowWidth };

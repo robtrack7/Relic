@@ -252,7 +252,7 @@ describe("Readiness (PREP-010)", () => {
     for (const [body, done] of [["a", true], ["b", false], ["c", false]] as const) {
       must(await repo.setChecklistItem({ sessionId: prep.session.id, itemId: asChecklistItemId(randomUUID()), body, done, inStage: false }), body);
     }
-    expect(readinessLine(readiness(await reopen(prep)))).toBe("2 open items, nothing blocking");
+    expect(readinessLine(readiness(await reopen(prep)))).toBe("2 open items");
   });
 });
 

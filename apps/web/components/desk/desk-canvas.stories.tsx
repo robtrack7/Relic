@@ -167,7 +167,7 @@ export const DenseOverview:Story={
     cluster[0]!.focus();
     await userEvent.tab();
     const selected=desk.ownerDocument.activeElement!;
-    expect(selected.closest('[aria-label="Cluster members"]')).not.toBeNull();
+    expect(selected.closest('[aria-label="In this group"]')).not.toBeNull();
     const label=selected.textContent!;
     await userEvent.keyboard("{Enter}");
     await waitFor(()=>expect(desk.querySelector('[data-selected="true"]')?.textContent).toContain(label));
@@ -291,11 +291,11 @@ export const LookAtThePicture: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement), page = within(canvasElement.ownerDocument.body);
     await userEvent.pointer({ keys: "[MouseRight]", target: canvas.getByRole("article", { name: "character: Mara Veyra" }) });
-    await userEvent.click(await page.findByRole("menuitem", { name: "Look at the picture" }));
+    await userEvent.click(await page.findByRole("menuitem", { name: "View picture" }));
     const viewer = await page.findByRole("dialog", { name: "Mara Veyra" });
     await waitFor(() => expect(within(viewer).getByRole("img")).toBeVisible());
     await userEvent.click(within(viewer).getByRole("button", { name: "Zoom in" }));
-    await expect(within(viewer).getByRole("button", { name: "See the whole picture" })).toHaveTextContent("125%");
+    await expect(within(viewer).getByRole("button", { name: "Fit picture" })).toHaveTextContent("125%");
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(page.queryByRole("dialog", { name: "Mara Veyra" })).toBeNull());
   }
@@ -307,7 +307,7 @@ export const ConnectFromTheEdge: Story = {
     const mara = within(canvasElement).getByRole("article", { name: "character: Mara Veyra" }), box = mara.getBoundingClientRect();
     const over = (x: number) => fireEvent.pointerMove(mara, { clientX: box.left + x, clientY: box.top + box.height / 2, pointerType: "mouse", buttons: 0 });
     const dot = () => mara.parentElement!.parentElement!.querySelector("[data-edge-dot]");
-    over(3); over(box.width / 2);
+    over(3); await new Promise(resolve => setTimeout(resolve, 60)); over(box.width / 2);
     await new Promise(resolve => setTimeout(resolve, 900));
     await expect(dot()).toBeNull();
     over(3);

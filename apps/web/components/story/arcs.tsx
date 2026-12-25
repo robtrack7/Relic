@@ -46,13 +46,13 @@ export function ArcEditor({ triggerRef, stretch, titles, ready, busy, onClose, o
   return (
     <FloatingSurface open onClose={restore => { save(); onClose(restore); }} triggerRef={triggerRef} label={`Session ${stretch.session}`} placement="bottom" align="center" role="dialog" width={320}>
       <div className={form.form} onKeyDown={event => { if (event.key !== "Escape") event.stopPropagation(); if (event.key === "Enter" && event.target instanceof HTMLInputElement) { event.preventDefault(); save(); onClose(true); } }}>
-        <label>Session {stretch.session}<input value={name} maxLength={120} placeholder="Give it a name" onChange={event => setName(event.target.value)} /></label>
-        <label>What you want from it<textarea value={aim} maxLength={600} rows={3} placeholder="Where it should get to, who should turn up, what to put in their way" onChange={event => setAim(event.target.value)} /></label>
-        <p className={form.told}>{titles.length ? titles.length > 5 ? `${titles.slice(0, 5).join(" · ")} · ${titles.length - 5} more` : titles.join(" · ") : "No scenes yet. Drag some in, or move its line."}</p>
+        <label>Session {stretch.session}<input value={name} maxLength={120} placeholder="Name" onChange={event => setName(event.target.value)} /></label>
+        <label>Aim<textarea value={aim} maxLength={600} rows={3} placeholder="Add an aim…" onChange={event => setAim(event.target.value)} /></label>
+        <p className={form.told}>{titles.length ? titles.length > 5 ? `${titles.slice(0, 5).join(" · ")} · ${titles.length - 5} more` : titles.join(" · ") : "No scenes yet"}</p>
         <div className={form.arcActions}>
-          {onPrepare && !ready ? <button type="button" data-primary disabled={busy || !titles.length} onClick={act(onPrepare)}>Prepare it</button> : null}
-          {ready && stretch.started ? <a href={`/session/${stretch.started.id}?view=story`}>Open preparation</a> : null}
-          {onAsk ? <button type="button" onClick={act(onAsk)}>Write it with the Librarian</button> : null}
+          {onPrepare && !ready ? <button type="button" data-primary disabled={busy || !titles.length} onClick={act(onPrepare)}>Prepare</button> : null}
+          {ready && stretch.started ? <a href={`/session/${stretch.started.id}?view=story`}>Open session</a> : null}
+          {onAsk ? <button type="button" onClick={act(onAsk)}>Draft with the Librarian</button> : null}
           <button type="button" className={form.remove} onClick={() => { saved.current = true; onRemove(); }}>Remove</button>
         </div>
       </div>

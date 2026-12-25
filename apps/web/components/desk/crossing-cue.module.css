@@ -1,0 +1,9 @@
+/* It fills as the zoom goes on. Full, you are through. */
+.cue {
+  position: absolute; z-index: 40; top: calc(var(--workspace-top, 76px) + 4px); left: 50%; display: flex; align-items: center; gap: 8px; max-width: min(420px, 60%); padding: 9px 16px 9px 12px; overflow: hidden; transform: translateX(-50%);
+  border-radius: var(--radius-pill); background: linear-gradient(to right, var(--ink) calc(var(--amount) * 100%), color-mix(in srgb, var(--ink) 74%, var(--paper)) calc(var(--amount) * 100%)); color: var(--card-raised);
+  box-shadow: var(--lift); font: 500 13px/1.4 var(--font-ui); pointer-events: none; animation: come 160ms ease-out;
+}
+.cue svg { flex: none; }
+.cue span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@keyframes come { from { opacity: 0; } }

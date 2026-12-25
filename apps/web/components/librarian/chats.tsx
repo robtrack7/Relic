@@ -36,7 +36,7 @@ export function ChatBar({chat,busy,act,onNotes,request}:{chat:Chat|null;/** Bein
         if(!response.ok)throw Error();
         const body=await response.json() as {chats:ChatRow[]};
         if(live){setRows(body.chats);setProblem("");}
-      }catch{if(live)setProblem("Your chats couldn’t be read. Try again.");}
+      }catch{if(live)setProblem("Couldn’t load your chats. Try again.");}
     },find?200:0);
     return()=>{live=false;clearTimeout(timer);};
   },[open,find,request,chat?.id,chat?.title]);
@@ -65,14 +65,14 @@ export function ChatBar({chat,busy,act,onNotes,request}:{chat:Chat|null;/** Bein
         </form>}
       {said&&!find&&naming===null?<div className={styles.here} role="group" aria-label="This chat">
         <button type="button" onClick={()=>setNaming(chat!.title)}><Glyph name="edit"/>Rename</button>
-        <button type="button" onClick={()=>void go("continue",chat!.id)}><Glyph name="chevron-right"/><span>Continue in a new chat<small>Takes a short summary with it</small></span></button>
+        <button type="button" onClick={()=>void go("continue",chat!.id)}><Glyph name="chevron-right"/><span>Continue in a new chat<small>With a summary of this one</small></span></button>
         <button type="button" onClick={()=>void go("archive",chat!.id)}><Glyph name="set-aside"/>Archive</button>
       </div>:null}
       <div className={styles.lists} aria-busy={rows===null}>
-        {problem?<p className={styles.none} role="alert">{problem}</p>:rows===null?<p className={styles.none}>Reading…</p>:!recent.length&&!(find&&archived.length)?<p className={styles.none}>{find?"No chat says that.":"No other chats yet."}</p>:null}
+        {problem?<p className={styles.none} role="alert">{problem}</p>:rows===null?<p className={styles.none}>Reading…</p>:!recent.length&&!(find&&archived.length)?<p className={styles.none}>{find?"No matches":"No other chats"}</p>:null}
         {recent.length||find&&archived.length?<ul aria-label={find?"Chats found":"Recent chats"}>{[...recent,...(find?archived:[])].map(line)}</ul>:null}
         {!find&&archived.length?<>
-          <button type="button" className={styles.more} aria-expanded={away} onClick={()=>setAway(!away)}>Archived · {archived.length}</button>
+          <button type="button" className={styles.more} aria-expanded={away} onClick={()=>setAway(!away)}>Archived chats · {archived.length}</button>
           {away?<ul aria-label="Archived chats">{archived.map(line)}</ul>:null}
         </>:null}
       </div>
@@ -96,7 +96,7 @@ export function SuggestedNote({suggestion,decide}:{suggestion:Suggestion;decide:
   const [first,second]=suggestion.everywhere?["everywhere","world"] as const:["world","everywhere"] as const;
   const say={world:"This world",everywhere:"All my worlds"};
   return <div className={styles.suggested} role="group" aria-label="Suggested note">
-    <header><span>Add this to your notes?</span><Button variant="quiet" density="compact" onClick={()=>decide(null)}>No</Button></header>
+    <header><span>Add to your notes?</span><Button variant="quiet" density="compact" onClick={()=>decide(null)}>No</Button></header>
     <p>{suggestion.line}</p>
     <div>
       <Button variant="secondary" density="compact" onClick={()=>decide(first)}>{say[first]}</Button>
@@ -117,7 +117,7 @@ export function NotesPage({request,onDone,onSuggest}:{request:typeof fetch;onDon
         if(!response.ok)throw Error();
         const body=await response.json() as Notes;
         if(live){setSaved(body);setPage(body);}
-      }catch{if(live)setTold("Your notes couldn’t be read. Close this page and open it again.");}
+      }catch{if(live)setTold("Couldn’t load your notes. Close and reopen this page.");}
     })();
     return()=>{live=false;};
   },[request]);
@@ -129,7 +129,7 @@ export function NotesPage({request,onDone,onSuggest}:{request:typeof fetch;onDon
       if(!response.ok)throw Error();
       const body=await response.json() as Notes;
       setSaved(body);setPage(body);setTold("Saved.");
-    }catch{setTold("Your notes couldn’t be saved. They are still here to try again.");}
+    }catch{setTold("Couldn’t save your notes. Try again.");}
     finally{setSaving(false);}
   };
   const field=(scope:keyof Notes,label:string,hint:string,rows=6)=><label className={styles.field}>
@@ -139,17 +139,16 @@ export function NotesPage({request,onDone,onSuggest}:{request:typeof fetch;onDon
   </label>;
   return <section className={styles.page} aria-label="Notes for the Librarian">
     <h3>Notes for the Librarian</h3>
-    <p>These go to the Librarian with every request. Write down how you run games and what to leave out. Put facts about the world on cards.</p>
-    {field("world","This world","For example: no spellcasters, and names I can say out loud.")}
-    {field("everywhere","All your worlds","For example: sessions run three hours. Two lines per scene is enough, I improvise the rest.")}
+    <p>Sent with every request.</p>
+    {field("world","This world","No spellcasters. Names I can say out loud.")}
+    {field("everywhere","All your worlds","Sessions run three hours. Two lines per scene.")}
     <div className={styles.voice}>
-      {field("voice","How this world sounds","For example: dockside slang and short sentences. Nobody talks like a noble.",4)}
-      <p>Used for names, dialogue and descriptions. Clues and rules are written plainly.</p>
+      {field("voice","Voice","Dockside slang, short sentences.",4)}
       {onSuggest?<Button variant="secondary" density="compact" disabled={saved===null||changed} onClick={onSuggest}>{saved?.voice?"Suggest another":"Suggest one"}</Button>:null}
     </div>
     <div className={styles.saving}>
       <Button variant="primary" density="compact" disabled={!changed||saving} onClick={()=>void save()}>Save</Button>
-      <Button variant="quiet" density="compact" onClick={onDone}>{changed?"Close without saving":"Close"}</Button>
+      <Button variant="quiet" density="compact" onClick={onDone}>{changed?"Discard changes":"Close"}</Button>
       <span role="status">{told}</span>
     </div>
   </section>;

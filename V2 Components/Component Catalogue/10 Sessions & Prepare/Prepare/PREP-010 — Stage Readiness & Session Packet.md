@@ -45,7 +45,7 @@ World Object data is resolved from persistent identities.
 2. set Session to Ready;
 3. record readiness timestamp;
 4. surface warnings if prep is sparse;
-5. enable/offer `Enter Stage`.
+5. enable/offer `Start session`.
 
 Ready is not a lock.
 
@@ -80,5 +80,5 @@ Implement **PREP-010 — Stage Readiness & Session Packet** as the non-blocking 
 
 ## Implementation note (2026-11-21)
 
-- Readiness is soft only: "N open items, nothing blocking", or the first warning (no brief, no scenes or beats, nothing in context, no thread in context). Enter Stage works from Planned and Ready.
+- Readiness is soft only: "N open items", or the first warning (no brief, no scenes or beats, nothing in context, no thread in context). Start session works from Planned and Ready.
 - Code: `apps/web/lib/world/session.ts` (`readiness`, `readinessLine`).

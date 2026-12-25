@@ -73,7 +73,7 @@ function EditableValue({ value, label, numeric, editable, onCommit, className, f
 }
 
 /** Rules prose that folds after three lines at Focus depth. */
-function FeatureEntry({ name, description, depth, editable, onName, onDescription, onReference, nameEditable = true, emptyText = "No rules text yet." }: { emptyText?: string; name: string; description: RichDocument; depth: StatBlockDepth; editable: boolean; onName?: (name: string) => void; onDescription?: (value: RichDocument) => void; onReference?: (id: string) => void; nameEditable?: boolean }) {
+function FeatureEntry({ name, description, depth, editable, onName, onDescription, onReference, nameEditable = true, emptyText = "No rules yet" }: { emptyText?: string; name: string; description: RichDocument; depth: StatBlockDepth; editable: boolean; onName?: (name: string) => void; onDescription?: (value: RichDocument) => void; onReference?: (id: string) => void; nameEditable?: boolean }) {
   const body = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [overflows, setOverflows] = useState(false);
@@ -208,24 +208,24 @@ export function MechanicsStatBlock({ profile, depth, editable = depth === "build
     </p>);
   }
   if (features.length) sections.push(featureList(features, "features", "Features",
-    depth === "card" && written.length > CARD_FEATURES ? <p className={styles.quiet}>{written.length - CARD_FEATURES} more in Focus</p> : null));
+    depth === "card" && written.length > CARD_FEATURES ? <p className={styles.quiet}>{written.length - CARD_FEATURES} more</p> : null));
   if (depth !== "card" && (notesText || canEdit)) sections.push(<div key="notes" className={styles.features}>
-    <FeatureEntry name="Notes" emptyText="No notes yet." nameEditable={false} description={profile.notes} depth={depth} editable={canEdit} onReference={onReference} onDescription={notes => update({ ...profile, notes })}/>
+    <FeatureEntry name="Notes" emptyText="No notes yet" nameEditable={false} description={profile.notes} depth={depth} editable={canEdit} onReference={onReference} onDescription={notes => update({ ...profile, notes })}/>
   </div>);
 
   return <div className={styles.statBlock} data-depth={depth} data-editable={canEdit || undefined}>
     {depth !== "card" ? <p className={styles.system}><span>{profile.system || "Mechanics"}</span>{profile.variant !== "general" ? <span>{ROLES.find(([value]) => value === profile.variant)?.[1]}</span> : null}</p> : null}
     {sections}
-    {canEdit && foldEmpty && blanks ? <button type="button" className={styles.addStatistics} aria-expanded={showEmpty} onClick={() => setShowEmpty(current => !current)}>{showEmpty ? "Hide empty lines" : `Fill in ${blanks} empty ${blanks === 1 ? "line" : "lines"}`}</button> : null}
-    {canEdit&&profile.edition?<details><summary>Calculations &amp; overrides</summary>
+    {canEdit && foldEmpty && blanks ? <button type="button" className={styles.addStatistics} aria-expanded={showEmpty} onClick={() => setShowEmpty(current => !current)}>{showEmpty ? "Hide empty" : `Show ${blanks} empty`}</button> : null}
+    {canEdit&&profile.edition?<details><summary>Calculations</summary>
       {profile.fields.map(field=>{
         const calculation=sheetCalculations(profile).get(field.id);
-        return calculation?<p key={field.id}><strong>{field.label}</strong> · {calculation.formula} = {calculation.value===""?"Needs inputs":calculation.value}
+        return calculation?<p key={field.id}><strong>{field.label}</strong> · {calculation.formula} = {calculation.value===""?"Missing a value":calculation.value}
           {profile.overrides?.some(o=>o.fieldId===field.id)?<button type="button" onClick={()=>setField(field,"")}>Reset {field.label}</button>:null}</p>:null;
       })}
     </details>:null}
-    {canEdit && populated < 6 ? <button type="button" className={styles.addStatistics} onClick={() => { setTemplateOpen(true); setAddRequest(count => count + 1); }}>Add statistics</button>
-      : empty && !canEdit ? <p className={styles.quiet}>No statistics recorded yet.</p> : null}
+    {canEdit && populated < 6 ? <button type="button" className={styles.addStatistics} onClick={() => { setTemplateOpen(true); setAddRequest(count => count + 1); }}>Add stats</button>
+      : empty && !canEdit ? <p className={styles.quiet}>No stats yet</p> : null}
     {canEdit ? <TemplatePanel profile={profile} update={update} open={templateOpen} onOpenChange={setTemplateOpen} objectPicker={objectPicker} addRequest={addRequest} worldTemplates={worldTemplates} savedTemplates={savedTemplates} onSearchWorldTemplates={onSearchWorldTemplates}/> : null}
   </div>;
 }
@@ -294,23 +294,23 @@ function TemplatePanel({ profile, update, open, onOpenChange, objectPicker, addR
   return <details className={styles.template} open={open} onToggle={event => onOpenChange(event.currentTarget.open)}>
     <summary>Template</summary>
     <div className={styles.templateBody}>
-      <fieldset className={styles.templatePicker}><legend>Start from a reusable template</legend>
-        <input aria-label="Search mechanics templates" value={templateQuery} onChange={event => setTemplateQuery(event.target.value)} placeholder="Search character, adversary, or threat" />
-        {matches.length ? <ul className={styles.templateMatches}>{matches.map(candidate => <li key={candidate.id}><span><strong>{candidate.name}</strong><small>{candidate.description}</small></span><button type="button" aria-label={"Use template " + candidate.name} onClick={() => chooseTemplate(candidate)}>Use template</button></li>)}</ul> : <p className={styles.quiet}>No templates match that search.</p>}
-        <a className={styles.textAction} href="/settings/templates">Build your own template</a>
-        {pendingTemplate ? <div className={styles.templateWarning} role="alert"><p><strong>{pendingTemplate.name}</strong> will add a new structure. Existing unmatched mechanics stay on the sheet under “Previous”.</p><div className={styles.templateActions}><button type="button" onClick={applyPendingTemplate}>Apply and keep existing data</button><button type="button" onClick={() => setPendingTemplate(null)}>Cancel</button></div></div> : null}
+      <fieldset className={styles.templatePicker}><legend>Templates</legend>
+        <input aria-label="Search mechanics templates" value={templateQuery} onChange={event => setTemplateQuery(event.target.value)} placeholder="Search templates" />
+        {matches.length ? <ul className={styles.templateMatches}>{matches.map(candidate => <li key={candidate.id}><span><strong>{candidate.name}</strong><small>{candidate.description}</small></span><button type="button" aria-label={"Use template " + candidate.name} onClick={() => chooseTemplate(candidate)}>Use template</button></li>)}</ul> : <p className={styles.quiet}>No matches</p>}
+        <a className={styles.textAction} href="/settings/templates">New template</a>
+        {pendingTemplate ? <div className={styles.templateWarning} role="alert"><p><strong>{pendingTemplate.name}</strong> doesn’t match every line here. The rest move to “Previous”.</p><div className={styles.templateActions}><button type="button" onClick={applyPendingTemplate}>Use template</button><button type="button" onClick={() => setPendingTemplate(null)}>Cancel</button></div></div> : null}
       </fieldset>
-      <fieldset className={styles.templatePicker}><legend>Copy the numbers from one of yours</legend>
-        <input aria-label="Search GM mechanics templates" value={worldQuery} onChange={event => setWorldQuery(event.target.value)} placeholder="Search cards that have numbers" />
-        {worldQuery.trim() && worldMatches.length ? <ul className={styles.templateMatches}>{worldMatches.map(candidate => <li key={candidate.id}><span><strong>{candidate.name}</strong><small>{candidate.description}</small></span><button type="button" onClick={() => chooseTemplate(candidate)}>Use GM template</button></li>)}</ul> : worldQuery.trim() ? <p className={styles.quiet}>None of your cards match that search.</p> : <p className={styles.quiet}>Find a card in this world and copy only its numbers.</p>}
+      <fieldset className={styles.templatePicker}><legend>Copy from a card</legend>
+        <input aria-label="Search GM mechanics templates" value={worldQuery} onChange={event => setWorldQuery(event.target.value)} placeholder="Search cards" />
+        {worldQuery.trim() && worldMatches.length ? <ul className={styles.templateMatches}>{worldMatches.map(candidate => <li key={candidate.id}><span><strong>{candidate.name}</strong><small>{candidate.description}</small></span><button type="button" onClick={() => chooseTemplate(candidate)}>Copy stats from</button></li>)}</ul> : worldQuery.trim() ? <p className={styles.quiet}>No matches</p> : <p className={styles.quiet}>Copies stats only</p>}
       </fieldset>
-      <fieldset className={styles.templatePicker}><legend>Original Relic entries</legend>
+      <fieldset className={styles.templatePicker}><legend>Relic’s library</legend>
         <div className={styles.templateRow}><input aria-label="Search original mechanics entries" value={compendiumQuery} onChange={event => setCompendiumQuery(event.target.value)} placeholder="Search bestiary, equipment, or spells"/><select aria-label="Compendium category" value={compendiumKind} onChange={event => setCompendiumKind(event.target.value as MechanicsCompendiumKind | "all")}><option value="all">Everything</option><option value="bestiary">Bestiary</option><option value="equipment">Equipment</option><option value="spell">Spells</option></select></div>
         <ul className={styles.templateMatches}>{compendiumMatches.map(entry => <li key={entry.id}><span><strong>{entry.name}</strong><small>{entry.description}</small></span><button type="button" onClick={() => update(insertMechanicsCompendiumEntry(profile, entry))}>{entry.kind === "bestiary" ? "Apply creature" : entry.kind === "equipment" ? "Insert equipment" : "Insert spell"}</button></li>)}</ul>
       </fieldset>
       <div className={styles.templateRow}>
         <label>Ruleset<input aria-label="Ruleset" value={profile.system} onChange={event => update({ ...profile, system: event.target.value })}/></label>
-        <label>Role<select aria-label="Mechanical role" value={profile.variant} onChange={event => update({ ...profile, variant: event.target.value as MechanicsProfile["variant"] })}>{ROLES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        <label>Role<select aria-label="Role" value={profile.variant} onChange={event => update({ ...profile, variant: event.target.value as MechanicsProfile["variant"] })}>{ROLES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
       </div>
 
       <fieldset><legend>Fields</legend>
@@ -322,7 +322,7 @@ function TemplatePanel({ profile, update, open, onOpenChange, objectPicker, addR
         </li>)}</ul>
         <datalist id="mechanics-groups">{groups.map(group => <option key={group} value={group}/>)}</datalist>
         <form className={styles.templateAdd} onSubmit={addField}>
-          <input ref={addInput} aria-label="New mechanical field" value={fieldLabel} onChange={event => setFieldLabel(event.target.value)} placeholder="Field name"/>
+          <input ref={addInput} aria-label="New field" value={fieldLabel} onChange={event => setFieldLabel(event.target.value)} placeholder="Field name"/>
           <input aria-label="New field group" value={fieldGroup} list="mechanics-groups" onChange={event => setFieldGroup(event.target.value)} placeholder={groups[0] || "Group"}/>
           <select aria-label="New field type" value={fieldKind} onChange={event => setFieldKind(event.target.value as "number" | "text")}><option value="number">Number</option><option value="text">Text</option></select>
           <button>Add field</button>

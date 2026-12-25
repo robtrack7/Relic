@@ -199,7 +199,7 @@ export function CarriageHeader({
   const controls = (
     <div className={styles.headerActions}>
       {side === "left" ? actions : null}
-      {onCollapse ? <IconButton label={`Collapse ${title} carriage`} onClick={onCollapse}>
+      {onCollapse ? <IconButton label={`Close ${title} panel`} onClick={onCollapse}>
         <CarriageIcon kind={side === "left" ? "collapse-left" : "collapse-right"} />
       </IconButton> : null}
       {side === "right" ? actions : null}
@@ -218,7 +218,7 @@ export function CarriageSection({
   meta,
   actions,
   children,
-  emptyMessage = "Nothing is pinned here yet.",
+  emptyMessage = "Nothing here yet",
   density = "normal",
   collapsible = false,
   defaultOpen = true
@@ -258,7 +258,7 @@ export function CarriageIcon({ kind }: { kind: CarriageVariant | "collapse-left"
     // so its header and its folded launcher (D38) carry the same mark.
     prepare: <><rect x="4" y="5" width="16" height="16" rx="3" /><path d="M8 3v4M16 3v4M4 10h16M8 14h3v3H8z" /></>,
     stage: <path d="M2 12h4l3-8 4 16 3-10 2 2h4" />,
-    librarian: <><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2" /><path d="m12 1 2 9 9 2-9 2-2 9-2-9-9-2 9-2 2-9Z" /></>,
+    librarian: <path d="M12 6.5C10.4 5 7.6 4.4 3.5 4.6v13.2c4.1-.2 6.9.4 8.5 1.9 1.6-1.5 4.4-2.1 8.5-1.9V4.6C16.4 4.4 13.6 5 12 6.5Zm0 0v13.2" />,
     // Icon/history (Figma 18:149): Settlement looks back over the Session.
     settlement: <path d="M3 11C3.28 8.96 4.26 7.07 5.77 5.66 7.28 4.25 9.23 3.41 11.28 3.26 13.34 3.12 15.39 3.68 17.08 4.87 18.77 6.05 20 7.78 20.57 9.77 21.14 11.75 21 13.87 20.19 15.77 19.38 17.67 17.95 19.23 16.12 20.19 14.3 21.16 12.2 21.47 10.17 21.07 8.15 20.67 6.32 19.59 5 18M9 11H3V5M12 7v6l4 2" />,
     neutral: <><rect x="4" y="4" width="16" height="16" rx="2" /><path d="M9 4v16M9 10h11" /></>,
@@ -285,7 +285,7 @@ export function CarriageLauncher({ label, side, variant, controls, onOpen, compa
   label: string; side: CarriageSide; variant: CarriageVariant; controls: string; onOpen: () => void; compact?: boolean;
 }) {
   return <button type="button" className={styles.launcher} data-side={side} data-variant={variant} data-compact={compact || undefined}
-    data-carriage-toggle={side} aria-label={`Open ${label} carriage`} aria-expanded={false}
+    data-carriage-toggle={side} aria-label={`Open ${label} panel`} aria-expanded={false}
     aria-controls={controls} title={compact ? label : undefined} onClick={onOpen}>
     {side === "right" && !compact ? <CarriageIcon kind="collapse-left" /> : null}
     {side === "left" ? <span className={styles.launcherMark}><CarriageIcon kind={variant} /></span> : null}
@@ -296,7 +296,7 @@ export function CarriageLauncher({ label, side, variant, controls, onOpen, compa
 
 export function CarriageEmpty({
   title = "Nothing here yet",
-  detail = "What you need for this will show up here."
+  detail
 }: {
   title?: string;
   detail?: string;
@@ -304,7 +304,7 @@ export function CarriageEmpty({
   return (
     <div className={styles.shellEmpty}>
       <span>{title}</span>
-      <p>{detail}</p>
+      {detail ? <p>{detail}</p> : null}
     </div>
   );
 }

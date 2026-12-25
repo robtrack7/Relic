@@ -23,7 +23,7 @@ describe("context label and rail Current (D28, D29)", () => {
   });
 
   it("names the story after the world", () => {
-    expect(contextLabel({ kind: "narrative", worldName: "Ironshore" })).toBe("Ironshore · Story");
+    expect(contextLabel({ kind: "narrative", worldName: "Ironshore" })).toBe("Story");
   });
 
   it("marks one rail destination per surface", () => {

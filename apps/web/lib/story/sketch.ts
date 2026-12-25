@@ -56,7 +56,7 @@ export function sketchInto(doc: StoryDoc, plan: SketchPlan): Sketched | { refuse
   }).map(s => s.id);
   const gone = new Set(closed), cut = doc.story.links.filter(l => sources.has(l.from) && targets.has(l.to));
   const links = [...doc.story.links.filter(l => !gone.has(l.from) && !gone.has(l.to) && !cut.includes(l)), ...made.values()];
-  if (loops(links)) return { refused: "That would make the story loop back on itself." };
+  if (loops(links)) return { refused: "That would make a loop." };
 
   // A scene carries on the thread it follows unless it was given one.
   const threads = new Map(doc.story.scenes.map(s => [s.id, s.thread]));

@@ -46,7 +46,7 @@ describe("Builder composition", () => {
     const { rerender, container } = render(<WorkspaceShell leftCarriage={STAGE} rightCarriage={LIBRARIAN} defaultLeftOpen onLeftOpenChange={onLeftOpenChange} layoutWidth={1024}><div>Canvas</div></WorkspaceShell>);
     rerender(<WorkspaceShell leftCarriage={STAGE} rightCarriage={LIBRARIAN} defaultLeftOpen onLeftOpenChange={onLeftOpenChange} builderActive layoutWidth={1024}><div>Builder</div></WorkspaceShell>);
     expect(onLeftOpenChange).toHaveBeenLastCalledWith(false);
-    expect(screen.queryByRole("complementary", { name: "Stage carriage" })).toBeNull();
+    expect(screen.queryByRole("complementary", { name: "Stage panel" })).toBeNull();
     expect(builderFrame(container).dataset.builder).toBe("true");
   });
   it("keeps Stage beside a Builder that still has its working width, and honours reopening it", () => {
@@ -54,7 +54,7 @@ describe("Builder composition", () => {
     const { rerender } = render(<WorkspaceShell leftCarriage={STAGE} rightCarriage={LIBRARIAN} defaultLeftOpen onLeftOpenChange={onLeftOpenChange} layoutWidth={1600}><div>Canvas</div></WorkspaceShell>);
     rerender(<WorkspaceShell leftCarriage={STAGE} rightCarriage={LIBRARIAN} defaultLeftOpen onLeftOpenChange={onLeftOpenChange} builderActive layoutWidth={1600}><div>Builder</div></WorkspaceShell>);
     expect(onLeftOpenChange).not.toHaveBeenCalled();
-    expect(screen.getByRole("complementary", { name: "Stage carriage" })).toBeDefined();
+    expect(screen.getByRole("complementary", { name: "Stage panel" })).toBeDefined();
   });
 });
 
@@ -85,7 +85,7 @@ describe("carriage workspace", () => {
     render(<WorkspaceShell focusOpen builderActive layoutWidth={1024}
       focusPanel={<aside aria-label="Focus panel">Mara Veyra</aside>}><div>Builder</div></WorkspaceShell>);
     const workspace = screen.getByLabelText("Relic workspace");
-    const mark = screen.getByRole("button", { name: "Focus preview" });
+    const mark = screen.getByRole("button", { name: "Card preview" });
     const focus = workspace.querySelector<HTMLElement>("[data-focus-panel-region]")!;
     expect(mark.getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(mark);
@@ -102,7 +102,7 @@ describe("carriage workspace", () => {
     const workspace = screen.getByLabelText("Relic workspace");
     const lane = screen.getByRole("group", { name: "Right workspace panel" });
     expect(lane.querySelector('[data-carriage-toggle="right"]')).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Open Librarian carriage" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open Librarian panel" })).toBeTruthy();
     expect(workspace.style.getPropertyValue("--workspace-builder-right-inset")).toBe("64px");
   });
   it("keeps both right-panel trees mounted and exposes an explicit switch when pairing cannot fit", () => {
@@ -120,9 +120,9 @@ describe("carriage workspace", () => {
     const workspace = screen.getByLabelText("Relic workspace");
     expect(workspace.getAttribute("data-focus-mode")).toBe("shared");
     expect(workspace.style.getPropertyValue("--workspace-builder-right-inset")).toBe("64px");
-    expect(screen.getByRole("button", { name: "Focus preview" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Card preview" })).toBeTruthy();
     expect(workspace.querySelector('[data-focus-panel-region][data-focus-suppressed]')).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Focus preview" }));
+    fireEvent.click(screen.getByRole("button", { name: "Card preview" }));
     expect(workspace.querySelector('[data-focus-panel-region][data-focus-visible="true"]')).toBeTruthy();
     expect(workspace.style.getPropertyValue("--workspace-builder-right-inset")).toBe("64px");
   });
@@ -130,7 +130,7 @@ describe("carriage workspace", () => {
     const props = { focusOpen: true, builderActive: true, layoutWidth: 768,
       focusPanel: <aside aria-label="Focus panel">Mara Veyra</aside> };
     const { rerender } = render(<WorkspaceShell {...props} focusRequest={0}><div>Builder</div></WorkspaceShell>);
-    expect(screen.getByRole("button", { name: "Focus preview" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Card preview" })).toBeTruthy();
     rerender(<WorkspaceShell {...props} focusRequest={1}><div>Builder</div></WorkspaceShell>);
     expect(screen.getByLabelText("Relic workspace").querySelector('[data-focus-panel-region][data-focus-visible="true"]')).toBeTruthy();
   });
@@ -140,7 +140,7 @@ describe("carriage workspace", () => {
     const workspace = screen.getByLabelText("Relic workspace");
     expect(workspace.getAttribute("data-right-mode")).toBe("overlay");
     expect(workspace.style.getPropertyValue("--workspace-builder-right-inset")).toBe("64px");
-    expect(screen.getByRole("button", { name: "Focus preview" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Card preview" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Librarian" })).toBeTruthy();
   });
   it("keeps the Canvas interactive beside one carriage without dimming or dismissal", () => {
@@ -169,19 +169,19 @@ describe("carriage workspace", () => {
     expect(screen.getByLabelText("Relic workspace").getAttribute("data-right-mode")).toBe("split");
     expect(screen.getByRole("textbox", { name: "Librarian draft" })).toBe(draft);
     expect(screen.getByRole("button", { name: "Scene notes" }).getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(screen.getByRole("button", { name: "Collapse The Librarian carriage" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close The Librarian panel" }));
     expect(screen.getByRole("textbox", { name: "Canvas state" })).toBe(canvasState);
-    fireEvent.click(screen.getByRole("button", { name: "Open Librarian carriage" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Librarian panel" }));
     expect(screen.getByRole("textbox", { name: "Librarian draft" })).toBe(draft);
     expect((draft as HTMLTextAreaElement).value).toBe("Ask about low tide");
     rerender(<WorkspaceShell {...props} layoutWidth={1440}><input aria-label="Canvas state" defaultValue="Mara selected" /></WorkspaceShell>);
     expect(screen.getByLabelText("Relic workspace").getAttribute("data-right-mode")).toBe("overlay");
-    expect(screen.getByRole("complementary", { name: "Stage carriage" }).style.getPropertyValue("--carriage-width")).toBe("316px");
+    expect(screen.getByRole("complementary", { name: "Stage panel" }).style.getPropertyValue("--carriage-width")).toBe("316px");
   });
   it("resizes the split by keyboard and pointer within both content minimums", () => {
     render(<WorkspaceShell leftCarriage={STAGE} rightCarriage={LIBRARIAN} defaultLeftOpen defaultRightOpen layoutWidth={1000}><div>Canvas</div></WorkspaceShell>);
-    const divider = screen.getByRole("separator", { name: "Resize carriage workspace" });
-    const width = () => Number.parseInt(screen.getByRole("complementary", { name: "Stage carriage" }).style.getPropertyValue("--carriage-width"));
+    const divider = screen.getByRole("separator", { name: "Resize panels" });
+    const width = () => Number.parseInt(screen.getByRole("complementary", { name: "Stage panel" }).style.getPropertyValue("--carriage-width"));
     const initial = width();
     fireEvent.keyDown(divider, { key: "ArrowRight" });
     expect(width()).toBe(initial + 16);
@@ -194,16 +194,16 @@ describe("carriage workspace", () => {
   });
   it("collapses deliberately and restores its launcher focus", async () => {
     render(<WorkspaceShell rightCarriage={LIBRARIAN} defaultRightOpen layoutWidth={760}><div>Canvas</div></WorkspaceShell>);
-    fireEvent.click(screen.getByRole("button", { name: "Collapse The Librarian carriage" }));
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Open Librarian carriage" })));
+    fireEvent.click(screen.getByRole("button", { name: "Close The Librarian panel" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Open Librarian panel" })));
   });
   it("preserves standard desktop resize directions and bounds", () => {
     expect(resizedCarriageWidth(316, 80, "left", 284, 392)).toBe(392);
     expect(resizedCarriageWidth(348, -40, "right", 300, 440)).toBe(388);
     render(<WorkspaceShell leftCarriage={STAGE} defaultLeftOpen layoutWidth={1440}><div>Canvas</div></WorkspaceShell>);
-    const handle = screen.getByRole("button", { name: "Resize Stage carriage" });
+    const handle = screen.getByRole("button", { name: "Resize Stage panel" });
     fireEvent.keyDown(handle, { key: "ArrowRight" });
-    expect(screen.getByRole("complementary", { name: "Stage carriage" }).style.getPropertyValue("--carriage-width")).toBe("332px");
+    expect(screen.getByRole("complementary", { name: "Stage panel" }).style.getPropertyValue("--carriage-width")).toBe("332px");
   });
 });
 
@@ -213,10 +213,10 @@ it("preserves the inspection editor through the constrained two-carriage workspa
   const { container } = render(<WorkspaceShell {...props}><p>Canvas</p></WorkspaceShell>);
   const draft = screen.getByRole("textbox", { name: "Focus draft" });
   fireEvent.change(draft, { target: { value: "Keep the letter secret" } });
-  fireEvent.click(screen.getByRole("button", { name: "Open Stage carriage" }));
+  fireEvent.click(screen.getByRole("button", { name: "Open Stage panel" }));
   expect(container.querySelector("[data-contextual-overlay]")?.hasAttribute("hidden")).toBe(true);
   expect(screen.queryByRole("complementary", { name: "Focus inspection" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Collapse Stage carriage" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close Stage panel" }));
   expect(screen.getByRole("textbox", { name: "Focus draft" })).toBe(draft);
   expect((draft as HTMLTextAreaElement).value).toBe("Keep the letter secret");
 });

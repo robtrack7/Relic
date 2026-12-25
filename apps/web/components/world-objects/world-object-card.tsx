@@ -6,17 +6,18 @@ import { objectFamily, objectField, objectMedia, type Disclosure } from "@/lib/w
 import { projectObject, type ResolvedObjectSnapshot } from "@/lib/world/object-projection";
 import { morphFrom, prefersReducedMotion, revealAround, sharedPart, snapshot as sharedSnapshot, type SharedKind, type SharedSnapshot } from "@/lib/motion/shared-element";
 import { ObjectGlyph } from "./object-parts";
-import { RecognitionFace } from "./recognition-card";
+import { RecognitionFace, type CloseUp } from "./recognition-card";
 import styles from "./object-cards.module.css";
 import type { FocusSection } from "./use-focus-history";
 
 /** Selects family-owned projections. Data and mutation stay outside this host. */
-export function WorldObjectCard({ card: current, disclosure = "card", selected = false, snapshot, proposed = false, onExpand, onFocus, onFollow }: {
+export function WorldObjectCard({ card: current, disclosure = "card", selected = false, snapshot, proposed = false, close, onExpand, onFocus, onFollow }: {
   card: DeskCard;
   disclosure?: Disclosure;
   selected?: boolean;
   snapshot?: ResolvedObjectSnapshot;
   proposed?: boolean;
+  close?: CloseUp;
   onExpand?: () => void;
   onFocus?: (section?: FocusSection) => void;
   onFollow?: (link: Link) => void;
@@ -147,14 +148,14 @@ export function WorldObjectCard({ card: current, disclosure = "card", selected =
   const links = proposed ? [...view.settledLinks, ...view.pendingLinks] : view.settledLinks;
   const developments = proposed ? [...view.developments, ...view.pendingDevelopments] : view.developments;
   const expanded = disclosure === "expanded";
-  const body = <RecognitionFace card={card} claims={claims} links={links} developments={developments} disclosure={disclosure} onFollow={onFollow}/>;
+  const body = <RecognitionFace card={card} claims={claims} links={links} developments={developments} disclosure={disclosure} onFollow={onFollow} close={close}/>;
 
   const actions = <div className={styles.cardActions}>
     {onExpand ? <button type="button" aria-label={expanded ? "Collapse card" : "Expand card"} title={expanded ? "Collapse card (E)" : "Expand card (E)"} aria-expanded={expanded} onClick={onExpand}><ObjectGlyph family={expanded ? "close" : "expand"}/></button> : null}
-    {onFocus ? <button type="button" aria-label="Open Focus" title="Open Focus (F)" onClick={() => onFocus()}><ObjectGlyph family="focus"/></button> : null}
+    {onFocus ? <button type="button" aria-label="Open card" title="Open card (F)" onClick={() => onFocus()}><ObjectGlyph family="focus"/></button> : null}
   </div>;
 
-  return <div ref={hostRef} className={styles.cardHost}><div className={styles.surface} data-object-family={family} data-object-id={card.objectId} data-disclosure={disclosure} data-maturity={card.maturity} data-composition={objectField(card, "composition") || undefined} data-media={objectMedia(card) ? true : undefined} data-selected={selected || undefined} data-proposed={proposed || undefined}>
+  return <div ref={hostRef} className={styles.cardHost}><div className={styles.surface} data-object-family={family} data-object-id={card.objectId} data-disclosure={disclosure} data-close={close} data-maturity={card.maturity} data-composition={objectField(card, "composition") || undefined} data-media={objectMedia(card) ? true : undefined} data-selected={selected || undefined} data-proposed={proposed || undefined}>
     <div className={styles.cardActionsOverlay}>{actions}</div>
     {view.context.kind === "historical" ? <div className={styles.asOf}><ObjectGlyph family="history"/>As of {view.context.position.label || "an earlier story position"}</div> : null}
     <div ref={faceRef} className={styles.faceContent}>{body}</div>

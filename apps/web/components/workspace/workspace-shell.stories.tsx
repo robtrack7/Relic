@@ -41,7 +41,7 @@ function Desk({ prep, width = "desktop" }: { prep?: Prep; width?: "desktop" | "c
 const open = async (scene: Scene, ...names: string[]) => {
   await scene.findByRole("application", { name: "Desk canvas" });
   for (const name of names) {
-    const already = name.startsWith("Open ") && scene.queryByRole("button", { name: name.replace(/^Open /, "Collapse ") });
+    const already = name.startsWith("Open ") && scene.queryByRole("button", { name: name.replace(/^Open /, "Close ") });
     if (!already) await userEvent.click(await scene.findByRole("button", { name }));
   }
 };
@@ -63,7 +63,7 @@ export const StableDesktop: Story = {
     await waitFor(()=>expect(camera(scene)).not.toBe("translate(0px, 0px) scale(1)"));
     const before = { camera: camera(scene), card: place() };
     // Carriages overlay a stable Canvas: opening and closing them never moves the world.
-    for (const name of ["Open Stage carriage", "Open Librarian carriage", "Collapse Stage carriage", "Collapse Librarian carriage"]) {
+    for (const name of ["Open Stage panel", "Open Librarian panel", "Close Stage panel", "Close Librarian panel"]) {
       await open(scene, name);
       await expect(camera(scene)).toBe(before.camera);
       await expect(place().x).toBeCloseTo(before.card.x, 3);
@@ -72,43 +72,43 @@ export const StableDesktop: Story = {
   }
 };
 
-export const LeftCanvas: Story = { render: () => <Desk />, play: async ({ canvasElement }) => open(within(canvasElement), "Open Stage carriage") };
-export const CanvasRight: Story = { render: () => <Desk />, play: async ({ canvasElement }) => open(within(canvasElement), "Open Librarian carriage") };
+export const LeftCanvas: Story = { render: () => <Desk />, play: async ({ canvasElement }) => open(within(canvasElement), "Open Stage panel") };
+export const CanvasRight: Story = { render: () => <Desk />, play: async ({ canvasElement }) => open(within(canvasElement), "Open Librarian panel") };
 export const LeftCanvasRight: Story = {
   render: () => <Desk />,
   play: async ({ canvasElement }) => {
     const scene = within(canvasElement);
-    await open(scene, "Open Stage carriage", "Open Librarian carriage");
-    await expect(scene.getByRole("complementary", { name: "Stage carriage" })).toBeVisible();
+    await open(scene, "Open Stage panel", "Open Librarian panel");
+    await expect(scene.getByRole("complementary", { name: "Stage panel" })).toBeVisible();
     await waitFor(() => expect(scene.getByLabelText("Relic workspace")).toHaveAttribute("data-left-mode", "overlay"));
   }
 };
 export const PrepareWithLibrarian: Story = {
   render: () => <Desk prep={PREP} />,
-  play: async ({ canvasElement }) => open(within(canvasElement), "Open Prepare carriage", "Open Librarian carriage")
+  play: async ({ canvasElement }) => open(within(canvasElement), "Open Prepare panel", "Open Librarian panel")
 };
 
 export const ConstrainedSplit: Story = {
   render: () => <Desk width="constrained" />,
   play: async ({ canvasElement }) => {
     const scene = within(canvasElement);
-    await open(scene, "Open Stage carriage", "Open Librarian carriage");
-    const divider = await scene.findByRole("separator", { name: "Resize carriage workspace" });
+    await open(scene, "Open Stage panel", "Open Librarian panel");
+    const divider = await scene.findByRole("separator", { name: "Resize panels" });
     divider.focus();
     const before = Number(divider.getAttribute("aria-valuenow"));
     await userEvent.keyboard("{ArrowRight}");
     await expect(Number(divider.getAttribute("aria-valuenow"))).toBeGreaterThan(before);
-    await userEvent.click(scene.getByRole("button", { name: "Collapse Librarian carriage" }));
+    await userEvent.click(scene.getByRole("button", { name: "Close Librarian panel" }));
     await expect(scene.findByRole("toolbar", { name: "Canvas tools" })).resolves.toBeVisible();
-    await expect(scene.queryByRole("separator", { name: "Resize carriage workspace" })).toBeNull();
+    await expect(scene.queryByRole("separator", { name: "Resize panels" })).toBeNull();
   }
 };
 export const ConstrainedPrepareSplit: Story = {
   render: () => <Desk prep={PREP} width="narrow" />,
-  play: async ({ canvasElement }) => open(within(canvasElement), "Open Prepare carriage", "Open Librarian carriage")
+  play: async ({ canvasElement }) => open(within(canvasElement), "Open Prepare panel", "Open Librarian panel")
 };
-export const ConstrainedLibrarian: Story = { render: () => <Desk width="narrow" />, play: async ({ canvasElement }) => open(within(canvasElement), "Open Librarian carriage") };
-export const NarrowDesktop: Story = { render: () => <Desk prep={PREP} width="narrow" />, play: async ({ canvasElement }) => open(within(canvasElement), "Open Prepare carriage") };
+export const ConstrainedLibrarian: Story = { render: () => <Desk width="narrow" />, play: async ({ canvasElement }) => open(within(canvasElement), "Open Librarian panel") };
+export const NarrowDesktop: Story = { render: () => <Desk prep={PREP} width="narrow" />, play: async ({ canvasElement }) => open(within(canvasElement), "Open Prepare panel") };
 
 function InterruptedStudy() {
   const [rightOpen, setRightOpen] = useState(false);
@@ -125,6 +125,6 @@ export const InterruptedWithdrawal: Story = {
     const reverse = scene.getByRole("button", { name: "Reverse Librarian transition" });
     await userEvent.click(reverse); await userEvent.click(reverse); await userEvent.click(reverse);
     await Promise.all(canvasElement.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {})));
-    await expect(scene.getByRole("button", { name: /Collapse Librarian carriage/ })).toBeVisible();
+    await expect(scene.getByRole("button", { name: /Close Librarian panel/ })).toBeVisible();
   }
 };

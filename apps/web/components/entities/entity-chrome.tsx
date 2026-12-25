@@ -20,7 +20,7 @@ export function EntitySaveStatus({ session }: { session: EntitySession }) {
 export function EntityRecovery({ session }: { session: EntitySession }) {
   const state = session.getSnapshot();
   if (!state.error) return null;
-  return <div className={styles.recovery} role="alert"><p>{state.error}</p>{state.status === "conflict" && state.remote ? <><details><summary>Compare saved text</summary><p>{state.remote.body || "The saved narrative is empty."}</p></details><div className={styles.rowActions}><button type="button" onClick={session.saveRecoveredVersion}>Save my draft instead</button><button type="button" onClick={session.useSavedVersion}>Use saved version</button></div></> : <button type="button" onClick={() => { void session.retry(); if (!state.entity) void session.load(true); }}>Try again</button>}</div>;
+  return <div className={styles.recovery} role="alert"><p>{state.error}</p>{state.status === "conflict" && state.remote ? <><details><summary>Compare</summary><p>{state.remote.body || "The saved version is empty."}</p></details><div className={styles.rowActions}><button type="button" onClick={session.saveRecoveredVersion}>Save my draft instead</button><button type="button" onClick={session.useSavedVersion}>Use saved version</button></div></> : <button type="button" onClick={() => { void session.retry(); if (!state.entity) void session.load(true); }}>Try again</button>}</div>;
 }
 export function NameEditor({ entity, session, compact = false, readOnly = false }: { entity: EntitySnapshot; session: EntitySession; compact?: boolean; readOnly?: boolean }) {
   const name = useRef<HTMLTextAreaElement>(null);

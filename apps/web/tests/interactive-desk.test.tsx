@@ -89,8 +89,7 @@ describe("Goal 06.1 interactive Desk", () => {
     expect(screen.queryByRole("menuitem", { name: "Paper tint…" })).toBeNull();
     fireEvent.click(screen.getByRole("menuitem", { name: "Appearance…" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Paper tint…" }));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "Neon" }));
-    expect(screen.getByRole("menuitemradio", { name: "Laser mint" })).toBeTruthy();
+    expect(screen.getAllByRole("menuitemradio").map(item => item.textContent)).toEqual(["Paper", "Sand", "Sage", "Slate", "Rose"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Back" }));
     expect(screen.getByRole("menuitem", { name: "Card size…" })).toBeTruthy();
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
@@ -119,10 +118,10 @@ describe("Goal 06.1 interactive Desk", () => {
     const world = [...canvas.querySelectorAll<HTMLElement>("[style]")].find(node => node.style.transform.includes("scale("));
     expect(world).toBeTruthy();
     const before = world?.style.transform;
-    await user.click(within(screen.getByRole("article", { name: "character: Mara Veyra" })).getByRole("button", { name: "Open Focus" }));
+    await user.click(within(screen.getByRole("article", { name: "character: Mara Veyra" })).getByRole("button", { name: "Open card" }));
     const focus = screen.getByRole("complementary", { name: /Character Focus/i });
     expect(focus.getAttribute("data-entity-focus")).toBe("true");
-    await user.click(screen.getByRole("button", { name: "Close Focus" }));
+    await user.click(screen.getByRole("button", { name: "Close card" }));
     expect(world?.style.transform).toBe(before);
   });
 });

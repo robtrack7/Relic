@@ -1,3 +1,4 @@
+import {neverPlayed} from "@/lib/story/aside";
 import {randomUUID} from "node:crypto";
 import type {Sql,TransactionSql} from "postgres";
 import type {WorldId} from "@/lib/world/model";
@@ -137,7 +138,7 @@ export function describeCanvas(doc:StoryDoc,names:ReadonlyMap<string,string>,wai
     title:title.get(s.id),...(s.kind==="anchor"?{kind:doc.story.links.some(l=>l.from===s.id)?"checkpoint":"ending"}:s.kind!=="scene"?{kind:s.kind}:{}),state:s.state,...(s.session?{session:s.session}:{}),
     ...(s.text?{text:s.text.slice(0,full?4000:160)}:{}),...(s.thread?{thread:thread.get(s.thread)}:{}),
     after:doc.story.links.filter(l=>l.to===s.id).map(l=>title.get(l.from)),
-    ...(full?{leadsTo:doc.story.links.filter(l=>l.from===s.id).map(l=>title.get(l.to)),beats:s.beats.map(b=>b.title),cast:s.entities.map(e=>names.get(e.entityId)).filter(Boolean)}
+    ...(full?{leadsTo:doc.story.links.filter(l=>l.from===s.id).map(l=>title.get(l.to)),beats:s.beats.filter(b=>!neverPlayed(s,sessions).has(b.id)).map(b=>b.title),...(neverPlayed(s,sessions).size?{plannedButNeverPlayed:s.beats.filter(b=>neverPlayed(s,sessions).has(b.id)).map(b=>b.title)}:{}),cast:s.entities.map(e=>names.get(e.entityId)).filter(Boolean)}
       // Plans carry their beats and cast, so the Librarian can shape them by exact name.
       :s.state!=="happened"?{...(s.beats.length?{beats:s.beats.slice(0,8).map(b=>b.title)}:{}),...(s.entities.length?{cast:s.entities.slice(0,8).map(e=>names.get(e.entityId)).filter(Boolean)}:{})}:{}),
     ...(conditions.get(s.id)?.length?{onlyIf:conditions.get(s.id)}:{}),
@@ -161,6 +162,8 @@ export function describeCanvas(doc:StoryDoc,names:ReadonlyMap<string,string>,wai
     ...(begins?{begins:title.get(begins.id)}:{}),
     threads:doc.story.threads.filter(t=>t.name).map(t=>({name:t.name,colour:t.colour,...((doc.layout.sagas??[]).find(g=>g.threads.includes(t.id))?{saga:(doc.layout.sagas??[]).find(g=>g.threads.includes(t.id))!.name}:{})})),
     stacks:doc.layout.folds.map(f=>({name:f.name,scenes:f.members.map(m=>title.get(m)).filter(Boolean)})),
+    // Plans the story went past. They are named so that they are not written again, and never as something that happened.
+    ...(doc.story.aside?.length?{setAsideNeverHappened:doc.story.aside.slice(-30).map(a=>a.scene.title).filter(Boolean)}:{}),
     looseIdeas:doc.layout.shelf.map(i=>title.get(i)).filter(Boolean).slice(0,30),
     ...(planned.length?{plannedSessions:planned.map(p=>({session:p.session,...(p.name?{name:p.name}:{}),...(p.aim?{wants:p.aim}:{}),scenes:p.scenes.map(i=>title.get(i))}))}:{}),
     pressures:doc.story.pressures.map(p=>({name:p.name,next:p.next,at:`${p.filled} of ${p.steps}`})),

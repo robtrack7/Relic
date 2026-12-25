@@ -1,17 +1,24 @@
-.library { width: 100%; height: 100dvh; overflow: auto; padding: clamp(40px, 12vh, 140px) max(6vw, calc(50% - 290px)) 60px; box-sizing: border-box; color: var(--ink); font: 500 15px/1.5 var(--font-ui); }
+.library { width: 100%; height: 100dvh; overflow: auto; padding: clamp(40px, 12vh, 140px) max(6vw, calc(50% - 290px)) 60px; box-sizing: border-box; background: var(--paper); color: var(--ink); font: 400 14px/1.5 var(--font-ui); scrollbar-width: thin; scrollbar-color: var(--rule-strong) transparent; }
 .library header { font: 600 28px/1.1 var(--font-editorial); }
 .library small { font: 500 12px var(--font-ui); }
 .library h1 { margin: 36px 0 20px; font: 600 clamp(32px, 5vw, 46px)/1.06 var(--font-editorial); }
+.library h2 { margin: 28px 0 8px; font: var(--type-card-title); }
 .library form { margin-bottom: 28px; }
-.library button, .library input { color: inherit; font: inherit; min-height: 46px; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--rule-strong); background: var(--card-raised); }
+.library button, .library input { color: inherit; font: inherit; min-height: 44px; padding: 10px 14px; border-radius: var(--radius-control); border: 1px solid var(--rule-strong); background: var(--card-raised); }
 .library button { cursor: pointer; }
 .library form > button { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; text-align: left; overflow-wrap: anywhere; margin-bottom: 8px; font: 600 23px/1.2 var(--font-editorial); }
 .library span { flex: none; font: 500 13px var(--font-ui); }
 .library form > button:hover { background: var(--chrome-hover); }
 .library form div { display: flex; gap: 10px; margin-top: 6px; flex-wrap: wrap; }
 .library input { min-width: 0; flex: 1 1 200px; }
-.library div button { color: var(--paper); background: var(--ink); }
+.library div button { border-color: var(--workflow-ink); background: var(--workflow-ink); color: var(--on-workflow); font: 600 13px/1.4 var(--font-ui); }
+.library div button:hover { background: color-mix(in srgb, var(--workflow-ink) 86%, black); }
+.library :is(button, input, select, summary):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .library p, .library a { font: 400 14px/1.5 var(--font-ui); color: var(--ink-quiet); }
 .library p { margin: 10px 0; }
 
-.library details { padding: 16px 0; border-top: 1px solid var(--rule); margin-bottom: 12px; } .library summary { cursor: pointer; } .library details input { display: block; box-sizing: border-box; width: 100%; margin: 6px 0 10px; }
+.library details { padding: 16px 0; border-top: 1px solid var(--rule); margin-bottom: 12px; } .library summary { position: relative; padding-left: 20px; list-style: none; cursor: pointer; }
+.library summary::-webkit-details-marker { display: none; }
+.library summary::before { position: absolute; top: .2em; left: 0; width: 14px; height: 14px; background: currentColor; content: ""; mask: url(/icons/chevron-right.svg) center / contain no-repeat; }
+.library details[open] > summary::before { transform: rotate(90deg); }
+ .library details input { display: block; box-sizing: border-box; width: 100%; margin: 6px 0 10px; }

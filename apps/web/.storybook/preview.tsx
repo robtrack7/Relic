@@ -16,9 +16,9 @@ const preview: Preview = {
         title: 'Light',
         icon: 'mirror',
         items: [
-          { value: 'system', title: 'Use system setting' },
+          { value: 'system', title: 'Same as this device' },
           { value: 'daylight', title: 'Daylight' },
-          { value: 'lamplit', title: 'Lamplit · for dim rooms' },
+          { value: 'lamplit', title: 'Lamplit' },
         ],
         dynamicTitle: true,
       },
@@ -44,6 +44,8 @@ const preview: Preview = {
    */
   loaders: [
     async ({ parameters, globals }) => {
+      // A board reopens where it was left, so one story must not leave its view to the next.
+      for (const key of Object.keys(localStorage)) if (key.startsWith("relic.board")) localStorage.removeItem(key);
       const key = storyWorldKey(parameters.world, globals.world);
       return key ? { world: await loadStoryWorld(key, parameters.moment === "stage" ? "stage" : "prepare") } : {};
     },

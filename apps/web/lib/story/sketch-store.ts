@@ -11,7 +11,7 @@ type Line = Readonly<{ from: string; to: string; metadata: Record<string, string
 export type Built = Readonly<{ items: readonly { id: string; revision: number }[]; closed: readonly { id: string; revision: number; state: StoryItem["state"] }[]; lines: readonly Line[]; /** The canvas before and after, and where scenes that stepped aside had stood. */ canvas?: Readonly<{ was: number; now: number; at: Canvas["at"] }> }>;
 
 export async function buildSketch(tx: TransactionSql, world: WorldId, plan: SketchPlan): Promise<Built | { refused: string }> {
-  if (!(await tx`select id from worlds where id=${world} for update`).length) return { refused: "This world is no longer here." };
+  if (!(await tx`select id from worlds where id=${world} for update`).length) return { refused: "This world is gone." };
   const scoped = tx as unknown as Sql;
   const ends = new Set(plan.scenes.flatMap(s => [...s.into.map(l => l.from), ...s.onto]));
   await adoptPlans(tx, world, ends);
@@ -80,20 +80,20 @@ export const stands = (stood: Stood, id: string, wanted: number, now: number) =>
 
 /** Takes a whole sketch out again, or says what the GM has since built on it and leaves everything alone. Run in a savepoint: a message means roll back. */
 export async function removeSketch(tx: TransactionSql, world: WorldId, built: Built, stood: Stood = new Map()): Promise<string | null> {
-  if (!(await tx`select id from worlds where id=${world} for update`).length) return "This world is no longer here.";
+  if (!(await tx`select id from worlds where id=${world} for update`).length) return "This world is gone.";
   const scoped = tx as unknown as Sql, items = new Map((await readStoryItems(scoped, world)).map(i => [i.id, i])), ours = new Set(built.items.map(i => i.id));
   for (const { id, revision } of built.items) {
     const now = items.get(id);
-    if (!now || !stands(stood, id, revision, now.revision) || now.state === "established" || now.state === "retired") return `${now && now.state !== "retired" ? `“${now.title}” has changed` : "One of these scenes has gone"} since it was built, so nothing was undone.`;
+    if (!now || !stands(stood, id, revision, now.revision) || now.state === "established" || now.state === "retired") return `${now && now.state !== "retired" ? `“${now.title}” has changed` : "One of these scenes has gone"} since. Nothing was undone.`;
     const [used] = await tx`select 1 from session_beats b join sessions s on s.id=b.session_id where s.world_id=${world} and b.story_source=${id} and b.lifecycle='active' limit 1`;
-    if (used) return `“${now.title}” is in a session, so nothing was undone.`;
+    if (used) return `“${now.title}” is in a session. Nothing was undone.`;
   }
   const newer = (await tx<{ to: string; title: string }[]>`select l.to_item_id as "to",i.title from story_links l join story_items i on i.id=l.to_item_id
     where l.world_id=${world} and l.kind='follows' and l.from_item_id=any(${[...ours]}::uuid[]) and i.created_at > (select max(created_at) from story_items where id=any(${[...ours]}::uuid[]))`).find(l => !ours.has(l.to));
-  if (newer) return `“${newer.title}” follows on from these scenes, so nothing was undone.`;
+  if (newer) return `“${newer.title}” follows these scenes. Nothing was undone.`;
 
   await tx`delete from story_links where world_id=${world} and (from_item_id=any(${[...ours]}::uuid[]) or to_item_id=any(${[...ours]}::uuid[]))`;
-  for (const { id } of built.items) { const old = items.get(id)!; if (!await updateStoryItem(scoped, world, id, old.revision, { ...old, state: "retired", metadata: { ...old.metadata, follows: [] } })) return "These scenes changed, so nothing was undone."; }
+  for (const { id } of built.items) { const old = items.get(id)!; if (!await updateStoryItem(scoped, world, id, old.revision, { ...old, state: "retired", metadata: { ...old.metadata, follows: [] } })) return "These scenes changed. Nothing was undone."; }
   for (const { id, revision, state } of built.closed) { const gap = items.get(id); if (gap?.revision === revision && gap.state === "retired") items.set(id, (await updateStoryItem(scoped, world, id, revision, { ...gap, state }))!); }
   const live = (id: string) => { const i = items.get(id); return !!i && i.state !== "retired" && !ours.has(id); };
   for (const { from, to, metadata } of built.lines) if (live(from) && live(to)) {

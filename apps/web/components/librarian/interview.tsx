@@ -14,9 +14,9 @@ const Cross=()=><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stro
 /** What the story is being made from, so nothing is used that the GM didn't mean. */
 function Brought({sparks,onLeave}:{sparks:StoryView["sparks"];onLeave:(object:string)=>void}){
   if(!sparks.length)return null;
-  return <div className={styles.brought}><p className={styles.label}>Working from</p><ul>{sparks.map((s,i)=><li key={s.object??i} title={s.unseen?`This picture couldn’t be looked at: ${s.unseen}`:undefined}>
+  return <div className={styles.brought}><p className={styles.label}>Working from</p><ul>{sparks.map((s,i)=><li key={s.object??i} title={s.unseen?`Couldn’t read this picture: ${s.unseen}`:undefined}>
     {/* eslint-disable-next-line @next/next/no-img-element */}
-    {s.image&&!s.unseen?<img src={thumbnail(s.image)} alt="" width={28} height={28}/>:null}<span>{s.label||"Untitled"}{s.unseen?" (couldn’t be looked at)":""}</span>
+    {s.image&&!s.unseen?<img src={thumbnail(s.image)} alt="" width={28} height={28}/>:null}<span>{s.label||"Untitled"}{s.unseen?" (couldn’t read)":""}</span>
     {s.object?<button type="button" aria-label={`Leave out ${s.label||"this card"}`} title="Leave out" onClick={()=>onLeave(s.object!)}><Cross/></button>:null}
   </li>)}</ul></div>;
 }
@@ -44,7 +44,7 @@ export function StoryQuestions({story,taps,onTaps,onSend,onLeave}:{story:StoryVi
       <Button variant="primary" disabled={!given} onClick={()=>onSend(false)}>{given===1&&most>1?"Send 1 answer":most===1?"Send answer":"Send answers"}</Button>
       <Button variant="quiet" onClick={()=>onSend(true)}>{ENOUGH}</Button>
     </div>
-    <p className={styles.note}>{given&&given<most?"What you skip is left to the Librarian. ":""}{story.left?`About ${story.left} more after ${most===1?"this":"these"}.`:story.lines.some(l=>l.text)&&!story.questions.some(q=>q.about==="depth")?"These are the last ones.":""}</p>
+    <p className={styles.note}>{given&&given<most?"":""}{story.left?`About ${story.left} more`:story.lines.some(l=>l.text)&&!story.questions.some(q=>q.about==="depth")?"Last ones":""}</p>
   </section>;
 }
 
@@ -53,11 +53,11 @@ export function StoryHeard({story,onLine,onLeave,onBuild}:{story:StoryView;onLin
   const [building,setBuilding]=useState(false),guesses=story.lines.filter(l=>l.from==="guess"&&l.text).length;
   return <section data-offer className={styles.offer} aria-label="The story so far">
     <div className={styles.story}>
-      <header><h3>Your story so far</h3>{story.size?<p>{story.size}</p>:null}</header>
+      <header><h3>The story so far</h3>{story.size?<p>{story.size}</p>:null}</header>
       <Brought sparks={story.sparks} onLeave={onLeave}/>
-      {story.lines.map(l=><Words key={l.id} label={l.text&&l.from==="guess"?<>{l.label} <em className={styles.from}>Suggested</em></>:l.label} value={l.text} placeholder={l.id==="avoid"?"Anything you don’t want in it":"Leave this to the Librarian, or say what you want"} onChange={text=>onLine(l.id,text)}/>)}
+      {story.lines.map(l=><Words key={l.id} label={l.text&&l.from==="guess"?<>{l.label} <em className={styles.from}>Suggested</em></>:l.label} value={l.text} placeholder={l.id==="avoid"?"Leave out…":"Up to the Librarian"} onChange={text=>onLine(l.id,text)}/>)}
     </div>
     <div className={styles.foot}><Button variant="primary" loading={building} onClick={()=>{setBuilding(true);onBuild();}}>{MAKE}</Button></div>
-    <p className={styles.note}>{guesses?`${guesses===1?"1 line is":`${guesses} lines are`} suggested. `:""}Change any line before you build.</p>
+    <p className={styles.note}>{guesses?`${guesses} suggested`:""}Change any line before you build.</p>
   </section>;
 }

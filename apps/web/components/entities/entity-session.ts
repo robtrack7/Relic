@@ -96,7 +96,7 @@ export class EntitySession {
         && baselineRepresentationVersion !== undefined
         && cardSheet(remote).version !== baselineRepresentationVersion;
       if (force && this.hasPending() && (documentConflict || representationConflict)) {
-        this.emit({ remote, status: "conflict", error: "A newer version was saved elsewhere. Compare it with your draft before saving." });
+        this.emit({ remote, status: "conflict", error: "Changed elsewhere. Choose which version to save." });
         this.remember();
         return;
       }
@@ -116,14 +116,14 @@ export class EntitySession {
               this.pendingMechanics = cachedMechanics;
               const sameVersion = cached.baseVersion === remote.document.version
                 && (cachedIdentity === null && cachedMechanics === null || (cached.baseRepresentationVersion ?? 1) === cardSheet(remote).version);
-              this.emit({ entity: this.preview(remote, cachedDocument), status: sameVersion ? "unsaved" : "conflict", remote: sameVersion ? null : remote, error: sameVersion ? null : "A recovered draft and a newer saved version are both available." });
+              this.emit({ entity: this.preview(remote, cachedDocument), status: sameVersion ? "unsaved" : "conflict", remote: sameVersion ? null : remote, error: sameVersion ? null : "You have an unsaved draft and a newer saved version." });
               if (sameVersion) this.remember();
               if (sameVersion) this.schedule();
             }
           }
         } catch { /* Invalid recovery cache must not block a real entity. */ }
       }
-    } catch { this.emit({ status: "error", error: "This could not be opened. Try again." }); }
+    } catch { this.emit({ status: "error", error: "Couldn’t open this. Try again." }); }
   };
   setDocument = (document: EntityDocument) => {
     const entity = this.value.entity;
@@ -189,14 +189,14 @@ export class EntitySession {
       if (current) this.emit({ entity: this.preview(current, this.pendingDocument()), status: this.hasPending() ? "unsaved" : "saved", error: null });
       if (this.hasPending()) { this.remember(); this.schedule(); } else this.forget();
     } catch {
-      this.emit({ status: "error", error: "Could not save. Your draft is kept on this device; retry when ready." });
+      this.emit({ status: "error", error: "Couldn’t save. Your draft is on this device." });
       this.remember();
     }
   }
   private async handleSaveFailure(result: { state: string; message?: string; reason?: string }) {
     if (result.state === "conflict") {
       const remote = await entityActions.loadEntityAction({ worldId: this.worldId, objectId: this.objectId });
-      this.emit({ status: "conflict", remote: remote.state === "ok" ? remote.data : null, error: "A newer version was saved elsewhere. Compare it with your draft before saving." });
+      this.emit({ status: "conflict", remote: remote.state === "ok" ? remote.data : null, error: "Changed elsewhere. Choose which version to save." });
     } else this.emit({ status: "error", error: note(result) });
     this.remember();
   }
@@ -265,10 +265,10 @@ export class EntitySession {
   };
   /** It was true and stopped being true; `null` takes the ending back. Returns what went wrong, if anything. */
   endRelationship = async (claimId: string, observedVersion: number | undefined, ended: { label: string | null } | null): Promise<string | null> => {
-    const failed = "Could not save this change. Check your connection and try again.";
+    const failed = "Couldn’t save. Try again.";
     try {
       const result = await endRelationshipAction({ claimId, ended, ...(observedVersion !== undefined ? { observedVersion } : {}) });
-      if (result.state === "conflict") { await this.load(true); return "This relationship changed elsewhere. Look at it again, then retry."; }
+      if (result.state === "conflict") { await this.load(true); return "Changed elsewhere. Check it and try again."; }
       if (result.state !== "ok") return "message" in result && typeof result.message === "string" ? result.message : failed;
       const linked = refreshLinked(this); await this.load(true); this.publish(); await linked; return null;
     } catch { return failed; }
@@ -279,7 +279,7 @@ export class EntitySession {
       const result = await settleTruthAction({ objectId: this.objectId, maturity, claims: [] });
       if (result.state !== "ok") { this.emit({ error: note(result as never) }); return false; }
       await this.load(true); this.publish(); return true;
-    } catch { this.emit({ error: "Could not change Pencil or Ink. Try again." }); return false; }
+    } catch { this.emit({ error: "Couldn’t change that. Try again." }); return false; }
   };
   private publish() { if (this.server) committedListeners.forEach(listener => listener(this.server!)); }
 }

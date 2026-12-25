@@ -1,9 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { createSessionAction, setCardFaceAction } from "@/app/actions";
+import { createSessionAction, setCardFaceAction, setColoursAction } from "@/app/actions";
 import { isPicture } from "./picture-size";
 import { asWorldObjectId, cardRef, cardSheet, cardTitle } from "@/lib/world/model";
 import { add, EMPTY_SELECTION, only, type Selection } from "@/lib/desk/selection";
@@ -19,22 +19,33 @@ import type {
   Workspace
 } from "@/lib/world/model";
 
+import { WorldColoursPanel } from "./world-colours";
+import { NATURAL, THEMES, type WorldColours } from "@/lib/world/world-colours";
 import { BoardFaceContext } from "@/components/world-objects/world-card";
 import { DeskCanvas } from "./desk-canvas";
 import { DeskStack } from "./desk-stack";
 import { Finder } from "./finder";
 import { Librarian } from "./librarian";
 import { Library } from "./library";
+import { readScenesAction } from "@/app/narrative/shelf";
 import { BoardTiesContext, type BoardTies } from "@/components/world-objects/board-ties";
 import { EntityFocusVisit, EntityBuilderVisit } from "@/components/entities/entity-visits";
 import { EntityCreation } from "@/components/entities/entity-creation";
 import { entitySession, onEntityCommitted } from "@/components/entities/entity-session";
 import { readPlayPreference, usePlayPreference } from "@/components/desk/play-preferences";
 import type { FocusPageId } from "@/lib/world/entity-composition";
-import { PrepLensBar } from "./prep-lens";
+import { PrepLensBar, StageViewBar } from "./prep-lens";
+import type { PrepStore } from "./use-prep";
 import { PrepareCarriage, type PrepControls, type PrepLens } from "./prepare-carriage";
 import { StageCarriage } from "./stage-carriage";
+import type { Route } from "@/lib/story/route";
 import type { SurfaceControls } from "./surface-controls";
+import { useBoardPlaces } from "./use-board-places";
+import { BoardOffer } from "./board-offer";
+import { BoardScenes } from "./board-scenes";
+import type { SceneHere } from "@/lib/story/here";
+import { readPath, sceneHref } from "@/lib/desk/board-path";
+import { visitBoard } from "@/lib/desk/saved-view";
 import { useDeskShelf } from "./desk-shelf";
 import { useDesk, type DeskStore } from "./use-desk";
 import { LiveSheetRoll } from "@/components/entities/shared-mechanics";
@@ -52,21 +63,27 @@ import styles from "./desk.module.css";
 
 type Arrangement = "canvas" | "stack";
 
+const atLibrary = () => window.location.hash === "#library" || new URLSearchParams(window.location.search).has("library");
+
 export function DeskSurface({
   workspace,
   initial,
   prep,
   prepareSession,
+  route,
   proposals,
   onApplyProposal,
   onDismissProposal,
   initialLibraryQuery = null,
-  initialShow = null
+  initialShow = null,
+  via = null,
+  scenes,
+  fromScene = null
 }: {
   workspace: Workspace;
   initial: DeskView;
   /**
-   * The session this composition prepares for, when it prepares for one.
+   * The session this board prepares for, when it prepares for one.
    *
    * Null for the Desk and every Board. Prep is not a different surface — it is
    * this surface with a running order beside it, because Prep is the same world.
@@ -74,18 +91,30 @@ export function DeskSurface({
   prep?: Prep | null;
   /** Brings in everything the GM planned for a session on the Story canvas. */
   prepareSession?: (session: number) => Promise<string | null>;
+  /** The story behind a session being played, so Stage follows its lines here too. */
+  route?: Route;
   /** Supplied only by an authorized proposal runtime; selection never starts model work. */
   proposals?: readonly CanvasObjectProposal[];
   onApplyProposal?: ObjectProposalExecutor;
   onDismissProposal?: (proposalId: string) => void;
   /** Opens the Library on arrival with this query (from Narrative's search or rail). */
   initialLibraryQuery?: string | null;
-  /** A record to look at on arrival. Its card comes in when this composition doesn't hold it. */
+  /** A record to look at on arrival. Its card comes in when this board doesn't hold it. */
   initialShow?: string | null;
+  /** The boards passed through to get here, from the address. */
+  via?: string | null;
+  /** The scenes this board's subject is in, when it has one. */
+  scenes?: readonly SceneHere[];
+  /** The scene the GM came here from, which is then the way back. */
+  fromScene?: Readonly<{ id: string; name: string }> | null;
 }) {
   const store = useDesk(initial);
   const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION);
   const [editing, setEditing] = useState<CardId | null>(null);
+  const path = useMemo(() => readPath(via, initial.compositionId, new Set(workspace.compositions.map(board => board.compositionId as string))), [via, initial.compositionId, workspace.compositions]);
+  const places = useBoardPlaces(workspace, initial, path, fromScene);
+  useEffect(() => { if (!prep) visitBoard(initial.worldId, initial.compositionId); }, [prep, initial.worldId, initial.compositionId]);
+  const insideOf = places.here ? store.cards.find(card => card.objectId === places.here) : undefined;
   const [entityFocusId, setEntityFocusId] = useState<string | null>(null);
   const [entityFocusRequest, setEntityFocusRequest] = useState(0);
   const [builderId, setBuilderId] = useState<string | null>(null);
@@ -124,7 +153,7 @@ export function DeskSurface({
   const staging = prep?.session.state === "in_play" || prep?.session.state === "played";
   /** Where the story stands: everything Focus shows is true as of the last Session played. */
   const played = Math.max(0, ...workspace.sessions.filter(item => item.state === "played").map(item => item.number));
-  const asOf = played ? `Now · after Session ${played}` : undefined;
+  const asOf = played ? `Present · Session ${played}` : undefined;
   // What a relationship list in Focus can say and do about this Board (REL-006).
   const boardTies: BoardTies = {
     position: played ? `Session ${played}` : null,
@@ -137,6 +166,24 @@ export function DeskSurface({
    * Settings applies at once. Stage keeps its own Focus rule, a narrow window
    * has no room beside the Canvas, and writing that is not saved is never replaced.
    */
+  const [colours, setColours] = useState<WorldColours>(workspace.colours ?? NATURAL), [coloursOpen, setColoursOpen] = useState(false), [coloursProblem, setColoursProblem] = useState(false);
+  const saving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const saveColours = useCallback((next: WorldColours) => {
+    setColours(next); setColoursProblem(false);
+    clearTimeout(saving.current);
+    // Dragging through a colour well says a hundred things a second. Only where it comes to rest is kept.
+    saving.current = setTimeout(() => { void setColoursAction({ worldId: initial.worldId, colours: next }).then(result => { if (result.state !== "ok") throw new Error(); }).catch(() => setColoursProblem(true)); }, 350);
+  }, [initial.worldId]);
+  // Colours used to be this browser's own. The first visit gives them to the world, once.
+  const chosenColours = workspace.colours;
+  useEffect(() => {
+    const key = `relic.paper.${initial.worldId}`;
+    try {
+      const was = THEMES.find(theme => theme.name === localStorage.getItem(key));
+      localStorage.removeItem(key);
+      if (was && !chosenColours) saveColours(was.colours);
+    } catch { /* No storage, so nothing was chosen here. */ }
+  }, [chosenColours, initial.worldId, saveColours]);
   const [cardFace, setCardFace] = useState<BoardFace>(initial.cardFace ?? "editorial");
   const [faceProblem, setFaceProblem] = useState(false);
   const chooseCardFace = (face: BoardFace) => {
@@ -210,6 +257,24 @@ export function DeskSurface({
   const [override, setOverride] = useState<Arrangement | null>(null);
   const [libraryOpen, setLibraryOpen] = useState(initialLibraryQuery !== null);
   const [libraryQuery, setLibraryQuery] = useState(initialLibraryQuery ?? "");
+  /* The Library is a step of its own: Back closes it, and Forward opens it again. */
+  const libraryStep = useRef(false);
+  const openLibrary = () => {
+    if (!atLibrary()) { window.history.pushState(null, "", `${window.location.pathname}${window.location.search}#library`); libraryStep.current = true; }
+    setLibraryOpen(true);
+  };
+  const closeLibrary = () => {
+    if (!atLibrary()) { setLibraryOpen(false); return; }
+    if (libraryStep.current) { window.history.back(); return; }
+    window.history.replaceState(null, "", window.location.pathname);
+    setLibraryOpen(false);
+  };
+  useEffect(() => {
+    const path = window.location.pathname, moved = () => { if (window.location.pathname !== path) return; libraryStep.current = false; setLibraryOpen(atLibrary()); };
+    if (atLibrary()) setLibraryOpen(true);
+    window.addEventListener("popstate", moved);
+    return () => window.removeEventListener("popstate", moved);
+  }, []);
   // The Library's navigator stands where Stage does while the Library is open;
   // a Session being prepared keeps its own carriage, and the navigator folds in.
   const [libraryNavigator, setLibraryNavigator] = useState<HTMLElement | null>(null);
@@ -246,6 +311,8 @@ export function DeskSurface({
   });
   const { shelf, element: shelfBar } = useDeskShelf({ store, controls, onLanded: ids => setSelection(new Set(ids)) });
   const prepControls = useRef<PrepControls | null>(null);
+  const [recordingNow, setRecordingNow] = useState(!!prep?.stage.recording);
+  const noteStage = useCallback((stage: PrepStore) => setRecordingNow(!!stage.stage.recording), []);
   // The Prep lens (PREP-003): tonight's context in front, the rest of the
   // Desk softened but still there. Dismissed for this visit only.
   const [lens, setLens] = useState<PrepLens | null>(null);
@@ -274,6 +341,16 @@ export function DeskSurface({
   }, [libraryOpen]);
 
   const router = useRouter();
+  // The browser keeps each page as it first arrived and shows that one again on Back. Once changes here are saved, that copy is dropped.
+  const { cards: cardsNow, spatial: spatialNow, sync: { kind: syncNow } } = store;
+  const kept = useRef({ cards: cardsNow, spatial: spatialNow }), outdated = useRef(false);
+  useEffect(() => {
+    if (kept.current.cards !== cardsNow || kept.current.spatial !== spatialNow) { kept.current = { cards: cardsNow, spatial: spatialNow }; outdated.current = true; }
+    if (!outdated.current || syncNow !== "settled") return;
+    const quiet = setTimeout(() => { outdated.current = false; router.refresh(); }, 1200);
+    return () => clearTimeout(quiet);
+  }, [cardsNow, spatialNow, syncNow, router]);
+  useEffect(() => () => { if (outdated.current) { outdated.current = false; router.refresh(); } }, [router]);
   // Preparing a Session happens on the Desk (PREP-001), so the Session, not
   // the composition, names where the GM stands.
   const surface: WorkspaceSurface = prep && !libraryOpen
@@ -475,7 +552,10 @@ export function DeskSurface({
   useEffect(() => {
     if (!initialShow || shown.current === initialShow) return;
     shown.current = initialShow;
-    window.history.replaceState(window.history.state, "", window.location.pathname);
+    // Only the thing to show is spent. The way back to the board above stays.
+    const rest = new URLSearchParams(window.location.search);
+    rest.delete("show");
+    window.history.replaceState(window.history.state, "", window.location.pathname + (rest.size ? `?${rest}` : ""));
     // The Canvas settles where it was left first, then goes to the card.
     requestAnimationFrame(() => void revealRef({ objectId: asWorldObjectId(initialShow) } as ObjectRef));
   });
@@ -494,7 +574,7 @@ export function DeskSurface({
       <span className={styles.tally}>{store.cards.length} {store.cards.length === 1 ? "card" : "cards"}{selection.size > 0 ? " · " + selection.size + " selected" : ""}</span>
       {selection.size > 0 ? <SendToComposition workspace={workspace} store={store} selection={selection} here={initial.compositionId} /> : null}
       <SyncBadge store={store} />
-      {faceProblem ? <span className={styles.problem} role="alert">The card face could not be saved.</span> : null}
+      {faceProblem ? <span className={styles.problem} role="alert">Couldn’t change the card’s look. Try again.</span> : null}
     </footer>
   );
 
@@ -521,13 +601,17 @@ export function DeskSurface({
             if (destination === "library") {
               libraryTrigger.current = trigger;
               setWorldNavigation(null);
-              setLibraryOpen(current => !current);
+              if (libraryOpen) closeLibrary(); else openLibrary();
             }
             else if (destination === "desk") {
               setWorldNavigation(null);
-              setLibraryOpen(false);
               // A Session page shares the Desk canvas; leaving Prepare or Stage is still a navigation.
-              if (initial.kind !== "desk" || prep) router.push(deskHref);
+              if (initial.kind !== "desk" || prep) { router.push(deskHref); return; }
+              if (libraryOpen) closeLibrary();
+              // Already there: whatever is open closes, and the whole Desk comes back into view.
+              if (entityFocusId) closeDetails();
+              setSelection(new Set());
+              canvasControls.current?.whole?.();
             }
             else if (destination === "narrative") {
               setWorldNavigation(null);
@@ -537,29 +621,27 @@ export function DeskSurface({
           }} />}
         leftCarriage={navigatorDocked ? {
           id: "library", label: "Library", title: "Library", variant: "neutral", defaultWidth: 280,
-          render: carriage => <CarriageShell {...carriage} id="carriage-library" ariaLabel="Library navigator" header={null}><div ref={setLibraryNavigator} style={{ display: "contents" }} /></CarriageShell>
+          render: carriage => <CarriageShell {...carriage} id="carriage-library" ariaLabel="Library filters" header={null}><div ref={setLibraryNavigator} style={{ display: "contents" }} /></CarriageShell>
         } : prep && staging ? {
           // The same workspace becoming live (PREP-010): Prepare's dock turns into Stage's.
           id: "stage", label: "Stage", title: "Stage", variant: "stage", defaultWidth: 312,
           render: (carriage) => <StageCarriage initial={prep} controls={prepControls} onReveal={revealRef} onOpen={(ref, page) => openEntity(ref.objectId, page ?? "overview")} onBuilder={ref => openBuilder(ref.objectId)}
-            onLens={setLens} onEnded={session => router.push(`/settlement?session=${session.id}`)} onCollapse={carriage.onCollapse} carriage={carriage} />
+            route={route} onStore={noteStage} onLens={setLens} onEnded={session => router.push(`/settlement?session=${session.id}`)} onCollapse={carriage.onCollapse} carriage={carriage} />
         } : prep ? {
           id: "prepare", label: "Prepare", title: "Prepare", variant: "prepare", defaultWidth: 336,
           render: (carriage) => <PrepareCarriage initial={prep} selected={selectedRefs} controls={prepControls} onReveal={revealRef}
             onLens={setLens} onEnterStage={() => router.refresh()} onAddPlanned={prepareSession} onCollapse={carriage.onCollapse} carriage={carriage} />
         } : {
           id: "stage", label: "Stage", title: "Stage", variant: "stage", defaultWidth: 312,
-          status: "No active session", statusTone: "quiet",
-          content: workspace.sessions.length > 0 ? <CarriageSection title="Your sessions">
-            <p className={styles.carriageVantage}>Open a session to work with its running order.</p>
+          status: "Not in play", statusTone: "quiet",
+          content: workspace.sessions.length > 0 ? <CarriageSection title="Sessions">
             {workspace.sessions.map(session => <a className={styles.sessionDockLink} key={session.sessionId} href={`/session/${session.sessionId}`}>{session.title}<CarriageIcon kind="collapse-right" /></a>)}
-          </CarriageSection> : <CarriageEmpty title="Room for your next session" detail="Prepare a session from Sessions in the rail. Keep its running order beside the world as you work." />,
-          footer: <span>Your world stays in view</span>
+          </CarriageSection> : <CarriageEmpty title="No sessions yet" />
         }}
         rightCarriage={{
           id: "librarian", label: "Librarian", title: "Librarian", variant: "librarian", defaultWidth: 352,
           render: (carriage) => <Librarian opener={asking} staging={staging} open={carriage.open} onOpenChange={setLibrarianOpen}
-            compositionId={initial.compositionId} compositionName={initial.name ?? "this composition"}
+            compositionId={initial.compositionId} compositionName={initial.name ?? "this board"}
             sessionId={prep?.session.id ?? null} sessionLabel={prep ? `Session ${prep.session.number}` : null}
             focusCardId={focusId} focusLabel={focused ? cardTitle(focused) || "Unnamed" : null}
             selectedCardIds={[...selection]} chosen={(focused ? [focused] : [...selection].flatMap(id => store.byId.get(id) ?? [])).map(card => ({ name: cardTitle(card), picture: !card.representation && isPicture(card, cardFace) }))} onFollowSource={followSource} onActed={librarianActed}
@@ -567,15 +649,17 @@ export function DeskSurface({
         }}
         chrome={(dock) => <WorkspaceTopbar
           identity={<div className={styles.identity}><span className={styles.wordmark}>Relic <small>V2</small></span></div>}
-          context={<WorldBar workspace={workspace} active={initial.compositionId} surface={surface} navigationRequest={worldNavigation} onNavigationClose={() => setWorldNavigation(null)} />}
+          context={<WorldBar workspace={workspace} active={initial.compositionId} surface={surface} path={libraryOpen ? [] : path} from={fromScene && !libraryOpen ? { ...fromScene, href: sceneHref(fromScene.id) } : null} held={recordingNow ? "Stop recording first" : undefined} navigationRequest={worldNavigation} onNavigationClose={() => setWorldNavigation(null)} />}
           search={<Finder store={store} controls={controls} onArrive={arrive} onOpenLibrary={(query) => {
             // Finder opens Library from inside its own dialog, so its trigger
             // is about to unmount. Keep the stable rail button as the return
             // target instead of leaving focus on a detached node.
             libraryTrigger.current ??= document.querySelector<HTMLButtonElement>('[aria-label="Library"]');
             setLibraryQuery(query ?? "");
-            setLibraryOpen(true);
+            openLibrary();
           }} />}
+          beside={!prep || arrangement !== "canvas" || libraryOpen ? undefined : !staging ? <PrepLensBar sessionId={prep.session.id} sessionNumber={prep.session.number} on="desk" view={["card", "cards"]} count={lens?.count ?? 0} lit={lensOn} onLit={setLensOn} />
+            : route ? <StageViewBar sessionId={prep.session.id} sessionNumber={prep.session.number} on="desk" recording={recordingNow} /> : undefined}
           actions={<>
             <IconButton tooltipPlacement="left" label={arrangement === "canvas" ? "Switch to Stack" : "Switch to Canvas"} aria-pressed={arrangement === "stack"} onClick={() => setOverride(arrangement === "canvas" ? "stack" : "canvas")}><CanvasGlyph name={arrangement === "canvas" ? "stack" : "canvas"} /></IconButton>
             <ProfileControl label="GM" />
@@ -583,8 +667,8 @@ export function DeskSurface({
         />}
       >
         <div className={styles.liveSurface} data-detail-open={Boolean(focused) || undefined}>
-          <div className={styles.surfaceProjection} hidden={arrangement !== "canvas"} data-view="canvas">
-            <BoardFaceContext.Provider value={cardFace}><DeskCanvas worldId={initial.worldId} store={store} surfaceName={surfaceName} selection={selection} onSelectionChange={setSelection}
+          <div className={path.length ? `${styles.surfaceProjection} ${styles.arriving}` : styles.surfaceProjection} hidden={arrangement !== "canvas"} data-view="canvas">
+            <BoardFaceContext.Provider value={cardFace}><DeskCanvas viewKey={initial.compositionId} places={places} onOpenObject={id => openEntity(id)} colours={colours} onColours={() => setColoursOpen(true)} store={store} surfaceName={surfaceName} selection={selection} onSelectionChange={setSelection}
               onInspect={cardId => setFocusId(cardId)} onPress={pressCard} onStep={stepCard} onFollow={follow} cardFace={{ value: cardFace, onChange: chooseCardFace }}
               onCardLook={async (cardId, face) => { const card = store.byId.get(cardId); if (!card) return; const session = entitySession(initial.worldId, card.objectId, card); await session.load(true); const now = session.getSnapshot().entity; if (now) await session.saveIdentity(cardSheet(now).label ?? "", { composition: face ?? "" }); }}
               editing={arrangement === "canvas" ? editing : null} onEditingChange={cardId => { const card = cardId ? store.byId.get(cardId) : null; if (card) openBuilder(card.objectId); else setEditing(cardId); }} focusId={focusId} onFocusChange={setFocusId}
@@ -594,7 +678,10 @@ export function DeskSurface({
               readingHistory={entityFocusId !== null && entityPages[entityFocusId] === "history"}
               firstDesk={initial.kind === "desk" && workspace.sessions.length === 0 ? { onOpenLibrarian: () => setLibrarianOpen(true), onPrepareSession: prepareFirstSession, preparing: preparingFirst } : undefined} /></BoardFaceContext.Provider>
           </div>
-          {prep && !staging && arrangement === "canvas" && !libraryOpen ? <PrepLensBar sessionId={prep.session.id} sessionNumber={prep.session.number} on="desk" view={["card", "cards"]} count={lens?.count ?? 0} lit={lensOn} onLit={setLensOn} /> : null}
+          {coloursOpen && arrangement === "canvas" && !libraryOpen ? <WorldColoursPanel value={colours} onChange={saveColours} onClose={() => setColoursOpen(false)} problem={coloursProblem} /> : null}
+          {insideOf && !prep && arrangement === "canvas" && !libraryOpen ? <BoardOffer boardId={initial.compositionId} focus={insideOf} cards={store.cards}
+            onAdd={async refs => { const added = await store.pullIn(refs, { x: insideOf.layout.x + insideOf.layout.width / 2, y: insideOf.layout.y + insideOf.layout.height / 2 }); if (added.length) { setSelection(add(EMPTY_SELECTION, added)); requestAnimationFrame(() => controls.current?.show(added)); } return added; }} /> : null}
+          {insideOf && scenes && !prep && !staging && arrangement === "canvas" && !libraryOpen ? <BoardScenes scenes={scenes} about={{ id: insideOf.objectId, name: insideOf.representation?.label ?? "them", place: insideOf.representation?.kind === "place" }} /> : null}
           {staging ? <div id="stage-focus-slot" className={styles.stageFocusSlot} /> : null}
           <div className={styles.surfaceProjection} hidden={arrangement !== "stack"} data-view="stack">
             <DeskStack store={store} surfaceName={surfaceName} selection={selection} onSelectionChange={setSelection}
@@ -602,7 +689,7 @@ export function DeskSurface({
               editing={arrangement === "stack" ? editing : null} onEditingChange={cardId => { const card = cardId ? store.byId.get(cardId) : null; if (card) openBuilder(card.objectId); else setEditing(cardId); }} focusId={focusId} onFocusChange={setFocusId}
               neighbours={neighbours} controls={stackControls} onCapture={captureFromChrome} />
           </div>
-          <div hidden={!libraryOpen} inert={!libraryOpen}><Library navigator={libraryNavigator} sessions={workspace.sessions} boards={workspace.compositions.filter(item => item.kind === "board")} worldId={initial.worldId} activeEntityId={entityFocusId} onInspectEntity={id => openEntity(id)} onBuildEntity={openBuilder} onCreateEntity={() => { builderOrigin.current = { focusId: entityFocusId, page: "overview" }; setCreating(true); }} onCloseInspection={closeDetails} store={store} controls={controls} active={libraryOpen && !builderId && !creating} compositionName={initial.name ?? "this composition"} initialQuery={libraryQuery} onArrive={arrive} onClose={() => setLibraryOpen(false)} /></div>
+          <div hidden={!libraryOpen} inert={!libraryOpen}><Library readScenes={readScenesAction} navigator={libraryNavigator} sessions={workspace.sessions} boards={workspace.compositions.filter(item => item.kind === "board")} worldId={initial.worldId} activeEntityId={entityFocusId} onInspectEntity={id => openEntity(id)} onBuildEntity={openBuilder} onCreateEntity={() => { builderOrigin.current = { focusId: entityFocusId, page: "overview" }; setCreating(true); }} onCloseInspection={closeDetails} store={store} controls={controls} active={libraryOpen && !builderId && !creating} compositionName={initial.name ?? "this board"} initialQuery={libraryQuery} onArrive={arrive} onClose={closeLibrary} /></div>
           {shelved ? shelfBar(status) : status}
         </div>
       </WorkspaceShell>
@@ -649,7 +736,7 @@ function SendToComposition({
       </button>
 
       {open ? (
-        <FloatingSurface label="Add to Board" open={open} triggerRef={trigger} onClose={restore => { setOpen(false); if (restore) trigger.current?.focus(); }}>
+        <FloatingSurface label="Add to board" open={open} triggerRef={trigger} onClose={restore => { setOpen(false); if (restore) trigger.current?.focus(); }}>
           {elsewhere.map((composition) => (
             <button
               key={composition.compositionId}

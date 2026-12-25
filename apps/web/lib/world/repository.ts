@@ -5,6 +5,7 @@ import type {
   Beat,
   BeatId,
   BoardFace,
+  CardReading,
   CardTint,
   CardId,
   Claim,
@@ -88,6 +89,9 @@ export interface DeskRepository {
   /** The face this composition's cards wear by default. Presentation only. */
   setCardFace(input: { compositionId: CompositionId; face: BoardFace }): Promise<BoardFace>;
 
+  /** The card papers every Board in this world shares. Presentation only. */
+  setColours(input: { worldId: WorldId; colours: import("./world-colours").WorldColours }): Promise<import("./world-colours").WorldColours>;
+
   /** Read an identity in this world without placing it on the current Board. */
   inspectObject(worldId: WorldId, objectId: WorldObjectId): Promise<DeskView | null>;
 
@@ -111,6 +115,18 @@ export interface DeskRepository {
    * not a container — it holds references and layout, exactly as the Desk does.
    */
   createBoard(input: CreateBoardInput): Promise<CompositionSummary>;
+
+  /**
+   * Finds something's own board, or makes it with what it is linked to laid
+   * out around it. One board each, so opening it twice opens the same one.
+   */
+  openBoardFor(input: { worldId: WorldId; objectId: WorldObjectId }): Promise<WriteResult<{ compositionId: CompositionId; created: boolean }>>;
+
+  /** Pins something to a spot on a picture, or moves the pin it already has there. */
+  setPin(input: SetPinInput): Promise<WriteResult<import("./model").PicturePin>>;
+
+  /** Takes a pin out. What it pointed at is untouched. */
+  removePin(input: { worldId: WorldId; pinId: string }): Promise<WriteResult<string>>;
 
   /**
    * Starts a session, and the composition it is prepared on.
@@ -601,6 +617,9 @@ export type CaptureCardInput = Readonly<{
   author: AuthorKind;
 }>;
 
+/** `x` and `y` are fractions of the picture, 0 to 1. */
+export type SetPinInput = Readonly<{ worldId: WorldId; pinId: string; pictureId: WorldObjectId; targetId: WorldObjectId; x: number; y: number }>;
+
 export type CreateBoardInput = Readonly<{
   worldId: WorldId;
   compositionId: CompositionId;
@@ -627,6 +646,10 @@ export type EditSessionInput = Readonly<{
 export type SetBeatInput = Readonly<{
   storySource?:string;
   storyRevision?:number;
+  /** The beat of the story's scene it copies. */
+  storyBeat?:string;
+  /** The GM has gone to this scene during play, so its plan joins a session that has already started. */
+  inPlay?:boolean;
   observedVersion?:number;
   sessionId: SessionId;
   beatId: BeatId;
@@ -835,6 +858,7 @@ export type CardMove = Readonly<{
   width?: number;
   height?: number;
   tint?: CardTint | null;
+  reading?: CardReading;
   z?: number;
   observedCardVersion: number;
 }>;

@@ -33,13 +33,13 @@ As the camera moves beyond the useful reading scale for a Card, the placement tr
 
 An image fills the marker when available. At miniature scale the image stands alone. Expanding a card deliberately reveals longer prose without changing the default face.
 
-An image fills the marker when available. At miniature scale the image stands alone. Expanding a card deliberately reveals longer prose without changing the default face.
-
 ## Boundaries
 
 Semantic Zoom should primarily handle **far / normal** representation changes.
 
 It should not automatically promote normal cards into Expanded Cards or Focus merely because the user zoomed closer. Those are intentional local disclosure choices.
+
+The exception is a doorway. Zooming closely into a card or picture pin whose object already has its own Board goes into that Board, and zooming out past everything on a Board returns to the one the GM came from. Zooming never makes a Board. See [[BRD-009 — Board Link Card]].
 
 The underlying Placement and World Object identity remain unchanged.
 
@@ -47,7 +47,7 @@ The underlying Placement and World Object identity remain unchanged.
 
 Transitions should be stable and use hysteresis so representations do not flicker around threshold boundaries.
 
-Far Small Card views must preserve enough identity—name, image/mark, type cue—to support orientation. This is a rendering simplification of the Small Card, not a separate user-facing Marker form or an additional disclosure level.
+Far Small Card views must preserve enough identity—name, image/mark, type cue—to support orientation. Names share one size across a Board. A Fragment without a name is read as writing at its own scale, never as a title. This is a rendering simplification of the Small Card, not a separate user-facing Marker form or an additional disclosure level.
 
 ## Relationships
 

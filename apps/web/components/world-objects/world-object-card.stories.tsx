@@ -110,7 +110,7 @@ export const BoundedRecognitionForms: Story = { render: () => <div style={{ disp
   const expanded = canvasElement.querySelector('[data-recognition="expanded"]');
   expect(small?.querySelector("[data-card-title]")).toHaveTextContent("Mara Veyra");
   // The World Card lockup (Figma 45:584): cue, name, label line, at most two facts, no prose.
-  expect(small?.querySelectorAll("dt").length).toBeLessThanOrEqual(2);
+  expect([...small!.querySelectorAll("dt")].filter(fact => fact.getClientRects().length).length).toBeLessThanOrEqual(2);
   expect(small?.querySelector("[data-identity-statement]")).toBeNull();
   expect(expanded?.querySelectorAll("dt").length).toBeLessThanOrEqual(3);
   expect(expanded?.querySelector("[data-identity-statement]")).toBeTruthy();
@@ -122,6 +122,24 @@ export const ImagelessCharacter: Story = { args: { card: IMAGELESS_MARA }, rende
   expect(canvasElement.querySelector("[data-initials]")?.textContent).toBe("MV");
 } };
 export const LongContent: Story = { parameters: { layout: "fullscreen" }, render: () => <main className={styles.study}><div className={styles.specimens}>{LONG_NAMES.map((card, index) => <div key={index}><WorldObjectCard card={card}/></div>)}</div></main> };
+/** One card at three sizes: its own words never change size, and each step only shows more of the record. */
+export const MoreRoomShowsMore: Story = {
+  parameters: { layout: "fullscreen" },
+  render: () => <main style={{ display: "flex", alignItems: "flex-start", gap: 20, padding: 24 }}>
+    {([[340, 230], [380, 320], [440, 560]] as const).map(([width, height]) => <div key={height} data-size={height} style={{ display: "flex", width, height }}><WorldObjectCard card={{ ...MARA, body: `${MARA.body} ${"She keeps a copy of every letter that passes through the harbour. ".repeat(9)}`, layout: { ...MARA.layout, width, height } }}/></div>)}
+  </main>,
+  play: async ({ canvasElement }) => {
+    const words = (size: number) => canvasElement.querySelector<HTMLElement>(`[data-size="${size}"] [data-more] p`)!;
+    await waitFor(() => expect(words(560).clientHeight).toBeGreaterThan(words(320).clientHeight));
+    for (const size of [320, 560]) {
+      const line = Number.parseFloat(getComputedStyle(words(size)).lineHeight);
+      expect(Math.abs(words(size).clientHeight / line - Math.round(words(size).clientHeight / line))).toBeLessThan(.12);
+      expect(canvasElement.querySelector<HTMLElement>(`[data-size="${size}"]`)!.scrollHeight).toBeLessThanOrEqual(size + 1);
+    }
+    const name = (size: number) => getComputedStyle(canvasElement.querySelector(`[data-size="${size}"] [data-card-title]`)!).fontSize;
+    expect(name(560)).toBe(name(230));
+  }
+};
 /** The smallest legal Desk placement keeps media and identity readable. */
 export const NarrowPlacementFaces: Story = {
   parameters: { layout: "fullscreen" },
@@ -135,10 +153,10 @@ export const NarrowPlacementFaces: Story = {
     }
   }
 };
-export const FarTier: Story = { parameters: { layout: "fullscreen" }, render: () => <main className={styles.study}><header><h1>At a distance.</h1><p>Every family at 40% camera scale. Names stay at least 11px on screen.</p></header><FarWorld scale={0.4} cards={[MARA, IMAGELESS_MARA, WATCHERS_SPIRE, BELL_THREAD, TIDE_LEDGER, LOOSE_FRAGMENT, FACTION, ARTIFACT, EVENT]}/></main>, play: async ({ canvasElement }) => {
+export const FarTier: Story = { parameters: { layout: "fullscreen" }, render: () => <main className={styles.study}><header><h1>At a distance.</h1><p>Every family at 40% camera scale. Names stay at least 11px on screen; a note without a name reads as writing, and shrinks like it.</p></header><FarWorld scale={0.4} cards={[MARA, IMAGELESS_MARA, WATCHERS_SPIRE, BELL_THREAD, TIDE_LEDGER, LOOSE_FRAGMENT, FACTION, ARTIFACT, EVENT]}/></main>, play: async ({ canvasElement }) => {
   for (const title of canvasElement.querySelectorAll<HTMLElement>("[data-card-title]")) {
     expect(title.getBoundingClientRect().height).toBeGreaterThan(0);
-    expect(Number.parseFloat(getComputedStyle(title).fontSize) * 0.4).toBeGreaterThanOrEqual(11);
+    expect(Number.parseFloat(getComputedStyle(title).fontSize) * 0.4).toBeGreaterThanOrEqual(title.tagName === "P" ? 9 : 11);
   }
 } };
 export const Place: Story = { args: { card: WATCHERS_SPIRE }, render: args => <div style={{ width: 366 }}><WorldObjectCard {...args}/></div> };
@@ -170,3 +188,16 @@ export const ThreadThroughStoryTime: Story = { render: () => <ThreadAcrossTime/>
 
 // Intentionally compositionally varied; this is a specimen, not a dashboard.
 export const FamilyStudy: Story = { parameters: { layout: "fullscreen" }, render: () => <main className={styles.study}><header><h1>A world, taking shape.</h1><p>Eight kinds of world material. One continuous story.</p></header><div className={styles.specimens}>{[MARA, WATCHERS_SPIRE, BELL_THREAD, TIDE_LEDGER, LOOSE_FRAGMENT, FACTION, ARTIFACT, EVENT, IMAGELESS_MARA, { ...LOOSE_FRAGMENT, objectId: "quote" as DeskCard["objectId"], body: "“We did what we had to, so the Continent could sleep.”\n\n— Letter fragment" }].map((card, index) => <div key={index}><WorldObjectCard card={card}/></div>)}</div></main> };
+
+/** Detail on zoom: the same card, the same size on the Board, at 140%, 200% and 280%. */
+export const CloseUp: Story = {
+  render: () => <div style={{ display: "grid", gap: 24, justifyItems: "start", width: 800, padding: 24, background: "var(--paper)" }}>{([[1.4, "more"], [2, "more"], [2.8, "full"]] as const).map(([scale, close]) =>
+    <div key={scale} style={{ width: 280 * scale, height: 228 * scale }}><div data-at={scale} style={{ display: "flex", width: 280, height: 228, transform: `scale(${scale})`, transformOrigin: "0 0", "--canvas-scale": scale } as React.CSSProperties}><WorldObjectCard card={MARA} close={close}/></div></div>)}</div>,
+  play: async ({ canvasElement }) => {
+    const words = (at: number) => { const card = canvasElement.querySelector<HTMLElement>(`[data-at="${at}"]`)!, title = card.querySelector<HTMLElement>("[data-card-title]")!; return { card: card.getBoundingClientRect().width, type: Number.parseFloat(getComputedStyle(title).fontSize) * title.getBoundingClientRect().width / title.offsetWidth }; };
+    // The card doubles; its name does not.
+    await expect(words(2.8).card / words(1.4).card).toBeCloseTo(2, 1);
+    await expect(words(2.8).type / words(1.4).type).toBeLessThan(1.1);
+    await expect(canvasElement.querySelector('[data-at="2.8"] [data-reading]')).toBeTruthy();
+  }
+};

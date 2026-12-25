@@ -50,34 +50,34 @@ export function SettlementSurface({ before, changes, workspace, sample = false, 
 
   const carriageBody = <div className={styles.carriageBody}>
     <section>
-      <h3>The session, as told</h3>
+      <h3>Recap</h3>
       {changes.story.map(paragraph => <p key={paragraph} className={styles.told}>{paragraph}</p>)}
     </section>
     <section>
-      <h3>To decide</h3>
+      <h3>To review</h3>
       <dl className={styles.stats}>
         <div><dt>Events</dt><dd>{progress.events}</dd></div>
-        <div><dt>world changes</dt><dd>{progress.world}</dd></div>
-        <div><dt>plans ahead</dt><dd>{progress.weave}</dd></div>
+        <div><dt>World</dt><dd>{progress.world}</dd></div>
+        <div><dt>Plans</dt><dd>{progress.weave}</dd></div>
       </dl>
-      <p className={styles.meta} role="status">{progress.reviewed} of {progress.total} decided. Anything you skip stays open.</p>
+      <p className={styles.meta} role="status">{progress.reviewed} of {progress.total} reviewed</p>
     </section>
     <section>
-      <h3>From the table</h3>
+      <h3>Notes from play</h3>
       <ul className={styles.evidence}>{changes.evidence.map(item => <li key={item}>{item}</li>)}</ul>
     </section>
   </div>;
 
   const carriageActions = settled
     ? <div className={styles.settleBlock}>
-      <p className={styles.meta} role="status"><strong>Session {session.number} is settled.</strong> Now is {changes.now.label}.{sample ? " This is a sample, so nothing was saved." : ""}</p>
+      <p className={styles.meta} role="status"><strong>Session {session.number} is settled.</strong>{sample ? " Sample, not saved." : ""}</p>
       <div className={styles.settleButtons}>
-        <Button variant="primary" onClick={() => router.push("/narrative")}>Open the story</Button>
+        <Button variant="primary" onClick={() => router.push("/narrative")}>Open Story</Button>
         <Button variant="quiet" onClick={() => router.push(desk ? `/c/${desk.compositionId}` : "/")}>Desk</Button>
       </div>
     </div>
     : <div className={styles.settleBlock}>
-      <p className={styles.meta}>Settling makes this part of the story and updates your world. The story moves on to {changes.now.label}.</p>
+      <p className={styles.meta}>Present moves to {changes.now.label}.</p>
       <div className={styles.settleButtons}>
         <Button variant="primary" onClick={() => setSettled(true)}>Settle Session {session.number}</Button>
         <Button variant="quiet" onClick={() => router.push(desk ? `/c/${desk.compositionId}` : "/")}>Later</Button>
@@ -86,9 +86,9 @@ export function SettlementSurface({ before, changes, workspace, sample = false, 
 
   return <SettlementShell workspace={workspace} session={session} carriageBody={carriageBody} carriageActions={carriageActions}>
         <ChangeSetView set={changes} decisions={decisions} onDecide={decide} settled={settled}
-          notice={sample ? <p className={styles.sampleNote}><strong>Sample.</strong> No played Session has been gathered in this world yet; this is Ironshore’s Session {session.number}.</p> : null} />
+          notice={sample ? <p className={styles.sampleNote}><strong>Sample.</strong> Ironshore, Session {session.number}</p> : null} />
         <SettlementPreview after={after} diff={diff}
-          note={!sample && nextSession ? `${nextSession.title} is in preparation. After settling, its prep sees the story as it now stands.` : `Session ${session.number + 1} has no prep yet. After settling, the Weave opens on what lies ahead.`} />
+          note={!sample && nextSession ? `${nextSession.title} is in preparation.` : `Session ${session.number + 1} isn’t prepared yet.`} />
   </SettlementShell>;
 }
 
@@ -129,7 +129,7 @@ export function SettlementShell({ workspace, session, carriageBody, carriageActi
         search={<form className={deskStyles.finder} onSubmit={event => { event.preventDefault(); router.push(`/?library=${encodeURIComponent(query.trim())}`); }}>
           <SearchField value={query} onChange={setQuery} open={searchOpen} onOpenChange={setSearchOpen}
             triggerLabel="Search this world" placeholder="Search this world" panelLabel="Search this world" shortcut="⌘K">
-            <p className={styles.meta} style={{ padding: "12px 16px" }}>Press Enter to search the world in the Library.</p>
+            <p className={styles.meta} style={{ padding: "12px 16px" }}>Enter to search</p>
           </SearchField>
         </form>}
         actions={<ProfileControl label="GM" />}

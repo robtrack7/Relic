@@ -38,6 +38,8 @@ Support:
 
 Zoom should anchor under the pointer or gesture centroid rather than around an arbitrary screen centre.
 
+One notch of a mouse wheel moves about an eighth closer or further, eased. Pinch and trackpad follow the fingers. The GM can set the zoom speed in Settings; it is kept on the device. Crossing into or out of a board takes deliberate effort: scrolling counts for a sixth of its usual distance at the edge, so passing through by accident is unlikely.
+
 ## Boundaries
 
 Camera movement changes only viewport state.

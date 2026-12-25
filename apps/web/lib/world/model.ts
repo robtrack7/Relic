@@ -418,7 +418,18 @@ export type Layout = Readonly<{
 }>;
 
 export type CardTint = "paper" | "sand" | "sage" | "slate" | "rose";
-export type CardPresentation = Readonly<{ tint: CardTint | null; semanticEdges?: readonly RelationshipId[] }>;
+/** Reading a card open on its Board (DSK-021): whether it is, and the size it was given there, apart from the small card's. */
+export type CardReading = Readonly<{ open: boolean; width?: number; height?: number }>;
+export const READING_WIDTH = 460;
+const READING = { width: [260, 1200], height: [160, 1200] } as const;
+/** Anything readable. Unknown or damaged values are left out rather than guessed at. */
+export function cardReading(value: unknown): CardReading | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const raw = value as { open?: unknown; width?: unknown; height?: unknown };
+  const side = (key: "width" | "height") => typeof raw[key] === "number" && Number.isFinite(raw[key]) ? { [key]: Math.round(Math.min(READING[key][1], Math.max(READING[key][0], raw[key]))) } : {};
+  return { open: raw.open === true, ...side("width"), ...side("height") };
+}
+export type CardPresentation = Readonly<{ tint: CardTint | null; reading?: CardReading; semanticEdges?: readonly RelationshipId[] }>;
 
 export type Card = Readonly<{
   id: CardId;
@@ -524,7 +535,12 @@ export type DeskView = Readonly<{
   spatial?: SpatialState;
   /** What this Board's cards look like unless a card has chosen for itself. */
   cardFace?: BoardFace;
+  /** Every pin in this world. A pin belongs to its picture, so it shows wherever that picture does. */
+  pins?: readonly PicturePin[];
 }>;
+
+/** Where something is on a picture, as a fraction of it. It says nothing about the world. */
+export type PicturePin = Readonly<{ id: string; pictureId: WorldObjectId; target: ObjectRef; x: number; y: number }>;
 
 export const BOARD_FACES = ["editorial", "written", "full-art", "compact"] as const;
 export type BoardFace = (typeof BOARD_FACES)[number];
@@ -553,6 +569,8 @@ export type CompositionSummary = Readonly<{
   kind: CompositionKind;
   name: string;
   cardCount: number;
+  /** What this board is the inside of, when it is something's own board. */
+  focus?: Readonly<{ objectId: WorldObjectId; kind: RepresentationKind | null }>;
 }>;
 
 /** Every composition of one world, for the switcher. */
@@ -568,6 +586,8 @@ export type Workspace = Readonly<{
    * that arrived without knowing what tonight was for.
    */
   sessions: readonly SessionSummary[];
+  /** This world's card papers. Missing until the GM chooses. */
+  colours?: import("./world-colours").WorldColours | null;
 }>;
 
 /**
@@ -642,6 +662,10 @@ export type Beat = Readonly<{
   sourceTitle?:string;
   /** Read-only comparison with the current plan. Never replaces the played snapshot. */
   sourceChange?:{revision:number;title:string}|null;
+  /** The beat of the story's scene it was copied from. */
+  storyBeat?: string;
+  /** When the table first got to it. The session's own record, never a claim about the world. */
+  reachedAt?: string;
   id: BeatId;
   sessionId: SessionId;
   /** The scene it belongs to; null for a beat not yet placed in one. */

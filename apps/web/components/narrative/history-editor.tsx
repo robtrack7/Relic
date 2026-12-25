@@ -19,32 +19,30 @@ export function HistoryEditor({event,close,inspectEvent,reviseEvent}:{event:Stor
     try{
       if(!impact){
         const result=await inspectEvent(event.id,order);
-        if(!result||result.event.title!==event.title||result.event.order!==event.order)setError("This event changed. Reload before editing.");
+        if(!result||result.event.title!==event.title||result.event.order!==event.order)setError("This event changed. Reload to edit it.");
         else setImpact(result);
         return;
       }
       const result=await reviseEvent(event.id,impact.revision,title,order,withdraw,impact.fingerprint);
-      if("error" in result){setImpact(null);setError(result.error??"Could not save this correction.");}
+      if("error" in result){setImpact(null);setError(result.error??"Couldn’t save that.");}
       else{close();router.refresh()}
-    }catch{setError("Could not reach the world. Your edits are still here.")}
+    }catch{setError("Couldn’t connect. Your edits are still here.")}
     finally{setBusy(false)}
   }
-  return <form className={styles.editor} aria-label="Correct the record" onSubmit={e=>{e.preventDefault();void submit()}}>
-    <p className={styles.kindLine}>Recorded in session {event.session}</p>
+  return <form className={styles.editor} aria-label="Edit event" onSubmit={e=>{e.preventDefault();void submit()}}>
+    <p className={styles.kindLine}>Session {event.session}</p>
     <textarea className={styles.prose} aria-label="Account" required maxLength={12000} rows={4} disabled={busy||withdraw} value={title} onChange={e=>{setTitle(e.target.value);setImpact(null)}}/>
     <div className={styles.properties}>
       <div className={styles.property}><span className={styles.propertyLabel}>Position</span>
         <div className={styles.propertyValue}><input className={styles.select} type="number" aria-label="Story position" required disabled={busy||withdraw} value={Number.isFinite(order)?order:""} onChange={e=>{setOrder(e.target.valueAsNumber);setImpact(null)}}/></div></div>
-      <label className={styles.toggleRow} data-plain><input type="checkbox" checked={withdraw} disabled={busy} onChange={e=>{setWithdraw(e.target.checked);setImpact(null);setTitle(event.title);setOrder(event.order)}}/> <span>Take it out of the story</span></label>
+      <label className={styles.toggleRow} data-plain><input type="checkbox" checked={withdraw} disabled={busy} onChange={e=>{setWithdraw(e.target.checked);setImpact(null);setTitle(event.title);setOrder(event.order)}}/> <span>Remove from the story</span></label>
     </div>
-    {impact&&<section className={styles.impact} aria-label="Before you save">
-      <h3>Before you save</h3>
-      <p>It now says: {event.title}</p>
-      <p>Your notes from play and earlier wordings are kept. These mention it and won’t change on their own:</p>
-      {impact.linked.length?<ul>{impact.linked.map((s,i)=><li key={i}>{s}</li>)}</ul>:<p>Nothing else mentions it.</p>}
-      <a href={"/settlement?session="+impact.session+"#"+event.id}>See the notes from play</a>
+    {impact&&<section className={styles.impact} aria-label="Also mentioned in">
+      <h3>Also mentioned in</h3>
+      {impact.linked.length?<ul>{impact.linked.map((s,i)=><li key={i}>{s}</li>)}</ul>:<p>Nowhere else</p>}
+      <a href={"/settlement?session="+impact.session+"#"+event.id}>Notes from play</a>
     </section>}
     {error&&<p role="alert" className={styles.inlineError}>{error}</p>}
-    <div className={styles.formActions}><Button variant="primary" type="submit" disabled={busy}>{!impact?"Check what this affects":withdraw?"Take it out":"Save correction"}</Button></div>
+    <div className={styles.formActions}><Button variant="primary" type="submit" disabled={busy}>{!impact?"Continue":withdraw?"Remove":"Save"}</Button></div>
   </form>;
 }

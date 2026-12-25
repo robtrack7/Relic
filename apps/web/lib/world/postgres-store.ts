@@ -5,7 +5,9 @@ import type postgres from "postgres";
 
 import { db } from "@/lib/world/db";
 import { applyCollectionCommand, type CollectionCommand } from "@/lib/desk/collections";
-import type { BoardFace, SpatialCollection, SpatialState } from "./model";
+import { readColours, type WorldColours } from "./world-colours";
+import { firstBoard, linkedTo } from "@/lib/desk/first-board";
+import { cardSheet, type BoardFace, type PicturePin, type SpatialCollection, type SpatialState } from "./model";
 import {
   asLibrarianMessageId,
   type LibrarianMessage,
@@ -45,6 +47,7 @@ import {
   asClaimId,
   asCompositionId,
   asRepresentationId,
+  cardReading,
   asRelationshipId,
   asSessionId,
   asTemplateId,
@@ -103,6 +106,7 @@ import {
   type RenameWorldInput,
   type CreateEntityInput,
   type CreateBoardInput,
+  type SetPinInput,
   type CreateSessionInput,
   type DeskRepository,
   type EditBodyInput,
@@ -401,6 +405,15 @@ const objectRefSelect = (sql: Sql, scope: "active" | "present" = "active") => sq
    where ${scope === "active" ? sql`wo.lifecycle = 'active'` : sql`wo.lifecycle <> 'deleted'`}
 `;
 
+/** What a board is the inside of. Its name is the board's name, so renaming the place renames both. */
+const boardFocus = (sql: Sql) => sql`(
+  select r.kind, coalesce(r.label, case when r.kind is null then f.sheet->>'label' end) as label
+    from world_objects wo
+    left join fragments f on f.object_id = wo.id
+    left join lateral (select kind, label from representations where object_id = wo.id and lifecycle = 'active' order by seq asc limit 1) r on true
+   where wo.id = c.focus_object_id
+)`;
+
 type WorldEntryRow = ObjectRefRow & {
   maturity: string;
   lifecycle: string;
@@ -490,13 +503,13 @@ function toDeskCard(
   links: readonly Link[],
   former?: readonly Link[]
 ): DeskCard {
-  const rawPresentation = row.presentation && typeof row.presentation === "object" ? row.presentation as { tint?: unknown; semanticEdges?: unknown } : {};
+  const rawPresentation = row.presentation && typeof row.presentation === "object" ? row.presentation as { tint?: unknown; reading?: unknown; semanticEdges?: unknown } : {};
   const tint = ["paper", "sand", "sage", "slate", "rose"].includes(String(rawPresentation.tint)) ? String(rawPresentation.tint) as CardTint : null;
   return {
     cardId: asCardId(row.card_id),
     objectId: asWorldObjectId(row.object_id),
     layout: { x: row.x, y: row.y, width: row.width, height: row.height },
-    presentation: { tint, ...(Array.isArray(rawPresentation.semanticEdges) ? { semanticEdges: rawPresentation.semanticEdges.filter((id): id is string => typeof id === "string").map(asRelationshipId) } : {}) },
+    presentation: { tint, ...(cardReading(rawPresentation.reading) ? { reading: cardReading(rawPresentation.reading) } : {}), ...(Array.isArray(rawPresentation.semanticEdges) ? { semanticEdges: rawPresentation.semanticEdges.filter((id): id is string => typeof id === "string").map(asRelationshipId) } : {}) },
     z: row.z,
     body: row.body,
     maturity: row.maturity as Maturity,
@@ -561,6 +574,7 @@ function toSession(row: SessionRow): Session {
 type BeatRow = {
   story_source?:string|null; story_revision?:number;source_title?:string;
   current_revision?:number|null;current_title?:string|null;
+  story_beat?:string|null;reached_at?:Date|string|null;
   id: string;
   session_id: string;
   scene_id: string | null;
@@ -575,6 +589,8 @@ function toBeat(row: BeatRow, refs: readonly ObjectRef[]): Beat {
     ...(row.story_source?{storySource:row.story_source,storyRevision:row.story_revision,sourceTitle:row.source_title}:{}),
     ...(row.story_source && row.current_revision!==undefined && row.current_revision!==row.story_revision
       ? {sourceChange:row.current_revision===null?null:{revision:row.current_revision,title:row.current_title!}} : {}),
+    ...(row.story_beat ? { storyBeat: row.story_beat } : {}),
+    ...(row.reached_at ? { reachedAt: new Date(row.reached_at).toISOString() } : {}),
     id: asBeatId(row.id),
     sessionId: asSessionId(row.session_id),
     sceneId: row.scene_id ? asSceneId(row.scene_id) : null,
@@ -1205,31 +1221,49 @@ export class PostgresDeskRepository implements DeskRepository {
       name: "Desk",
       cards: await this.#cardsOf(this.#sql, compositionId),
       spatial: await this.#spatialOf(this.#sql, compositionId),
-      cardFace: await this.#cardFaceOf(compositionId)
+      cardFace: await this.#cardFaceOf(compositionId),
+      pins: await this.#pinsOf(worldId)
     };
+  }
+
+  async #pinsOf(worldId: WorldId, sql: Sql = this.#sql): Promise<readonly PicturePin[]> {
+    const pins = (await sql`
+      select id, picture_id, target_id, x, y from picture_pins where world_id = ${worldId} order by seq
+    `) as unknown as { id: string; picture_id: string; target_id: string; x: number; y: number }[];
+    if (!pins.length) return [];
+    const refs = new Map(((await sql`
+      ${objectRefSelect(sql, "present")} and wo.id = any(${pins.map(pin => pin.target_id)}::uuid[])
+    `) as unknown as ObjectRefRow[]).map(row => [row.id, toObjectRef(row)]));
+    return pins.flatMap(pin => {
+      const target = refs.get(pin.target_id);
+      return target ? [{ id: pin.id, pictureId: asWorldObjectId(pin.picture_id), target, x: pin.x, y: pin.y }] : [];
+    });
   }
 
   async openWorld(worldId: WorldId): Promise<Workspace> {
     await this.#ensureDesk(worldId);
 
     const worlds = (await this.#sql`
-      select name from worlds where id = ${worldId}
-    `) as unknown as { name: string | null }[];
+      select name, colours from worlds where id = ${worldId}
+    `) as unknown as { name: string | null; colours: unknown }[];
 
     const rows = (await this.#sql`
-      select c.id, c.kind, c.name,
+      select c.id, c.kind, coalesce(nullif(btrim(inside.label), ''), c.name) as name, c.focus_object_id, inside.kind as focus_kind,
              (select count(*) from composition_items ci
                 join world_objects wo on wo.id = ci.object_id
                where ci.composition_id = c.id
                  and ci.lifecycle = 'active'
                  and wo.lifecycle = 'active')::int as card_count
         from compositions c
+        left join lateral ${boardFocus(this.#sql)} inside on true
        where c.world_id = ${worldId}
        order by case c.kind when 'desk' then 0 else 1 end, c.seq asc
     `) as unknown as {
       id: string;
       kind: string;
       name: string | null;
+      focus_object_id: string | null;
+      focus_kind: string | null;
       card_count: number;
     }[];
 
@@ -1252,11 +1286,13 @@ export class PostgresDeskRepository implements DeskRepository {
     return {
       worldId,
       name: worlds[0]?.name ?? null,
+      colours: readColours(worlds[0]?.colours),
       compositions: rows.map((row) => ({
         compositionId: asCompositionId(row.id),
         kind: row.kind as CompositionKind,
         name: row.name ?? "Untitled",
-        cardCount: row.card_count
+        cardCount: row.card_count,
+        ...(row.focus_object_id ? { focus: { objectId: asWorldObjectId(row.focus_object_id), kind: row.focus_kind as RepresentationKind | null } } : {})
       })),
       // Newest first: the session a GM wants is almost always the next one, and
       // it is the one most recently started.
@@ -1284,7 +1320,9 @@ export class PostgresDeskRepository implements DeskRepository {
 
   async openComposition(compositionId: CompositionId): Promise<DeskView | null> {
     const rows = (await this.#sql`
-      select world_id, kind, name from compositions where id = ${compositionId}
+      select c.world_id, c.kind, coalesce(nullif(btrim(inside.label), ''), c.name) as name
+        from compositions c left join lateral ${boardFocus(this.#sql)} inside on true
+       where c.id = ${compositionId}
     `) as unknown as { world_id: string; kind: string; name: string | null }[];
 
     const row = rows[0];
@@ -1297,7 +1335,8 @@ export class PostgresDeskRepository implements DeskRepository {
       name: row.name,
       cards: await this.#cardsOf(this.#sql, compositionId),
       spatial: await this.#spatialOf(this.#sql, compositionId),
-      cardFace: await this.#cardFaceOf(compositionId)
+      cardFace: await this.#cardFaceOf(compositionId),
+      pins: await this.#pinsOf(asWorldId(row.world_id))
     };
   }
 
@@ -1493,6 +1532,11 @@ export class PostgresDeskRepository implements DeskRepository {
     return (rows[0]?.card_face ?? "editorial") as BoardFace;
   }
 
+  async setColours({ worldId, colours }: { worldId: WorldId; colours: WorldColours }): Promise<WorldColours> {
+    await this.#sql`update worlds set colours = ${this.#sql.json(colours)} where id = ${worldId}`;
+    return colours;
+  }
+
   async setCardFace({ compositionId, face }: { compositionId: CompositionId; face: BoardFace }): Promise<BoardFace> {
     const rows = await this.#sql`update compositions set card_face = ${face} where id = ${compositionId} returning card_face`;
     return (rows[0]?.card_face ?? face) as BoardFace;
@@ -1507,10 +1551,10 @@ export class PostgresDeskRepository implements DeskRepository {
     return this.#tx(async tx => {
       if (!await this.#lockComposition(tx, input.compositionId)) return missing<SpatialState>();
       const state = await this.#spatialOf(tx, input.compositionId);
-      if (state.version !== input.observedVersion) return refused<SpatialState>("This Board's collections changed elsewhere. Reload to continue.");
+      if (state.version !== input.observedVersion) return refused<SpatialState>("This board changed elsewhere. Reload to continue.");
       let next: SpatialState;
       try { next = applyCollectionCommand(state, input.command, await this.#cardsOf(tx, input.compositionId)); }
-      catch (error) { return refused<SpatialState>(error instanceof Error ? error.message : "The collection could not be changed."); }
+      catch (error) { return refused<SpatialState>(error instanceof Error ? error.message : "Couldn’t change that group."); }
       await tx`update compositions set spatial_collections = ${tx.json(next.collections as never)}, spatial_version = ${next.version} where id = ${input.compositionId}`;
       return ok(next);
     });
@@ -1520,7 +1564,7 @@ export class PostgresDeskRepository implements DeskRepository {
     return this.#tx(async tx => {
       if (!await this.#lockComposition(tx, input.compositionId)) return missing<SpatialState>();
       const current = await this.#spatialOf(tx, input.compositionId);
-      if (current.version !== input.observedVersion) return refused<SpatialState>("This Board's collections changed elsewhere. Reload to continue.");
+      if (current.version !== input.observedVersion) return refused<SpatialState>("This board changed elsewhere. Reload to continue.");
       const cards = await this.#cardsOf(tx, input.compositionId);
       let next: SpatialState = { version: current.version, collections: [] };
       try {
@@ -1528,12 +1572,61 @@ export class PostgresDeskRepository implements DeskRepository {
           next = applyCollectionCommand(next, { kind: "create", id: collection.id, title: collection.title, cardIds: collection.cardIds, collapsed: collection.collapsed, anchor: collection.anchor }, cards);
         }
       } catch (error) {
-        return refused<SpatialState>(error instanceof Error ? error.message : "The collection could not be restored.");
+        return refused<SpatialState>(error instanceof Error ? error.message : "Couldn’t restore that group.");
       }
       next = { version: current.version + 1, collections: next.collections };
       await tx`update compositions set spatial_collections = ${tx.json(next.collections as never)}, spatial_version = ${next.version} where id = ${input.compositionId}`;
       return ok(next);
     });
+  }
+
+  async openBoardFor({ worldId, objectId }: { worldId: WorldId; objectId: WorldObjectId }): Promise<WriteResult<{ compositionId: CompositionId; created: boolean }>> {
+    type Result = { compositionId: CompositionId; created: boolean };
+    return await this.#tx(async (tx) => {
+      // Two first visits at once queue here, so the second finds what the first made.
+      const objects = await tx`select id from world_objects where id = ${objectId} and world_id = ${worldId} and lifecycle <> 'deleted' for no key update`;
+      if (!objects[0]) return missing<Result>();
+      const found = await tx`select id from compositions where focus_object_id = ${objectId}`;
+      if (found[0]) return ok({ compositionId: asCompositionId(found[0].id), created: false });
+
+      const here = PostgresDeskRepository.within(tx);
+      const [card] = await here.objectCards(worldId, [objectId]);
+      const name = card ? cardSheet(card).label?.trim() : "";
+      if (!card || !name) return refused<Result>("Give this a name first. Its board is named after it.");
+
+      const compositionId = asCompositionId(randomUUID()), board = firstBoard(linkedTo(objectId, card.links));
+      await tx`
+        insert into compositions (id, world_id, kind, name, version, created_at, focus_object_id)
+        values (${compositionId}, ${worldId}, 'board', ${name.slice(0, 120)}, 1, ${now()}, ${objectId})
+      `;
+      const groups = board.groups.map(group => ({ title: group.title, placements: group.members.map(({ ref, layout }) => ({ cardId: asCardId(randomUUID()), objectId: ref.objectId, layout })) }));
+      const placed = await here.referenceObjects({ compositionId, placements: [{ cardId: asCardId(randomUUID()), objectId, layout: board.centre }, ...groups.flatMap(group => group.placements)] });
+      if (placed.state !== "ok") throw new Error("openBoardFor: what it is linked to could not be laid out");
+      const collections: SpatialCollection[] = groups.map(group => ({ id: randomUUID(), title: group.title, cardIds: group.placements.map(item => item.cardId), collapsed: false }));
+      await tx`update compositions set spatial_collections = ${tx.json(collections as never)} where id = ${compositionId}`;
+      return ok({ compositionId, created: true });
+    });
+  }
+
+  async setPin(input: SetPinInput): Promise<WriteResult<PicturePin>> {
+    return await this.#tx(async (tx) => {
+      if (input.pictureId === input.targetId) return refused<PicturePin>("A picture can’t be pinned to itself.");
+      const held = await tx`select id from world_objects where id = any(${[input.pictureId, input.targetId]}::uuid[]) and world_id = ${input.worldId} and lifecycle <> 'deleted' for key share`;
+      if (held.length !== 2) return missing<PicturePin>();
+      const rows = await tx`
+        insert into picture_pins (id, world_id, picture_id, target_id, x, y, created_at)
+        values (${input.pinId}, ${input.worldId}, ${input.pictureId}, ${input.targetId}, ${input.x}, ${input.y}, ${now()})
+        on conflict (picture_id, target_id) do update set x = excluded.x, y = excluded.y
+        returning id
+      `;
+      const pin = (await this.#pinsOf(input.worldId, tx)).find(item => item.id === rows[0]!.id);
+      return pin ? ok(pin) : missing<PicturePin>();
+    });
+  }
+
+  async removePin({ worldId, pinId }: { worldId: WorldId; pinId: string }): Promise<WriteResult<string>> {
+    const rows = await this.#sql`delete from picture_pins where id = ${pinId} and world_id = ${worldId} returning id`;
+    return rows[0] ? ok(pinId) : missing<string>();
   }
 
   async createBoard(input: CreateBoardInput): Promise<CompositionSummary> {
@@ -1606,7 +1699,7 @@ export class PostgresDeskRepository implements DeskRepository {
   /** The whole running order: scene by scene, then the beats in no scene. */
   async #beatsOf(sql: Sql, sessionId: SessionId): Promise<Beat[]> {
     const rows = (await sql`
-      select b.id, b.session_id, b.scene_id, b.body, b.position, b.author, b.version,b.story_source,b.story_revision,b.source_title,
+      select b.id, b.session_id, b.scene_id, b.body, b.position, b.author, b.version,b.story_source,b.story_revision,b.source_title,b.story_beat,b.reached_at,
              src.revision as current_revision,src.title as current_title
         from session_beats b
         join sessions session on session.id=b.session_id
@@ -1992,6 +2085,10 @@ export class PostgresDeskRepository implements DeskRepository {
           from (select id from session_scenes where session_id = ${input.sessionId} and lifecycle = 'active' order by position, seq limit 1) first
          where s.id = ${input.sessionId} and s.current_scene_id is null and s.current_beat_id is null
       `;
+      if (input.move === "start") await tx`
+        update session_beats set reached_at = now()
+         where id = (select current_beat_id from sessions where id = ${input.sessionId}) and reached_at is null
+      `;
       // Ending finalizes recording (STG-015). Undo does not start it again:
       // recording is something the GM turns on, never something Relic resumes.
       if (input.move === "end") {
@@ -2030,6 +2127,8 @@ export class PostgresDeskRepository implements DeskRepository {
         update sessions set current_scene_id = ${input.sceneId}, current_beat_id = ${input.beatId}
          where id = ${input.sessionId}
       `;
+      // The first time only: going back to a beat doesn't change when the table got there.
+      if (input.beatId) await tx`update session_beats set reached_at = now() where id = ${input.beatId} and reached_at is null`;
       return ok<StagePosition>({ sceneId: input.sceneId, beatId: input.beatId });
     });
   }
@@ -2316,7 +2415,7 @@ export class PostgresDeskRepository implements DeskRepository {
       let sourceTitle:string|null=null;
       if(input.storySource){
         if(before&&before.story_source!==input.storySource)return refused<Beat>("Choose a new beat for this source.");
-        if(session.state==="played"||session.state==="in_play")return refused<Beat>("The session has already started.");
+        if(session.state==="in_play"&&!input.inPlay)return refused<Beat>("The session has already started.");
         const [source]=await tx`select title,revision from current_story_sources where world_id=${session.world_id} and source=${input.storySource}`;
         if(!source||source.revision!==input.storyRevision)return refused<Beat>("This plan changed. Reload before adding it.");
         const [duplicate]=await tx`select id from session_beats where session_id=${input.sessionId} and story_source=${input.storySource} and lifecycle='active' and id<>${input.beatId}`;
@@ -2336,11 +2435,12 @@ export class PostgresDeskRepository implements DeskRepository {
 
       const written = (await tx`
         insert into session_beats (
-          id, session_id, scene_id, body, position, author, lifecycle, version, created_at,story_source,story_revision,source_title
+          id, session_id, scene_id, body, position, author, lifecycle, version, created_at,story_source,story_revision,source_title,story_beat,story_words
         )
         values (
           ${input.beatId}, ${input.sessionId}, ${sceneId}, ${input.body}, ${position},
-          ${input.author}, 'active', 1, ${now()},${input.storySource??null},${input.storyRevision??null},${sourceTitle}
+          ${input.author}, 'active', 1, ${now()},${input.storySource??null},${input.storyRevision??null},${sourceTitle},
+          ${input.storyBeat??null},${input.storyBeat?input.body:null}
         )
         on conflict (id) do update
            set body = excluded.body,
@@ -2353,7 +2453,7 @@ export class PostgresDeskRepository implements DeskRepository {
                version = session_beats.version + 1
          where session_beats.session_id = ${input.sessionId}
            and session_beats.lifecycle = 'active'
-        returning id, session_id, scene_id, body, position, author, version,story_source,story_revision,source_title
+        returning id, session_id, scene_id, body, position, author, version,story_source,story_revision,source_title,story_beat,reached_at
       `) as unknown as BeatRow[];
 
       const row = written[0];
@@ -2889,7 +2989,7 @@ export class PostgresDeskRepository implements DeskRepository {
     return this.#tx(async tx => {
       if (!await this.#lockComposition(tx, input.compositionId)) return missing();
       const current = await this.#spatialOf(tx, input.compositionId);
-      if (current.version !== input.observedSpatialVersion) return refused("This Board's collections changed elsewhere. Reload to continue.");
+      if (current.version !== input.observedSpatialVersion) return refused("This board changed elsewhere. Reload to continue.");
       let spatial = current;
       let shiftedAnchor = false;
       try {
@@ -2898,7 +2998,7 @@ export class PostgresDeskRepository implements DeskRepository {
           const used = new Set<CardId>();
           spatial = { version: current.version, collections: [] };
           for (const group of input.spatial.collections) {
-            if (group.cardIds.some(id => used.has(id))) throw new Error("A card can belong to only one collection.");
+            if (group.cardIds.some(id => used.has(id))) throw new Error("A card can be in only one group.");
             group.cardIds.forEach(id => used.add(id));
             spatial = applyCollectionCommand(spatial, { kind: "create", ...group }, cards);
           }
@@ -2920,7 +3020,7 @@ export class PostgresDeskRepository implements DeskRepository {
           if (shiftedAnchor) spatial = { ...spatial, version: current.version + 1 };
         }
       }
-      catch (error) { return refused(error instanceof Error ? error.message : "The collection could not be changed."); }
+      catch (error) { return refused(error instanceof Error ? error.message : "Couldn’t change that group."); }
       const moved = await this.#moveCards(tx, input);
       if (moved.state !== "ok") return moved;
       if (input.command || input.spatial || shiftedAnchor) await tx`update compositions set spatial_collections = ${tx.json(spatial.collections as never)}, spatial_version = ${spatial.version} where id = ${input.compositionId}`;
@@ -2974,8 +3074,7 @@ export class PostgresDeskRepository implements DeskRepository {
                  width = ${move.width ?? rows.get(move.cardId)!.width},
                  height = ${move.height ?? rows.get(move.cardId)!.height},
                  z = ${move.z ?? rows.get(move.cardId)!.z},
-                 presentation = case when ${move.tint === undefined}
-                   then presentation else presentation || ${tx.json({ tint: move.tint ?? null } as never)} end,
+                 presentation = presentation || ${tx.json({ ...(move.tint === undefined ? {} : { tint: move.tint }), ...(move.reading ? { reading: move.reading } : {}) } as never)},
                  version = version + 1
            where id = ${move.cardId}
         `;
@@ -3046,7 +3145,7 @@ export class PostgresDeskRepository implements DeskRepository {
                and not exists (select 1 from story_canvas s where s.world_id = world_objects.world_id
                  and s.canvas->'kept' @> to_jsonb(world_objects.id::text))
                and not exists (select 1 from story_items i where i.world_id = world_objects.world_id
-                 and i.state <> 'retired' and i.metadata->'participants' @> to_jsonb(world_objects.id::text))
+                 and (i.state <> 'retired' or i.metadata ? 'aside') and i.metadata->'participants' @> to_jsonb(world_objects.id::text))
           `;
         }
       }

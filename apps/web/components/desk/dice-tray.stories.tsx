@@ -21,7 +21,7 @@ export const MixedPool:StoryObj<typeof meta>={play:async({canvasElement})=>{
   await userEvent.click(ui.getByRole("button",{name:/^Add d6/}));
   await userEvent.click(ui.getByLabelText("Increase modifier"));
   await userEvent.click(ui.getByRole("button",{name:"Roll dice"}));
-  await expect(ui.getByRole("status")).toHaveTextContent(/2d6 \+ 1 =/);
+  await expect(ui.getByRole("status")).toHaveTextContent(/^\d+$/);
   await expect(ui.getByText("1 captured")).toBeVisible();
 }};
 
@@ -35,5 +35,24 @@ export const AnimatedPersistsBeforeTheFacesSettle:StoryObj<typeof meta>={play:as
   await expect(ui.getByText("1 captured")).toBeVisible();
   await expect(ui.getByRole("button",{name:"Skip"})).toBeVisible();
   await userEvent.click(ui.getByRole("button",{name:"Skip"}));
-  await expect(ui.getByRole("status")).toHaveTextContent(/d20 =/);
+  await expect(ui.getByRole("status")).toHaveTextContent(/^\d+$/);
+}};
+
+/** One die, eight or twenty, or nothing chosen at all: what surrounds the tray never moves. */
+export const TheTrayNeverChangesHeight:StoryObj<typeof meta>={play:async({canvasElement})=>{
+  const ui=within(canvasElement),tray=ui.getByRole("group",{name:"Dice tray"}),height=()=>tray.getBoundingClientRect().height;
+  await userEvent.selectOptions(ui.getByLabelText("Dice result mode"),"instant");
+  const before=height();
+  for(const count of [1,8,20]){
+    await userEvent.click(ui.getByRole("button",{name:"Clear"}));
+    for(let i=0;i<count;i++)await userEvent.click(ui.getByRole("button",{name:/^Add d6/}));
+    await expect(height()).toBe(before);
+    await userEvent.click(ui.getByRole("button",{name:"Roll dice"}));
+    await expect(ui.getByRole("status")).toHaveTextContent(/^\d+$/);
+    await expect(height()).toBe(before);
+  }
+  await userEvent.click(ui.getByRole("button",{name:"Clear"}));
+  await userEvent.click(ui.getByRole("button",{name:"Roll dice"}));
+  await expect(ui.getByRole("alert")).toHaveTextContent("Choose a die first.");
+  await expect(height()).toBe(before);
 }};

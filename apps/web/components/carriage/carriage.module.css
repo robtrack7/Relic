@@ -73,7 +73,7 @@
 }
 .shell[data-carriage-variant="librarian"] .context a { color:var(--workflow-ink); text-underline-offset:3px; }
 .context { flex: none; background: var(--carriage-context, rgb(247 244 239 / 35%)); border-bottom: 1px solid var(--chrome-rule, var(--rule)); }
-.scrollRegion { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--rule-strong) transparent; }
+.scrollRegion { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--rule-strong) transparent; }
 .section { padding: 20px 18px; border-bottom: 1px solid var(--chrome-rule, var(--rule)); }
 .section[data-density="compact"] { padding-top: 16px; padding-bottom: 16px; }
 .section:last-child { border-bottom: 0; }

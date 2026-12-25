@@ -39,7 +39,7 @@ export function CampaignPlan({ open, save, onSaved }: { open: OpenPlan; save: Sa
   const change = (next: Plan) => {
     setPlan(next); setTold("Saving…"); waiting.current++;
     queue.current = queue.current.then(async () => {
-      const answer = await save(open.id, revision.current, next).catch(() => ({ refused: "Couldn’t reach the world. That change wasn’t saved." }));
+      const answer = await save(open.id, revision.current, next).catch(() => ({ refused: "Couldn’t save that." }));
       waiting.current--;
       if ("refused" in answer) { setTold(answer.refused); if (!waiting.current) setPlan(open.plan); }
       else { revision.current = answer.revision; if (!waiting.current) setTold("Saved"); }
@@ -53,17 +53,16 @@ export function CampaignPlan({ open, save, onSaved }: { open: OpenPlan; save: Sa
   const spots = [...plan.places, ...plan.people, ...plan.powers].map(p => p.name);
 
   return <div className={styles.plan}>
-    <p className={styles.note}>Only you see this. The Librarian works from it, and changes to it are saved as you make them.</p>
     <h3 className={styles.title}>{plan.title}</h3>
-    <Words label="What to tell the players" value={plan.premise} required onChange={premise => change({ ...plan, premise })} />
-    <Words label="What is really going on" value={plan.truth} required onChange={truth => change({ ...plan, truth })} />
+    <Words label="Premise" value={plan.premise} required onChange={premise => change({ ...plan, premise })} />
+    <Words label="The real story" value={plan.truth} required onChange={truth => change({ ...plan, truth })} />
 
-    <section aria-label="Who is moving"><h4>Who is moving</h4>
+    <section aria-label="Factions and rivals"><h4>Factions and rivals</h4>
       {plan.powers.map((p: Power, i) => <article key={p.name}>
         <header><h5>{p.name}</h5><Remove what={p.name} onRemove={() => put("powers", i, null)} /></header>
         <Words label="Wants" value={p.want} onChange={want => put("powers", i, { ...p, want })} />
-        <Words label="Works by" value={p.method} onChange={method => put("powers", i, { ...p, method })} />
-        <p className={styles.label}>If nobody interferes</p>
+        <Words label="Method" value={p.method} onChange={method => put("powers", i, { ...p, method })} />
+        <p className={styles.label}>Next moves</p>
         <ol className={styles.ticks}>{p.moves.map((move, n) => <li key={n}>
           {/* Moves are made in order, so ticking one ticks those before it. */}
           <input type="checkbox" aria-label={`Done: ${move}`} checked={n < p.done} onChange={event => put("powers", i, { ...p, done: event.target.checked ? n + 1 : n })} />
@@ -99,7 +98,7 @@ export function CampaignPlan({ open, save, onSaved }: { open: OpenPlan; save: Sa
           <Remove what={c.title} onRemove={() => put("chapters", i, null)} /></header>
         <Words label="The question" value={c.question} onChange={question => put("chapters", i, { ...c, question })} />
         <Words label="What changes" value={c.change} onChange={said => put("chapters", i, { ...c, change: said })} />
-        <p className={styles.label}>Ways through</p>
+        <p className={styles.label}>Ways forward</p>
         <ul className={styles.ways}>{c.ways.map((way, n) => <li key={n}><Words label={`Way ${n + 1}`} quiet value={way} onChange={said => put("chapters", i, { ...c, ways: said ? c.ways.map((w, k) => k === n ? said : w) : c.ways.filter((_, k) => k !== n) })} /></li>)}</ul>
         {c.ways.length < 5 ? <Add label="Add a way" onAdd={way => put("chapters", i, { ...c, ways: [...c.ways, way] })} /> : null}
       </article>)}

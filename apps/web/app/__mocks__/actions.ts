@@ -12,6 +12,7 @@ export const historyEvents = fn(async () => []);
  * with `mocked(action).mockImplementation(...)`.
  */
 export const captureCardAction = fn<typeof Actions.captureCardAction>(Actions.captureCardAction);
+export const setColoursAction = fn<typeof Actions.setColoursAction>(Actions.setColoursAction);
 export const setCardFaceAction = fn<typeof Actions.setCardFaceAction>(Actions.setCardFaceAction);
 export const changeCollectionAction = fn<typeof Actions.changeCollectionAction>(Actions.changeCollectionAction);
 export const replaceSpatialAction = fn<typeof Actions.replaceSpatialAction>(Actions.replaceSpatialAction);
@@ -19,6 +20,9 @@ export const restoreCompositionAction = fn<typeof Actions.restoreCompositionActi
 export const editCardBodyAction = fn<typeof Actions.editCardBodyAction>(Actions.editCardBodyAction);
 export const moveCardsAction = fn<typeof Actions.moveCardsAction>(Actions.moveCardsAction);
 export const moveCollectionCardsAction = fn<typeof Actions.moveCollectionCardsAction>(Actions.moveCollectionCardsAction);
+export const openBoardForAction = fn<typeof Actions.openBoardForAction>(Actions.openBoardForAction);
+export const setPinAction = fn<typeof Actions.setPinAction>(Actions.setPinAction);
+export const removePinAction = fn<typeof Actions.removePinAction>(Actions.removePinAction);
 export const createBoardAction = fn<typeof Actions.createBoardAction>(Actions.createBoardAction);
 export const referenceObjectsAction = fn<typeof Actions.referenceObjectsAction>(Actions.referenceObjectsAction);
 export const removeCardsAction = fn<typeof Actions.removeCardsAction>(Actions.removeCardsAction);

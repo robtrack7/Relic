@@ -5,6 +5,8 @@
 .stage[data-shelf-open] { --shelf-lift: 96px; }
 .stage:has(.map) { --shelf-beside: clamp(0px, (100cqi - var(--workspace-left-inset, 0px) - var(--story-right) - 690px) * 999, 296px); }
 .surface { position: absolute; inset: 0; overflow: hidden; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; }
+/* The sagas are in front, so nothing beneath them shows through as they arrive. */
+.surface[data-under] { visibility: hidden; }
 .surface[data-tool="hand"], .surface[data-tool="hand"] .card { cursor: grab; }
 .surface[data-tool="connect"] .card { cursor: crosshair; }
 .surface:is([data-holding="pan"], [data-holding="move"], [data-holding="carry"], [data-holding="unshelve"]), .surface:is([data-holding="pan"], [data-holding="move"], [data-holding="carry"], [data-holding="unshelve"]) * { cursor: grabbing; }
@@ -28,6 +30,9 @@
   background: var(--canvas-surface); box-shadow: var(--lift); cursor: default; outline: none;
   transition: scale 240ms var(--ease-standard), rotate 240ms var(--ease-standard), box-shadow 160ms ease-out, border-color 120ms ease-out;
 }
+/* One dot for each thread, on the card's top edge, when several run through it. */
+.runs { position: absolute; z-index: 6; left: 13px; top: -5px; display: flex; gap: 3px; }
+.runs i { width: 10px; height: 10px; box-sizing: border-box; border: 1.5px solid var(--paper); border-radius: 50%; }
 .card[data-state="happened"] { border-color: color-mix(in srgb, var(--ink) 62%, var(--canvas-surface)); }
 .card[data-state="possible"] { border: 1px dashed color-mix(in srgb, var(--ink) 62%, var(--paper)); background: var(--paper); box-shadow: none; }
 .card:hover { box-shadow: var(--lift-raised); }
@@ -39,11 +44,6 @@
 .sizedBody { height: 100%; overflow-y: clip; }
 .sizedBody .text { -webkit-line-clamp: unset; }
 .card[data-sized] .loose { height: 100%; }
-.resizeHandle { position: absolute; right: 0; bottom: 0; z-index: 4; width: 28px; height: 28px; min-height: 0; padding: 0; border: 0; border-radius: 0 0 12px; background: transparent; color: var(--ink-quiet); cursor: nwse-resize; transform: scale(calc(1 / var(--unzoom, 1))); transform-origin: 100% 100%; }
-.resizeHandle::after { content: ""; position: absolute; inset: -8px 0 0 -8px; }
-.resizeHandle span { position: absolute; right: 5px; bottom: 5px; display: block; width: 11px; height: 11px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; border-bottom-right-radius: 9px; opacity: .8; }
-.resizeHandle:hover span, .resizeHandle:focus-visible span { opacity: 1; color: var(--workflow-ink); }
-.resizeHandle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .title, .text { display: block; width: 100%; overflow-wrap: anywhere; }
 .title { font: 600 18px/20px var(--font-editorial); color: inherit; text-wrap: balance; }
 .text { display: -webkit-box; margin-top: 4px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 5; font: 400 13px/16px var(--font-reading); color: var(--ink-quiet); }
@@ -91,14 +91,17 @@
 
 /* Ports rest only where a line is attached, and rise to meet the pointer. */
 .port, .wayPort { position: absolute; cursor: crosshair; }
-.port { top: 50%; width: 30px; height: 44px; margin-top: -22px; }
-.port[data-port="before"] { left: -15px; }
-.port[data-port="after"] { right: -15px; }
+/* Most of the reach is outside the card, where there is nothing else to press. */
+.port { top: 50%; width: 42px; height: 56px; margin-top: -28px; }
+.port[data-port="before"] { left: -27px; }
+.port[data-port="after"] { right: -27px; }
+.port[data-port="before"]::after { left: 27px; }
+.port[data-port="after"]::after { left: 15px; }
 .wayPort { right: -28px; top: 0; width: 30px; height: 22px; }
-.port::after, .wayPort::after { content: ""; position: absolute; left: 50%; top: 50%; box-sizing: border-box; width: 9px; height: 9px; margin: -4.5px; border: 1px solid var(--ink-quiet); border-radius: 50%; background: var(--canvas-surface); opacity: 0; transition: scale 160ms var(--ease-standard), opacity 120ms ease-out, background-color 120ms linear, border-color 120ms linear; }
+.port::after, .wayPort::after { content: ""; position: absolute; left: 50%; top: 50%; box-sizing: border-box; width: 9px; height: 9px; margin: -4.5px; border: 1px solid var(--ink-quiet); border-radius: 50%; background: var(--canvas-surface); opacity: 0; transition: scale 120ms var(--ease-standard), opacity 60ms ease-out, background-color 120ms linear, border-color 120ms linear; }
 .port[data-wired]::after, .wayPort::after, :is(.card:hover, .card[data-selected], .card:focus-visible) .port::after { opacity: 1; }
-:is(.card:hover, .card[data-selected]) .port::after { scale: 1.25; }
-.card :is(.port, .wayPort):hover::after { scale: 1.6; border-color: var(--orange); background: var(--orange); }
+:is(.card:hover, .card[data-selected]) .port::after { scale: 1.4; }
+.card :is(.port, .wayPort):hover::after { scale: 2; border-color: var(--orange); background: var(--orange); }
 .slot[data-lifted] :is(.port, .wayPort) { opacity: 0; pointer-events: none; }
 .slot > [data-beats] { transition: opacity 180ms ease-out; }
 .slot[data-lifted] > [data-beats] { opacity: 0; }
@@ -164,11 +167,13 @@
 .link[data-faded] { opacity: var(--faded, .16); }
 .link path, .trail { fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; }
 .line { stroke: var(--ink-quiet); stroke-width: calc(1.3px * var(--unzoom, 1)); }
+.link:is([data-state="happened"], [data-state="essential"]) .line { stroke-width: calc(2.6px * var(--unzoom, 1)); }
 .link[data-state="planned"] .line { stroke-dasharray: calc(6px * var(--unzoom, 1)) calc(5px * var(--unzoom, 1)); }
 .link[data-state="possible"] .line { stroke-width: calc(1.6px * var(--unzoom, 1)); stroke-dasharray: 0 calc(5px * var(--unzoom, 1)); }
 .grab { stroke: transparent; stroke-width: 18; pointer-events: stroke; cursor: grab; }
 .surface[data-level="points"] .grab { pointer-events: none; }
 .grab:hover + .line { stroke-width: calc(2.1px * var(--unzoom, 1)); }
+.link:is([data-state="happened"], [data-state="essential"]):is([data-selected], [data-inviting], [data-held]) .line, .link:is([data-state="happened"], [data-state="essential"]) .grab:hover + .line { stroke-width: calc(3.2px * var(--unzoom, 1)); }
 .link:is([data-selected], [data-inviting], [data-held]) .line { stroke: var(--orange) !important; stroke-width: calc(1.9px * var(--unzoom, 1)); }
 .trail { stroke: var(--orange); stroke-width: 1.8; }
 
@@ -247,6 +252,7 @@
 .pill button:hover { background: var(--chrome-hover); }
 .pill button[aria-checked="true"] { background: var(--ink); color: var(--paper); }
 .pill button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.slot:has(.segments):not([data-dragging]) { z-index: 5; }
 .segments { position: absolute; top: calc(100% + 34px); left: -18px; z-index: 6; }
 .hadPlanned { position: absolute; left: 0; right: 0; top: calc(100% + 82px); margin: 0; padding: 8px 12px; border: 1px dashed var(--ink-faint); border-radius: 10px; background: var(--paper); color: var(--ink-quiet); font: italic 400 13px/17px var(--font-reading); }
 
@@ -301,6 +307,11 @@
 .name input:hover { background: color-mix(in srgb, var(--chrome-hover) 60%, transparent); }
 .name input:focus { background: var(--canvas-surface); box-shadow: inset 0 0 0 1px var(--orange); }
 .planned { flex: none; min-height: 32px; margin: 4px auto 0 0; padding: 0 12px; border: 1px solid var(--chrome-rule); border-radius: var(--radius-pill); background: var(--chrome-surface); box-shadow: none; color: var(--ink); font: 500 13px/1 var(--font-ui); cursor: pointer; }
+/* The level above, always first and always top left. */
+.up { display: inline-flex; flex: none; align-items: center; gap: 6px; max-width: 200px; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.up svg { flex: none; margin-left: -3px; }
+/* Beside the name, where the way between the sagas and every scene is looked for. */
+.planned[data-away] { display: inline-flex; align-items: center; gap: 6px; }
 .planned:hover, .planned[aria-pressed="true"] { background: var(--card-raised); border-color: var(--ink-quiet); }
 /* With no room for both, the plan has every pressure in it. */
 @container (max-width: 560px) { .planned ~ .pressures { display: none; } }
@@ -343,6 +354,10 @@
 .settle h2 { margin: 0; font: 600 21px/26px var(--font-editorial); }
 .settle p { margin: 1px 0 0; color: var(--ink-quiet); font: 400 13.5px/19px var(--font-reading); }
 .settle .choices { flex: none; }
+.settle[data-missed] { flex-wrap: wrap; justify-content: space-between; gap: 10px 28px; padding-right: 22px; }
+.settle[data-missed] > div:first-child { flex: 1 1 260px; }
+.settle .missed { flex: 1 0 100%; max-height: min(220px, 30cqh); overflow-y: auto; scrollbar-width: thin; }
+.settle h3 { margin: 0 0 4px; font: 600 14px/19px var(--font-ui); }
 
 .surface[data-shelving] .slot:is([data-dragging], [data-lifted]) { opacity: 0; }
 

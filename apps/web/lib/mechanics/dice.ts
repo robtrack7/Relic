@@ -35,6 +35,22 @@ export function rollReceipt(result: DiceResult) {
   return result.text+" · "+details.join(" · ");
 }
 
+/** A kept roll, read back: what it came to, and how. Older receipts are written the same way. */
+export function readReceipt(body: string): { result: string; how: string | null } {
+  const [head = "", ...details] = body.split(" · "), at = Math.max(head.lastIndexOf(" = "), head.lastIndexOf(": "));
+  if (at < 0) return { result: body, how: null };
+  const result = head.slice(at + (head[at] === ":" ? 2 : 3)), asked = head.slice(0, at);
+  const shown = new Map([...details.join(", ").matchAll(/\b(d\d+)=(\d+)( \(discarded\))?/g)].map(m => [m[1]!, { value: m[2]!, kept: !m[3] }] as const));
+  let next = 0;
+  const how = asked.replace(/(\d*)d(\d+)(?:k[hl]\d+)?/g, (term, count: string, sides: string) => {
+    const dice = Array.from({ length: Number(count || 1) }, () => shown.get(`d${++next}`));
+    if (dice.some(d => !d)) return term;
+    const kept = dice.filter(d => d!.kept).map(d => d!.value), lost = dice.filter(d => !d!.kept).map(d => d!.value);
+    return `${count}d${sides} (${kept.join(", ")}${lost.length ? `, not ${lost.join(", ")}` : ""})`;
+  });
+  return { result, how };
+}
+
 export class DiceError extends Error {}
 
 const MAX_DICE = 100;

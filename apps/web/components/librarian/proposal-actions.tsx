@@ -1,4 +1,5 @@
 "use client";
+import { MaturityMark } from "@/components/ui/maturity-mark";
 import {useState} from "react";
 import {Button} from "@/components/ui/control";
 import styles from "./recent-work.module.css";
@@ -22,7 +23,7 @@ export function ProposalActions({operation,updates=false,inkByDefault,accept,rej
     setBusy(which);
     try{await act()}finally{setBusy(null)}
   };
-  const label=operation==="start_session"?"Start Stage":operation==="roll_dice"?"Roll":operation==="make_artwork"?"Paint it":"Accept";
+  const label=operation==="start_session"?"Start session":operation==="roll_dice"?"Roll":operation==="make_artwork"?"Make picture":"Save";
   const off=disabled||busy!==null;
   return <div className={styles.actions}>
     <div className={styles.actionRow}>
@@ -30,12 +31,11 @@ export function ProposalActions({operation,updates=false,inkByDefault,accept,rej
         {busy==="accept"?"Saving…":label}
       </Button>
       {inks&&!inkByDefault?<Button variant="secondary" density="compact" disabled={off} onClick={()=>void run("ink",()=>accept(true))}>
-        {busy==="ink"?"Saving…":"Accept as Ink"}
+        {busy==="ink"?"Saving…":<><MaturityMark state="ink" quiet/>Save as Ink</>}
       </Button>:null}
       <Button variant="quiet" density="compact" disabled={off} onClick={()=>void run("reject",reject)}>
-        {busy==="reject"?"Rejecting…":"Reject"}
+        {busy==="reject"?"Discarding…":"Discard"}
       </Button>
     </div>
-    {inks&&inkByDefault?<p className={styles.actionNote}>{"This goes in as ink. You can change that in Settings."}</p>:null}
   </div>;
 }

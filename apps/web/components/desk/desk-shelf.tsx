@@ -17,7 +17,7 @@ import type { DeskStore } from "./use-desk";
 export type ShelfDrop = Readonly<{ over: (event: { clientX: number; clientY: number }) => boolean; hover: (ids: readonly CardId[] | null) => void; aside: (ids: readonly CardId[]) => void }>;
 type Server = Readonly<{ open: () => Promise<readonly ShelfItem[]>; change: (change: ShelfChange) => Promise<ShelfAnswer> }>;
 const SERVER: Server = { open: openShelf, change: shelve };
-const LOST = "Couldn’t reach the world, so the shelf is as it was.";
+const LOST = "Couldn’t save that. Shelf is unchanged.";
 
 /** The world's shelf, as a board sees it. Ideas come off it as note cards, and cards go onto it without leaving the world. */
 export function useDeskShelf({ store, controls, onLanded, server = SERVER }: { store: DeskStore; controls: SurfaceControlsRef; onLanded: (ids: readonly CardId[]) => void; server?: Server }) {
@@ -57,7 +57,7 @@ export function useDeskShelf({ store, controls, onLanded, server = SERVER }: { s
     void send({ do: "aside", ids: objects }, now => [...now, ...cards.filter(c => !now.some(i => i.id === c.objectId)).map(c => ({ id: c.objectId, title: cardTitle(c) || "Untitled note", is: "card" as const }))]).then(answer => {
       if (!answer) return;
       store.remove(ids);
-      say(`${cards.length === 1 ? `${cardTitle(cards[0]!) || "That note"} is` : `${cards.length} cards are`} on the shelf, and still in the Library.`);
+      say(`${cards.length === 1 ? cardTitle(cards[0]!) || "Note" : `${cards.length} cards`} moved to Shelf.`);
     });
   }, [send, setOpen, store]);
 
@@ -67,7 +67,7 @@ export function useDeskShelf({ store, controls, onLanded, server = SERVER }: { s
     void send({ do: "take", id: item.id }, now => item.is === "event" ? now : now.filter(i => i.id !== item.id)).then(async answer => {
       if (!answer?.placed) return;
       const cards = await store.pullIn([{ objectId: asWorldObjectId(answer.placed), label: item.title, kind: null }], where, !!at);
-      if (cards.length) onLanded(cards); else say(`${item.title} is in the Library, but it couldn’t be placed here.`);
+      if (cards.length) onLanded(cards); else say(`${item.title} couldn’t be placed here. It’s in the Library.`);
     });
   }, [controls, onLanded, send, store]);
 
@@ -89,17 +89,17 @@ export function useDeskShelf({ store, controls, onLanded, server = SERVER }: { s
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", stop); window.addEventListener("keydown", key, true);
   };
   const jot = (title: string, image?: string) => { const id = crypto.randomUUID(); void send({ do: "jot", id, title, ...(image ? { image } : {}) }, now => [...now, { id, title, is: "idea", ...(image ? { image } : {}) }]); };
-  const drop = (item: ShelfItem) => void send({ do: "drop", id: item.id }, now => now.filter(i => i.id !== item.id)).then(answer => { if (answer && item.is === "card") say(`${item.title} is off the shelf, and still in the Library.`); });
+  const drop = (item: ShelfItem) => void send({ do: "drop", id: item.id }, now => now.filter(i => i.id !== item.id)).then(answer => { if (answer && item.is === "card") say(`${item.title} removed from Shelf.`); });
 
   const hover = useCallback((ids: readonly CardId[] | null) => setArriving(was => ids ? was ?? ids.map(id => { const c = store.byId.get(id); return c ? cardTitle(c) || "Untitled note" : ""; }) : null), [store.byId]);
   const shelf = useMemo((): ShelfDrop => ({ over: event => overNode(node.current, event), aside, hover }), [aside, hover]);
   const element = (above: ReactNode) => <>
-    <Shelf ref={node} above={above} items={items} open={open} ready={!!arriving} arriving={arriving ?? undefined} notice={notice} verb={() => "Put on the board"}
+    <Shelf ref={node} above={above} items={items} open={open} ready={!!arriving} arriving={arriving ?? undefined} notice={notice} verb={() => "Place on board"}
       onToggle={() => setOpen(!open)} onTake={take} onPlace={id => { const item = items.find(i => i.id === id); if (item) land(item, undefined); }} onJot={jot}
       onPicture={at => setPicking(beneath(at))} onMenu={(id, point) => { const item = items.find(i => i.id === id); if (item) setMenu({ item, point }); }} />
     {menu ? <DeskContextMenu point={menu.point} label={menu.item.title} onClose={() => setMenu(null)} groups={[{ actions: [
-      { label: "Put on the board", onSelect: () => land(menu.item, undefined) },
-      ...(menu.item.is === "event" ? [] : menu.item.is === "card" ? [{ label: "Take off the shelf", onSelect: () => drop(menu.item) }] : [{ label: "Throw away", destructive: true, onSelect: () => drop(menu.item) }])
+      { label: "Place on board", onSelect: () => land(menu.item, undefined) },
+      ...(menu.item.is === "event" ? [] : menu.item.is === "card" ? [{ label: "Remove from Shelf", onSelect: () => drop(menu.item) }] : [{ label: "Delete", destructive: true, onSelect: () => drop(menu.item) }])
     ] }]} /> : null}
     {picking ? <Pin point={picking}>{anchor => <PicturePicker triggerRef={anchor} linked={[]} onClose={() => setPicking(null)} onPick={image => { setPicking(null); if (image) jot("Picture", image); }} />}</Pin> : null}
     {held ? createPortal(<div className={shelfStyles.held} style={{ transform: `translate(${held.at.x + 10}px, ${held.at.y + 10}px)` }} aria-hidden="true">{held.item.title}</div>, document.body) : null}

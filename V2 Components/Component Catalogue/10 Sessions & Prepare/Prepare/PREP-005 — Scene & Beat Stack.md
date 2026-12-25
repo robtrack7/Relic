@@ -30,6 +30,8 @@ A Scene is Session-local composition. Possible fields: optional title, optional 
 
 A Beat is a lightweight ordered prompt: usually one sentence, optional linked World Object, optional reminder/trigger. No task workflow, completion status, or story-point machinery.
 
+In the story, a Beat can branch, and its lines are Essential, Planned or Possible, with an optional condition, like lines between Scenes. Until the GM draws one, Beats simply follow their order.
+
 ## Interaction
 
 Support create, reorder, duplicate, remove, collapse/expand, direct edit, drag/reference World Objects or Session Instances into a Scene, and select Scene to drive [[PREP-003 — Prep Canvas Lens]]. Scene reordering is Session composition only.

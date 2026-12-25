@@ -6,15 +6,20 @@
 .placement[data-carried] > div { scale: var(--carry-grow, 1.025); rotate: var(--carry-turn, 1.1deg); box-shadow: 0 2px 3px rgb(26 22 18 / 8%), 0 22px 34px -16px rgb(26 22 18 / 42%); }
 .placement[data-wired]::after { position: absolute; inset: calc(-4px / var(--canvas-scale, 1)); z-index: 2; border: calc(2px / var(--canvas-scale, 1)) solid var(--orange); border-radius: 18px; content: ""; pointer-events: none; }
 /* The same dot the Story canvas has at its cards' edges, the same size on screen at any zoom. */
-.edgeDot { position: absolute; z-index: 5; width: 30px; height: 30px; margin: -15px; cursor: crosshair; scale: calc(1 / var(--canvas-scale, 1)); animation: dot 160ms ease-out; }
-.edgeDot::after { content: ""; position: absolute; inset: 9px; border: 1px solid var(--orange); border-radius: 50%; background: var(--orange); box-shadow: 0 0 0 3px var(--canvas-surface); transition: scale 120ms ease-out; }
-.edgeDot:hover::after { scale: 1.2; }
+.edgeDot { position: absolute; z-index: 5; width: 44px; height: 44px; margin: -22px; cursor: crosshair; scale: calc(1 / var(--canvas-scale, 1)); animation: dot 100ms ease-out; }
+.edgeDot::after { content: ""; position: absolute; inset: 14px; border: 1px solid var(--orange); border-radius: 50%; background: var(--orange); box-shadow: 0 0 0 3px var(--canvas-surface); transition: scale 120ms ease-out; }
+.edgeDot:hover::after { scale: 1.3; }
+/* Something with a board of its own. Its middle stays on the card's top edge at any zoom, so it never covers what the card says. */
+.placement > .enter { position: absolute; z-index: 4; top: -15px; left: 16px; display: grid; place-items: center; box-sizing: border-box; width: 30px; height: 30px; min-height: 0; margin: 0; padding: 0; border: 1px solid var(--ink); border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 2px var(--canvas-surface, var(--paper)); color: var(--card-raised); cursor: pointer; scale: min(1.6, calc(1 / var(--canvas-scale, 1))); transition: background-color 120ms ease-out; }
+.placement > .enter:hover { border-color: var(--orange); background: var(--orange); }
+.placement > .enter:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+.orbit { position: absolute; left: 50%; top: 50%; width: 0; height: 0; scale: calc(1 / var(--canvas-scale, 1)); }
 @keyframes dot { from { opacity: 0; } }
-.placement[data-paper-tint="paper"] { --paper-tint: var(--tint-paper, #fbf9f4); }
-.placement[data-paper-tint="sand"] { --paper-tint: var(--tint-sand, #f4ecdc); }
-.placement[data-paper-tint="sage"] { --paper-tint: var(--tint-sage, #edf0e7); }
-.placement[data-paper-tint="slate"] { --paper-tint: var(--tint-slate, #eaf0f2); }
-.placement[data-paper-tint="rose"] { --paper-tint: var(--tint-rose, #f4e9e5); }
+.placement[data-paper-tint="paper"] { --paper-tint: color-mix(in oklab, var(--tint-paper, #fbf9f4) var(--tint-keep, 100%), var(--card)); }
+.placement[data-paper-tint="sand"] { --paper-tint: color-mix(in oklab, var(--tint-sand, #f4ecdc) var(--tint-keep, 100%), var(--card)); }
+.placement[data-paper-tint="sage"] { --paper-tint: color-mix(in oklab, var(--tint-sage, #edf0e7) var(--tint-keep, 100%), var(--card)); }
+.placement[data-paper-tint="slate"] { --paper-tint: color-mix(in oklab, var(--tint-slate, #eaf0f2) var(--tint-keep, 100%), var(--card)); }
+.placement[data-paper-tint="rose"] { --paper-tint: color-mix(in oklab, var(--tint-rose, #f4e9e5) var(--tint-keep, 100%), var(--card)); }
 .placement:focus-visible { outline: 2px solid color-mix(in srgb, var(--orange) 72%, transparent); outline-offset: 5px; }
 /* Selection: a focus-ring-coloured frame offset from the card edge, so it never
    reads as the card's own maturity edge (dashed/solid hairline on the card). */
@@ -22,7 +27,7 @@
    slightly up, never outlined. Keyboard focus keeps its own ring. */
 .placement:focus-visible::after { position: absolute; inset: calc(-1 * max(4px, 4px / var(--canvas-scale, 1))); z-index: 2; border: max(2px, calc(2px / var(--canvas-scale, 1))) solid var(--focus-ring); border-radius: 18px; content: ""; pointer-events: none; }
 .placement[data-selected]:focus-visible { outline: none; }
-.placement[data-selected] > div { position: relative; z-index: 1; }
+.placement[data-selected] > div:not([data-pins]) { position: relative; z-index: 1; }
 .placement[data-receded] { opacity: .6; } /* §5 5C: unrelated cards rest at 60% */
 .placement[data-receded]:hover { opacity: 1; }
 .placement[data-receded]:focus-within { opacity: 1; }
@@ -41,12 +46,6 @@
 .writingFrame { width:100%; grid-template-columns:minmax(0,1fr); height: 100%; min-height: 0; grid-template-rows: minmax(0, 1fr) auto; }
 .writing .editor { min-height: 0; height: 100%; resize: none; padding: 6px 8px; font-size: 15px; line-height: 1.45; }
 .titleEditor { position: absolute; z-index: 4; box-sizing: border-box; min-height: 44px; padding: 4px 0; border: 0; border-bottom: 1px solid var(--workflow-accent); outline: none; background: var(--paper-tint, var(--card)); color: var(--ink); font: 600 28px/1 var(--font-editorial); letter-spacing: -.018em; }
-/* A grip in the card's own corner, the same size on screen at any zoom. Its arc follows the corner. */
-.resizeHandle { position: absolute; right: 0; bottom: 0; z-index: 4; width: 28px; height: 28px; min-height: 0; padding: 0; border: 0; border-radius: 0 0 12px; background: transparent; color: var(--ink-quiet); cursor: nwse-resize; transform: scale(calc(1 / var(--canvas-scale, 1))); transform-origin: 100% 100%; }
-.resizeHandle::after { content: ""; position: absolute; inset: -8px 0 0 -8px; }
-.resizeHandle span { position: absolute; right: 5px; bottom: 5px; display: block; width: 11px; height: 11px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; border-bottom-right-radius: 9px; opacity: .8; }
-.resizeHandle:hover span, .resizeHandle:focus-visible span { opacity: 1; color: var(--workflow-ink); }
-.resizeHandle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 @media (prefers-reduced-motion: reduce) { .placement { transition: none; } .placement > div { transition-duration: 1ms; } .placement[data-carried] > div { scale: 1; rotate: none; } .edgeDot { animation: none; } }
 :global(:root[data-relic-motion="reduced"]) .placement > div { transition-duration: 1ms; }
 :global(:root[data-relic-motion="reduced"]) .placement[data-carried] > div { scale: 1; rotate: none; }

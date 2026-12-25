@@ -86,6 +86,29 @@ export function tierFor(scale: number, previous: Tier = "mid"): Tier {
   return tier;
 }
 
+/** From here the card in the middle of the view is read whole. */
+export const FULL_EDGE = 2.6;
+type Placed = Readonly<{ cardId: string; layout: Readonly<{ x: number; y: number; width: number; height: number }> }>;
+/**
+ * Detail on zoom: which cards are near enough to say more, and the one being
+ * read whole. Only what is in view is asked to, so a large board costs no more
+ * than a small one, and the saved size of a card never changes.
+ */
+export function closeUp<T extends Placed>(cards: readonly T[], view: Readonly<{ x: number; y: number; scale: number }>, size: Readonly<{ width: number; height: number }>, tier: Tier, wasFull = false): { seen: ReadonlySet<string>; full: string | null } {
+  const seen = new Set<string>();
+  if (tier !== "near" || !size.width || !size.height) return { seen, full: null };
+  const left = -view.x / view.scale, top = -view.y / view.scale, right = left + size.width / view.scale, bottom = top + size.height / view.scale;
+  const cx = (left + right) / 2, cy = (top + bottom) / 2, reading = view.scale >= FULL_EDGE - (wasFull ? HYSTERESIS * 2 : 0);
+  let full: string | null = null, nearest = 120 / view.scale;
+  for (const { cardId, layout: { x, y, width, height } } of cards) {
+    if (x > right || y > bottom || x + width < left || y + height < top) continue;
+    seen.add(cardId);
+    const away = Math.hypot(Math.max(x - cx, 0, cx - x - width), Math.max(y - cy, 0, cy - y - height));
+    if (reading && away < nearest) { full = cardId; nearest = away; }
+  }
+  return { seen, full };
+}
+
 /**
  * How many standing claims a card shows.
  *

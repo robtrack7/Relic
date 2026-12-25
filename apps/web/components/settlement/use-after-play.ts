@@ -7,7 +7,7 @@ export type Seen = Readonly<{ view: AfterPlay; review: Review; problem?: string;
 /** How the page talks to Relic. Stories hand over their own. */
 export type AfterPlayPort = Readonly<{ look(): Promise<Seen>; act(action: Record<string, unknown>): Promise<Seen> }>;
 
-const LOST = "Couldn’t reach Relic. Check your connection and try again.";
+const LOST = "Couldn’t connect. Try again.";
 export function overWire(session: string): AfterPlayPort {
   const answer = async (response: Response) => {
     const body = await response.json().catch(() => null);

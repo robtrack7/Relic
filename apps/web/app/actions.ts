@@ -1,5 +1,6 @@
 "use server";
 
+import type { CompositionId, PicturePin } from "@/lib/world/model";
 import type { LibraryEntry } from "@/lib/world/library";
 import { revalidatePath } from "next/cache";
 
@@ -10,6 +11,7 @@ import {
   asClaimId,
   asCompositionId,
   asRepresentationId,
+  cardReading,
   asRelationshipId,
   asSessionId,
   asContextEntryId,
@@ -65,6 +67,7 @@ import type { SessionMove } from "@/lib/world/session";
 import { REPRESENTATION_KINDS } from "@/lib/world/templates";
 import type { CollectionCommand } from "@/lib/desk/collections";
 import type { SpatialState } from "@/lib/world/model";
+import { readColours, type WorldColours } from "@/lib/world/world-colours";
 
 /**
  * The server-action boundary.
@@ -247,7 +250,7 @@ async function run<T>(work: () => Promise<WriteResult<T>>): Promise<ActionResult
       return { state: "invalid", message: error.message };
     }
     console.error("[relic] desk write failed", error);
-    return { state: "failed", message: "The Desk could not be saved." };
+    return { state: "failed", message: "Couldn’t save. Try again." };
   }
 }
 
@@ -256,26 +259,26 @@ export async function changeCollectionAction(raw: { compositionId: string; obser
     const compositionId = asCompositionId(id(raw.compositionId, "compositionId"));
     const observedVersion = version(raw.observedVersion, "collection version");
     const candidate = raw.command;
-    if (!candidate || typeof candidate !== "object" || !["create", "transfer", "collapse", "rename", "reorder", "dissolve"].includes(candidate.kind)) throw new InvalidInput("Unknown collection operation");
+    if (!candidate || typeof candidate !== "object" || !["create", "transfer", "collapse", "rename", "reorder", "dissolve"].includes(candidate.kind)) throw new InvalidInput("Unknown group operation");
     const collectionId = candidate.kind === "transfer" && candidate.id === null ? null : id(candidate.id, "collectionId");
     const cardIds = "cardIds" in candidate ? candidate.cardIds : undefined;
-    if (cardIds && (!Array.isArray(cardIds) || cardIds.length > MAX_BATCH)) throw new InvalidInput("Too many collection members");
+    if (cardIds && (!Array.isArray(cardIds) || cardIds.length > MAX_BATCH)) throw new InvalidInput("Too many cards in a group");
     const members = cardIds?.map(value => asCardId(id(value, "cardId")));
     let command: CollectionCommand;
     switch (candidate.kind) {
       case "create":
-        if (typeof candidate.collapsed !== "boolean" || !members) throw new InvalidInput("A collection needs its members and view");
-        command = { kind: "create", id: collectionId!, title: label(candidate.title, "Untitled collection"), cardIds: members, collapsed: candidate.collapsed }; break;
+        if (typeof candidate.collapsed !== "boolean" || !members) throw new InvalidInput("A group needs its cards and view");
+        command = { kind: "create", id: collectionId!, title: label(candidate.title, "Untitled group"), cardIds: members, collapsed: candidate.collapsed }; break;
       case "transfer":
-        if (!members) throw new InvalidInput("Choose collection members");
+        if (!members) throw new InvalidInput("Choose cards for the group");
         command = { kind: "transfer", id: collectionId, cardIds: members }; break;
       case "reorder":
-        if (!members) throw new InvalidInput("Choose collection order");
+        if (!members) throw new InvalidInput("Choose an order");
         command = { kind: "reorder", id: collectionId!, cardIds: members }; break;
       case "collapse":
-        if (typeof candidate.collapsed !== "boolean") throw new InvalidInput("Choose a collection view");
+        if (typeof candidate.collapsed !== "boolean") throw new InvalidInput("Choose a view");
         command = { kind: "collapse", id: collectionId!, collapsed: candidate.collapsed }; break;
-      case "rename": command = { kind: "rename", id: collectionId!, title: label(candidate.title, "Untitled collection") }; break;
+      case "rename": command = { kind: "rename", id: collectionId!, title: label(candidate.title, "Untitled group") }; break;
       case "dissolve": command = { kind: "dissolve", id: collectionId! }; break;
     }
     return deskRepository().changeCollection({ compositionId, observedVersion, command });
@@ -291,13 +294,22 @@ export async function setCardFaceAction(raw: { compositionId: string; face: stri
   });
 }
 
+/** This world's card papers, for every Board and every device. */
+export async function setColoursAction(raw: { worldId: string; colours: unknown }): Promise<ActionResult<WorldColours>> {
+  return run(async () => {
+    const colours = readColours(raw.colours);
+    if (!colours) throw new InvalidInput("Choose a colour for every paper");
+    return { state: "ok" as const, data: await deskRepository().setColours({ worldId: asWorldId(id(raw.worldId, "worldId")), colours }) };
+  });
+}
+
 export async function replaceSpatialAction(raw: { compositionId: string; observedVersion: number; spatial: SpatialState }): Promise<ActionResult<SpatialState>> {
   return run(() => {
     if (!raw.spatial || typeof raw.spatial !== "object" || !Array.isArray(raw.spatial.collections) || raw.spatial.collections.length > 100) throw new InvalidInput("Invalid Board arrangement");
     const collections = raw.spatial.collections.map(collection => {
-      if (!collection || typeof collection.id !== "string" || typeof collection.title !== "string" || !Array.isArray(collection.cardIds) || typeof collection.collapsed !== "boolean") throw new InvalidInput("Invalid collection arrangement");
-      if (collection.anchor && (!Number.isFinite(collection.anchor.x) || !Number.isFinite(collection.anchor.y))) throw new InvalidInput("Invalid collection anchor");
-      return { id: id(collection.id, "collectionId"), title: label(collection.title, "Untitled collection"), cardIds: collection.cardIds.map((cardId: unknown) => asCardId(id(cardId, "cardId"))), collapsed: collection.collapsed, ...(collection.anchor ? { anchor: { x: coordinate(collection.anchor.x, "anchor x"), y: coordinate(collection.anchor.y, "anchor y") } } : {}) };
+      if (!collection || typeof collection.id !== "string" || typeof collection.title !== "string" || !Array.isArray(collection.cardIds) || typeof collection.collapsed !== "boolean") throw new InvalidInput("Invalid group arrangement");
+      if (collection.anchor && (!Number.isFinite(collection.anchor.x) || !Number.isFinite(collection.anchor.y))) throw new InvalidInput("Invalid group position");
+      return { id: id(collection.id, "collectionId"), title: label(collection.title, "Untitled group"), cardIds: collection.cardIds.map((cardId: unknown) => asCardId(id(cardId, "cardId"))), collapsed: collection.collapsed, ...(collection.anchor ? { anchor: { x: coordinate(collection.anchor.x, "anchor x"), y: coordinate(collection.anchor.y, "anchor y") } } : {}) };
     });
     return deskRepository().replaceSpatial({ compositionId: asCompositionId(id(raw.compositionId, "compositionId")), observedVersion: version(raw.observedVersion, "collection version"), spatial: { version: version(raw.spatial.version, "collection version"), collections } });
   });
@@ -306,19 +318,19 @@ export async function replaceSpatialAction(raw: { compositionId: string; observe
 /** Restores Board geometry and grouping as one version-checked transaction. */
 export async function restoreCompositionAction(raw: {
   compositionId: string; observedSpatialVersion: number; spatial: SpatialState;
-  moves: readonly { cardId: string; x: number; y: number; width?: number; height?: number; tint?: string | null; z?: number; observedCardVersion: number }[];
+  moves: readonly { cardId: string; x: number; y: number; width?: number; height?: number; tint?: string | null; reading?: unknown; z?: number; observedCardVersion: number }[];
 }): Promise<ActionResult<{ cards: readonly DeskCard[]; spatial: SpatialState }>> {
   return run(() => {
     if (!Array.isArray(raw.moves) || raw.moves.length > MAX_BATCH || !raw.spatial || !Array.isArray(raw.spatial.collections) || raw.spatial.collections.length > 100) throw new InvalidInput("Invalid Board arrangement");
     const collections = raw.spatial.collections.map(group => {
-      if (!group || typeof group.collapsed !== "boolean" || !Array.isArray(group.cardIds) || group.cardIds.length > MAX_BATCH) throw new InvalidInput("Invalid collection arrangement");
-      return { id: id(group.id, "collectionId"), title: label(group.title, "Untitled collection"), collapsed: group.collapsed,
+      if (!group || typeof group.collapsed !== "boolean" || !Array.isArray(group.cardIds) || group.cardIds.length > MAX_BATCH) throw new InvalidInput("Invalid group arrangement");
+      return { id: id(group.id, "collectionId"), title: label(group.title, "Untitled group"), collapsed: group.collapsed,
         cardIds: group.cardIds.map((value: unknown) => asCardId(id(value, "cardId"))),
         ...(group.anchor ? { anchor: { x: coordinate(group.anchor.x, "anchor x"), y: coordinate(group.anchor.y, "anchor y") } } : {}) };
     });
     const moves = raw.moves.map(move => ({ cardId: asCardId(id(move.cardId, "cardId")), x: coordinate(move.x, "x"), y: coordinate(move.y, "y"),
       ...(move.width !== undefined ? { width: extent(move.width, "width") } : {}), ...(move.height !== undefined ? { height: extent(move.height, "height") } : {}),
-      ...(move.tint !== undefined ? { tint: cardTint(move.tint) } : {}),
+      ...(move.tint !== undefined ? { tint: cardTint(move.tint) } : {}), ...(cardReading(move.reading) ? { reading: cardReading(move.reading) } : {}),
       ...(move.z !== undefined ? { z: coordinate(move.z, "z") } : {}), observedCardVersion: version(move.observedCardVersion, "card version") }));
     return deskRepository().moveCollectionCards({ compositionId: asCompositionId(id(raw.compositionId, "compositionId")), moves, bringToFront: false,
       command: null, observedSpatialVersion: version(raw.observedSpatialVersion, "collection version"), spatial: { version: version(raw.spatial.version, "collection version"), collections } });
@@ -380,7 +392,7 @@ export async function editCardBodyAction(raw: {
 
 export async function moveCardsAction(raw: {
   compositionId: string;
-  moves: readonly { cardId: string; x: number; y: number; width?: number; height?: number; tint?: string | null; observedCardVersion: number }[];
+  moves: readonly { cardId: string; x: number; y: number; width?: number; height?: number; tint?: string | null; reading?: unknown; observedCardVersion: number }[];
   bringToFront: boolean;
 }): Promise<ActionResult<readonly DeskCard[]>> {
   return run(() => {
@@ -397,7 +409,7 @@ export async function moveCardsAction(raw: {
         y: coordinate(move.y, "y"),
         ...(move.width === undefined ? {} : { width: extent(move.width, "width") }),
         ...(move.height === undefined ? {} : { height: extent(move.height, "height") }),
-        ...(move.tint === undefined ? {} : { tint: cardTint(move.tint) }),
+        ...(move.tint === undefined ? {} : { tint: cardTint(move.tint) }), ...(cardReading(move.reading) ? { reading: cardReading(move.reading) } : {}),
         observedCardVersion: version(move.observedCardVersion, "observedCardVersion")
       }))
     });
@@ -406,11 +418,11 @@ export async function moveCardsAction(raw: {
 
 export async function moveCollectionCardsAction(raw: {
   compositionId: string; observedSpatialVersion: number; preserveMembership: boolean; destinationId: string | null;
-  moves: readonly { cardId: string; x: number; y: number; width?: number; height?: number; tint?: string | null; observedCardVersion: number }[];
+  moves: readonly { cardId: string; x: number; y: number; width?: number; height?: number; tint?: string | null; reading?: unknown; observedCardVersion: number }[];
 }): Promise<ActionResult<{ cards: readonly DeskCard[]; spatial: SpatialState }>> {
   return run(() => {
     if (!Array.isArray(raw.moves) || !raw.moves.length || raw.moves.length > MAX_BATCH) throw new InvalidInput("Choose cards to move");
-    const moves = raw.moves.map(move => ({ cardId: asCardId(id(move.cardId, "cardId")), x: coordinate(move.x, "x"), y: coordinate(move.y, "y"), ...(move.width === undefined ? {} : { width: extent(move.width, "width") }), ...(move.height === undefined ? {} : { height: extent(move.height, "height") }), ...(move.tint === undefined ? {} : { tint: cardTint(move.tint) }), observedCardVersion: version(move.observedCardVersion, "card version") }));
+    const moves = raw.moves.map(move => ({ cardId: asCardId(id(move.cardId, "cardId")), x: coordinate(move.x, "x"), y: coordinate(move.y, "y"), ...(move.width === undefined ? {} : { width: extent(move.width, "width") }), ...(move.height === undefined ? {} : { height: extent(move.height, "height") }), ...(move.tint === undefined ? {} : { tint: cardTint(move.tint) }), ...(cardReading(move.reading) ? { reading: cardReading(move.reading) } : {}), observedCardVersion: version(move.observedCardVersion, "card version") }));
     if (new Set(moves.map(move => move.cardId)).size !== moves.length) throw new InvalidInput("A placement may appear only once in a move");
     const destinationId = raw.destinationId === null ? null : id(raw.destinationId, "collectionId");
     return deskRepository().moveCollectionCards({ compositionId: asCompositionId(id(raw.compositionId, "compositionId")), observedSpatialVersion: version(raw.observedSpatialVersion, "collection version"), moves, bringToFront: true, command: raw.preserveMembership === true ? null : { kind: "transfer", id: destinationId, cardIds: moves.map(move => move.cardId) } });
@@ -428,6 +440,26 @@ export async function removeCollectionCardsAction(raw: { compositionId: string; 
     if (!current) return { state: "missing" };
     return { state: "ok", data: { removed: result.data, spatial: current.spatial ?? { version: 1, collections: [] } } };
   });
+}
+
+/** Something's own board: found, or made the first time with what it is linked to laid out. */
+export async function openBoardForAction(raw: { worldId: string; objectId: string }): Promise<ActionResult<{ compositionId: CompositionId; created: boolean }>> {
+  return run(async () => {
+    const result = await deskRepository().openBoardFor({ worldId: asWorldId(id(raw.worldId, "worldId")), objectId: asWorldObjectId(id(raw.objectId, "objectId")) });
+    if (result.state === "ok" && result.data.created) revalidatePath("/", "layout");
+    return result;
+  });
+}
+
+export async function setPinAction(raw: { worldId: string; pinId: string; pictureId: string; targetId: string; x: number; y: number }): Promise<ActionResult<PicturePin>> {
+  return run(async () => {
+    const part = (value: number) => { if (!Number.isFinite(value)) throw new InvalidInput("Choose a spot on the picture"); return Math.min(1, Math.max(0, value)); };
+    return deskRepository().setPin({ worldId: asWorldId(id(raw.worldId, "worldId")), pinId: id(raw.pinId, "pinId"), pictureId: asWorldObjectId(id(raw.pictureId, "pictureId")), targetId: asWorldObjectId(id(raw.targetId, "targetId")), x: part(raw.x), y: part(raw.y) });
+  });
+}
+
+export async function removePinAction(raw: { worldId: string; pinId: string }): Promise<ActionResult<string>> {
+  return run(async () => deskRepository().removePin({ worldId: asWorldId(id(raw.worldId, "worldId")), pinId: id(raw.pinId, "pinId") }));
 }
 
 export async function createBoardAction(raw: {
@@ -979,9 +1011,9 @@ export async function inspectObjectAction(raw: { worldId: string; objectId: stri
   try {
     const view = await deskRepository().inspectObject(
       asWorldId(id(raw.worldId, "worldId")), asWorldObjectId(id(raw.objectId, "objectId")));
-    return view ? { state: "ok", data: view } : { state: "failed", message: "That is no longer here. If you archived it, restore it first." };
+    return view ? { state: "ok", data: view } : { state: "failed", message: "That card is gone or archived." };
   } catch {
-    return { state: "failed", message: "That could not be opened. Try again." };
+    return { state: "failed", message: "Couldn’t open that. Try again." };
   }
 }
 
@@ -989,8 +1021,8 @@ export async function readCompositionObjectsAction(raw: { worldId: string; compo
   try {
     const worldId = asWorldId(id(raw.worldId, "worldId"));
     const view = await deskRepository().openComposition(asCompositionId(id(raw.compositionId, "compositionId")));
-    return view?.worldId === worldId ? { state: "ok", data: view.cards } : { state: "failed", message: "This workspace could not be refreshed." };
-  } catch { return { state: "failed", message: "This workspace could not be refreshed. Try again." }; }
+    return view?.worldId === worldId ? { state: "ok", data: view.cards } : { state: "failed", message: "Couldn’t refresh." };
+  } catch { return { state: "failed", message: "Couldn’t refresh. Try again." }; }
 }
 
 /** What the Library can be narrowed to, beyond what search already filters. */
@@ -1038,14 +1070,14 @@ export async function browseLibraryAction(raw: Parameters<typeof searchWorldActi
   } catch (error) {
     if (error instanceof InvalidInput) return { state: "invalid", message: error.message };
     console.error("[relic] library failed", error);
-    return { state: "failed", message: "The Library could not load. Try again." };
+    return { state: "failed", message: "Couldn’t load the Library. Try again." };
   }
 }
 
 export async function countWorldAction(raw: { worldId: string; include?: string }): Promise<ActionResult<WorldCounts>> {
   try {
     return { state: "ok", data: await deskRepository().countWorld(asWorldId(id(raw.worldId, "worldId")), include(raw.include)) };
-  } catch { return { state: "failed", message: "The Library could not be counted." }; }
+  } catch { return { state: "failed", message: "Couldn’t count the Library." }; }
 }
 
 export async function searchWorldAction(raw: {
@@ -1081,7 +1113,7 @@ export async function searchWorldAction(raw: {
       return { state: "invalid", message: error.message };
     }
     console.error("[relic] world search failed", error);
-    return { state: "failed", message: "Relic could not search this world." };
+    return { state: "failed", message: "Couldn’t search. Try again." };
   }
 }
 

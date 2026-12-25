@@ -112,7 +112,7 @@ export function Finder({
         if (cancelled || ticket.current !== mine) return;
         setEntries([]);
         setActive(0);
-        setError("Search could not load. Try again.");
+        setError("Couldn’t search. Try again.");
       } finally {
         if (!cancelled && ticket.current === mine) setLoading(false);
       }
@@ -149,11 +149,11 @@ export function Finder({
     setWorking(true);
     try {
       const landed = await pullIn([entry.ref], controls.current?.landing() ?? { x: 0, y: 0 });
-      if (!landed.length) throw new Error("That could not be placed.");
+      if (!landed.length) throw new Error("Couldn’t place that.");
       closeFinder(true);
       if (landed.length > 0) onArrive(landed);
     } catch {
-      setError("That result could not be brought in. Try again.");
+      setError("Couldn’t add that. Try again.");
     } finally {
       setWorking(false);
     }
@@ -189,7 +189,7 @@ export function Finder({
         listboxId={listboxId}
         activeDescendant={activeDescendant}
         busy={loading || working}
-        placeholder="A name, or something you wrote"
+        placeholder="Name or words"
         onFieldKeyDown={(event) => {
           event.stopPropagation();
           if (event.key === "Escape") {
@@ -210,7 +210,7 @@ export function Finder({
         {loading ? <p className={styles.status} role="status" aria-live="polite">Searching…</p> : null}
         {!loading && error ? <p className={styles.status} role="alert">
           {error}
-          {error === "Search could not load. Try again." ? (
+          {error === "Couldn’t search. Try again." ? (
             <button type="button" className={styles.more} onClick={() => setSearchAttempt((attempt) => attempt + 1)}>
               Try again
             </button>
@@ -218,7 +218,7 @@ export function Finder({
         </p> : null}
         {!loading && !error && entries.length === 0 ? (
           <p className={styles.status} role="status" aria-live="polite">
-            {query === "" ? "Nothing in this world yet." : `Nothing matches “${query}”.`}
+            {query === "" ? "Nothing in this world yet." : `No matches for “${query}”`}
           </p>
         ) : null}
         <ul id={listboxId} className={styles.results} role="listbox" aria-label="Search results">
@@ -249,7 +249,7 @@ export function Finder({
                       disabled={loading || working}
                       onClick={() => void take(entry)}
                     >
-                      Bring in
+                      Add to board
                     </button>
                   ) : null}
                 </div>
@@ -271,7 +271,7 @@ export function Finder({
         ) : null}
 
         <footer className={styles.footer}>
-          <span className={styles.hint}>↑↓ move · Enter inspects · Esc closes</span>
+          <span className={styles.hint}>↑↓ Move · Enter Preview</span>
           <button
             type="button"
             className={styles.more}
@@ -280,7 +280,7 @@ export function Finder({
               onOpenLibrary(query);
             }}
           >
-            Open the Library
+            Open Library
           </button>
         </footer>
     </SearchField>

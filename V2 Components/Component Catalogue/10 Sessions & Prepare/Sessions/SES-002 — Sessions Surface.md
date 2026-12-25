@@ -33,7 +33,7 @@ Sessions is one of Relic's durable high-level destinations alongside Desk and Li
 - title/date;
 - objective/opening summary where present;
 - Continue Prep;
-- Enter Stage / Ready for Stage;
+- Start session / Return to Stage;
 - New Session.
 
 **Past Sessions**

@@ -13,19 +13,16 @@
 
 .fill { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
 
-[data-overview]:not([data-overview="individual"]) .far .farName { display:none; }
-[data-overview]:not([data-overview="individual"]) .far:not([data-media]):not(:has(.farMark)) .farName { display:grid; place-items:center; }
-[data-overview]:not([data-overview="individual"]) .far .farName h2 { display:none; }
-[data-overview]:not([data-overview="individual"]) .far .farGlyph { width:74px; height:74px; }
-.farImage,
-.farMark {
+/* Miniature, a picture stands alone. A card without one keeps its name, which is all it has to be known by. */
+[data-overview]:not([data-overview="individual"]) .far[data-media] .farName { display: none; }
+[data-overview="cluster"] .far:not([data-media]) .farGlyph { display: none; }
+.farImage {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
   background: var(--family-tint);
 }
-.farMark { display: grid; }
 
 /* An image remains useful orientation material at far zoom. Let it occupy the
    whole placement and keep the identity lockup readable in a quiet lower
@@ -47,9 +44,6 @@
 .far[data-media] .farName :is(.farGlyph, .farTicks) { color: inherit; }
 .far[data-media] .farName h2 { color: inherit; }
 
-/* Only a monogram shares the row with the name. */
-.far:has(.farMark):is([data-family="character"], [data-family="faction"]) { flex-direction: row; }
-.far:is([data-family="character"], [data-family="faction"]) .farMark { width: 32%; flex: none; }
 .far:not([data-media]):is([data-family="fragment"], [data-family="note"]) { background: var(--canvas-note); }
 
 .farName {
@@ -60,9 +54,14 @@
   padding: calc(var(--far-name) * .45) calc(var(--far-name) * .35);
   container-type: inline-size;
 }
-/* Beside a lead, or alone, the name has the height to itself. */
-.far:has(.farMark):is([data-family="character"], [data-family="faction"]) .farName,
-.far:not([data-media]):not(:has(.farMark)) .farName { flex: 1; flex-direction: column; justify-content: center; }
+/* Without a picture the name keeps the place it has close up: the top of the card. */
+.far:not([data-media]) .farName { padding: 14px 16px; }
+/* Writing, not a name. It is set as it is close up and gets smaller with its card, eased a little so it can still be read. */
+.farWords {
+  --size: clamp(25px, calc(9px / var(--canvas-scale, 1)), 30px);
+  flex: 1; min-height: 0; max-height: calc(100% - 28px); box-sizing: border-box; margin: 14px 16px; overflow: hidden;
+  color: var(--ink); font: var(--type-fragment); font-size: var(--size); overflow-wrap: anywhere;
+}
 
 .farGlyph { flex: none; width: calc(var(--far-name) * .7); height: calc(var(--far-name) * .7); margin-top: calc(var(--far-name) * .12); color: var(--ink-quiet); }
 .farTicks { zoom: 1.8; }
@@ -74,8 +73,8 @@
   margin: 0;
   overflow: hidden;
   font: var(--type-card-title);
-  /* As large as the camera asks, unless the longest word would have to break. */
-  --fit: max(calc(8.5px / var(--canvas-scale, 1)), calc(100cqi / (var(--far-letters, 8) * .5)));
+  /* One size for every name. Only a word too long for its card brings it down, and never by much. */
+  --fit: max(calc(var(--far-name) * .78), calc((100cqi - var(--far-name)) / (var(--far-letters, 8) * .52)));
   font-size: min(var(--far-name), var(--fit));
   line-height: 1.05;
   letter-spacing: -.01em;
@@ -83,9 +82,5 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
 }
-.far:is([data-family="place"], [data-family="artifact"], [data-family="thread"]) .farName h2 { -webkit-line-clamp: 2; }
-.far:not([data-media]):not(:has(.farMark)) .farName h2 { font-size: min(calc(var(--far-name) * 1.15), var(--fit)); }
-.far:not([data-media]):is([data-family="fragment"], [data-family="note"]) .farName h2 { font-weight: 500; -webkit-line-clamp: 4; }
 .far[data-media] .farName h2 { -webkit-line-clamp: 2; }
-/* A Fragment is its words; the glyph returns only when the words are too far to read. */
-:not([data-overview]) > * .far[data-family="fragment"] .farGlyph { display: none; }
+

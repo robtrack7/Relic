@@ -65,7 +65,7 @@ export function RelationshipComposer({
     // protects keyboard/programmatic submits without leaving the fieldset
     // permanently disabled.
     if (replacing.length > 0 && !confirmReplace) {
-      setError("Tick the box to replace the one you have.");
+      setError("Choose whether to replace the current one.");
       return;
     }
     setSaving(true);
@@ -82,13 +82,13 @@ export function RelationshipComposer({
         ? await store.assert(card.objectId, relation.trim(), target.label, target, story, expectedClaim, true)
         : await store.assert(card.objectId, relation.trim(), target.label, target, story, expectedClaim);
     } catch {
-      setError("Could not save this relationship. Your draft is still here; try again.");
+      setError("Couldn’t save that. Try again.");
       setSaving(false);
       return;
     }
     setSaving(false);
     if (!ok) {
-      setError("This relationship changed while you were editing. Look at it again, then retry.");
+      setError("Changed elsewhere. Check it and try again.");
       return;
     }
     onSaved?.();
@@ -107,12 +107,12 @@ export function RelationshipComposer({
         <datalist id={predicateListId}>{RELATIONSHIP_TYPES.map((type) => <option key={type.key} value={type.label}>{type.group}</option>)}</datalist>
         <span className={styles.relationshipTarget}><ObjectPicker store={store} subject={card.objectId} label="Connected to" value={target} kinds={kinds} onChange={setTarget}/></span>
       </div>
-      {!selected && relation.trim() ? <p className={styles.composerHint}>Your own wording. It will be saved as you typed it.</p> : null}
+      {!selected && relation.trim() ? <p className={styles.composerHint}>Custom</p> : null}
       {selected ? <p className={styles.composerHint}>Seen from the other side: “{selected.inverse}”</p> : null}
       {replacing.length > 0 ? <label className={styles.replaceNotice}><input type="checkbox" checked={confirmReplace} onChange={(event) => setConfirmReplace(event.target.checked)} />This replaces {replacing.length} existing {replacing.length === 1 ? "relationship" : "relationships"} of the same kind.</label> : null}
       <details className={styles.optionalDetails} open={advanced} onToggle={(event) => setAdvanced(event.currentTarget.open)}>
         <summary>When</summary>
-        <label>When is this true?<input value={storyLabel} maxLength={160} placeholder="e.g. after the harbour fire" onChange={(event) => { const next = event.target.value; setStoryLabel(next); setStoryPosition((current) => current ? { ...current, label: next } : null); }} /></label>
+        <label>When<input value={storyLabel} maxLength={160} placeholder="After Session 3" onChange={(event) => { const next = event.target.value; setStoryLabel(next); setStoryPosition((current) => current ? { ...current, label: next } : null); }} /></label>
         
       </details>
       <div className={styles.localActions}>

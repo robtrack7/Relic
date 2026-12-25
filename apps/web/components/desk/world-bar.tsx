@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 
@@ -15,6 +16,9 @@ import {
 
 import styles from "./desk.module.css";
 import { FloatingSurface } from "@/components/ui/floating-surface";
+import { BackForward } from "./back-forward";
+import { BoardSwitcher } from "./board-switcher";
+import { boardHref } from "@/lib/desk/board-path";
 import { CanvasGlyph } from "@/components/canvas/canvas-controls";
 import { contextLabel, type WorkspaceSurface } from "@/lib/desk/context-label";
 
@@ -33,7 +37,11 @@ export function WorldBar({
   active,
   surface,
   navigationRequest,
-  onNavigationClose
+  onNavigationClose,
+  path = [],
+  from = null,
+  place,
+  held
 }: {
   workspace: Workspace;
   active: CompositionId;
@@ -41,6 +49,14 @@ export function WorldBar({
   surface: WorkspaceSurface;
   navigationRequest?: WorldNavigationRequest | null;
   onNavigationClose?: () => void;
+  /** The boards passed through to get here, oldest first. */
+  path?: readonly string[];
+  /** Somewhere that isn't a board, such as a scene, when that is where the GM came from. */
+  from?: Readonly<{ id: string; name: string; href: string }> | null;
+  /** What Back and Forward call this, when it isn't the surface itself. */
+  place?: Readonly<{ id: string; name: string }>;
+  /** Why the GM can't leave just now. */
+  held?: string;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -64,12 +80,11 @@ export function WorldBar({
   }, [navigationRequest]);
 
   const label = contextLabel(surface);
-
-  // Every prep composition belongs to a session, so the list of boards is the
-  // compositions that do not — a session is reached as a session, not as a
-  // place that happens to be somebody's evening.
-  const prepared = new Set(workspace.sessions.map((s) => s.compositionId as string));
-  const places = workspace.compositions.filter((c) => !prepared.has(c.compositionId));
+  const here = place ?? { id: surface.kind === "session" || surface.kind === "library" ? label : active, name: label };
+  const route = from ? [from] : path.flatMap((id, i) => {
+    const board = workspace.compositions.find(item => item.compositionId === id);
+    return board ? [{ id, name: board.name, href: boardHref(id, path.slice(0, i)) }] : [];
+  });
 
   useEffect(() => {
     if (naming !== null) nameField.current?.focus();
@@ -95,7 +110,7 @@ export function WorldBar({
   const create = (name: string) => {
     const trimmed = name.trim();
     if (!trimmed) {
-      setError("Give this board a name before creating it.");
+      setError("Name this board first.");
       return;
     }
     const compositionId = asCompositionId(crypto.randomUUID());
@@ -112,7 +127,7 @@ export function WorldBar({
         onNavigationClose?.();
         router.push(`/c/${compositionId}`);
       } else {
-        setError("That board could not be created. Your name is still here; try again.");
+        setError("Couldn’t create that board. Try again.");
       }
     });
   };
@@ -121,7 +136,7 @@ export function WorldBar({
   const startSession = (title: string) => {
     const trimmed = title.trim();
     if (!trimmed) {
-      setError("Give this session a name before preparing it.");
+      setError("Name this session first.");
       return;
     }
     const compositionId = asCompositionId(crypto.randomUUID());
@@ -140,18 +155,23 @@ export function WorldBar({
         onNavigationClose?.();
         router.push(`/session/${sessionId}`);
       } else {
-        setError("That session could not be prepared. Your name is still here; try again.");
+        setError("Couldn’t create that session. Try again.");
       }
     });
   };
 
   return (
     <div className={styles.worldBar} ref={wrapper}>
+      <BackForward place={{ ...here, world: workspace.worldId }} held={held} />
       <span className={styles.worldName}>{workspace.name ?? "Untitled world"}</span>
       <span className={styles.trailMark} aria-hidden="true">
         ›
       </span>
 
+      {route.length ? <nav className={styles.trail} aria-label="Up from here">
+        {route.length > 2 ? <span aria-hidden="true">… ›</span> : null}
+        {route.slice(-2).map(step => <span key={step.id}><Link href={step.href} title={step.name}>{step.name}</Link><b aria-hidden="true">›</b></span>)}
+      </nav> : null}
       <button
         ref={trigger}
         type="button"
@@ -177,24 +197,7 @@ export function WorldBar({
         <div className={styles.switcherContent}>
           {error ? <p className={styles.switcherError} role="alert">{error}</p> : null}
           {destination === null || destination === "boards" ? <>
-          <p className={styles.switcherHeading}>{workspace.name ?? "This world"} · Now</p>
-          {destination === null && <a className={styles.switcherAdd} href="/worlds">Switch or create a world</a>}
-          {places.map((composition) => (
-            <button
-              key={composition.compositionId}
-              type="button"
-              className={styles.switcherItem}
-              data-current={composition.compositionId === active || undefined}
-              aria-current={composition.compositionId === active || undefined}
-              aria-label={composition.name}
-              onClick={() => go(composition)}
-            >
-              <span className={styles.switcherName}>{composition.name}</span>
-              <span className={styles.switcherCount}>
-                {composition.cardCount} {composition.cardCount === 1 ? "card" : "cards"}
-              </span>
-            </button>
-          ))}
+          <BoardSwitcher workspace={workspace} active={active} onBoard={go} onSession={goToSession} />
 
           {naming === "board" ? (
             <form
@@ -228,6 +231,7 @@ export function WorldBar({
               + New board
             </button>
           )}
+          {destination === null && <a className={styles.switcherAdd} href="/worlds">Switch or create a world</a>}
 
           </> : null}
           {destination === "sessions" ? <>
@@ -235,8 +239,7 @@ export function WorldBar({
               A session *has* a Prep; offering the Prep on its own would be a
               way into tonight that arrived without knowing what tonight is. */}
           <p className={styles.switcherHeading}>Sessions</p>
-          <p className={styles.switcherDescription}>Prepare the next one, or go back to one you have played.</p>
-          {workspace.sessions.length === 0 ? <p className={styles.switcherDescription}>No sessions yet.</p> : null}
+          {workspace.sessions.length === 0 ? <p className={styles.switcherDescription}>No sessions yet</p> : null}
           {workspace.sessions.map((session) => (
             <button
               key={session.sessionId}
@@ -274,7 +277,7 @@ export function WorldBar({
                 autoComplete="off"
               />
               <button type="submit" className={styles.primaryAction} disabled={pending}>
-                Start
+                Create
               </button>
             </form>
           ) : (
@@ -284,7 +287,7 @@ export function WorldBar({
               onClick={() => setNaming("session")}
               disabled={pending}
             >
-              + Prepare a session
+              + New session
             </button>
           )}
           </> : null}

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useRouter } from "next/navigation";
 
 import { MechanicsLibrary } from "@/components/entities/shared-mechanics";
 import { onEntityCommitted } from "@/components/entities/entity-session";
@@ -18,6 +19,12 @@ import type { FocusPageId } from "@/lib/world/entity-composition";
 import { richPlainText, richText } from "@/lib/world/entity-document";
 
 import styles from "./desk.module.css";
+import { sceneHref } from "@/lib/desk/board-path";
+import { amongRecords, beatFound, narrowScenes, orderScenes, type LibraryScene, type SceneOrder } from "@/lib/story/scenes";
+import { expandedCardView } from "@/lib/world/world-card";
+import { SceneArticle, SceneCard, ScenePeek, SceneRow } from "./library-scenes";
+import { MORE, orbitersOf } from "@/lib/desk/orbiters";
+import { MaturityMark } from "@/components/ui/maturity-mark";
 import css from "./library.module.css";
 import type { SurfaceControlsRef } from "./surface-controls";
 import type { DeskStore } from "./use-desk";
@@ -64,10 +71,7 @@ export function EntryIdentity({ entry, showName = true, showSnippet = true }: { 
           </span>
         )}
 
-        {/* Maturity reads through a word and a mark, never colour alone. */}
-        <span className={styles.entryMaturity} data-maturity={entry.maturity}>
-          {entry.maturity === "ink" ? "Ink" : "Pencil"}
-        </span>
+        <MaturityMark state={entry.maturity} />
 
         {entry.lifecycle === "archived" ? (
           <span className={styles.entryArchived}>archived</span>
@@ -94,17 +98,20 @@ export function EntryIdentity({ entry, showName = true, showSnippet = true }: { 
 const PAGE = 40;
 
 type Scope = "active" | "archived" | "all";
-type Narrow = Readonly<{ kind: KindFilter | null; thread: string; maturity: Maturity | ""; session: string; board: string; scope: Scope }>;
+/** Scenes come from the Story, not from the world's records, but they are looked up in the same place. */
+type Shown = KindFilter | "scene";
+type Narrow = Readonly<{ kind: Shown | null; thread: string; maturity: Maturity | ""; session: string; board: string; scope: Scope }>;
 
 const NOTHING: Narrow = { kind: null, thread: "", maturity: "", session: "", board: "", scope: "active" };
 
-const FAMILIES: readonly { kind: KindFilter; label: string; glyph: GlyphName }[] = [
+const FAMILIES: readonly { kind: Shown; label: string; glyph: GlyphName }[] = [
   { kind: "character", label: "Characters", glyph: "character" },
   { kind: "place", label: "Places", glyph: "place" },
   { kind: "faction", label: "Factions", glyph: "faction" },
   { kind: "artifact", label: "Artifacts", glyph: "artifact" },
   { kind: "event", label: "Events", glyph: "event" },
   { kind: "thread", label: "Threads", glyph: "thread" },
+  { kind: "scene", label: "Scenes", glyph: "scene" },
   { kind: "unclassified", label: "Fragments", glyph: "fragment" },
   { kind: "note", label: "Notes", glyph: "fragment" },
   { kind: "source", label: "Sources", glyph: "source" }
@@ -114,6 +121,11 @@ const SCOPES: Record<Scope, string> = { active: "In the world", archived: "Archi
 const MATURITY: Record<Maturity, string> = { pencil: "Pencil", ink: "Ink" };
 
 type Option = Readonly<{ value: string; label: string }>;
+type View = "list" | "cards" | "wiki";
+/** How the Library was left when the GM went into a scene, so Back finds it the same. */
+type Left = Readonly<{ narrow: Narrow; sort: SceneOrder; view: View; opened: string | null }>;
+const LEFT = "relic.library.left";
+const ORDERS: Record<SceneOrder, string> = { story: "Story order", recent: "Recent first", name: "By name" };
 
 /**
  * One way to narrow the index: its name over what it is set to. The control is
@@ -149,7 +161,7 @@ function Thumb({ line, title }: { line: LibraryLine; title: string }) {
 }
 
 export function Library({
-  store, controls, compositionName, initialQuery, active = true, worldId, sessions = [], boards = [], navigator = null,
+  store, controls, compositionName, initialQuery, active = true, worldId, sessions = [], boards = [], navigator = null, readScenes,
   onInspectEntity, onBuildEntity, onCreateEntity, activeEntityId, onCloseInspection, onArrive, onClose
 }: {
   store: DeskStore;
@@ -158,6 +170,8 @@ export function Library({
   boards?: readonly CompositionSummary[];
   /** Where the navigator stands. Without one it folds into the index as a compact row. */
   navigator?: HTMLElement | null;
+  /** The Story's scenes, each with its beats inside it. */
+  readScenes?: () => Promise<readonly LibraryScene[]>;
   onInspectEntity?: (objectId: string) => void;
   onBuildEntity?: (objectId: string) => void;
   onCreateEntity?: () => void;
@@ -173,14 +187,17 @@ export function Library({
   onClose: () => void;
 }) {
   const { browse, countWorld, pullIn } = store;
+  const router = useRouter();
 
   const [query, setQuery] = useState(initialQuery ?? "");
   const [narrow, setNarrow] = useState<Narrow>(NOTHING);
-  const [sort, setSort] = useState<"recent" | "name">("recent");
-  const [view, setView] = useState<"list" | "cards" | "wiki">("list");
+  const [sort, setSort] = useState<SceneOrder>("recent");
+  const [view, setView] = useState<View>("list");
 
   const [entries, setEntries] = useState<readonly LibraryEntry[]>([]);
   const [counts, setCounts] = useState<WorldCounts | null>(null);
+  const [scenes, setScenes] = useState<readonly LibraryScene[] | null>(null);
+  const [scenesLost, setScenesLost] = useState(false);
   const [threads, setThreads] = useState<readonly Option[]>([]);
   const [chosen, setChosen] = useState<ReadonlyMap<string, WorldEntry>>(new Map());
   const [more, setMore] = useState(false);
@@ -190,6 +207,8 @@ export function Library({
   const [now, setNow] = useState(() => Date.now());
 
   const [inspected, setInspected] = useState<string | null>(null);
+  /** The row that is open where it stands, for a look before Focus. */
+  const [opened, setOpened] = useState<string | null>(null);
   const [visits, setVisits] = useState<readonly string[]>([]);
   const [mode, setMode] = useState<"focus" | "builder">("focus");
   const [page, setPage] = useState<FocusPageId>("overview");
@@ -220,12 +239,13 @@ export function Library({
 
   const load = useCallback(async (how: "fresh" | "more" | "quiet") => {
     const mine = ++ticket.current;
+    if (narrow.kind === "scene") { setEntries([]); setMore(false); setLoading(false); setError(null); return; }
     const offset = how === "more" ? held.current : 0;
     const limit = how === "quiet" ? Math.min(100, Math.max(PAGE, held.current)) : PAGE;
     if (how === "fresh") { setLoading(true); setError(null); }
     try {
       const found = await browse({
-        query, kinds: narrow.kind ? [narrow.kind] : [], maturity: narrow.maturity || null, include: narrow.scope, sort, limit, offset,
+        query, kinds: narrow.kind ? [narrow.kind] : [], maturity: narrow.maturity || null, include: narrow.scope, sort: sort === "name" ? "name" : "recent", limit, offset,
         ...(narrow.thread ? { threadId: narrow.thread } : {}), ...(narrow.session ? { sessionPrepId: narrow.session } : {}), ...(narrow.board ? { boardId: narrow.board } : {})
       });
       if (ticket.current !== mine) return;
@@ -236,7 +256,7 @@ export function Library({
       if (ticket.current !== mine || how === "quiet") return;
       if (how === "fresh") setEntries([]);
       setMore(false);
-      setError("The Library could not load. Try again.");
+      setError("Couldn’t load the Library. Try again.");
     } finally {
       if (ticket.current === mine) setLoading(false);
     }
@@ -258,6 +278,25 @@ export function Library({
   }, [active, load, query]);
 
   useEffect(() => { if (active) void survey(); }, [active, survey]);
+
+  // The story is only edited elsewhere, so it is read again each time the Library opens.
+  const loadScenes = useCallback(() => { setScenesLost(false); readScenes?.().then(setScenes, () => setScenesLost(true)); }, [readScenes]);
+  useEffect(() => { if (active) loadScenes(); }, [active, loadScenes]);
+
+  useEffect(() => {
+    try {
+      const left = JSON.parse(sessionStorage.getItem(LEFT) ?? "null") as Left | null;
+      sessionStorage.removeItem(LEFT);
+      if (!left || !new URLSearchParams(location.search).has("library")) return;
+      setNarrow(left.narrow); setSort(left.sort); setView(left.view); setOpened(left.opened);
+    } catch { /* it opens as new */ }
+  }, []);
+  /** A scene's natural depth is its own board, on the Story. Back returns to the Library as it was left. */
+  const enter = (scene: LibraryScene) => {
+    try { sessionStorage.setItem(LEFT, JSON.stringify({ narrow, sort, view, opened } satisfies Left)); } catch { /* Back opens it as new */ }
+    history.replaceState(history.state, "", `/?library=${encodeURIComponent(query.trim())}`);
+    router.push(scene.aside ? "/narrative?scenes=1" : sceneHref(scene.id));
+  };
 
   // Something written elsewhere is read again rather than guessed at: a name,
   // a kind or a tie can each move it in or out of what is on screen.
@@ -290,12 +329,12 @@ export function Library({
     setError(null);
     try {
       const landed = await pullIn(refs.map(entry => entry.ref), controls.current?.landing() ?? { x: 0, y: 0 });
-      if (!landed.length) throw new Error("Nothing could be placed.");
+      if (!landed.length) throw new Error("Couldn’t place those.");
       setChosen(new Map());
       onArrive(landed);
       onClose();
     } catch {
-      setError("Those could not be brought in. Try again.");
+      setError("Couldn’t add those. Try again.");
     } finally {
       setWorking(false);
     }
@@ -320,10 +359,15 @@ export function Library({
   };
 
   const threadOptions = useMemo(() => [{ value: "", label: "Any thread" }, ...threads], [threads]);
-  const sessionOptions = useMemo(() => [{ value: "", label: "Any session" }, ...sessions.map(session => ({ value: session.compositionId as string, label: `Session ${session.number} · ${session.title}` }))], [sessions]);
+  const sessionOptions = useMemo(() => [{ value: "", label: "Any session" }, ...sessions.map(session => ({ value: session.compositionId as string, label: session.title && session.title !== `Session ${session.number}` ? `Session ${session.number} · ${session.title}` : `Session ${session.number}` }))], [sessions]);
   const boardOptions = useMemo(() => [{ value: "", label: "Any board" }, ...boards.map(board => ({ value: board.compositionId as string, label: board.name || "Untitled board" }))], [boards]);
   const named = (options: readonly Option[], value: string) => options.find(option => option.value === value)?.label ?? "";
   const change = (patch: Partial<Narrow>) => setNarrow(current => ({ ...current, ...patch }));
+  const choose = (kind: Shown | null) => {
+    // Scenes read best in the order they happen, and they stand on the Story rather than on a board.
+    if (kind === "scene") setSort("story"); else if (sort === "story") setSort("recent");
+    change({ kind, ...(kind === "scene" ? { board: "" } : {}) });
+  };
 
   // What narrows the index now, each removable where it is read.
   const chips = [
@@ -335,13 +379,22 @@ export function Library({
     narrow.scope !== "active" ? { key: "scope", label: SCOPES[narrow.scope], clear: () => change({ scope: "active" }) } : null
   ].filter(chip => chip !== null);
 
+  const scoped = useMemo(() => narrowScenes(scenes ?? [], { query: "", maturity: "", thread: "", scope: narrow.scope }).length, [narrow.scope, scenes]);
+  const countOf = (kind: Shown | null) => kind === "scene" ? scenes ? scoped : null : counts ? kind ? counts.kinds[kind] ?? 0 : counts.all + scoped : null;
+  const inSession = sessions.find(session => session.compositionId === narrow.session)?.number;
+  const scenesHere = useMemo(() => !scenes || (narrow.kind && narrow.kind !== "scene") || narrow.board ? [] : narrowScenes(scenes, { query, maturity: narrow.maturity, thread: narrow.thread, scope: narrow.scope, ...(narrow.session ? { session: inSession ?? -1 } : {}) }), [inSession, narrow, query, scenes]);
+  const rows = useMemo(() => narrow.kind === "scene" ? orderScenes(scenesHere, sort) : amongRecords(entries, scenesHere, sort === "name" ? "name" : "recent", more), [entries, more, narrow.kind, scenesHere, sort]);
+  const looking = loading || (narrow.kind === "scene" && !scenes && !scenesLost && !!readScenes);
+  const lost = error ?? (scenesLost && (!narrow.kind || narrow.kind === "scene") ? "Couldn’t load scenes. Try again." : null);
+  const again = () => { if (error) void load("fresh"); if (scenesLost) loadScenes(); };
+
   const family = FAMILIES.find(item => item.kind === narrow.kind) ?? null;
   const title = narrow.thread ? named(threadOptions, narrow.thread)
     : family ? family.label
       : narrow.board ? named(boardOptions, narrow.board) : narrow.session ? named(sessionOptions, narrow.session) : "Library";
-  const whole = chips.length === 0 && counts ? (narrow.kind ? counts.kinds[narrow.kind] ?? 0 : counts.all) : null;
-  const total = whole ?? entries.length;
-  const tally = `${total}${whole === null && more ? "+" : ""} ${total === 1 ? "object" : "objects"}`;
+  const whole = chips.length === 0 ? countOf(narrow.kind) : null;
+  const total = whole ?? entries.length + scenesHere.length;
+  const tally = `${total}${whole === null && more ? "+" : ""}`;
   const building = Boolean(inspected && mode === "builder" && !onBuildEntity);
 
   // One stop in the tab order per row, and the arrows walk between them.
@@ -358,10 +411,10 @@ export function Library({
   const searchField = (
     <span className={css.field}>
       <ObjectGlyphSearch />
-      <input ref={field} value={query} placeholder="Filter the library" aria-label="Filter the library" autoComplete="off"
+      <input ref={field} value={query} placeholder="Search the Library" aria-label="Search the Library" autoComplete="off"
         onChange={event => setQuery(event.target.value)}
         onKeyDown={event => { if (event.key === "ArrowDown") { event.preventDefault(); list.current?.querySelector<HTMLElement>("[data-open]")?.focus(); } }} />
-      {query ? <button type="button" aria-label="Clear the filter" onClick={() => { setQuery(""); field.current?.focus(); }}><Glyph name="close" size={12} /></button> : null}
+      {query ? <button type="button" aria-label="Clear search" onClick={() => { setQuery(""); field.current?.focus(); }}><Glyph name="close" size={12} /></button> : null}
     </span>
   );
 
@@ -369,7 +422,7 @@ export function Library({
     <NarrowBy label="Thread" value={narrow.thread} options={threadOptions} onChange={thread => change({ thread })} />
     <NarrowBy label="Pencil or Ink" value={narrow.maturity} options={[{ value: "", label: "Ink · Pencil" }, { value: "ink", label: "Ink" }, { value: "pencil", label: "Pencil" }]} onChange={value => change({ maturity: value as Narrow["maturity"] })} />
     {sessions.length ? <NarrowBy label="Appears in" value={narrow.session} options={sessionOptions} onChange={session => change({ session })} /> : null}
-    {boards.length ? <NarrowBy label="On board" value={narrow.board} options={boardOptions} onChange={board => change({ board })} /> : null}
+    {boards.length && narrow.kind !== "scene" ? <NarrowBy label="On board" value={narrow.board} options={boardOptions} onChange={board => change({ board })} /> : null}
     <NarrowBy label="Show" value={narrow.scope} options={(Object.keys(SCOPES) as Scope[]).map(value => ({ value, label: SCOPES[value] }))} onChange={value => change({ scope: value as Scope })} />
   </>;
 
@@ -385,10 +438,11 @@ export function Library({
         <h3>In this world</h3>
         <ul>
           {[{ kind: null, label: "All", glyph: "canvas" as GlyphName }, ...FAMILIES].map(item => {
-            const count = counts ? item.kind ? counts.kinds[item.kind] ?? 0 : counts.all : null;
+            const count = countOf(item.kind);
+            if (item.kind === "scene" && !readScenes) return null;
             // Notes are rare; an empty shelf for them would only be noise.
             if (item.kind === "note" && !count && narrow.kind !== "note") return null;
-            return <li key={item.label}><button type="button" className={css.family} aria-current={narrow.kind === item.kind || undefined} onClick={() => change({ kind: item.kind })}>
+            return <li key={item.label}><button type="button" className={css.family} aria-current={narrow.kind === item.kind || undefined} onClick={() => choose(item.kind)}>
               <Glyph name={item.glyph} size={16} /><span>{item.label}</span>{count === null ? null : <small>{count}</small>}
             </button></li>;
           })}
@@ -404,19 +458,19 @@ export function Library({
       onKeyDown={event => {
         if (event.key !== "Escape") return;
         event.stopPropagation();
-        if (inspected) closeInspection(); else onClose();
+        if (inspected) closeInspection(); else if (opened) { list.current?.querySelector<HTMLElement>("[data-peek] [data-open]")?.focus(); setOpened(null); } else onClose();
       }}>
       {navigator && active ? createPortal(rail, navigator) : null}
 
       <div className={css.index} inert={building}>
         <header className={css.head}>
           <h2>{title}</h2>
-          <span role="status">{loading && !entries.length ? "Looking…" : tally}</span>
+          <span role="status">{looking && !rows.length ? "Looking…" : tally}</span>
         </header>
 
         {navigator ? null : <div className={css.compact}>
           {searchField}
-          <NarrowBy label="Kind" value={narrow.kind ?? ""} options={[{ value: "", label: "All" }, ...FAMILIES.map(item => ({ value: item.kind as string, label: item.label }))]} onChange={value => change({ kind: (value || null) as Narrow["kind"] })} />
+          <NarrowBy label="Kind" value={narrow.kind ?? ""} options={[{ value: "", label: "All" }, ...FAMILIES.filter(item => item.kind !== "scene" || readScenes).map(item => ({ value: item.kind as string, label: item.label }))]} onChange={value => choose((value || null) as Narrow["kind"])} />
           {narrowing}
           <span className={css.make}>{make}</span>
         </div>}
@@ -426,8 +480,8 @@ export function Library({
           {chips.length ? <button type="button" className={css.quiet} onClick={() => { setQuery(""); setNarrow(current => ({ ...NOTHING, kind: current.kind })); }}>Clear</button> : null}
           <span className={css.space} />
           <label className={css.sort}>
-            <span aria-hidden="true">{sort === "recent" ? "Recent first" : "By name"}</span><Glyph name="chevron-right" size={14} />
-            <select aria-label="Order" value={sort} onChange={event => setSort(event.target.value as typeof sort)}><option value="recent">Recent first</option><option value="name">By name</option></select>
+            <span aria-hidden="true">{ORDERS[sort]}</span><Glyph name="chevron-right" size={14} />
+            <select aria-label="Order" value={sort} onChange={event => setSort(event.target.value as typeof sort)}>{(Object.keys(ORDERS) as SceneOrder[]).filter(order => order !== "story" || narrow.kind === "scene").map(order => <option key={order} value={order}>{ORDERS[order]}</option>)}</select>
           </label>
           <span className={css.view} role="group" aria-label="Show as">
             <button type="button" aria-pressed={view === "list"} onClick={() => setView("list")}>List</button>
@@ -436,26 +490,39 @@ export function Library({
           </span>
         </div>
 
-        <div className={css.body} aria-busy={loading || undefined}>
-          {error ? <p className={css.note} role="alert">{error} <button type="button" className={css.quiet} onClick={() => void load("fresh")}>Try again</button></p> : null}
+        <div className={css.body} aria-busy={looking || undefined}>
+          {lost ? <p className={css.note} role="alert">{lost} <button type="button" className={css.quiet} onClick={again}>Try again</button></p> : null}
 
-          {!loading && !error && entries.length === 0 ? <div className={css.empty}>
-            <p>{chips.length ? "Nothing here matches that." : family ? `No ${family.label.toLowerCase()} yet.` : "This world is still empty."}</p>
-            {chips.length ? <button type="button" className={css.quiet} onClick={() => { setQuery(""); setNarrow(NOTHING); }}>Show everything</button>
-              : onCreateEntity ? <button type="button" className={css.quiet} onClick={onCreateEntity}>Make the first one</button> : null}
+          {!looking && !lost && rows.length === 0 ? <div className={css.empty}>
+            <p>{chips.length ? "No matches" : family ? `No ${family.label.toLowerCase()} yet` : "Nothing here yet"}</p>
+            {chips.length ? <button type="button" className={css.quiet} onClick={() => { setQuery(""); setNarrow(NOTHING); if (sort === "story") setSort("recent"); }}>Clear filters</button>
+              : narrow.kind === "scene" ? <button type="button" className={css.quiet} onClick={() => router.push("/narrative")}>Open Story</button>
+              : onCreateEntity ? <button type="button" className={css.quiet} onClick={onCreateEntity}>Create</button> : null}
           </div> : null}
 
           <ul ref={list} className={view === "cards" ? css.cards : css.rows} onKeyDown={walk}>
-            {entries.map(entry => {
+            {rows.map(entry => {
+              if (!("ref" in entry)) {
+                const peek = view === "list" && opened === entry.id, open = () => enter(entry), press = () => setOpened(peek ? null : entry.id);
+                const go = <span className={view === "list" ? `${css.actions} ${css.sceneActions}` : css.actions}><button type="button" className={css.place} onClick={open}>{entry.aside ? "Open Story" : "Open board"}</button></span>;
+                return <li key={entry.id} className={view === "cards" ? css.tile : css.row} data-peek={peek || undefined}>
+                  {view === "wiki" ? <SceneArticle scene={entry} onOpen={open} onFollow={inspect} />
+                    : <button type="button" data-open className={css.open} aria-expanded={view === "list" ? peek : undefined} aria-label={view === "cards" ? entry.title : undefined} onClick={view === "list" && !inspected ? press : open} onDoubleClick={open}>
+                      {view === "list" ? <SceneRow scene={entry} found={beatFound(entry, query)} now={now} /> : null}
+                    </button>}
+                  {view === "cards" ? <div className={css.card} data-sized aria-hidden="true"><SceneCard scene={entry} /></div> : null}
+                  {go}
+                  {peek ? <ScenePeek scene={entry} found={beatFound(entry, query)} onOpen={open} onFollow={inspect} /> : null}
+                </li>;
+              }
               const id = entry.ref.objectId;
               const picked = chosen.has(id);
               const line = libraryLine(entry);
-              const pencil = entry.maturity === "pencil";
               const actions: ReactNode = <span className={css.actions}>
-                <IconButton density="compact" label="Open in Builder" onClick={() => inspect(id, "builder")}><Glyph name="edit" size={16} /></IconButton>
+                <IconButton density="compact" label="Edit card" onClick={() => inspect(id, "builder")}><Glyph name="edit" size={16} /></IconButton>
                 {entry.cardHere
-                  ? <button type="button" className={css.place} title={`Show it on ${compositionName}`} onClick={() => reveal(entry)}>Reveal</button>
-                  : <button type="button" className={css.place} title={`Place it on ${compositionName}`} disabled={working} onClick={() => void bringIn([entry])}>{entry.lifecycle === "archived" ? "Restore" : "Bring in"}</button>}
+                  ? <button type="button" className={css.place} title={`Show it on ${compositionName}`} onClick={() => reveal(entry)}>Show</button>
+                  : <button type="button" className={css.place} title={`Place it on ${compositionName}`} disabled={working} onClick={() => void bringIn([entry])}>{entry.lifecycle === "archived" ? "Restore" : "Add"}</button>}
               </span>;
               const pick = entry.cardHere ? null : <button type="button" className={css.pick} aria-label={`Choose ${entry.ref.label}`} aria-pressed={picked} onClick={() => toggleChosen(entry)}>
                 {picked ? <Glyph name="check" size={12} /> : null}
@@ -465,7 +532,7 @@ export function Library({
                 const links = entry.card?.links.filter(link => link.truthState === "ink") ?? [];
                 return <li key={id} className={css.row} data-open-now={inspected === id || undefined} data-chosen={picked || undefined}>
                   <article className={css.article}>
-                    <span className={css.line}>{line.kind}{entry.lifecycle === "archived" ? " · archived" : ""}</span>
+                    <span className={css.line}><span>{line.kind}{entry.lifecycle === "archived" ? " · archived" : ""}</span><MaturityMark state={entry.maturity} /></span>
                     <h3><button type="button" data-open aria-expanded={inspected === id} onClick={() => inspect(id)}>{entry.ref.label}</button></h3>
                     {line.fact && line.fact !== body ? <strong>{line.fact}</strong> : null}
                     {body && body !== entry.ref.label ? <p>{body}</p> : null}
@@ -476,14 +543,16 @@ export function Library({
                   {pick}{actions}
                 </li>;
               }
+              // With Focus already beside the index, a row goes straight there.
+              const peek = view === "list" && opened === id;
               return (
-                <li key={id} className={view === "list" ? css.row : css.tile} data-open-now={inspected === id || undefined} data-chosen={picked || undefined}>
-                  <button type="button" data-open className={css.open} aria-expanded={inspected === id} aria-label={view === "cards" ? entry.ref.label : undefined}
-                    onClick={() => inspect(id)} onDoubleClick={() => inspect(id, "builder")}>
+                <li key={id} className={view === "list" ? css.row : css.tile} data-peek={peek || undefined} data-open-now={inspected === id || undefined} data-chosen={picked || undefined}>
+                  <button type="button" data-open className={css.open} aria-expanded={peek || inspected === id} aria-label={view === "cards" ? entry.ref.label : undefined}
+                    onClick={() => { if (view !== "list" || inspected) inspect(id); else setOpened(peek ? null : id); }} onDoubleClick={() => inspect(id, "builder")}>
                     {view === "list" ? <>
                       <Thumb line={line} title={entry.ref.label} />
                       <span className={css.identity}>
-                        <span className={css.name}>{entry.ref.label}</span>
+                        <span className={css.called}><span className={css.name}>{entry.ref.label}</span><MaturityMark state={entry.maturity} /></span>
                         <span className={css.line}><Glyph name={glyph(line)} size={12} /><span>{line.kind}{entry.lifecycle === "archived" ? " · archived" : ""}</span></span>
                       </span>
                       <span className={css.fact}>{line.fact}</span>
@@ -491,9 +560,10 @@ export function Library({
                       <time className={css.when} dateTime={entry.updatedAt} title={new Date(entry.updatedAt).toLocaleString()}>{sinceShort(entry.updatedAt, now)}</time>
                     </> : null}
                   </button>
-                  {view === "cards" && entry.card ? <div className={css.card} aria-hidden="true"><WorldCard card={entry.card} claims={entry.card.claims.filter(claim => claim.truthState === "ink")} links={entry.card.links.filter(link => link.truthState === "ink")} /></div> : null}
+                  {view === "cards" && entry.card ? <div className={css.card} data-sized aria-hidden="true"><WorldCard close card={entry.card} claims={entry.card.claims.filter(claim => claim.truthState === "ink")} links={entry.card.links.filter(link => link.truthState === "ink")} /></div> : null}
                   {pick}
                   {actions}
+                  {peek ? <Peek entry={entry} onFocus={() => inspect(id)} onFollow={inspect} /> : null}
                 </li>
               );
             })}
@@ -507,7 +577,7 @@ export function Library({
         {chosen.size > 0 ? <footer className={css.foot}>
           <span role="status">{chosen.size} chosen</span>
           <button type="button" className={css.quiet} onClick={() => setChosen(new Map())}>Clear</button>
-          <button type="button" className={css.create} disabled={working} onClick={() => void bringIn([...chosen.values()])}>Bring in {chosen.size === 1 ? "it" : `all ${chosen.size}`}</button>
+          <button type="button" className={css.create} disabled={working} onClick={() => void bringIn([...chosen.values()])}>{chosen.size === 1 ? "Add to board" : `Add ${chosen.size} to board`}</button>
         </footer> : null}
       </div>
 
@@ -519,6 +589,25 @@ export function Library({
       </div> : null}
     </section>
   );
+}
+
+/** A row opened in place (Figma 545:4600): what it is, what it says, and what it is tied to. */
+function Peek({ entry, onFocus, onFollow }: { entry: LibraryEntry; onFocus: () => void; onFollow: (id: string) => void }) {
+  const links = entry.card?.links.filter(link => link.truthState === "ink") ?? [], line = libraryLine(entry);
+  const more = entry.card ? expandedCardView(entry.card, entry.card.claims.filter(claim => claim.truthState === "ink"), links) : null;
+  const words = more?.full ?? richPlainText(richText(entry.snippet)).trim();
+  return <section className={css.peek} aria-label={entry.ref.label}>
+    <div>
+      <h3>{entry.ref.label}</h3>
+      <p className={css.line}>{more?.label ?? line.kind}</p>
+      {words && words !== entry.ref.label ? <p className={css.words}>{words}</p> : null}
+      {more?.facts.length ? <dl>{more.facts.map(fact => <div key={fact.label}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl> : null}
+      <button type="button" className={css.create} onClick={onFocus}>Open card</button>
+    </div>
+    {links.length ? <div role="group" aria-label="Connections"><h4>Connections</h4>{orbitersOf(links, 8).map(item => item.id === MORE
+      ? <button key={item.id} type="button" onClick={onFocus}>{item.name}</button>
+      : <button key={item.id} type="button" onClick={() => onFollow(item.id)}><span>{item.part}</span> {item.name}</button>)}</div> : null}
+  </section>;
 }
 
 const glyph = (line: LibraryLine): GlyphName => line.family === "note" ? "fragment" : line.family;

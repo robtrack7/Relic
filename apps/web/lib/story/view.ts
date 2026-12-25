@@ -1,4 +1,5 @@
 /** How a story document is drawn at a given distance. Nothing here is saved. */
+import { unplayedIn, type Unplayed } from "./aside";
 import { rectsIntersect, type Point, type Rect } from "@/lib/desk/viewport";
 import type { Heights } from "./actions";
 import { CARD_HEIGHT, CARD_WIDTH, type Beat, type Fold, type Scene, type StoryDoc, type StorySession } from "./model";
@@ -57,12 +58,13 @@ export function nowLine(scenes: readonly Scene[], places: ReadonlyMap<string, Re
 export const sessionAt = (scenes: readonly Scene[], places: ReadonlyMap<string, Rect>, x: number) =>
   Math.max(0, ...scenes.flatMap(s => { const r = places.get(s.id); return s.session && s.state === "happened" && r && r.x + r.width / 2 <= x ? [s.session] : []; }));
 
-/** The last session played that still has scenes nobody has said anything about. */
-export function toSettle(doc: StoryDoc, sessions: readonly StorySession[]): { session: StorySession; scenes: readonly Scene[] } | null {
+/** The last session played that still has something nobody has said anything about: scenes that were ready for it, and plans it never reached. */
+export function toSettle(doc: StoryDoc, sessions: readonly StorySession[]): { session: StorySession; scenes: readonly Scene[]; unplayed: Unplayed } | null {
   const session = sessions.filter(s => s.state === "played").at(-1);
   if (!session || session.reviewed || (doc.layout.asked ?? 0) >= session.number) return null;
   const used = new Set(session.scenes), scenes = doc.story.scenes.filter(s => used.has(s.id) && s.state !== "happened" && !s.sheet && !s.record);
-  return scenes.length ? { session, scenes } : null;
+  const unplayed = unplayedIn(doc, session);
+  return scenes.length || unplayed.scenes.length || unplayed.beats.length ? { session, scenes, unplayed } : null;
 }
 export const nextSession = (sessions: readonly StorySession[]) => Math.max(0, ...sessions.map(s => s.number)) + 1;
 export const preparedFor = (sessions: readonly StorySession[], sceneId: string) => sessions.find(s => s.state !== "played" && s.scenes.includes(sceneId));

@@ -94,7 +94,7 @@ export const LivingWorld: Story = {};
 export const ContextualEditing: Story = { args: { initial: { ...OBJECT_DESK, worldId: "story-contextual-writing" as DeskView["worldId"] } }, play: async ({ canvasElement }) => {
   const c = within(canvasElement);
   const card = c.getByRole("article", { name: "character: Mara Veyra" });
-  await userEvent.click(within(card).getByRole("button", { name: "Open Focus" }));
+  await userEvent.click(within(card).getByRole("button", { name: "Open card" }));
   await waitFor(() => expect(c.getByRole("complementary", { name: /Character Focus/i })).toBeVisible());
   const panel = within(await c.findByRole("complementary", { name: /Character Focus/i }));
   const reading = await panel.findByLabelText(/Narrative; press Enter to write/);
@@ -108,7 +108,7 @@ export const ContextualEditing: Story = { args: { initial: { ...OBJECT_DESK, wor
 } };
 export const FailedSaveKeepsDraft: Story = { args: { initial: { ...OBJECT_DESK, worldId: "story-failed-writing" as DeskView["worldId"] } }, beforeEach: () => { mocked(entityActions.saveEntityDocumentAction).mockResolvedValue({ state: "failed", message: "The connection was interrupted." }); }, play: async ({ canvasElement }) => {
   const c = within(canvasElement);
-  await userEvent.click(within(c.getByRole("article", { name: "character: Mara Veyra" })).getByRole("button", { name: "Open Focus" }));
+  await userEvent.click(within(c.getByRole("article", { name: "character: Mara Veyra" })).getByRole("button", { name: "Open card" }));
   const panel = within(await c.findByRole("complementary", { name: /Character Focus/i }));
   const reading = await panel.findByLabelText(/Narrative; press Enter to write/);
   reading.focus();
@@ -123,13 +123,13 @@ export const FailedSaveKeepsDraft: Story = { args: { initial: { ...OBJECT_DESK, 
 } };
 export const ThreadDevelopment: Story = { play: async ({ canvasElement }) => {
   const c = within(canvasElement);
-  await userEvent.click(within(c.getByRole("article", { name: "thread: The Bell Below the Tide" })).getByRole("button", { name: "Open Focus" }));
+  await userEvent.click(within(c.getByRole("article", { name: "thread: The Bell Below the Tide" })).getByRole("button", { name: "Open card" }));
   const panel = within(c.getByRole("complementary", { name: /Thread Focus/i }));
   await userEvent.click(panel.getByRole("tab", { name: "Developments" }));
-  await userEvent.click(panel.getByRole("button", { name: "Add development" }));
+  await userEvent.click(panel.getByRole("button", { name: "Add to history" }));
   await userEvent.type(panel.getByLabelText("What changed?"), "The same bell is heard on the inland road.");
   await userEvent.type(panel.getByLabelText("When?"), "After leaving the harbour");
-  await userEvent.click(panel.getByRole("button", { name: "Add development" }));
+  await userEvent.click(panel.getByRole("button", { name: "Add to history" }));
   await waitFor(() => expect(panel.getByText("The same bell is heard on the inland road.")).toBeVisible());
   await waitFor(() => expect(panel.getAllByText(/Not settled/).length).toBeGreaterThan(0));
 } };
@@ -160,13 +160,13 @@ export const BoardArrangementProposal: Story = { render: () => <ProposalWorkspac
 
 export const CharacterFocus: Story = { play: async ({ canvasElement }) => {
   const c = within(canvasElement);
-  await userEvent.click(within(c.getByRole("article", { name: "character: Mara Veyra" })).getByRole("button", { name: "Open Focus" }));
+  await userEvent.click(within(c.getByRole("article", { name: "character: Mara Veyra" })).getByRole("button", { name: "Open card" }));
   await waitFor(() => expect(c.getByRole("complementary", { name: /Character Focus/i })).toBeVisible());
   await Promise.all(canvasElement.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {})));
 } };
 export const FocusWithLibrarian: Story = { play: async context => {
   await CharacterFocus.play!(context);
-  await userEvent.click(within(context.canvasElement).getByRole("button", { name: "Open Librarian carriage" }));
+  await userEvent.click(within(context.canvasElement).getByRole("button", { name: "Open Librarian panel" }));
 } };
 export const FocusMechanics: Story = { play: async context => {
   await CharacterFocus.play!(context);
@@ -179,17 +179,17 @@ export const FocusNavigation: Story = { play: async context => {
   await userEvent.click(panel.getByRole("tab", { name: "Relationships" }));
   await userEvent.click(within(panel.getByRole("region", { name: "Connections" })).getByRole("button", { name: /^Follow Watcher’s Spire/ }));
   await waitFor(() => expect(c.getByRole("complementary", { name: /Place Focus/i })).toBeVisible());
-  await userEvent.click(c.getByRole("button", { name: "Back in Focus" }));
+  await userEvent.click(c.getByRole("button", { name: "Previous card" }));
   panel = within(c.getByRole("complementary", { name: /Character Focus/i }));
-  await expect(panel.getByRole("button", { name: "Forward in Focus" })).toBeEnabled();
+  await expect(panel.getByRole("button", { name: "Next card" })).toBeEnabled();
 } };
 
 export const FollowAnEventReference: Story = { play: async ({ canvasElement }) => {
   const c = within(canvasElement);
-  await userEvent.click(within(c.getByRole("article", { name: "thread: The Bell Below the Tide" })).getByRole("button", { name: "Open Focus" }));
+  await userEvent.click(within(c.getByRole("article", { name: "thread: The Bell Below the Tide" })).getByRole("button", { name: "Open card" }));
   await userEvent.click(c.getByRole("tab", { name: "Relationships" }));
   await userEvent.click(within(c.getByRole("region", { name: "Connections" })).getByRole("button", { name: /^Follow .*The Third Toll/ }));
   await waitFor(() => expect(c.getByRole("complementary", { name: /Event Focus/i })).toBeVisible());
-  await userEvent.click(within(c.getByRole("complementary", { name: /Event Focus/i })).getByRole("button", { name: "Back in Focus" }));
+  await userEvent.click(within(c.getByRole("complementary", { name: /Event Focus/i })).getByRole("button", { name: "Previous card" }));
   await waitFor(() => expect(c.getByRole("complementary", { name: /Thread Focus/i })).toBeVisible());
 } };

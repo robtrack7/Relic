@@ -9,8 +9,6 @@
 .focus > .focusHeader { background: var(--card-raised); gap: 8px; padding: 5px 10px 5px 16px; }
 .focus > .focusHeader .headerIdentity > button:first-child { margin-left: -8px; }
 .focus > .focusHeader .headerControls { flex: none; flex-wrap: nowrap; }
-.maturity { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; font-size: 11px; }
-.maturity::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .headerControls, .rowActions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .iconButton { display: inline-grid; flex: none; width: 36px; height: 36px; place-items: center; padding: 0; border: 0; border-radius: var(--radius-control); color: var(--ink-quiet); background: transparent; cursor: pointer; }
 .iconButton:hover, .iconButton:focus-visible, .iconButton[aria-pressed="true"] { color: var(--ink); background: var(--chrome-hover); }
@@ -232,9 +230,8 @@
 .classification p { flex: 1 1 220px; margin: 0; }
 /* Pencil / Ink: a two-position switch beside the family name. */
 .inkToggle { display: inline-flex; margin-left: 8px; padding: 2px; border: 1px solid var(--chrome-rule); border-radius: var(--radius-pill); background: var(--carriage-context); }
-.inkToggle button { min-height: 24px; padding: 0 10px; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--ink-quiet); font: 500 11px/1 var(--font-ui); cursor: pointer; transition: background-color 120ms var(--ease-standard), color 120ms var(--ease-standard); }
+.inkToggle button { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 10px; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--ink-quiet); font: 500 11px/1 var(--font-ui); cursor: pointer; transition: background-color 120ms var(--ease-standard), color 120ms var(--ease-standard); }
 .inkToggle button:hover:not(:disabled) { color: var(--ink); }
 .inkToggle button[aria-checked="true"] { background: var(--card-raised); color: var(--ink); font-weight: 600; }
-.inkToggle button[aria-checked="true"][data-maturity="ink"] { background: var(--ink); color: var(--card-raised); }
 .inkToggle button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .inkToggle button:disabled { cursor: progress; }

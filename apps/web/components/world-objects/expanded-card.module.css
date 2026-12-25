@@ -9,12 +9,20 @@
 /* Expansion is the deliberate opt-in reading view. Keep the authored
    paragraph intact so a longer entity can be read from the Board without
    opening Focus. */
-.prose { margin: 4px 0 0; font: var(--type-card-body); overflow-wrap: anywhere; }
+.prose { display: -webkit-box; margin: 4px 0 0; overflow: hidden; font: var(--type-card-body); overflow-wrap: anywhere; white-space: pre-line; -webkit-box-orient: vertical; -webkit-line-clamp: 16; }
+/* Given a size, it keeps it: more room is more to read, and less room fades out rather than pushing the edge back. */
+.expanded[data-sized] { min-height: 0; overflow: hidden; }
+.expanded[data-sized] .lead { min-height: 0; overflow: hidden; }
+.expanded[data-sized] :is(.portrait, .plate) { min-height: 0; }
+.expanded[data-sized] .body { overflow: hidden; mask: linear-gradient(to top, transparent, #000 26px); }
+.expanded[data-sized] .prose { display: block; overflow: visible; }
+.expanded[data-sized] > :is(.facts, .ties) { flex: none; }
+.expanded[data-fill] .body { overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain; }
 .words { margin: 6px 0 0; font: var(--type-fragment); font-size: max(25px, var(--title-floor, 0px)); overflow-wrap: anywhere; white-space: pre-wrap; }
 
-.portrait { position: relative; display: grid; width: 37%; min-height: 232px; flex: none; place-items: center; overflow: hidden; background: var(--family-tint-warm); }
+.portrait { position: relative; display: grid; width: 37%; max-width: 232px; min-height: 232px; flex: none; place-items: center; overflow: hidden; background: var(--family-tint-warm); }
 .portrait img { position: absolute; inset: 0; }
-.picture { height: 210px; flex: none; overflow: hidden; background: var(--family-tint-cool); }
+.picture { height: clamp(150px, 40cqi, 280px); flex: none; overflow: hidden; background: var(--family-tint-cool); }
 .plate { display: grid; min-height: 190px; flex: none; place-items: center; background: var(--family-tint-green); }
 .plate > div { width: 160px; height: 160px; overflow: hidden; border-radius: var(--radius-control); }
 .emblem { flex: none; padding: 18px 0 18px 18px; }
@@ -27,6 +35,12 @@
 .notes ul { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
 .notes li { position: relative; padding-left: 14px; font: var(--type-card-body); }
 .notes li::before { position: absolute; top: .5em; left: 1px; width: 5px; height: 5px; box-sizing: border-box; border: 1px solid var(--ink); border-radius: 50%; content: ""; }
+
+.notes .all { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 4px 18px; }
+.notes .all li { padding: 0; color: var(--ink-quiet); font: 400 13px/1.5 var(--font-ui); }
+.notes .all li::before { content: none; }
+.all button { min-height: 0; padding: 0; border: 0; background: none; color: var(--ink); font: 500 13px/1.5 var(--font-ui); text-align: left; cursor: pointer; }
+.all button:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 .facts { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; margin: 0; border-top: 1px solid var(--rule); }
 .facts > div { min-width: 0; padding: 11px 16px 12px; }
@@ -42,11 +56,18 @@
 .names button:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .tail { flex: none; }
 
-/* A narrow placement stacks what stands side by side. */
-@container (max-width: 380px) {
+/* Narrow, the picture gives way before the words do. Only at its narrowest do they stack. */
+@container (max-width: 400px) {
+  .portrait { width: 33%; }
+  .body { padding: 12px 14px 14px; }
+  .body h2 { font-size: max(24px, var(--title-floor, 0px)); }
+  .picture { height: clamp(96px, 34cqi, 150px); }
+  .scan { width: 84px; height: 110px; margin: 14px 14px 14px 0; }
+  .facts > div { padding: 8px 12px 9px; }
+  .facts dd { margin-top: 1px; -webkit-line-clamp: 1; }
+  .ties { padding: 8px 14px 9px; }
+}
+@container (max-width: 290px) {
   .expanded[data-family="character"] .lead { flex-direction: column; }
-  .portrait { width: 100%; min-height: 200px; }
-  .scan { width: 92px; height: 120px; }
-  .facts { grid-auto-flow: row; }
-  .facts > div + div { border-top: 1px solid var(--rule); border-left: 0; }
+  .portrait { width: 100%; max-width: none; min-height: 0; height: 110px; }
 }

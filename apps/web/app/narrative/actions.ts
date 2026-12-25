@@ -16,13 +16,13 @@ import { worldForStory } from "./read";
 /** Everything the GM changed on the canvas since the last save. The canvas already shows it, so nothing is re-rendered. */
 export async function saveStoryPatch(raw: unknown): Promise<Saved> {
   const patch = readPatch(raw);
-  return patch ? saveStory(db(), await currentWorld(), patch) : { refused: "That change couldn’t be read, so it wasn’t saved." };
+  return patch ? saveStory(db(), await currentWorld(), patch) : { refused: "Couldn’t save that change." };
 }
 
 /** The GM's own changes to the plan behind the campaign. */
 export async function saveCampaignPlan(id: string, revision: number, raw: unknown): Promise<{ revision: number } | { refused: string }> {
   const plan = wholePlan(raw);
-  if (typeof id !== "string" || !UUID.test(id) || !Number.isInteger(revision) || !plan?.title || !plan.truth) return { refused: "That change couldn’t be read, so it wasn’t saved." };
+  if (typeof id !== "string" || !UUID.test(id) || !Number.isInteger(revision) || !plan?.title || !plan.truth) return { refused: "Couldn’t save that change." };
   const world = await currentWorld();
   return db().begin(tx => savePlanIn(tx, world, id, revision, plan));
 }
@@ -42,7 +42,7 @@ export async function createStoryEntity(id: string, name: string, kind: EntityKi
 /** Ties someone just made to the scene's cast and brings them to the Desk, as the GM ticked it. */
 export async function settleStoryEntity(raw: Settling): Promise<string | null> {
   const ok = (id: unknown) => typeof id === "string" && UUID.test(id);
-  if (!raw || !ok(raw.id) || !Array.isArray(raw.ties) || raw.ties.length > 8 || !raw.ties.every(t => t && ok(t.from) && ok(t.to) && t.from !== t.to && [t.from, t.to].includes(raw.id) && typeof t.kind === "string" && relationshipTypeFor(t.kind))) return "That couldn’t be read, so nothing was connected.";
+  if (!raw || !ok(raw.id) || !Array.isArray(raw.ties) || raw.ties.length > 8 || !raw.ties.every(t => t && ok(t.from) && ok(t.to) && t.from !== t.to && [t.from, t.to].includes(raw.id) && typeof t.kind === "string" && relationshipTypeFor(t.kind))) return "Couldn’t connect those.";
   const told = await settleNewcomer(db(), await currentWorld(), { id: raw.id, desk: raw.desk === true, ties: raw.ties });
   revalidatePath("/", "layout");
   return told;

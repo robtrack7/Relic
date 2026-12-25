@@ -27,7 +27,7 @@ export type WorldCardView = Identity & (
   | Readonly<{ family: "place"; image: CardMedia | null; description: string | null }>
   | Readonly<{ family: "faction"; emblem: string; quote: string | null; faces: CardFaces | null }>
   | Readonly<{ family: "artifact"; image: CardMedia | null; initials: string; quote: string | null; holder: string | null }>
-  | Readonly<{ family: "source"; scan: CardMedia | null; pages: string | null; description: string | null; confidence: string | null; citedBy: number }>
+  | Readonly<{ family: "source"; scan: CardMedia | null; pages: string | null; description: string | null; extent: string | null; citedBy: number }>
   | Readonly<{ family: "event"; date: string | null; description: string | null; where: string | null }>
   | Readonly<{ family: "thread"; pressure: ThreadPressure | null; question: string | null; progress: Readonly<{ established: number; total: number }> | null; movedIn: number | null }>
   | Readonly<{ family: "fragment" | "note"; image: CardMedia | null; name: string | null; text: string; context: string | null }>
@@ -82,12 +82,11 @@ export function worldCardView(card: CardRecord, claims: readonly Claim[], links:
     }
     case "source": {
       const pages = Number(field(card, "pages")) || null;
-      const confidence = field(card, "confidence");
       const threads = new Set(links.filter(link => link.other.kind === "thread").map(link => link.other.objectId));
       return {
         ...identity, family, scan: media, description,
         pages: field(card, "page") ?? (pages ? `1 / ${pages}` : null),
-        confidence: confidence ? `${confidence.charAt(0).toUpperCase()}${confidence.slice(1)} confidence` : null,
+        extent: pages ? `${pages} ${pages === 1 ? "page" : "pages"}` : null,
         citedBy: threads.size
       };
     }
@@ -119,6 +118,8 @@ export type ExpandedCardView = Readonly<{
   /** The role line, falling back to what the character does. */
   label: string | null;
   prose: string | null;
+  /** Everything written, for a card given the room to show it. */
+  full: string | null;
   quote: string | null;
   notes: readonly Readonly<{ label: string; items: readonly string[] }>[];
   facts: readonly CardFact[];
@@ -163,11 +164,13 @@ export function expandedCardView(card: CardRecord, claims: readonly Claim[], lin
   const count = led === threads ? sources : threads;
   const concerns = (field(card, "concerns") ?? "").split(/\n+/).map(line => line.replace(/^[-*•]\s*/, "").trim()).filter(Boolean).slice(0, LIMIT);
   const paragraph = objectProse(card).trim().split(/\n\s*\n/)[0]?.trim() || null;
+  const written = objectProse(card).trim();
   const said = view.family === "fragment" || view.family === "note" || paragraph === view.title || (view.family === "thread" && paragraph === view.question);
   const quote = field(card, "quote");
   return {
     label: role,
     prose: said ? null : paragraph,
+    full: said ? null : written || null,
     quote: view.family === "character" && view.byline !== quote ? quote : null,
     notes: view.family === "thread" ? [{ label: "Concerns", items: concerns }, { label: "Recent developments", items: developments.slice(-LIMIT).map(item => item.summary) }].filter(note => note.items.length) : [],
     facts: facts.slice(0, LIMIT),
@@ -218,6 +221,22 @@ function field(card: CardRecord, key: string): string | null {
 
 function isPressure(value: string | null): value is ThreadPressure {
   return value === "dormant" || value === "active" || value === "escalating" || value === "resolved";
+}
+
+/** What a small card leaves out, for one with room to spare: the rest of the writing, then more facts, then ties. */
+export type RoomyCardView = Readonly<{ text: string | null; facts: readonly CardFact[]; ties: string | null }>;
+export function roomyCardView(card: CardRecord, claims: readonly Claim[], links: readonly Link[]): RoomyCardView {
+  const view = worldCardView(card, claims, links), more = expandedCardView(card, claims, links);
+  const opening = "description" in view ? view.description : null, clean = more.full;
+  // The opening sentence is already on the card. Carry on from there when it is the same words.
+  const text = clean && opening && clean.startsWith(opening) ? clean.slice(opening.length).trim() : clean;
+  const shown = new Set("facts" in view ? view.facts.map(fact => fact.label) : view.family === "artifact" && view.holder ? ["Held by"] : view.family === "event" && view.where ? ["Where"] : view.family === "source" ? ["Confidence"] : []);
+  return {
+    // A blank line between paragraphs is room a card does not have.
+    text: text?.replace(/\n\s*\n/g, "\n") || null,
+    facts: more.facts.filter(fact => !shown.has(fact.label)),
+    ties: more.ties ? `${more.ties.links.map(link => link.other.label).join(" · ")}${more.ties.more ? ` +${more.ties.more}` : ""}` : null
+  };
 }
 
 function firstLine(text: string): string {

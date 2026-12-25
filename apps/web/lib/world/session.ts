@@ -94,13 +94,12 @@ export function readiness(prep: Prep): Readiness {
 }
 
 /**
- * "2 open items, nothing blocking": the readiness line Prepare shows. With no
- * open items it names the first soft warning instead, still not blocking.
+ * "2 open items": the readiness line Prepare shows. With no open items it names
+ * the first soft warning instead. Neither ever stops a session from starting.
  */
 export function readinessLine(value: Readiness): string {
-  const lead = value.openItems > 0 ? `${value.openItems} open ${value.openItems === 1 ? "item" : "items"}`
-    : value.warnings[0] ?? "Ready when you are";
-  return `${lead}, nothing blocking`;
+  return value.openItems > 0 ? `${value.openItems} open ${value.openItems === 1 ? "item" : "items"}`
+    : value.warnings[0] ?? "Ready";
 }
 
 /** The running order: scene by scene, then the beats in no scene. What both stores return. */

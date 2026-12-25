@@ -17,10 +17,10 @@ export const EditsStayWithTheirStyle:Story={args:{saved:{on:true,preset:"painted
   await expect(look().value).toContain("woodblock");
   await userEvent.click(at.getByRole("radio",{name:"Painted fantasy"}));
   await expect(look()).toHaveValue("Gouache on board");
-  await userEvent.click(at.getByText("See what is sent"));
+  await userEvent.click(at.getByText("What is sent"));
   await userEvent.selectOptions(at.getByRole("combobox",{name:"Example"}),"map");
   await expect(at.getByLabelText("Words sent")).toHaveTextContent(/Gouache on board\..*directly above/);
-  await userEvent.click(at.getByRole("button",{name:"Reset to the usual wording"}));
+  await userEvent.click(at.getByRole("button",{name:"Reset"}));
   await expect(look().value).toContain("Oil painting");
 }};
 
@@ -29,13 +29,13 @@ export const FromYourPictures:Story={args:{uploads:true,saved:{on:true,preset:"y
   const at=within(canvasElement);
   await expect(at.getByRole("radio",{name:"From your pictures"})).toBeChecked();
   await expect(at.getByRole("textbox",{name:/^Look/})).toHaveValue("Loose gouache with dry edges.");
-  await userEvent.click(at.getByRole("button",{name:"Look at my pictures again"}));
+  await userEvent.click(at.getByRole("button",{name:"Describe again"}));
   await expect(at.queryByRole("textbox",{name:/^Look/})).toBeNull();
-  await expect(at.getByText(/up to 8 of your newest pictures/)).toBeVisible();
+  await expect(at.getByText(/up to 8 of your newest/)).toBeVisible();
 }};
 
 export const TemplateOff:Story={args:{saved:{...USUAL,on:false}},play:async({canvasElement})=>{
   const at=within(canvasElement);
-  await userEvent.click(at.getByText("See what is sent"));
+  await userEvent.click(at.getByText("What is sent"));
   await expect(at.getByLabelText("Words sent")).toHaveTextContent(/^A weary bridge warden in a patched blue coat, lantern raised\.$/);
 }};

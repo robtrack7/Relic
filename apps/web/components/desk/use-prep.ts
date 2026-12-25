@@ -48,6 +48,8 @@ import {
   type Session,
   type WorldObjectId
 } from "@/lib/world/model";
+import { playAction } from "@/app/narrative/shelf";
+import { sceneBehind, type Here } from "@/lib/story/route";
 import { orderBeats, type SessionMove } from "@/lib/world/session";
 
 /**
@@ -151,10 +153,10 @@ export function usePrep(initial: Prep) {
           if (revision === sessionRevision.current) setPrep(was => ({ ...was, session: result.data }));
           setProblem(null);
         } else if (revision === sessionRevision.current) {
-          revert(result.state === "refused" ? "This session was changed somewhere else." : "Relic could not save that.");
+          revert(result.state === "refused" ? "This session was changed somewhere else." : "Couldn’t save that.");
         }
       } catch {
-        if (revision === sessionRevision.current) revert("Relic could not save that.");
+        if (revision === sessionRevision.current) revert("Couldn’t save that.");
       }
     };
     const queued = sessionSaves.current.then(save);
@@ -172,7 +174,7 @@ export function usePrep(initial: Prep) {
       was => ({ ...was, scenes: [...was.scenes, { id: sceneId, sessionId, title, purpose: null, place: null, position, version: 1 }] }),
       () => setSceneAction({ sessionId, sceneId, title }),
       (was, scene) => ({ ...was, scenes: was.scenes.map(item => (item.id === scene.id ? scene : item)) }),
-      "Relic could not add that scene."
+      "Couldn’t add that scene."
     );
     return sceneId;
   }, [change]);
@@ -184,7 +186,7 @@ export function usePrep(initial: Prep) {
       was => ({ ...was, scenes: was.scenes.map(item => (item.id === sceneId ? { ...item, title: title.trim() } : item)) }),
       () => setSceneAction({ sessionId: scene.sessionId, sceneId, title, purpose: scene.purpose, placeId: scene.place?.objectId ?? null }),
       (was, saved) => ({ ...was, scenes: was.scenes.map(item => (item.id === saved.id ? saved : item)) }),
-      "Relic could not rename that scene."
+      "Couldn’t rename that scene."
     );
   }, [change]);
 
@@ -194,7 +196,7 @@ export function usePrep(initial: Prep) {
       was => ({ ...was, scenes: was.scenes.filter(item => item.id !== sceneId), beats: was.beats.filter(beat => beat.sceneId !== sceneId) }),
       () => removeSceneAction({ sceneId }),
       was => ({ ...was, scenes: was.scenes.filter(item => item.id !== sceneId), beats: was.beats.filter(beat => beat.sceneId !== sceneId) }),
-      "Relic could not remove that scene."
+      "Couldn’t remove that scene."
     );
   }, [change]);
 
@@ -209,7 +211,7 @@ export function usePrep(initial: Prep) {
       ...(sceneId === undefined ? {} : { sceneId })
     }),
     putBeat,
-    "Relic could not save that beat."
+    "Couldn’t save that beat."
   ), [change]);
 
   const add = useCallback((body: string, refs: readonly ObjectRef[] = [], sceneId: SceneId | null = null,source?:{id:string;revision:number}): BeatId => {
@@ -245,7 +247,7 @@ export function usePrep(initial: Prep) {
       was => ({ ...was, beats: was.beats.filter(beat => beat.id !== beatId) }),
       () => removeBeatAction({ beatId }),
       was => ({ ...was, beats: was.beats.filter(beat => beat.id !== beatId) }),
-      "Relic could not remove that beat."
+      "Couldn’t remove that beat."
     );
   }, [change]);
 
@@ -266,7 +268,7 @@ export function usePrep(initial: Prep) {
       prep => withBeats(prep, prep.beats.map(item => (position.has(item.id) ? { ...item, position: position.get(item.id)! } : item))),
       () => reorderBeatsAction({ sessionId: was.session.id, sceneId: beat.sceneId, beatIds: order.map(item => item.id) }),
       withBeats,
-      "Relic could not reorder those."
+      "Couldn’t reorder those."
     );
   }, [change]);
 
@@ -282,7 +284,7 @@ export function usePrep(initial: Prep) {
         prep => ({ ...prep, context: [...prep.context, { id: entryId, sessionId: was.session.id, target: { kind: "object", object }, relevance: null, position: prep.context.length + 1 }] }),
         () => setContextEntryAction({ sessionId: was.session.id, entryId, target: { kind: "object", objectId: object.objectId }, relevance: null }),
         (prep, entry) => ({ ...prep, context: prep.context.some(item => item.id === entry.id) ? prep.context.map(item => (item.id === entry.id ? entry : item)) : [...prep.context, entry] }),
-        "Relic could not bring that into the session."
+        "Couldn’t add that to the session."
       );
     }
   }, [change]);
@@ -295,7 +297,7 @@ export function usePrep(initial: Prep) {
       prep => prep,
       () => setContextEntryAction({ sessionId: was.session.id, entryId, target: { kind: "section", compositionId, sectionId }, relevance: null }),
       (prep, entry) => ({ ...prep, context: prep.context.some(item => item.id === entry.id) ? prep.context.map(item => (item.id === entry.id ? entry : item)) : [...prep.context, entry] }),
-      "Relic could not bring that Section into the session."
+      "Couldn’t add that section."
     );
   }, [change]);
 
@@ -305,7 +307,7 @@ export function usePrep(initial: Prep) {
       prep => ({ ...prep, context: prep.context.filter(entry => entry.id !== entryId) }),
       () => removeContextEntryAction({ entryId }),
       prep => ({ ...prep, context: prep.context.filter(entry => entry.id !== entryId) }),
-      "Relic could not take that out of the session."
+      "Couldn’t remove that from the session."
     );
   }, [change]);
 
@@ -318,7 +320,7 @@ export function usePrep(initial: Prep) {
       prep => ({ ...prep, checklist: [...prep.checklist, { id: itemId, sessionId: was.session.id, body, done: false, inStage: false, position: prep.checklist.length + 1, version: 1 }] }),
       () => setChecklistItemAction({ sessionId: was.session.id, itemId, body, done: false }),
       (prep, item) => ({ ...prep, checklist: prep.checklist.map(entry => (entry.id === item.id ? item : entry)) }),
-      "Relic could not add that to the checklist."
+      "Couldn’t add that to the checklist."
     );
   }, [change]);
 
@@ -329,7 +331,7 @@ export function usePrep(initial: Prep) {
       prep => ({ ...prep, checklist: prep.checklist.map(entry => (entry.id === itemId ? { ...entry, done: !item.done } : entry)) }),
       () => setChecklistItemAction({ sessionId: item.sessionId, itemId, body: item.body, done: !item.done, inStage: item.inStage }),
       (prep, saved) => ({ ...prep, checklist: prep.checklist.map(entry => (entry.id === saved.id ? saved : entry)) }),
-      "Relic could not update the checklist."
+      "Couldn’t update the checklist."
     );
   }, [change]);
 
@@ -338,7 +340,7 @@ export function usePrep(initial: Prep) {
       prep => ({ ...prep, checklist: prep.checklist.filter(entry => entry.id !== itemId) }),
       () => removeChecklistItemAction({ itemId }),
       prep => ({ ...prep, checklist: prep.checklist.filter(entry => entry.id !== itemId) }),
-      "Relic could not remove that item."
+      "Couldn’t remove that item."
     );
   }, [change]);
 
@@ -355,7 +357,7 @@ export function usePrep(initial: Prep) {
         const first = to === "start" && !prep.stage.sceneId && !prep.stage.beatId ? prep.scenes[0] : undefined;
         return { ...prep, session: saved, ...(first ? { stage: { ...prep.stage, sceneId: first.id, beatId: prep.beats.find(beat => beat.sceneId === first.id)?.id ?? null } } : {}) };
       },
-      to === "start" ? "Relic could not start the session." : "Relic could not change the session."
+      to === "start" ? "Couldn’t start the session." : "Couldn’t change the session."
     );
   }, [change]);
 
@@ -363,14 +365,43 @@ export function usePrep(initial: Prep) {
 
   const withStage = (was: Prep, stage: Partial<Prep["stage"]>): Prep => ({ ...was, stage: { ...was.stage, ...stage } });
 
+  /** The first time the table gets to a beat is kept. */
+  const reach = (was: Prep, beatId: BeatId | null): Prep => ({ ...was, beats: was.beats.map(b => b.id === beatId && !b.reachedAt ? { ...b, reachedAt: new Date().toISOString() } : b) });
+
+  /**
+   * Goes to a scene of the story, or a beat of it, wherever it stands in the running order. What isn't in the session yet
+   * joins it. `first` is anything that has to be saved before the server reads the story.
+   */
+  const plays = useRef(0);
+  const play = useCallback(async (here: Here, { unplayed, first }: { unplayed?: boolean; first?: () => Promise<unknown> } = {}): Promise<boolean> => {
+    const sessionId = current.current.session.id, turn = ++plays.current;
+    const saved = await change<Prep>(
+      was => {
+        const sceneId = was.beats.find(b => sceneBehind(b) === here.scene)?.sceneId, beat = was.beats.find(b => b.sceneId === sceneId && (here.beat ? b.storyBeat === here.beat : !!b.storySource));
+        if (!sceneId || !beat) return was;
+        return unplayed ? { ...was, beats: was.beats.map(b => b.id === beat.id ? { ...b, reachedAt: undefined } : b) } : withStage(reach(was, beat.id), { sceneId, beatId: beat.id });
+      },
+      async () => {
+        await first?.();
+        const answer = await playAction({ sessionId, scene: here.scene, ...(here.beat ? { beat: here.beat } : {}), ...(unplayed ? { unplayed } : {}) });
+        return "prep" in answer ? { state: "ok", data: answer.prep } : { state: "refused", reason: answer.problem.replace(/\.$/, "") };
+      },
+      // Someone already further on isn't pulled back by an earlier answer.
+      (was, fresh) => ({ ...was, scenes: fresh.scenes, beats: turn === plays.current ? fresh.beats : was.beats, context: fresh.context, stage: turn === plays.current ? { ...was.stage, sceneId: fresh.stage.sceneId, beatId: fresh.stage.beatId } : was.stage }),
+      "Couldn’t go there."
+    );
+    return !!saved;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [change]);
+
   /** Where the table is (STG-004). Attention state: shown at once, written behind. */
   const setPosition = useCallback((sceneId: SceneId | null, beatId: BeatId | null) => {
     const sessionId = current.current.session.id;
     void change(
-      was => withStage(was, { sceneId, beatId }),
+      was => withStage(reach(was, beatId), { sceneId, beatId }),
       () => setStagePositionAction({ sessionId, sceneId, beatId }),
       (was, saved) => withStage(was, saved),
-      "Relic could not move the session on."
+      "Couldn’t move the session on."
     );
   }, [change]);
 
@@ -389,7 +420,7 @@ export function usePrep(initial: Prep) {
   const nextTurnInFlow = useCallback(() => encounterChange(
     encounter => ({ ...encounter, ...nextTurn(encounter), version: encounter.version + 1 }),
     encounter => advanceEncounterAction({ encounterId: encounter.id, observedVersion: encounter.version }),
-    "Relic could not move to the next turn."
+    "Couldn’t move to the next turn."
   ), [encounterChange]);
 
   /** Hit points edited by hand. Nothing applies damage. */
@@ -400,20 +431,20 @@ export function usePrep(initial: Prep) {
     encounterChange(
       encounter => ({ ...encounter, participants: encounter.participants.map(item => (item.id === participantId ? { ...item, hp } : item)) }),
       () => setParticipantAction({ participantId, hp }),
-      "Relic could not change those hit points."
+      "Couldn’t change those hit points."
     );
   }, [encounterChange]);
 
   const setInitiative = useCallback((participantId: ParticipantId, initiative: number | null) => encounterChange(
     encounter => ({ ...encounter, participants: flowOrder(encounter.participants.map(item => (item.id === participantId ? { ...item, initiative } : item))) }),
     () => setParticipantAction({ participantId, initiative }),
-    "Relic could not change that initiative."
+    "Couldn’t change that initiative."
   ), [encounterChange]);
 
   const setTracking = useCallback((tracking: TrackingLevel) => encounterChange(
     encounter => ({ ...encounter, tracking }),
     encounter => setEncounterTrackingAction({ encounterId: encounter.id, tracking }),
-    "Relic could not change what is tracked."
+    "Couldn’t change what is tracked."
   ), [encounterChange]);
 
   /** Starts an encounter with these objects, unrolled; the GM sets initiative as it is rolled. */
@@ -427,7 +458,7 @@ export function usePrep(initial: Prep) {
         participants: objects.map(ref => ({ participantId: crypto.randomUUID(), subject: { kind: "object", objectId: ref.objectId }, initiative: null, hp: null }))
       }),
       (prep, encounter) => withStage(prep, { encounter }),
-      "Relic could not start the encounter."
+      "Couldn’t start the encounter."
     );
   }, [change]);
 
@@ -438,7 +469,7 @@ export function usePrep(initial: Prep) {
       was => withStage(was, { encounter: null }),
       () => endEncounterAction({ encounterId: encounter.id }),
       was => withStage(was, { encounter: null }),
-      "Relic could not end the encounter."
+      "Couldn’t end the encounter."
     );
   }, [change]);
 
@@ -453,7 +484,7 @@ export function usePrep(initial: Prep) {
         sceneId: was.stage.sceneId
       }),
       (prep, saved) => withStage(prep, { captures: [saved, ...prep.stage.captures.filter(item => item.id !== saved.id)] }),
-      kind === "mark" ? "Relic could not mark that moment." : kind === "roll" ? "Relic could not keep that roll." : "Relic could not capture that."
+      kind === "mark" ? "Couldn’t mark that moment." : kind === "roll" ? "Couldn’t save that roll." : "Couldn’t capture that."
     );
   }, [change]);
 
@@ -464,7 +495,7 @@ export function usePrep(initial: Prep) {
       prep => prep,
       () => startRecordingAction({ sessionId, recordingId: crypto.randomUUID(), consent }),
       (prep, recording) => withStage(prep, { recording, consentAt: prep.stage.consentAt ?? recording.startedAt }),
-      "Relic could not start recording."
+      "Couldn’t start recording."
     );
   }, [change]);
 
@@ -474,7 +505,7 @@ export function usePrep(initial: Prep) {
       was => withStage(was, { recording: null }),
       () => stopRecordingAction({ sessionId }),
       was => withStage(was, { recording: null }),
-      "Relic could not stop recording."
+      "Couldn’t stop recording."
     );
   }, [change]);
 
@@ -482,6 +513,7 @@ export function usePrep(initial: Prep) {
     ...prep,
     prep,
     setPosition,
+    play,
     nextTurn: nextTurnInFlow,
     setHp,
     setInitiative,

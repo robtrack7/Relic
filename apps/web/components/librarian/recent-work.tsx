@@ -13,12 +13,12 @@ export type Review=(id:string,action:string,draft?:Record<string,unknown>,show?:
 
 const KIND:Record<string,string>={
   capture:"New note",build_character:"New character",build_saga:"New campaign",prepare_session:"Session plan",
-  start_session:"Start Stage",compose_story:"Story element",sketch_story:"Scenes",roll_dice:"Dice roll",attach_artwork:"Artwork",
+  start_session:"Start Stage",compose_story:"Story element",sketch_story:"Scenes",roll_dice:"Dice roll",attach_artwork:"Picture",
   assert:"Detail",rewrite:"Rewrite",deepen:"Detail",place:"Placement",arrange:"Arrangement",plan:"Plan",clear:"Removal",attend:"Attention",
   shape_story:"Story changes",prepare_from_story:"Scenes prepared",make_board:"New board",make_artwork:"Picture",
   build_place:"New place",connect:"Connections",note_play:"Note from play",next_scene:"Scene change",encounter:"Encounter"
 };
-const STATUS:Record<string,string>={saved:"Accepted",skipped:"Not applied",failed:"Failed",undone:"Undone",pending:"Waiting for you"};
+const STATUS:Record<string,string>={saved:"Saved",skipped:"Discarded",failed:"Failed",undone:"Undone",pending:"To review"};
 // Identifiers and bookkeeping a GM never needs to read.
 const PROSE=new Set(["text","narrative","body","premise","intent","description","purpose"]);
 const HIDDEN=/^(subject|within|exits|here|launchId|launchVersion|reuse|shared|.*Id|.*_id)$/;
@@ -82,13 +82,13 @@ function Proposal({step,review,inkByDefault}:{step:Step;review:Review;inkByDefau
   return <li className={styles.proposal}>
     <header className={styles.proposalHead}>
       <h3 className={styles.title}>{titleOf(step)}</h3>
-      <p className={styles.ask}><span className={styles.kind}>{kindOf(step)}</span> · You asked: {step.goal}</p>
+      <p className={styles.ask}><span className={styles.kind}>{kindOf(step)}</span> · {step.goal}</p>
     </header>
     {step.receipt?<p className={styles.receipt} role="status">{step.receipt}</p>:null}
     {step.conflict?<ResolveName key={"resolve-"+step.conflict.name} conflict={step.conflict} resolve={choice=>review(step.id,"resolve-name",choice)}/>:null}
     {editable
       ?<details className={styles.edit} open={step.operation==="prepare_session"}>
-        <summary>Read it and change the wording</summary>
+        <summary>Edit wording</summary>
         <SagaPreview key={step.conflict?"preview-"+step.conflict.name:"review"} inkByDefault={inkByDefault}
           sessionLabels={step.operation==="prepare_session"?step.source_labels??[]:undefined} proposal={step.proposal}
           apply={step.conflict?undefined:(draft,ink)=>accept(ink,draft)} reject={reject}/>
@@ -111,13 +111,13 @@ function Earlier({step,review,onFollowSource,together}:{/** Changes the same req
         {step.receipt?<p>{step.status==="undone"?"Before that: ":""}{step.receipt}</p>:null}
         <div className={styles.links}>
           {saved&&step.object_id?<button type="button" onClick={()=>onFollowSource({objectId:step.object_id!,label:titleOf(step),kind:null})}>Open card</button>:null}
-          {saved&&step.story_id?<a href={"/narrative?source="+step.story_id}>See it in the story</a>:null}
+          {saved&&step.story_id?<a href={"/narrative?source="+step.story_id}>Show in Story</a>:null}
           {saved&&step.board_id?<><a href={"/c/"+step.board_id}>Open board</a><a href={"/narrative?source="+step.arc_id}>Open arc</a></>:null}
-          {saved&&step.session_id?<a href={"/session/"+step.session_id}>{step.operation==="start_session"?"Open Stage":"Open prepared session"}</a>:null}
+          {saved&&step.session_id?<a href={"/session/"+step.session_id}>{step.operation==="start_session"?"Open session":"Open session"}</a>:null}
         </div>
         {step.reversible?(step.plans?.length
           ?<UndoPreparation plans={step.plans} undo={show=>review(step.task,"undo",undefined,show)}/>
-          :<button type="button" className={styles.undo} onClick={()=>void review(step.task,"undo")}>{together>1?`Undo all ${together} changes from this request`:"Undo this"}</button>):null}
+          :<button type="button" className={styles.undo} onClick={()=>void review(step.task,"undo")}>{together>1?`Undo all ${together} from this request`:"Undo this"}</button>):null}
       </div>
     </details>
   </li>;
@@ -136,10 +136,10 @@ export function RecentWork({steps,review,inkByDefault,onFollowSource,error}:{
     {/* The button that caused this may be far down the list. */}
     {error?<p key={error} ref={node=>node?.scrollIntoView?.({block:"nearest"})} className={styles.receipt} role="status">{error}</p>:null}
     <section aria-labelledby="review-pending">
-      <h2 id="review-pending" className={styles.heading}>Waiting for you</h2>
+      <h2 id="review-pending" className={styles.heading}>To review</h2>
       {pending.length
         ?<ol className={styles.proposals}>{pending.map(s=><Proposal key={s.id} step={s} review={review} inkByDefault={inkByDefault}/>)}</ol>
-        :<p className={styles.empty}>Nothing is waiting. When the Librarian needs your say on something, it shows up here.</p>}
+        :<p className={styles.empty}>Nothing to review</p>}
     </section>
     {earlier.length?<section aria-labelledby="review-earlier">
       <h2 id="review-earlier" className={styles.heading}>Earlier</h2>

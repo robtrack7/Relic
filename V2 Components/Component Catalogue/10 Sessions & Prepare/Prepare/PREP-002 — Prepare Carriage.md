@@ -63,5 +63,5 @@ Build **PREP-002 — Prepare Carriage** as the structured left-dock Session plan
 
 ## Implementation note (2026-11-21)
 
-- Built as Figma 64:69: Session brief, Scenes & beats (first scene open), In context (faces + Section chips), Checklist, Readiness footer with Mark ready and Enter Stage. When the Session goes live the same left dock becomes the Stage carriage.
+- Built as Figma 64:69: Session brief, Scenes & beats (first scene open), In context (faces + Section chips), Checklist, Readiness footer with Mark ready and Start session (Return to Stage while live). When the Session goes live the same left dock becomes the Stage carriage.
 - Code: `apps/web/components/desk/prepare-carriage.tsx`, `apps/web/components/desk/use-prep.ts`.

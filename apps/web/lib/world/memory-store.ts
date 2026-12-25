@@ -1,3 +1,5 @@
+import { firstBoard, linkedTo } from "@/lib/desk/first-board";
+import { cardSheet, type Layout, type PicturePin } from "@/lib/world/model";
 import { applyCollectionCommand, type CollectionCommand } from "@/lib/desk/collections";
 import {
   asLibrarianMessageId,
@@ -50,6 +52,7 @@ import {
   asCardId,
   asClaimId,
   asCompositionId,
+  cardReading,
   asRelationshipId,
   asRepresentationId,
   asSessionId,
@@ -99,6 +102,7 @@ import {
   type WorldId,
   type WorldObjectId
 } from "@/lib/world/model";
+import type { WorldColours } from "@/lib/world/world-colours";
 import { relationshipCardinality, relationshipTypeFor } from "@/lib/world/relationship-types";
 import { moveRefusal, moveStamps, moveTarget } from "@/lib/world/session";
 import { clampHp, flowOrder, nextTurn } from "@/lib/world/encounter";
@@ -110,6 +114,7 @@ import {
   worldNameRefusal,
   type CaptureCardInput,
   type CreateBoardInput,
+  type SetPinInput,
   type CreateEntityInput,
   type CreateSessionInput,
   type DeskRepository,
@@ -187,7 +192,7 @@ const PG_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const REFERENCE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const IMAGE_PREFIX = /^!\[[^\]]*\]\([^\s)]+\)\s*/;
 
-type WorldRow = Readonly<{ id: string; name: string | null; createdAt: string }>;
+type WorldRow = Readonly<{ id: string; name: string | null; createdAt: string; colours?: WorldColours }>;
 
 type ObjectRow = Readonly<{
   id: string;
@@ -225,7 +230,10 @@ type CompositionRow = Readonly<{
   collections: unknown;
   spatialVersion: number;
   cardFace?: BoardFace;
+  focusObjectId?: string;
 }>;
+
+type PinRow = Readonly<{ id: string; worldId: string; pictureId: string; targetId: string; x: number; y: number }>;
 
 type ItemRow = Readonly<{
   id: string;
@@ -376,6 +384,8 @@ type BeatRow = Readonly<{
   version: number;
   createdAt: string;
   seq: number;
+  storyBeat?: string;
+  reachedAt?: string;
 }>;
 
 type SceneRow = Readonly<{
@@ -433,6 +443,7 @@ type Tables = {
   fragments: Map<string, FragmentRow>;
   compositions: Map<string, CompositionRow>;
   items: Map<string, ItemRow>;
+  pins: Map<string, PinRow>;
   representations: Map<string, RepresentationRow>;
   claims: Map<string, ClaimRow>;
   documents: Map<string, DocumentRow>;
@@ -459,6 +470,7 @@ const emptyTables = (): Tables => ({
   fragments: new Map(),
   compositions: new Map(),
   items: new Map(),
+  pins: new Map(),
   representations: new Map(),
   claims: new Map(),
   documents: new Map(),
@@ -482,6 +494,7 @@ const copyTables = (tables: Tables): Tables => ({
   fragments: new Map(tables.fragments),
   compositions: new Map(tables.compositions),
   items: new Map(tables.items),
+  pins: new Map(tables.pins),
   representations: new Map(tables.representations),
   claims: new Map(tables.claims),
   documents: new Map(tables.documents),
@@ -667,6 +680,8 @@ function integer(value: number | null, column: string): number | null {
 
 function toBeat(row: BeatRow, refs: readonly ObjectRef[]): Beat {
   return {
+    ...(row.storyBeat ? { storyBeat: row.storyBeat } : {}),
+    ...(row.reachedAt ? { reachedAt: row.reachedAt } : {}),
     id: asBeatId(row.id),
     sessionId: asSessionId(row.sessionId),
     sceneId: row.sceneId === null ? null : asSceneId(row.sceneId),
@@ -952,6 +967,7 @@ export class MemoryDeskRepository implements DeskRepository {
         layout: { x: item.x, y: item.y, width: item.width, height: item.height },
         presentation: {
           tint,
+          ...(cardReading(raw.reading) ? { reading: cardReading(raw.reading) } : {}),
           ...(Array.isArray(raw.semanticEdges)
             ? { semanticEdges: raw.semanticEdges.filter((id): id is string => typeof id === "string").map(asRelationshipId) }
             : {})
@@ -1180,8 +1196,65 @@ export class MemoryDeskRepository implements DeskRepository {
         name: "Desk",
         cards: this.#cardsOf(compositionId),
         spatial: this.#spatialOf(compositionId),
-        cardFace: this.#t.compositions.get(compositionId)?.cardFace ?? "editorial"
+        cardFace: this.#t.compositions.get(compositionId)?.cardFace ?? "editorial",
+        pins: this.#pinsOf(worldId)
       };
+    });
+  }
+
+  #boardName(row: CompositionRow): string | null {
+    const inside = row.focusObjectId ? (this.#firstRepresentation(row.focusObjectId) ?? this.#t.fragments.get(row.focusObjectId)?.sheet)?.label?.trim() : "";
+    return inside || row.name;
+  }
+
+  #pinsOf(worldId: string): PicturePin[] {
+    return [...this.#t.pins.values()].filter(pin => pin.worldId === worldId).flatMap(({ id, pictureId, targetId, x, y }) => {
+      const target = this.#ref(targetId, "present");
+      return target ? [{ id, pictureId: asWorldObjectId(pictureId), target, x, y }] : [];
+    });
+  }
+
+  async openBoardFor({ worldId, objectId }: { worldId: WorldId; objectId: WorldObjectId }): Promise<WriteResult<{ compositionId: CompositionId; created: boolean }>> {
+    type Result = { compositionId: CompositionId; created: boolean };
+    uuid(objectId);
+    const [card] = await this.objectCards(worldId, [objectId]);
+    return this.#tx(() => {
+      if (!card) return missing<Result>();
+      const found = [...this.#t.compositions.values()].find(row => row.focusObjectId === objectId);
+      if (found) return ok({ compositionId: asCompositionId(found.id), created: false });
+      const name = cardSheet(card).label?.trim();
+      if (!name) return refused<Result>("Give this a name first. Its board is named after it.");
+      const id = crypto.randomUUID(), board = firstBoard(linkedTo(objectId, card.links));
+      this.#insertComposition({ id, worldId, kind: "board", name: name.slice(0, 120), createdAt: now() });
+      let z = 0;
+      const place = (target: string, layout: Layout) => { const cardId = crypto.randomUUID(); this.#insertItem({ id: cardId, compositionId: id, objectId: target, ...layout, z: ++z }); return asCardId(cardId); };
+      place(objectId, board.centre);
+      const collections = board.groups.map(group => ({ id: crypto.randomUUID(), title: group.title, cardIds: group.members.map(({ ref, layout }) => place(ref.objectId, layout)), collapsed: false }));
+      this.#t.compositions.set(id, { ...this.#t.compositions.get(id)!, collections: json(collections), focusObjectId: objectId });
+      return ok({ compositionId: asCompositionId(id), created: true });
+    });
+  }
+
+  async setPin(input: SetPinInput): Promise<WriteResult<PicturePin>> {
+    uuid(input.pinId);
+    return this.#tx(() => {
+      if (input.pictureId === input.targetId) return refused<PicturePin>("A picture can’t be pinned to itself.");
+      for (const id of [input.pictureId, input.targetId]) {
+        const object = this.#t.objects.get(uuid(id));
+        if (!object || object.worldId !== input.worldId || object.lifecycle === "deleted") return missing<PicturePin>();
+      }
+      const held = [...this.#t.pins.values()].find(pin => pin.pictureId === input.pictureId && pin.targetId === input.targetId);
+      const id = held?.id ?? input.pinId;
+      this.#t.pins.set(id, { id, worldId: input.worldId, pictureId: input.pictureId, targetId: input.targetId, x: input.x, y: input.y });
+      return ok(this.#pinsOf(input.worldId).find(pin => pin.id === id)!);
+    });
+  }
+
+  async removePin({ worldId, pinId }: { worldId: WorldId; pinId: string }): Promise<WriteResult<string>> {
+    return this.#tx(() => {
+      if (this.#t.pins.get(uuid(pinId))?.worldId !== worldId) return missing<string>();
+      this.#t.pins.delete(pinId);
+      return ok(pinId);
     });
   }
 
@@ -1195,10 +1268,12 @@ export class MemoryDeskRepository implements DeskRepository {
     return {
       worldId,
       name: this.#t.worlds.get(worldId)?.name ?? null,
+      colours: this.#t.worlds.get(worldId)?.colours ?? null,
       compositions: compositions.map(row => ({
         compositionId: asCompositionId(row.id),
         kind: row.kind,
-        name: row.name ?? "Untitled",
+        name: this.#boardName(row) ?? "Untitled",
+        ...(row.focusObjectId ? { focus: { objectId: asWorldObjectId(row.focusObjectId), kind: this.#firstRepresentation(row.focusObjectId)?.kind ?? null } } : {}),
         cardCount: [...this.#t.items.values()].filter(item =>
           item.compositionId === row.id &&
           item.lifecycle === "active" &&
@@ -1244,11 +1319,20 @@ export class MemoryDeskRepository implements DeskRepository {
         worldId: asWorldId(row.worldId),
         compositionId,
         kind: row.kind,
-        name: row.name,
+        name: this.#boardName(row),
         cards: this.#cardsOf(compositionId),
         spatial: this.#spatialOf(compositionId),
-        cardFace: row.cardFace ?? "editorial"
+        cardFace: row.cardFace ?? "editorial",
+        pins: this.#pinsOf(row.worldId)
       };
+    });
+  }
+
+  async setColours({ worldId, colours }: { worldId: WorldId; colours: WorldColours }): Promise<WorldColours> {
+    return this.#tx(() => {
+      const world = this.#t.worlds.get(worldId);
+      if (world) this.#t.worlds.set(worldId, { ...world, colours });
+      return colours;
     });
   }
 
@@ -1413,10 +1497,10 @@ export class MemoryDeskRepository implements DeskRepository {
     return this.#tx(() => {
       if (!this.#t.compositions.has(input.compositionId)) return missing<SpatialState>();
       const state = this.#spatialOf(input.compositionId);
-      if (state.version !== input.observedVersion) return refused<SpatialState>("This Board's collections changed elsewhere. Reload to continue.");
+      if (state.version !== input.observedVersion) return refused<SpatialState>("This board changed elsewhere. Reload to continue.");
       let next: SpatialState;
       try { next = applyCollectionCommand(state, input.command, this.#cardsOf(input.compositionId)); }
-      catch (error) { return refused<SpatialState>(error instanceof Error ? error.message : "The collection could not be changed."); }
+      catch (error) { return refused<SpatialState>(error instanceof Error ? error.message : "Couldn’t change that group."); }
       this.#setSpatial(input.compositionId, next.collections, next.version);
       return ok(next);
     });
@@ -1427,7 +1511,7 @@ export class MemoryDeskRepository implements DeskRepository {
     return this.#tx(() => {
       if (!this.#t.compositions.has(input.compositionId)) return missing<SpatialState>();
       const current = this.#spatialOf(input.compositionId);
-      if (current.version !== input.observedVersion) return refused<SpatialState>("This Board's collections changed elsewhere. Reload to continue.");
+      if (current.version !== input.observedVersion) return refused<SpatialState>("This board changed elsewhere. Reload to continue.");
       const cards = this.#cardsOf(input.compositionId);
       let next: SpatialState = { version: current.version, collections: [] };
       try {
@@ -1435,7 +1519,7 @@ export class MemoryDeskRepository implements DeskRepository {
           next = applyCollectionCommand(next, { kind: "create", id: collection.id, title: collection.title, cardIds: collection.cardIds, collapsed: collection.collapsed, anchor: collection.anchor }, cards);
         }
       } catch (error) {
-        return refused<SpatialState>(error instanceof Error ? error.message : "The collection could not be restored.");
+        return refused<SpatialState>(error instanceof Error ? error.message : "Couldn’t restore that group.");
       }
       next = { version: current.version + 1, collections: next.collections };
       this.#setSpatial(input.compositionId, next.collections, next.version);
@@ -1449,7 +1533,7 @@ export class MemoryDeskRepository implements DeskRepository {
       type Result = { cards: readonly DeskCard[]; spatial: SpatialState };
       if (!this.#t.compositions.has(input.compositionId)) return missing<Result>();
       const current = this.#spatialOf(input.compositionId);
-      if (current.version !== input.observedSpatialVersion) return refused<Result>("This Board's collections changed elsewhere. Reload to continue.");
+      if (current.version !== input.observedSpatialVersion) return refused<Result>("This board changed elsewhere. Reload to continue.");
       let spatial = current;
       let shiftedAnchor = false;
       try {
@@ -1458,7 +1542,7 @@ export class MemoryDeskRepository implements DeskRepository {
           const used = new Set<CardId>();
           spatial = { version: current.version, collections: [] };
           for (const group of input.spatial.collections) {
-            if (group.cardIds.some(id => used.has(id))) throw new Error("A card can belong to only one collection.");
+            if (group.cardIds.some(id => used.has(id))) throw new Error("A card can be in only one group.");
             group.cardIds.forEach(id => used.add(id));
             spatial = applyCollectionCommand(spatial, { kind: "create", ...group }, cards);
           }
@@ -1480,7 +1564,7 @@ export class MemoryDeskRepository implements DeskRepository {
           if (shiftedAnchor) spatial = { ...spatial, version: current.version + 1 };
         }
       } catch (error) {
-        return refused<Result>(error instanceof Error ? error.message : "The collection could not be changed.");
+        return refused<Result>(error instanceof Error ? error.message : "Couldn’t change that group.");
       }
       const moved = this.#moveCards(input);
       if (moved.state !== "ok") return moved as WriteResult<Result>;
@@ -1756,6 +1840,7 @@ export class MemoryDeskRepository implements DeskRepository {
       const opening = first ? { currentSceneId: first.id, currentBeatId: [...this.#t.beats.values()].filter(beat => beat.sceneId === first.id && beat.lifecycle === "active").sort(byPosition)[0]?.id ?? null } : {};
       const after: SessionRow = { ...row, ...moveStamps(row, input.move, now()), ...opening, state, version: row.version + 1 };
       this.#t.sessions.set(row.id, after);
+      if (input.move === "start") this.#reach(after.currentBeatId);
       // Ending finalizes recording (STG-015). Undo does not start it again.
       if (input.move === "end") {
         const recording = this.#activeRecording(row.id);
@@ -1766,6 +1851,12 @@ export class MemoryDeskRepository implements DeskRepository {
   }
 
   // Stage (SYS-11) ------------------------------------------------------------
+
+  /** When the table first got to a beat. */
+  #reach(beatId: string | null) {
+    const beat = beatId ? this.#t.beats.get(beatId) : undefined;
+    if (beat && !beat.reachedAt) this.#t.beats.set(beat.id, { ...beat, reachedAt: now() });
+  }
 
   async setStagePosition(input: SetStagePositionInput): Promise<WriteResult<StagePosition>> {
     uuid(input.sessionId);
@@ -1780,6 +1871,7 @@ export class MemoryDeskRepository implements DeskRepository {
         if (input.sceneId && beat.sceneId !== input.sceneId) return missing<StagePosition>();
       }
       this.#t.sessions.set(session.id, { ...session, currentSceneId: input.sceneId, currentBeatId: input.beatId });
+      this.#reach(input.beatId);
       return ok<StagePosition>({ sceneId: input.sceneId, beatId: input.beatId });
     });
   }
@@ -2041,7 +2133,8 @@ export class MemoryDeskRepository implements DeskRepository {
           lifecycle: "active",
           version: 1,
           createdAt: now(),
-          seq: this.#next()
+          seq: this.#next(),
+          ...(input.storyBeat ? { storyBeat: input.storyBeat } : {})
         };
       }
       this.#t.beats.set(row.id, row);
@@ -2407,7 +2500,7 @@ export class MemoryDeskRepository implements DeskRepository {
         width: move.width ?? before.width,
         height: move.height ?? before.height,
         z: input.bringToFront ? ++z : move.z ?? before.z,
-        presentation: move.tint === undefined ? current.presentation : { ...current.presentation, tint: move.tint ?? null },
+        presentation: { ...current.presentation, ...(move.tint === undefined ? {} : { tint: move.tint }), ...(move.reading ? { reading: move.reading } : {}) },
         version: current.version + 1
       });
     }

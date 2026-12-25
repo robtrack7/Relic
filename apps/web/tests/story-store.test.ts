@@ -2,17 +2,18 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { preparedPlans } from "@/lib/narrative/prepared-links";
-import { addPiece, gatherThread, connect, fromShelf, linkEntity, nameThread, placeOf, removeScenes, setColour, setCondition, setState, setThread, settleScene, toShelf } from "@/lib/story/actions";
+import { addPiece, gatherThread, connect, fromShelf, joinToThread, takeOffThread, linkEntity, nameThread, placeOf, removeScenes, setColour, setCondition, setState, setThread, settleScene, toShelf } from "@/lib/story/actions";
 import { diff, merge, readPatch } from "@/lib/story/canvas";
 import { aheadBrief, storyContext } from "@/lib/librarian/story";
 import { inkedBeats } from "@/lib/narrative/reconcile";
 import { eventsOf } from "@/lib/story/events";
-import { isLoose, type StoryDoc } from "@/lib/story/model";
+import { isLoose, threadsOf, TOP, type StoryDoc } from "@/lib/story/model";
+import { arrangeTop, gatherThreads } from "@/lib/story/top";
 import { describeArc, planSession } from "@/lib/story/arcs";
 import { prepareScene, prepareStretch } from "@/lib/story/prepare";
 import { readStory, saveStory, type OpenStory } from "@/lib/story/store";
 import { closeDb, db } from "@/lib/world/db";
-import { asBeatId, asCompositionId, asSessionId, asWorldObjectId, type WorldId } from "@/lib/world/model";
+import { asBeatId, asClaimId, asCompositionId, asSessionId, asWorldObjectId, type WorldId } from "@/lib/world/model";
 import { PostgresDeskRepository } from "@/lib/world/postgres-store";
 import { createWorld } from "@/lib/world/world-access";
 import { MEMORY_REPOSITORY, must } from "./support";
@@ -33,6 +34,27 @@ const joined = (doc: StoryDoc, from: string, to: string) => { const r = connect(
 describe.skipIf(MEMORY_REPOSITORY)("the Story canvas in a world", () => {
   const fresh = () => createWorld(db(), randomBytes(32).toString("hex"), "The watch");
 
+  it("keeps the scenes of a line that is only given a name later", async () => {
+    const world = await fresh(), [thread, a, b] = [id(), id(), id()] as [string, string, string], start = await open(world);
+    await save(world, start, setColour(joined(addPiece(addPiece(start.doc, { id: a, title: "One" }, { x: 0, y: 0 }), { id: b, title: "Two" }, { x: 300, y: 0 }), a, b), a, "blue", thread));
+    const coloured = await open(world), on = (o: OpenStory) => [a, b].map(s => o.doc.story.scenes.find(x => x.id === s)?.thread);
+    expect(on(coloured)).toEqual([thread, thread]);
+    await save(world, coloured, nameThread(coloured.doc, { id: thread, name: "The toll keeper", colour: "blue" }));
+    expect(on(await open(world))).toEqual([thread, thread]);
+  });
+  it("keeps every thread a scene is on, and where things stand at the top", async () => {
+    const world = await fresh(), [bell, debt, a, b, saga] = [id(), id(), id(), id(), id()] as [string, string, string, string, string];
+    const start = await open(world);
+    let doc = [[bell, "Who rang the bell?"], [debt, "Mara’s debt"]].reduce((d, [t, name]) => nameThread(d, { id: t!, name: name!, colour: "blue" }), start.doc);
+    doc = [a, b].reduce((d, s, i) => setThread(addPiece(d, { id: s, kind: "scene", title: `Scene ${i}`, state: "planned" }, { x: i * 300, y: 0 }), [s], { id: bell, name: "Who rang the bell?", colour: "blue" }), doc);
+    doc = arrangeTop(gatherThreads(joinToThread(doc, [b], debt), [bell], { id: saga, name: "The coast" }), [[saga, { x: 40, y: 60 }]]);
+    await save(world, start, doc);
+    const once = await open(world), on = (o: OpenStory, s: string) => threadsOf(o.doc.story.scenes.find(x => x.id === s));
+    expect([on(once, a), on(once, b)]).toEqual([[bell], [bell, debt]]);
+    expect(once.doc.layout.rooms?.[TOP]).toEqual({ [saga]: { x: 40, y: 60 } });
+    await save(world, once, takeOffThread(once.doc, [b], bell));
+    expect(on(await open(world), b)).toEqual([debt]);
+  });
   it("keeps scenes, lines, threads, places and who is in them", async () => {
     const world = await fresh(), repo = PostgresDeskRepository.open(db());
     const mara = id(), thread = id(), a = id(), b = id(), loose = id();
@@ -58,6 +80,23 @@ describe.skipIf(MEMORY_REPOSITORY)("the Story canvas in a world", () => {
     // A loose idea is not something to prepare yet.
     expect((await preparedPlans(db(), world)).map(p => p.title)).toEqual(["The lower door", "The bell rings"]);
     expect(diff(again.doc, again.doc, again.revisions, again.canvasRevision)).toBeNull();
+  });
+
+  it("says what each thread is tied to, by its links or by the board it was made on", async () => {
+    const world = await fresh(), repo = PostgresDeskRepository.open(db());
+    const place = asWorldObjectId(id()), linked = asWorldObjectId(id()), kept = asWorldObjectId(id()), bare = asWorldObjectId(id());
+    must(await repo.createEntity({ worldId: world, objectId: place, kind: "place", label: "Norandell" }), "place");
+    for (const [objectId, label] of [[linked, "The ruined bridge"], [kept, "The broken crossing"], [bare, "Nobody's thread"]] as const) must(await repo.createEntity({ worldId: world, objectId, kind: "thread", label }), label);
+    must(await repo.setClaim({ subjectId: linked, claimId: asClaimId(id()), claimKind: "involved-with", value: "Norandell", objectValue: place, author: "gm" }), "link");
+    const board = id();
+    await db()`insert into compositions(id,world_id,name,kind,focus_object_id) values(${board},${world},'Norandell','board',${place})`;
+    await db()`insert into composition_items(id,composition_id,object_id,x,y,width,height) values(${id()},${board},${kept},0,0,240,150)`;
+
+    const { ties, entities } = await open(world);
+    expect(ties?.[linked]).toEqual([place]);
+    expect(ties?.[kept]).toEqual([place]);
+    expect(ties?.[bare] ?? []).toEqual([]);
+    expect(entities.map(e => e.name)).toContain("Norandell");
   });
 
   it("shelves the world's unplaced events, and remembers where the GM puts them without dating them", async () => {

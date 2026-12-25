@@ -22,7 +22,8 @@ export function useEntityVisits({ worldId, origin, onShowOnDesk, onClosed, onAsk
   const last = useRef<string | null>(null);
 
   const show = useCallback((id: string) => { setVisits(was => was.includes(id) ? was : [...was, id]); setFocused(id); last.current = id; }, []);
-  const open = useCallback((id: string) => {
+  const open = useCallback((id: string, page?: FocusPageId) => {
+    if (page) setPages(was => ({ ...was, [id]: page }));
     show(id); setRequest(n => n + 1);
     setTrail(was => was.ids[was.index] === id ? was : { ids: [...was.ids.slice(0, was.index + 1), id], index: was.index + 1 });
   }, [show]);
@@ -32,14 +33,14 @@ export function useEntityVisits({ worldId, origin, onShowOnDesk, onClosed, onAsk
   const closeBuilder = () => { if (building) void entitySession(worldId, building).flush().finally(onClosed); setBuilding(null); };
 
   return {
-    open,
+    open, close, build,
     shell: {
       focusOpen: !!focused, focusRequest: request, builderActive: !!building,
       onFocusOpenChange: (on: boolean) => { if (!on) close(); else if (last.current) show(last.current); },
       focusPanel: visits.length ? visits.map(id => <EntityFocusVisit key={id} worldId={worldId} objectId={id} active={(focused ?? last.current) === id} open={focused === id} page={pages[id] ?? "overview"}
-        onPageChange={page => setPages(was => ({ ...was, [id]: page }))} onClose={close} onBuilder={() => build(id)} onFollow={open} canBack={trail.index > 0} onBack={() => step(-1)} canForward={trail.index < trail.ids.length - 1} onForward={() => step(1)}
+        onPageChange={page => setPages(was => ({ ...was, [id]: page }))} onClose={close} onBuilder={() => build(id)} onFollow={id => open(id)} canBack={trail.index > 0} onBack={() => step(-1)} canForward={trail.index < trail.ids.length - 1} onForward={() => step(1)}
         builderEntityId={building} origin={origin} onShowOnDesk={onShowOnDesk ? () => onShowOnDesk(id) : undefined} />) : undefined,
-      overlayChildren: visits.map(id => <EntityBuilderVisit key={id} worldId={worldId} objectId={id} active={building === id} onClose={closeBuilder} onFollow={open}
+      overlayChildren: visits.map(id => <EntityBuilderVisit key={id} worldId={worldId} objectId={id} active={building === id} onClose={closeBuilder} onFollow={id => open(id)}
         onAsk={onAsk ? passage => onAsk(`About this passage: “${passage.length > 600 ? `${passage.slice(0, 600)}…` : passage}”\n\n`) : undefined} />)
     }
   };

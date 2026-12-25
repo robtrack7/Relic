@@ -8,12 +8,12 @@ export default meta;
 export const CreateInline:StoryObj<typeof meta>={
   play:async({canvasElement})=>{
     const ui=within(canvasElement);
-    await userEvent.click(ui.getByText("Spells, equipment & abilities"));
+    await userEvent.click(ui.getByText("Spells & gear"));
     await userEvent.click(await ui.findByRole("button",{name:"Create & link"}));
     await userEvent.type(ui.getByLabelText("Name"),"Silver echo");
-    await userEvent.type(ui.getByLabelText("Default roll (optional)"),"2d6+3");
+    await userEvent.type(ui.getByLabelText("Roll (optional)"),"2d6+3");
     await expect(ui.getByLabelText("Name")).toHaveValue("Silver echo");
     await userEvent.click(ui.getByRole("button",{name:"Cancel"}));
-    await expect(ui.getByLabelText("Find in this world")).toBeVisible();
+    await expect(ui.getByLabelText("Search")).toBeVisible();
   }
 };

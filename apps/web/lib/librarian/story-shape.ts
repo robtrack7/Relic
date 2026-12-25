@@ -11,6 +11,7 @@ import type {Sql,TransactionSql} from "postgres";
 import type {WorldId} from "@/lib/world/model";
 import {diff} from "@/lib/story/canvas";
 import {addBeat,connect,editBeat,editWords,foldScenes,gatherThread,linkEntity,moveBeat,nameThread,putPressure,removeBeat,sagaOf,sceneOf,setCondition,setThread,threadOf,unfold,unlinkEntity} from "@/lib/story/actions";
+import {isDrawn} from "@/lib/story/beats";
 import {isColour,THREAD_COLOURS,type Scene,type StoryDoc} from "@/lib/story/model";
 import {readStory,saveStoryIn,StoryRefused} from "@/lib/story/store";
 import {stands,type Stood} from "@/lib/story/sketch-store";
@@ -70,6 +71,7 @@ export function shapeStory(input:Record<string,unknown>,doc:StoryDoc,cite:Hands[
       next=addBeat(next,id,{id:randomUUID(),title:beatTitle});did.push(`added “${beatTitle}”`);
     }
     if(Array.isArray(change.beat_order)){
+      if(isDrawn(sceneOf(next,id)!.beats))return `The GM has drawn the lines between the beats of “${found.title}”, so their order is theirs to change.`;
       const order=change.beat_order.map(t=>words(t,180));
       order.forEach((t,i)=>{const beat=sceneOf(next,id)!.beats.find(x=>same(x.title,t));if(beat)next=moveBeat(next,id,beat.id,i);});
       did.push("reordered beats");

@@ -92,7 +92,7 @@ export function VoiceControls({submit,disabled}:{submit:(text:string)=>void;disa
       const finish=await pcm(mic.stream,30,blob=>{clip=blob});
       if(run.abort.signal.aborted){await finish();return}
       setListening(true);setLabel("Listening · release to send");
-      run.timer=window.setTimeout(()=>{cancel();setLabel("Command cancelled at 30 seconds.")},30000);
+      run.timer=window.setTimeout(()=>{cancel();setLabel("Stopped at 30 seconds.")},30000);
       run.finish=async()=>{
         await finish();
         if(run.abort.signal.aborted)return;
@@ -102,7 +102,7 @@ export function VoiceControls({submit,disabled}:{submit:(text:string)=>void;disa
         });
         const result=await res.json();
         if(!res.ok)throw new Error(result.message);
-        if(!result.text||result.text.length>4000)throw new Error("Try a short, clear command.");
+        if(!result.text||result.text.length>4000)throw new Error("Try again, shorter.");
         if(!run.abort.signal.aborted){setLabel("");submit(result.text)}
       };
     }catch{if(!run.abort.signal.aborted){cancel();setLabel("No microphone. Check your browser’s permission and try again.")}}
@@ -112,8 +112,8 @@ export function VoiceControls({submit,disabled}:{submit:(text:string)=>void;disa
     if(!run||run.ending)return;
     if(!run.finish){cancel();setLabel("Wait for Listening before speaking.");return}
     clearTimeout(run.timer);run.ending=true;run.release?.();
-    setListening(false);setLabel("Transcribing command…");
-    try{await run.finish()}catch(e){if(!run.abort.signal.aborted)setLabel(e instanceof Error?e.message:"Could not hear command.")}
+    setListening(false);setLabel("Transcribing…");
+    try{await run.finish()}catch(e){if(!run.abort.signal.aborted)setLabel(e instanceof Error?e.message:"Couldn’t hear that.")}
     finally{if(current.current===run)current.current=null}
   }
   useEffect(()=>{
@@ -146,8 +146,8 @@ export function VoiceControls({submit,disabled}:{submit:(text:string)=>void;disa
       <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
     </button>
     {asking&&!allowed?<div className={styles.voiceBubble} role="dialog" aria-label="Allow voice commands">
-      <p>Held speech is sent to OpenAI to be transcribed. Nothing is recorded until you hold the microphone.</p>
-      <span><button type="button" className={styles.voiceAllow} onClick={allow}>Allow on this device</button>
+      <p>What you say while you hold the microphone goes to OpenAI to transcribe.</p>
+      <span><button type="button" className={styles.voiceAllow} onClick={allow}>Allow</button>
       <button type="button" className={styles.voiceDismiss} onClick={()=>setAsking(false)}>Not now</button></span>
     </div>:null}
     <div role="status" className={styles.voiceBubble} hidden={!label}>{label}</div>

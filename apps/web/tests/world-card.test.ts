@@ -67,8 +67,8 @@ describe("World Card on Ironshore's Desk", () => {
     expect(view("The Tide Bell")).toMatchObject({ family: "artifact", quote: "“Rang once for every ship the sea kept.”", holder: "Captain Ysolde Marr" });
   });
 
-  it("a source: scan, pages, confidence and the threads that cite it", () => {
-    expect(view("Archivist’s Ledger")).toMatchObject({ family: "source", label: "Greyhaven Archives · Ledger", pages: "1 / 3", confidence: "High confidence", citedBy: 2, description: "Port entries and coastal notices, 1538–1544." });
+  it("a source: scan, pages and the threads that cite it", () => {
+    expect(view("Archivist’s Ledger")).toMatchObject({ family: "source", label: "Greyhaven Archives · Ledger", pages: "1 / 3", extent: "3 pages", citedBy: 2, description: "Port entries and coastal notices, 1538–1544." });
   });
 
   it("an event: when and where", () => {

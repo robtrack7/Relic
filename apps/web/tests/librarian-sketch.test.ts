@@ -30,7 +30,7 @@ it("knows a plain undo from a request that mentions one", () => {
   for (const no of ["Undo the curse on Mara", "undo that and add a ghost instead", "How do I undo that?", "take back the mill", "Mara wants to undo it"]) expect(saysUndo(no)).toBe(false);
 });
 
-describe.skipIf(MEMORY_REPOSITORY)("a sketch on the Story canvas", () => {
+describe.skipIf(MEMORY_REPOSITORY)("a sketch in Story", () => {
   /** A beginning and an ending with a gap between them, and Mara. */
   async function scenario() {
     const token = randomBytes(32).toString("hex"), world = await createWorld(db(), token, "The watch"), owner = ownerDigest(token)!, repository = PostgresDeskRepository.open(db());

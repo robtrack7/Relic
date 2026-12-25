@@ -36,7 +36,8 @@ export type Screen="desk"|"prepare"|"stage"|"story"|"settlement";
 
 /** Which screen the GM is on, read from where they are standing and the evening they named. */
 export function screenOf(vantage:Pick<Vantage,"story">,prep:Prep|null):Screen{
-  if(vantage.story?.view==="story")return "story";
+  // A session is played from its scene's own board, with the same tools as on the Desk.
+  if(vantage.story?.view==="story")return prep?.session.state==="in_play"?"stage":"story";
   if(vantage.story?.view==="settlement")return "settlement";
   if(prep?.session.state==="in_play")return "stage";
   return prep?"prepare":"desk";

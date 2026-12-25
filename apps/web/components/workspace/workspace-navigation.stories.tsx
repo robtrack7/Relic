@@ -29,7 +29,7 @@ export const WorkingContexts: Story = { render: () => <NavigationStudy />, play:
   await userEvent.keyboard("{End}{Enter}");
   await expect(scene.getByRole("button", { name: "Sessions" })).toHaveAttribute("aria-current", "page");
   await userEvent.keyboard("{Home}{Enter}");
-  await expect(scene.getByRole("button", { name: "Narrative" })).toHaveAttribute("aria-current", "page");
+  await expect(scene.getByRole("button", { name: "Story" })).toHaveAttribute("aria-current", "page");
 } };
 
 /** Every `Current` value of the Figma set (364:3279), None included. */

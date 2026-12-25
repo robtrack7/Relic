@@ -81,13 +81,13 @@ function pieces(text: string): string[] {
 }
 
 export function readTranscript(source: string): Transcript | { problem: string } {
-  if (source.length > MAX_TRANSCRIPT) return { problem: "That transcript is too long to add at once. Split it into parts and add each one." };
+  if (source.length > MAX_TRANSCRIPT) return { problem: "That transcript is too long. Split it and add each part." };
   const lines = source.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split("\n");
   const seen = new Map<string, number>();
   for (const line of lines) { const label = /^\s*(?:[-*•>]\s+)*(?:\*\*|__)?([^:*]{1,40}):/.exec(line.replace(LEADING, ""))?.[1]?.trim(); if (label) seen.set(label, (seen.get(label) ?? 0) + 1); }
   const often = new Set([...seen].filter(([, n]) => n > 2).map(([label]) => label));
   const subtitles = lines.some(line => CUE.test(line)), read = subtitles ? cues(lines, often) : prose(lines, often);
-  if (!read.length) return { problem: "No words were found in that transcript." };
+  if (!read.length) return { problem: "That transcript has no words." };
   const timed = read.filter(line => line.start !== undefined).length * 2 >= read.length, anyone = read.some(line => line.speaker);
 
   const passages: { speaker: string; text: string; start: number; end: number }[] = [];
@@ -109,7 +109,7 @@ export function readTranscript(source: string): Transcript | { problem: string }
     }
     clock = timed ? from : start;
   }
-  if (passages.length > MAX_PASSAGES) return { problem: "That transcript is too long to add at once. Split it into parts and add each one." };
+  if (passages.length > MAX_PASSAGES) return { problem: "That transcript is too long. Split it and add each part." };
   return { passages, timed, speakers: [...new Set(passages.map(p => p.speaker))].filter(name => name !== UNKNOWN) };
 }
 const round = (n: number) => Math.round(n * 1000) / 1000;

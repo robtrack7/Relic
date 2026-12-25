@@ -41,10 +41,10 @@ export function PictureViewer({ src, alt, name, onClose, onShelve }: { src: stri
       <h2>{label}</h2>
       <div role="group" aria-label="Zoom">
         <button type="button" aria-label="Zoom out" disabled={look.zoom === 1} onClick={() => closer(0.8)}><CanvasGlyph name="zoomOut" /></button>
-        <button type="button" className={styles.scale} aria-label="See the whole picture" title="See the whole picture" onClick={() => setLook(WHOLE)}>{Math.round(look.zoom * 100)}%</button>
+        <button type="button" className={styles.scale} aria-label="Fit picture" title="Fit picture" onClick={() => setLook(WHOLE)}>{Math.round(look.zoom * 100)}%</button>
         <button type="button" aria-label="Zoom in" disabled={look.zoom === CLOSEST} onClick={() => closer(1.25)}><CanvasGlyph name="zoomIn" /></button>
       </div>
-      {onShelve ? <button type="button" className={styles.shelve} onClick={onShelve}>Move to shelf</button> : null}
+      {onShelve ? <button type="button" className={styles.shelve} onClick={onShelve}>Move to Shelf</button> : null}
       <button type="button" aria-label="Close picture" title="Close (Esc)" onClick={onClose}><CanvasGlyph name="close" /></button>
     </header>
     <div ref={frame} className={styles.frame} data-close={look.zoom > 1 || undefined}

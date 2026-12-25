@@ -1,0 +1,21 @@
+.missed { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.missed > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 6px 0; border-top: 1px solid var(--rule); }
+.missed > li > span { display: grid; flex: 1 1 150px; min-width: 0; }
+.missed strong { overflow-wrap: anywhere; color: var(--ink); font: 600 14px/19px var(--font-ui); }
+.missed small { color: var(--ink-quiet); font: 400 12px/17px var(--font-ui); overflow-wrap: anywhere; }
+.missed [role="radiogroup"] { display: flex; flex: none; gap: 2px; padding: 3px; border: 1px solid var(--rule); border-radius: 999px; }
+.missed button { min-height: 28px; padding: 3px 11px; border: 0; border-radius: 999px; background: none; box-shadow: none; color: var(--ink); font: 500 13px/18px var(--font-ui); white-space: nowrap; }
+.missed button:hover { background: var(--chrome-hover); }
+.missed button[aria-checked="true"] { background: var(--ink); color: var(--paper); }
+.missed button:focus-visible, .item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+.list > li { flex-direction: column; }
+.item { display: grid; gap: 1px; width: 100%; min-height: 40px; padding: 8px 10px; border: 0; border-radius: 12px; background: none; box-shadow: none; text-align: left; cursor: pointer; }
+.item strong { overflow-wrap: anywhere; color: var(--ink); font: 600 15px/20px var(--font-editorial); }
+.item small, .whole small { color: var(--ink-quiet); font: 400 12px/17px var(--font-ui); }
+.whole { display: grid; gap: 8px; padding: 0 10px 10px; }
+.whole p { margin: 0; color: var(--ink); font: 400 13.5px/19px var(--font-reading); overflow-wrap: anywhere; }
+.whole ol { margin: 0; padding: 0 0 0 18px; color: var(--ink); font: 400 13px/19px var(--font-reading); }
+.whole ol > li { display: list-item; border-radius: 0; background: none; }
+.whole > div { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 -5px; }
+.whole > div > button { min-height: 32px; padding: 5px 10px; }

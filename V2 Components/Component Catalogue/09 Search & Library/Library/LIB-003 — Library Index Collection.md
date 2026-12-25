@@ -59,6 +59,7 @@ Useful generic sorts:
 
 Category-specific:
 - Event story position;
+- Scene story order, the default for Scenes;
 - Thread status;
 - Source date/type.
 
@@ -69,7 +70,10 @@ Avoid configurable spreadsheet columns.
 Activate an item to open its natural deep destination:
 - World Object Focus;
 - Source Viewer;
-- lightweight Fragment Focus.
+- lightweight Fragment Focus;
+- a Scene's own board on the Story. Back returns to the Library as it was left.
+
+A Scene set aside is listed with what is archived, and opens the Story.
 
 Support keyboard navigation and multi-select only where a concrete product action later requires it.
 

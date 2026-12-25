@@ -40,7 +40,7 @@ export function PaintedFrom({src}:{src:string}){
     void fetch("/api/art?about="+id,{signal:controller.signal}).then(async r=>{if(r.ok)setPrompt((await r.json()).prompt??null);}).catch(()=>{});
     return ()=>controller.abort();
   },[id]);
-  return prompt?<details><summary>How this was painted</summary><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{prompt}</p><p><a href="/settings">Change the picture style</a></p></details>:null;
+  return prompt?<details><summary>Prompt</summary><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{prompt}</p><p><a href="/settings">Change the picture style</a></p></details>:null;
 }
 
 type Job={id:string;description:string;status:string;message?:string;asset_id?:string};
@@ -62,12 +62,12 @@ export function ArtCollection({attach,existing}:{attach:(fields:Record<string,st
       .then(async r=>{
         if(!r.ok)throw Error();
         const data=await r.json();setError("");setAssets(data.assets);setJobs(data.enabled?data.jobs:[]);
-      }).catch(()=>{if(!controller.signal.aborted)setError("Open a private world to use saved artwork.")}),200);
+      }).catch(()=>{if(!controller.signal.aborted)setError("Couldn’t load pictures.")}),200);
     window.addEventListener("relic:art",refresh);
     return ()=>{controller.abort();clearTimeout(timer);window.removeEventListener("relic:art",refresh)};
   },[open,query,revision]);
   function choose(asset:Asset){
-    if(existing&&!window.confirm("Replace the current image with this artwork?"))return;
+    if(existing&&!window.confirm("Replace the current picture?"))return;
     attach(artFields(asset));setOpen(false);
   }
   async function upload(){
@@ -82,11 +82,11 @@ export function ArtCollection({attach,existing}:{attach:(fields:Record<string,st
     finally{setBusy(false)}
   }
   return <details open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
-    <summary>Upload or choose world artwork</summary>
-    <label>Image file<input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>setFile(e.target.files?.[0])}/></label>
-    <label>Describe the artwork<input maxLength={500} value={description} onChange={e=>setDescription(e.target.value)}/></label>
-    <button type="button" disabled={busy||!file||!description.trim()} onClick={()=>void upload()}>{busy?"Uploading…":"Upload and use"}</button>
-    <label>Find artwork<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+    <summary>Choose a picture</summary>
+    <label>File<input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>setFile(e.target.files?.[0])}/></label>
+    <label>Description<input maxLength={500} value={description} onChange={e=>setDescription(e.target.value)}/></label>
+    <button type="button" disabled={busy||!file||!description.trim()} onClick={()=>void upload()}>{busy?"Uploading…":"Upload"}</button>
+    <label>Search pictures<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>
     {error&&<p role="alert">{error}</p>}
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(105px,1fr))",gap:8,maxHeight:320,overflow:"auto"}}>
       {assets.map(a=><button type="button" key={a.id} style={{overflowWrap:"anywhere"}} onClick={()=>choose(a)}>
@@ -94,13 +94,13 @@ export function ArtCollection({attach,existing}:{attach:(fields:Record<string,st
         {a.description} · {a.origin}
       </button>)}
     </div>
-    {jobs.length>0&&<details><summary>Artwork requests</summary>
-      <p>Unused generated candidates expire after 30 days. Choose a candidate above to keep it.</p>
+    {jobs.length>0&&<details><summary>Requested pictures</summary>
+      <p>Unused pictures are deleted after 30 days.</p>
       {jobs.map(job=><p key={job.id}>{job.description} · {job.status} {job.message}
         {["failed","paused"].includes(job.status)&&<button type="button" onClick={async()=>{
-          if(!window.confirm("Retry this artwork? A new request can incur a charge."))return;
+          if(!window.confirm("Try again? You may be charged again."))return;
           const r=await fetch("/api/art?retry="+job.id,{method:"POST"});
-          if(r.ok)setRevision(n=>n+1);else setError("Could not retry artwork.");
+          if(r.ok)setRevision(n=>n+1);else setError("Couldn’t try again.");
         }}>Retry</button>}</p>)}
     </details>}
   </details>;

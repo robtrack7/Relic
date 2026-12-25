@@ -142,11 +142,11 @@ export function projectTies({ cards, focal, labelSize, inFocus = false, history 
     const predicate = phrase(pair.links, owned);
     const far = touchesFocal && pair.to === focalCard ? pair.from : pair.to;
     const farName = names.get(far.objectId) ?? "";
-    const labelText = tier === "selected" ? predicate : tier === "revealed" ? `${predicate} · Show on Board` : null;
+    const labelText = tier === "selected" ? predicate : tier === "revealed" ? `${predicate} · Show on board` : null;
     return {
       key, from: pair.from.cardId, to: pair.to.cardId, tier,
       label: labelText ? labelSize(labelText) : null,
-      links: pair.links, labelText, predicate, title: tier === "revealed" ? `${predicate} · ${farName}. Show on Board` : `${predicate} · ${farName}`,
+      links: pair.links, labelText, predicate, title: tier === "revealed" ? `${predicate} · ${farName}. Show on board` : `${predicate} · ${farName}`,
       far: touchesFocal ? far.cardId : null, farName
     };
   });

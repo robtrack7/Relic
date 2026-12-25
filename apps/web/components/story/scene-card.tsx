@@ -1,8 +1,9 @@
 "use client";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { CARD_HEIGHT, CARD_WIDTH, textAfter, type CardFace, type CardSize, type Entity, type PieceKind, type Scene } from "@/lib/story/model";
+import { paint, stateWord, CARD_HEIGHT, CARD_WIDTH, textAfter, type CardFace, type CardSize, type Entity, type PieceKind, type Scene, type Thread } from "@/lib/story/model";
 import { gather } from "@/lib/story/orbit";
 import { beatDots, TITLE_WIDTH, type Level } from "@/lib/story/view";
+import { CornerGrip } from "@/components/canvas/corner-grip";
 import { Beats } from "./beats";
 import { isTyping, type After, type Growing, type Hands, type Words } from "./hands";
 import { Orbit, ORBIT_TUNING, type OrbitTuning } from "./orbit";
@@ -11,7 +12,6 @@ import styles from "./story.module.css";
 import { HOLD_MS, NEVER_MS, useDwell } from "./use-dwell";
 
 const ASK: Record<PieceKind, string> = { scene: "What happens?", anchor: "Where is it heading?", choice: "What do they decide?", gap: "What belongs here?", idea: "What if…" };
-const STATE_WORD = { happened: "Happened", planned: "Planned", possible: "Possible" };
 
 export const FlagGlyph = () => <svg width="18" height="20" viewBox="0 0 18 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true"><path d="M3 18.5V2.5h12l-3 4.5 3 4.5H3" /></svg>;
 
@@ -74,7 +74,7 @@ export function Editor({ kind, initial, ask = ASK[kind], onDone }: { kind: Piece
       {kind === "anchor" || kind === "choice" ? null
         : <textarea ref={text} className={styles.text} rows={1} maxLength={12000} value={words.text} placeholder="Anything more" aria-label="Scene description" onChange={event => setWords({ ...words, text: event.target.value })} />}
       {ways.map((way, i) => (
-        <input key={way.id} className={styles.way} value={way.title} maxLength={120} placeholder={i === 0 ? "One way it goes" : "Another way"} aria-label={`Way ${i + 1}`} data-last={i === ways.length - 1 && !way.title ? "" : undefined}
+        <input key={way.id} className={styles.way} value={way.title} maxLength={120} placeholder={i === 0 ? "One way" : "Another way"} aria-label={`Way ${i + 1}`} data-last={i === ways.length - 1 && !way.title ? "" : undefined}
           onChange={event => {
             const next = ways.map(w => w.id === way.id ? { ...w, title: event.target.value } : w);
             setWays(event.target.value && i === ways.length - 1 && ways.length < 8 ? [...next, { id: crypto.randomUUID(), title: "" }] : next);
@@ -86,6 +86,8 @@ export function Editor({ kind, initial, ask = ASK[kind], onDone }: { kind: Piece
 
 export type SceneCardProps = {
   scene: Scene;
+  /** Every thread that runs through it, once there is more than one. */
+  threads?: readonly Thread[];
   x: number;
   y: number;
   entities: ReadonlyMap<string, Entity>;
@@ -125,9 +127,9 @@ export type SceneCardProps = {
 };
 
 /** What a card is called when it is read aloud. */
-function sayScene({ title, kind, state }: Scene, role?: string) {
+function sayScene({ title, kind, state, session }: Scene, role?: string) {
   const name = title || "Untitled scene";
-  return `${name.replace(/[.\s]+$/, "")}${/[?!…]$/.test(name.trim()) ? "" : "."} ${STATE_WORD[state]}${kind === "scene" ? "" : `, ${kind === "anchor" ? role?.toLowerCase() : kind}`}`;
+  return `${name.replace(/[.\s]+$/, "")}${/[?!…]$/.test(name.trim()) ? "" : "."} ${stateWord({ state, session })}${kind === "scene" ? "" : `, ${kind === "anchor" ? role?.toLowerCase() : kind}`}`;
 }
 
 /** A card far enough away to be only its name. It keeps its size on screen through `--unzoom`, so zooming never redraws it. */
@@ -157,7 +159,7 @@ export const TitleCard = memo(function TitleCard({ scene, x, mid, width, hands, 
   );
 });
 
-export const SceneCard = memo(function SceneCard({ scene, x, y, entities, hands, face = "mixed", level = "cards", ask, role, selected, editing, dragging, faded, target, busy, held, wiredIn, wiredOut, beatsAbove, growing, tuning = ORBIT_TUNING, calm, openOnClick, children, size, onResizeBy, onResizeStart }: SceneCardProps) {
+export const SceneCard = memo(function SceneCard({ scene, threads, x, y, entities, hands, face = "mixed", level = "cards", ask, role, selected, editing, dragging, faded, target, busy, held, wiredIn, wiredOut, beatsAbove, growing, tuning = ORBIT_TUNING, calm, openOnClick, children, size, onResizeBy, onResizeStart }: SceneCardProps) {
   const card = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(CARD_HEIGHT);
   const [byKey, setByKey] = useState(false);
@@ -229,7 +231,7 @@ export const SceneCard = memo(function SceneCard({ scene, x, y, entities, hands,
   const titles = level === "titles";
   const name = scene.title || "Untitled scene";
   /* The name says which scene this is. What is written on it follows as a description, so moving between cards stays quick. */
-  const about = editing || titles ? undefined : [kind === "choice" ? scene.ways?.map(w => w.title).join(" or ") : scene.text, kind === "scene" && linked.map(e => e.name).join(", "), scene.maker && "Drafted by the Librarian"].filter(Boolean).join(". ") || undefined;
+  const about = editing || titles ? undefined : [kind === "choice" ? scene.ways?.map(w => w.title).join(" or ") : scene.text, kind === "scene" && linked.map(e => e.name).join(", "), threads && `On ${threads.map(t => t.name || "a thread with no name").join(" and ")}`, scene.maker && "Drafted by the Librarian"].filter(Boolean).join(". ") || undefined;
 
   const spoken = sayScene(scene, role);
 
@@ -249,11 +251,12 @@ export const SceneCard = memo(function SceneCard({ scene, x, y, entities, hands,
     </>;
 
   return (
-    <div className={styles.slot} data-lifted={lifted || undefined} data-dragging={dragging || undefined} data-faded={faded || undefined} data-sheet={scene.sheet || undefined} data-level={level}
+    <div className={styles.slot} data-lifted={lifted || undefined} data-dragging={dragging || undefined} data-faded={faded || undefined} data-sheet={scene.sheet || undefined} data-level={level} data-grip-host data-selected={selected || undefined}
       style={{ transform: `translate(${x}px, ${y}px)`, width: titles ? TITLE_WIDTH : size?.width ?? CARD_WIDTH }}>
       <Orbit label={`In ${name}`} entities={orbiters} card={orbitSize} phase={phase} tuning={tuning} takeFocus={byKey} held={held === "scene"} onEnter={enter} onLeave={leave}
         onPick={(entity, at) => hands.pick(id, undefined, entity, at)} onMore={(entity, at) => hands.more(id, undefined, entity, at)} onAdd={editable ? at => hands.link(id, undefined, at) : undefined}
         onClose={restore => { dismissed.current = true; close(); if (restore) card.current?.focus({ preventScroll: true }); }} />
+      {threads && level === "cards" ? <span className={styles.runs} aria-hidden="true">{threads.map(t => <i key={t.id} title={t.name} style={{ backgroundColor: paint(t.colour) }} />)}</span> : null}
       <div ref={card} className={styles.card} data-scene={id} data-kind={kind} data-state={state} data-loose={loosePicture || undefined} data-sized={size ? true : undefined}
         style={size && !editing ? { width: size.width, height: size.height, minHeight: 0 } : undefined}
         data-selected={selected || undefined} data-target={target || undefined} data-pressed={phase === "pressed" || undefined} data-edit={editing || undefined}
@@ -280,22 +283,13 @@ export const SceneCard = memo(function SceneCard({ scene, x, y, entities, hands,
         }}>
         {editing ? null : <span className={styles.unseen}>{spoken}</span>}
         {size && !editing && !loosePicture && kind !== "anchor" ? <div className={styles.sizedBody}>{body}</div> : body}
-        {scene.maker && !editing && !titles ? <span className={styles.maker} title="Drafted by the Librarian. It becomes yours when you change it." aria-hidden="true" /> : null}
+        {scene.maker && !editing && !titles ? <span className={styles.maker} title="Drafted by the Librarian" aria-hidden="true" /> : null}
         {editing || openOnClick || level !== "cards" || loosePicture ? null : <>
-          <span className={styles.port} data-port="before" data-wired={wiredIn || undefined} title="Drag to what came before" aria-hidden="true" />
-          {kind === "choice" && scene.ways?.length ? null : <span className={styles.port} data-port="after" data-wired={wiredOut || undefined} title="Drag to what follows, or click for ideas" aria-hidden="true" />}
+          <span className={styles.port} data-port="before" data-wired={wiredIn || undefined} title="Drag to link before" aria-hidden="true" />
+          {kind === "choice" && scene.ways?.length ? null : <span className={styles.port} data-port="after" data-wired={wiredOut || undefined} title="Drag to link after, click for ideas" aria-hidden="true" />}
         </>}
       </div>
-      {selected && !editing && level === "cards" && !openOnClick && onResizeStart ? (
-        <button type="button" className={styles.resizeHandle} data-resize-handle aria-label="Resize card" title="Resize card with the arrow keys or drag"
-          onPointerDown={onResizeStart}
-          onKeyDown={event => {
-            const step = event.shiftKey ? 32 : 8;
-            const dx = event.key === "ArrowRight" ? step : event.key === "ArrowLeft" ? -step : 0;
-            const dy = event.key === "ArrowDown" ? step : event.key === "ArrowUp" ? -step : 0;
-            if (dx || dy) { event.preventDefault(); event.stopPropagation(); onResizeBy?.(dx, dy); }
-          }}><span aria-hidden="true" /></button>
-      ) : null}
+      {!editing && level === "cards" && !openOnClick && onResizeStart ? <CornerGrip radius={12} selected={selected} onStart={onResizeStart} onStep={onResizeBy} /> : null}
       {editing || level !== "cards" || (kind !== "scene" && !scene.beats.length) ? null
         : <Beats sceneId={id} beats={scene.beats} entities={entities} hands={hands} growing={growing} above={beatsAbove} calm={calm} held={held === "scene" ? undefined : held} quiet={(busy && !growing && (!held || held === "scene")) || lifted} locked={!editable} />}
       {children}

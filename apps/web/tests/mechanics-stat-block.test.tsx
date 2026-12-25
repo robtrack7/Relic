@@ -63,7 +63,7 @@ describe("MechanicsStatBlock", () => {
   it("keeps the card to vitals, attributes, and the top three features", () => {
     render(<MechanicsStatBlock profile={FIVE_E} depth="card"/>);
     expect(within(screen.getByRole("group", { name: "Features" })).queryByText("Four")).toBeNull();
-    expect(screen.getByText("1 more in Focus")).toBeTruthy();
+    expect(screen.getByText("1 more")).toBeTruthy();
     expect(screen.queryByText("Skills")).toBeNull();
     expect(screen.getByText("DEX")).toBeTruthy();
   });
@@ -100,9 +100,9 @@ describe("MechanicsStatBlock", () => {
     expect(onChange.mock.lastCall?.[0].resources[0].current).toBe(33);
 
     await user.click(screen.getByText("Template"));
-    await user.selectOptions(screen.getByRole("combobox", { name: "Mechanical role" }), "adversary");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Role" }), "adversary");
     expect(onChange.mock.lastCall?.[0].variant).toBe("adversary");
-    await user.type(screen.getByRole("textbox", { name: "New mechanical field" }), "Initiative");
+    await user.type(screen.getByRole("textbox", { name: "New field" }), "Initiative");
     await user.click(screen.getByRole("button", { name: "Add field" }));
     expect(onChange.mock.lastCall?.[0].fields.at(-1)).toMatchObject({ label: "Initiative", value: 0 });
     await user.click(screen.getByRole("button", { name: "Move Speed down" }));
@@ -116,8 +116,8 @@ describe("MechanicsStatBlock", () => {
     expect(screen.queryByText("Luck")).toBeNull();
     unmount();
     render(<Editable initial={sparse} onChange={vi.fn()}/>);
-    await user.click(screen.getByRole("button", { name: "Add statistics" }));
-    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "New mechanical field" }));
+    await user.click(screen.getByRole("button", { name: "Add stats" }));
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "New field" }));
   });
 
   it("searches reusable templates and confirms before retaining unmapped data", async () => {
@@ -128,8 +128,8 @@ describe("MechanicsStatBlock", () => {
     await user.type(screen.getByRole("textbox", { name: "Search mechanics templates" }), "adversary");
     expect(screen.getByText("Adversary · encounter frame")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Use template Adversary · encounter frame" }));
-    expect(screen.getByRole("alert").textContent).toContain("keep existing data");
-    await user.click(screen.getByRole("button", { name: "Apply and keep existing data" }));
+    expect(screen.getByRole("alert").textContent).toContain("The rest move to “Previous”");
+    await user.click(screen.getByRole("button", { name: "Use template" }));
     expect(onChange.mock.lastCall?.[0]).toMatchObject({ system: "Generic d20", variant: "adversary" });
     expect(onChange.mock.lastCall?.[0].fields).toEqual(expect.arrayContaining([expect.objectContaining({ group: "Previous · Statistics" })]));
   });
@@ -153,8 +153,8 @@ describe("MechanicsStatBlock", () => {
     await user.click(screen.getByText("Template"));
     await user.type(screen.getByRole("textbox", { name: "Search GM mechanics templates" }), "warden");
     expect(screen.getByText("Harbour warden · GM template")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Use GM template" }));
-    await user.click(screen.getByRole("button", { name: "Apply and keep existing data" }));
+    await user.click(screen.getByRole("button", { name: "Copy stats from" }));
+    await user.click(screen.getByRole("button", { name: "Use template" }));
     expect(onChange.mock.lastCall?.[0].system).toBe("D&D 5e");
   });
 });

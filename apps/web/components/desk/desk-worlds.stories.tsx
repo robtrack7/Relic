@@ -5,6 +5,7 @@ import { expect, fireEvent, userEvent, waitFor, within } from "storybook/test";
 import { contextObjects, readiness, readinessLine } from "@/lib/world/session";
 
 import type { StoryWorld } from "../../.storybook/worlds";
+import { getRouter } from "@storybook/nextjs-vite/navigation.mock";
 import { DeskSurface } from "./desk-surface";
 
 /**
@@ -70,8 +71,8 @@ export const BoardCardFace: Story = {
   }
 };
 
-/** Figma Tie 448:1441, Revealed and Ended: a tie the Board leaves out, and one that stopped being true. */
-export const EndedAndRevealedTies: Story = {
+/** Figma Tie 448:1441, Showed and Ended: a tie the Board leaves out, and one that stopped being true. */
+export const EndedAndShowedTies: Story = {
   render: renderDesk,
   parameters: { world: "ironshore" },
   play: async ({ canvasElement }) => {
@@ -81,7 +82,7 @@ export const EndedAndRevealedTies: Story = {
     await userEvent.click(await focus.findByRole("tab", { name: "Relationships" }));
     await waitFor(() => expect(drawn("revealed").length).toBeGreaterThan(0));
     const before = drawn("revealed").length;
-    const offer = (await focus.findAllByRole("button", { name: /^Show on Board/ }))[0]!;
+    const offer = (await focus.findAllByRole("button", { name: /^Show on board/ }))[0]!;
     const row = within(offer.closest<HTMLElement>("[data-relationship-id]")!);
     await userEvent.click(offer);
     await waitFor(() => expect(drawn("revealed").length).toBe(before - 1));
@@ -117,11 +118,11 @@ export const FocusFollowsAndPins: Story = {
     await within(focus).findByDisplayValue("The Tide Bell");
     await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
     await within(focus).findByDisplayValue("The Bell Rang at Low Tide");
-    await userEvent.click(within(focus).getByRole("button", { name: "Pin Focus" }));
+    await userEvent.click(within(focus).getByRole("button", { name: "Keep open" }));
     await press(/The Tide Bell/);
     await expect(await within(focus).findByText("Following paused")).toBeVisible();
     await waitFor(() => expect(within(focus).getByDisplayValue("The Bell Rang at Low Tide")).toBeVisible());
-    await userEvent.click(within(focus).getByRole("button", { name: "Pin Focus" }));
+    await userEvent.click(within(focus).getByRole("button", { name: "Keep open" }));
     await within(focus).findByDisplayValue("The Tide Bell");
   }
 };
@@ -134,7 +135,7 @@ export const BlankDesk: Story = {
     const scene = within(canvasElement);
     await expect(world(loaded).desk.cards).toHaveLength(0);
     await expect(scene.queryAllByRole("article")).toHaveLength(0);
-    const heading = await scene.findByRole("heading", { name: "Your Saga begins here." });
+    const heading = await scene.findByRole("heading", { name: "A blank Desk" });
     await expect(heading).toBeVisible();
     const prompt = within(heading.closest<HTMLElement>("[data-first-desk]")!);
     for (const action of ["Create", "Open Librarian", "Prepare Session 1"]) await expect(prompt.getByRole("button", { name: action })).toBeVisible();
@@ -161,11 +162,11 @@ export const IronshorePrepare: Story = {
     const carriage = within(await scene.findByRole("complementary", { name: "Prepare" }));
     await expect(carriage.getByText("Session 12 · The Bell at Low Tide · Planned")).toBeVisible();
     for (const title of ["Harbour reopens", "The Archivist’s door", "Night at the Spire"]) await expect(carriage.getByRole("button", { name: new RegExp(title) })).toBeVisible();
-    await expect(carriage.getByText("Ironshore research · whole section")).toBeVisible();
-    await expect(carriage.getByText(`Readiness · ${readinessLine(readiness(prep!))}`)).toBeVisible();
-    await expect(carriage.getByRole("button", { name: "Enter Stage" })).toBeEnabled();
+    await expect(carriage.getByText("Ironshore research")).toBeVisible();
+    await expect(carriage.getByText(readinessLine(readiness(prep!)))).toBeVisible();
+    await expect(carriage.getByRole("button", { name: "Start session" })).toBeEnabled();
     // The Prep lens over the Desk: tonight's nine in front, the Bell event softened.
-    await expect(await scene.findByText("Session 12 · 9 cards")).toBeVisible();
+    await expect(await scene.findByTitle("9 cards in Session 12")).toBeVisible();
     await expect(canvasElement.querySelectorAll('[data-view="canvas"] [data-receded]').length).toBeGreaterThan(0);
   }
 };
@@ -182,17 +183,17 @@ export const StageSourceChanges:Story={
   },
   play:async({canvasElement,userEvent,loaded})=>{
     const ui=within(await within(canvasElement).findByRole("complementary",{name:"Stage"}));
-    await expect(ui.getByText("You’re playing the version you prepared")).toBeVisible();
-    await expect(ui.getByRole("link",{name:/Now: The hidden guard/})).toHaveAttribute("href","/narrative?source=guard");
+    await expect(ui.getByText("Changed in Story")).toBeVisible();
+    await expect(ui.getByRole("link",{name:/The hidden guard/})).toHaveAttribute("href","/narrative?source=guard");
     await expect(ui.getByText("The bell cage is warm")).toBeVisible();
     await userEvent.selectOptions(ui.getByRole("combobox",{name:"Stage layout"}),"running-order");
     const order=within(ui.getByRole("list",{name:"Running order"}));
-    await expect(order.getByRole("button",{name:/Harbour reopens.*No prepared beats/})).toBeVisible();
-    await expect(order.getAllByRole("button",{name:/Loose beat/}).length).toBeGreaterThan(0);
-    await expect(order.getByRole("button",{name:"Unscripted play"})).toBeEnabled();
+    await expect(order.getByRole("button",{name:/Harbour reopens.*No beats/})).toBeVisible();
+    await expect(order.getAllByRole("button",{name:/Other beat/}).length).toBeGreaterThan(0);
+    await expect(order.getByRole("button",{name:"No scene"})).toBeEnabled();
     stageSourcesAction.mockResolvedValueOnce([{id:world(loaded).prep!.stage.beatId!,storyRevision:3,sourceChange:null}]);
     window.dispatchEvent(new Event("focus"));
-    await expect(await ui.findByText(/This is no longer planned/)).toBeVisible();
+    await expect(await ui.findByText(/Removed from Story/)).toBeVisible();
     await expect(ui.getByText("The bell cage is warm",{selector:"p"})).toBeVisible();
     await userEvent.selectOptions(ui.getByRole("combobox",{name:"Stage layout"}),"focused");
   }
@@ -211,7 +212,7 @@ export const IronshoreStage: Story = {
     const scene = within(canvasElement);
     const carriage = within(await scene.findByRole("complementary", { name: "Stage" }));
     await expect(carriage.getByText("Live")).toBeVisible();
-    await expect(carriage.getByText("scene 3 of 3")).toBeVisible();
+    await expect(carriage.getByText("3 of 3")).toBeVisible();
     await expect(carriage.getByRole("button", { name: /Night at the Spire/ })).toBeVisible();
     await expect(carriage.getByText(/^Beat 2 of /)).toBeVisible();
     await expect(carriage.getByText("The bell cage is warm")).toBeVisible();
@@ -219,13 +220,13 @@ export const IronshoreStage: Story = {
     await userEvent.selectOptions(carriage.getByRole("combobox",{name:"Stage layout"}),"running-order");
     await expect(carriage.getByRole("list",{name:"Running order"})).toBeVisible();
     await userEvent.selectOptions(carriage.getByRole("combobox",{name:"Stage layout"}),"focused");
-    await expect(carriage.getByText("round 2 · ranked")).toBeVisible();
+    await expect(carriage.getByText("round 2")).toBeVisible();
     const acting = carriage.getByText("Acting").closest("li")!;
     await expect(within(acting).getByText("Kael Durin")).toBeVisible();
     await expect(carriage.getByRole("button", { name: /32 \/ 45 hit points, Drowned Bellringer/ })).toBeVisible();
     await expect(carriage.getByText("Bellringer (b) · instance")).toBeVisible();
     await expect(carriage.getByText("Kael lied about the ledger")).toBeVisible();
-    await expect(carriage.getByText("Marked: the bell rang twice")).toBeVisible();
+    await expect(carriage.getByText("the bell rang twice")).toBeVisible();
     await expect(carriage.getByRole("button", { name: /stop recording/ })).toBeVisible();
 
     await userEvent.click(carriage.getByRole("button", { name: "Next turn" }));
@@ -242,5 +243,62 @@ export const IronshoreStage: Story = {
     await expect(reference.getByRole("button", { name: "Roll 1d6 + 3" })).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await expect(scene.queryByRole("region", { name: "Drowned Bellringer, encounter reference" })).toBeNull();
+  }
+};
+
+/** A board that is the inside of a place: what else is linked to it is offered, and its picture takes pins that lead further in. */
+/** Zooming in on a place that has its own board goes inside it. Everything else on the board only gets closer. */
+export const ZoomIntoAPlace: Story = {
+  render: (_args, { loaded }) => {
+    const { desk, workspace } = world(loaded), spire = desk.cards.find(card => card.representation?.label === "Watcher’s Spire")!;
+    const inside = { compositionId: "00000000-0000-4000-8000-00000000b0a7", kind: "board" as const, name: null, focus: { objectId: spire.objectId, kind: "place" as const } };
+    return <DeskSurface key={desk.compositionId} workspace={{ ...workspace, compositions: [...workspace.compositions, { ...workspace.compositions[0]!, ...inside } as unknown as (typeof workspace.compositions)[number]] }} initial={desk} />;
+  },
+  parameters: { world: "ironshore" },
+  play: async ({ canvasElement, loaded }) => {
+    const scene = within(canvasElement), push = getRouter().push as unknown as { mock: { calls: unknown[][] } }, before = push.mock.calls.length;
+    const spire = await scene.findByRole("article", { name: /Watcher’s Spire/ });
+    const turn = async () => { const box = spire.getBoundingClientRect(); await fireEvent.wheel(spire, { deltaY: -100, clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 }); await new Promise(done => setTimeout(done, 40)); };
+    await turn();
+    await expect(canvasElement.querySelector("[data-crossing-cue]")).toBeNull();
+    let said = false;
+    for (let i = 0; i < 30 && push.mock.calls.length === before; i++) { await turn(); said ||= /^Into Watcher’s Spire$/.test(canvasElement.querySelector("[data-crossing-cue]")?.textContent ?? ""); }
+    await expect(said).toBe(true);
+    await waitFor(() => expect(push).toHaveBeenLastCalledWith(`/c/00000000-0000-4000-8000-00000000b0a7?via=${world(loaded).desk.compositionId}`));
+  }
+};
+
+export const PlaceBoardAndPins: Story = {
+  render: (_args, { loaded }) => {
+    const { desk, workspace } = world(loaded), spire = desk.cards.find(card => card.representation?.label === "Watcher’s Spire")!;
+    const initial = { ...desk, cards: desk.cards.map(card => card === spire ? { ...card, representation: { ...card.representation!, fields: { ...card.representation!.fields, composition: "full-art" } } } : card) };
+    const inside = { ...workspace, compositions: workspace.compositions.map(board => board.compositionId === desk.compositionId ? { ...board, focus: { objectId: spire.objectId, kind: "place" as const } } : board) };
+    return <DeskSurface key={desk.compositionId} workspace={inside} initial={initial} />;
+  },
+  parameters: { world: "ironshore" },
+  play: async ({ canvasElement, loaded }) => {
+    const scene = within(canvasElement), page = within(canvasElement.ownerDocument.body), before = world(loaded).desk.cards.length;
+    const offer = await scene.findByRole("group", { name: "Also linked to Watcher’s Spire" });
+    await userEvent.click(within(offer).getByRole("button", { name: /more linked to Watcher’s Spire/ }));
+    const linked = within(await page.findByRole("dialog", { name: "Also linked to Watcher’s Spire" }));
+    await userEvent.click(linked.getAllByRole("button").find(button => /Spire Stair/.test(button.textContent ?? ""))!);
+    await waitFor(() => expect(scene.getAllByRole("article")).toHaveLength(before + 1));
+    await userEvent.keyboard("{Escape}");
+
+    await fireEvent.contextMenu(scene.getByRole("article", { name: /Watcher’s Spire/ }));
+    await expect(page.queryByRole("menuitem", { name: /Open board|Open board/ })).toBeNull();
+    await userEvent.click(await page.findByRole("menuitem", { name: /Add pin/ }));
+    const spot = await scene.findByRole("button", { name: /Arrow keys move the pin/ });
+    await waitFor(() => expect(spot).toHaveFocus());
+    await userEvent.keyboard("{ArrowRight}{Enter}");
+    await userEvent.type(await page.findByRole("textbox", { name: "Pin a place" }), "Norandell");
+    await userEvent.click(await page.findByRole("button", { name: "Create place “Norandell”" }));
+    const pin = await scene.findByRole("button", { name: "Norandell, Place" });
+    await userEvent.click(pin);
+    const preview = within(await page.findByRole("dialog", { name: "Norandell" }));
+    await userEvent.click(await preview.findByRole("button", { name: "Add “Norandell is in Watcher’s Spire”" }));
+    await expect(await preview.findByText("Added")).toBeVisible();
+    await userEvent.click(preview.getByRole("button", { name: "Open board" }));
+    await waitFor(() => expect(getRouter().push).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`^/c/.+\\?via=${world(loaded).desk.compositionId}$`))));
   }
 };

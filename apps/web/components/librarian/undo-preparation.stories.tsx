@@ -12,9 +12,9 @@ export const LaterEdit:StoryObj<typeof UndoPreparation>={
   play:async({canvasElement})=>{
     const ui=within(canvasElement);
     await userEvent.click(ui.getByRole("button",{name:"Undo this…"}));
-    await userEvent.click(ui.getByRole("button",{name:"Undo all of it"}));
+    await userEvent.click(ui.getByRole("button",{name:"Undo all"}));
     await expect(await ui.findByRole("alert")).toBeVisible();
-    await expect(ui.queryByRole("button",{name:"Undo all of it"})).toBeNull();
+    await expect(ui.queryByRole("button",{name:"Undo all"})).toBeNull();
     await userEvent.click(ui.getByRole("button",{name:"Close"}));
     await expect(ui.queryByRole("dialog")).toBeNull();
   }
@@ -28,11 +28,11 @@ export const ReviewCampaign:StoryObj<typeof UndoPreparation>={
     const prompt=within(ui.getByRole("dialog",{name:"Undo all of this?"}));
     await expect(prompt.getByText("The final census")).toBeVisible();
     await expect(prompt.getByText("The Forgetting")).toBeVisible();
-    await userEvent.click(prompt.getByRole("button",{name:"Keep it"}));
+    await userEvent.click(prompt.getByRole("button",{name:"Cancel"}));
     await expect(args.undo).not.toHaveBeenCalled();
     await expect(trigger).toHaveFocus();
     await userEvent.click(trigger);
-    await userEvent.click(prompt.getByRole("button",{name:"Undo all of it"}));
+    await userEvent.click(prompt.getByRole("button",{name:"Undo all"}));
     await expect(args.undo).toHaveBeenCalledTimes(1);
   }
 };

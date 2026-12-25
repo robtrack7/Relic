@@ -22,7 +22,7 @@ export const Changing: Story = {
     await userEvent.click(root.getByRole("checkbox", { name: "Done: They hold the winter stores." }));
     expect(root.getByRole("checkbox", { name: "Done: They close the east bridge." })).toBeChecked();
     await userEvent.click(root.getByRole("checkbox", { name: "Found: A receipt from a court three towns away" }));
-    const truth = root.getByRole("textbox", { name: "What is really going on" });
+    const truth = root.getByRole("textbox", { name: "The real story" });
     await userEvent.clear(truth); await userEvent.type(truth, "The steward won."); await userEvent.tab();
     await waitFor(() => expect(args.save).toHaveBeenCalledTimes(3));
     expect((args.save as ReturnType<typeof fn>).mock.calls.map(c => c[1])).toEqual([3, 4, 5]);

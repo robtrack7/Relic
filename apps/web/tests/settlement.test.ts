@@ -41,8 +41,8 @@ describe("Settlement (REV-002) over the narrative read model", () => {
   it("reads the consequences the way the panel states them", () => {
     const after = applySettlement(before, set);
     const lines = describeSettlement(settlementDiff(before, after, set));
-    expect(lines.map(line => line.heading)).toEqual(["Now moves", "3 Events", "1 Relationship ends, 1 begins", "2 Threads change state", "5 beats set aside, 2 to revise"]);
-    expect(lines[1]!.body).toBe("enter the story’s history. Two were never planned.");
+    expect(lines.map(line => line.heading)).toEqual(["Present", "3 Events", "1 Relationship ends, 1 begins", "2 Threads change state", "5 beats set aside, 2 to revise"]);
+    expect(lines[1]!.body).toBe("2 unplanned");
     expect(lines[3]!.body).toBe("Mara's Debt resolves and its lane ends. The Sable Fleet escalates.");
   });
 });

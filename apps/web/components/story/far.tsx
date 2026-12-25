@@ -1,13 +1,12 @@
 "use client";
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { Point, Rect, Size, Viewport } from "@/lib/desk/viewport";
-import { paint, type Scene, type StoryDoc } from "@/lib/story/model";
+import { stateWord, paint, type Scene, type StoryDoc } from "@/lib/story/model";
 import { linkThread } from "@/lib/story/actions";
 import type { Box } from "@/lib/story/view";
 import { curveBetween } from "./links";
 import styles from "./story.module.css";
 
-const STATE = { happened: "Happened", planned: "Planned", possible: "Possible" };
 
 /** How far a turning point's name reaches across the story when seen from far out. */
 const NAME = 900;
@@ -75,7 +74,7 @@ export const FarView = memo(function FarView({ scenes, boxes, colours, meeting, 
         const r = meeting.has(s.id) ? 6.5 : 4.5, beats = Math.min(7, s.beats.length), named = meeting.has(s.id) && !leading.has(s.id) && s.kind !== "anchor" && !!s.title, side = aside.get(s.id), look = named || side === "below" ? lookOf(s.id) | 1 : side === "above" ? lookOf(s.id) & 14 : leading.has(s.id) ? lookOf(s.id) & 9 : lookOf(s.id);
         return (
           <g key={s.id} data-scene={s.id} data-state={s.state} data-selected={selection.has(s.id) || undefined} data-faded={faded.has(s.id) || undefined} transform={`translate(${at.x} ${at.y})`} style={{ color: colours.get(s.thread ?? "") ?? "var(--ink-quiet)" }}
-            role="button" tabIndex={0} aria-label={`${s.title}. ${STATE[s.state]}`} aria-pressed={selection.has(s.id)}
+            role="button" tabIndex={0} aria-label={`${s.title}. ${stateWord(s)}`} aria-pressed={selection.has(s.id)}
             onPointerEnter={() => onRest(s.id)} onPointerLeave={() => onRest(null)} onFocus={event => { if (event.currentTarget.matches(":focus-visible")) onRest(s.id); }} onBlur={() => onRest(null)}>
             {beats && settled ? <path className={styles.beatTrail} d={TRAILS[look]![beats]} style={{ "--room": Math.min(99, room.get(s.id) ?? 99).toFixed(2) } as CSSProperties} /> : null}
             <g className={styles.spot}>
@@ -103,14 +102,14 @@ const W = 284, H = 82, PAD = 12;
 
 /** The story's own lines and scenes, which stay put while the frame travels over them. */
 const MapStory = memo(function MapStory({ doc, spots, X, Y }: { doc: StoryDoc; spots: ReadonlyMap<string, Point>; X: (x: number) => number; Y: (y: number) => number }) {
-  const tints = linkTints(doc), colour = new Map(doc.story.threads.map(t => [t.id, paint(t.colour)]));
+  const tints = linkTints(doc), states = new Map(doc.story.scenes.map(s => [s.id, s.state])), colour = new Map(doc.story.threads.map(t => [t.id, paint(t.colour)]));
   return <>
     <g fill="none" strokeWidth="1.2">
       {doc.story.links.map(l => {
         const a = spots.get(l.from), b = spots.get(l.to);
         if (!a || !b) return null;
         const [p, q, r, s] = curveBetween({ x: X(a.x), y: Y(a.y) }, { x: X(b.x), y: Y(b.y) }), pull = Math.abs(s.x - p.x) / 2;
-        return <path key={l.id} d={`M${p.x} ${p.y}C${p.x + pull} ${q.y} ${s.x - pull} ${r.y} ${s.x} ${s.y}`} stroke={tints.get(l.id) ?? "var(--ink-faint)"} />;
+        return <path key={l.id} d={`M${p.x} ${p.y}C${p.x + pull} ${q.y} ${s.x - pull} ${r.y} ${s.x} ${s.y}`} stroke={tints.get(l.id) ?? "var(--ink-faint)"} strokeWidth={l.standing === "essential" || states.get(l.from) === "happened" && states.get(l.to) === "happened" ? 2 : undefined} />;
       })}
     </g>
     {spots.size < 400 ? doc.story.scenes.map(s => { const p = spots.get(s.id); return p ? <circle key={s.id} cx={X(p.x)} cy={Y(p.y)} r="1.6" fill={colour.get(s.thread ?? "") ?? "var(--ink-quiet)"} /> : null; }) : null}

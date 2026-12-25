@@ -1,5 +1,6 @@
 "use client";
 
+import { ZOOM_SPEEDS, zoomSpeed } from "@/lib/desk/wheel-zoom";
 import { Fragment, useEffect, useLayoutEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { boundsFor } from "@/lib/desk/manipulation";
@@ -28,6 +29,7 @@ export function WorkspaceTopbar({
   identity,
   context,
   search,
+  beside,
   actions
 }: {
   identity: ReactNode;
@@ -35,6 +37,8 @@ export function WorkspaceTopbar({
    * world selector from competing with the Relic mark at narrow widths. */
   context?: ReactNode;
   search: ReactNode;
+  /** What the canvas is showing it for, such as a session. It has its own place, so it never moves or covers anything. */
+  beside?: ReactNode;
   actions: ReactNode;
 }) {
   return (
@@ -42,6 +46,7 @@ export function WorkspaceTopbar({
       <div className={styles.orientation}>{identity}</div>
       {context ? <div className={styles.contextSlot}>{context}</div> : null}
       <div className={styles.searchSlot}>{search}</div>
+      {beside ? <div className={styles.besideSlot}>{beside}</div> : null}
       <div className={styles.globalActions}>{actions}</div>
     </div>
   );
@@ -102,6 +107,8 @@ export function ProfileControl({
   const [voiceKey, setVoiceKey] = useState("");
   const [selectOpens, setSelectOpens] = useState(false);
   const [keepFocus, setKeepFocus] = useState(true);
+  const [detail, setDetail] = useState(false);
+  const [speed, setSpeed] = useState(1);
   const [followKeys, setFollowKeys] = useState(true);
   const trigger = useRef<HTMLButtonElement>(null);
   const menuId = useId();
@@ -121,6 +128,8 @@ export function ProfileControl({
       setVoiceKey(readPlayPreference("relic.voice.shortcut") ?? "");
       setSelectOpens(readPlayPreference("relic.canvas.select") === "focus");
       setFollowKeys(readPlayPreference("relic.canvas.followKeys") !== "false");
+      setDetail(readPlayPreference("relic.canvas.detail") === "true");
+      setSpeed(zoomSpeed());
       setKeepFocus(readPlayPreference("relic.canvas.keepFocus") !== "false");
     } catch { /* localStorage can be unavailable in privacy mode */ }
   }, []);
@@ -174,39 +183,41 @@ export function ProfileControl({
     <FloatingSurface id={menuId} open={open} label="Profile menu" triggerRef={trigger} onClose={close} placement="bottom" align="start" width={236}>
       <div className={styles.profileSummary}>
         <span className={styles.profileAvatar} aria-hidden="true">{label.slice(0, 2).toUpperCase()}</span>
-        <span><strong>Workspace profile</strong><small>Local workspace</small></span>
+        <strong>Game master</strong>
       </div>
-      <button type="button" role="menuitem" onClick={() => { onProfileRequest?.(); setOpen(false); setSettingsOpen(true); }}><span>Settings</span><small>Preferences</small></button>
-      <button type="button" role="menuitem" onClick={() => { onHelpRequest?.(); setOpen(false); setHelpOpen(true); }}><span>Help &amp; support</span><small>Keyboard shortcuts</small></button>
+      <button type="button" role="menuitem" onClick={() => { onProfileRequest?.(); setOpen(false); setSettingsOpen(true); }}><span>Settings</span></button>
+      <button type="button" role="menuitem" onClick={() => { onHelpRequest?.(); setOpen(false); setHelpOpen(true); }}><span>Keyboard shortcuts</span></button>
       {process.env.NODE_ENV !== "production" ? <DevWorldSwitch /> : null}
     </FloatingSurface>
     <FloatingSurface id={settingsId} open={settingsOpen} label="Settings" role="dialog" triggerRef={trigger} onClose={closeSecondary} placement="bottom" align="start" width={288}>
       <form className={styles.settingsForm} onSubmit={event => event.preventDefault()}>
         <div className={styles.settingsHeading}><strong>Settings</strong><small>Saved on this device</small></div>
-        <label>Light<select autoFocus value={lightPreference} onChange={event => updateLight(event.target.value as "system" | "daylight" | "lamplit")}><option value="system">Use system setting</option><option value="daylight">Daylight</option><option value="lamplit">Lamplit · for dim rooms</option></select></label>
-        <label>Motion preference<select value={motionPreference} onChange={event => updateMotion(event.target.value as "system" | "reduced" | "full")}><option value="system">Use system setting</option><option value="reduced">Reduced motion</option><option value="full">Full motion</option></select></label>
-        <label className={styles.settingsCheck}><input type="checkbox" checked={readableText} onChange={event => updateReadable(event.target.checked)} /><span><strong>Readable text</strong><small>Increase working copy size and spacing</small></span></label>
+        <label>Theme<select autoFocus value={lightPreference} onChange={event => updateLight(event.target.value as "system" | "daylight" | "lamplit")}><option value="system">Same as this device</option><option value="daylight">Daylight</option><option value="lamplit">Lamplit</option></select></label>
+        <label>Motion<select value={motionPreference} onChange={event => updateMotion(event.target.value as "system" | "reduced" | "full")}><option value="system">Same as this device</option><option value="reduced">Reduced</option><option value="full">Full</option></select></label>
+        <label className={styles.settingsCheck}><input type="checkbox" checked={readableText} onChange={event => updateReadable(event.target.checked)} /><span><strong>Larger text</strong></span></label>
+        <label className={styles.settingsCheck}><input type="checkbox" checked={detail} onChange={event => { setDetail(event.target.checked); savePlayPreference("relic.canvas.detail", String(event.target.checked)); }} /><span><strong>More detail when zoomed in</strong></span></label>
+        <label>Zoom speed<span className={styles.settingsRange}><small aria-hidden="true">Slower</small><input type="range" {...ZOOM_SPEEDS} value={speed} aria-valuetext={`${Math.round(speed * 100)}%`} onChange={event => { const next = Number(event.target.value); setSpeed(next); savePlayPreference("relic.canvas.zoomSpeed", String(next)); }} /><small aria-hidden="true">Faster</small></span></label>
         <fieldset className={styles.settingsChoice}>
-          <legend>Selecting a card</legend>
-          <label className={styles.settingsCheck}><input type="radio" name="relic-select" checked={!selectOpens} onChange={() => { setSelectOpens(false); savePlayPreference("relic.canvas.select", "select"); }} /><span><strong>Select only</strong><small>Press F or use the card&rsquo;s Focus action to open it</small></span></label>
-          <label className={styles.settingsCheck}><input type="radio" name="relic-select" checked={selectOpens} onChange={() => { setSelectOpens(true); savePlayPreference("relic.canvas.select", "focus"); }} /><span><strong>Open in Focus</strong><small>A click also shows the card in Focus. Ignored during Stage</small></span></label>
-          {selectOpens ? <><label className={styles.settingsCheck}><input type="checkbox" checked={followKeys} onChange={event => { setFollowKeys(event.target.checked); savePlayPreference("relic.canvas.followKeys", String(event.target.checked)); }} /><span><strong>Follow the keyboard</strong><small>Alt+arrow moves between cards; Focus follows after a short rest</small></span></label>
-          <label className={styles.settingsCheck}><input type="checkbox" checked={keepFocus} onChange={event => { setKeepFocus(event.target.checked); savePlayPreference("relic.canvas.keepFocus", String(event.target.checked)); }} /><span><strong>Keep Focus open when selection clears</strong><small>Clicking empty canvas leaves the last card in Focus</small></span></label></> : null}
+          <legend>Clicking a card</legend>
+          <label className={styles.settingsCheck}><input type="radio" name="relic-select" checked={!selectOpens} onChange={() => { setSelectOpens(false); savePlayPreference("relic.canvas.select", "select"); }} /><span><strong>Selects it</strong></span></label>
+          <label className={styles.settingsCheck}><input type="radio" name="relic-select" checked={selectOpens} onChange={() => { setSelectOpens(true); savePlayPreference("relic.canvas.select", "focus"); }} /><span><strong>Opens it</strong><small>Except in play</small></span></label>
+          {selectOpens ? <><label className={styles.settingsCheck}><input type="checkbox" checked={followKeys} onChange={event => { setFollowKeys(event.target.checked); savePlayPreference("relic.canvas.followKeys", String(event.target.checked)); }} /><span><strong>Alt + arrows open cards too</strong></span></label>
+          <label className={styles.settingsCheck}><input type="checkbox" checked={keepFocus} onChange={event => { setKeepFocus(event.target.checked); savePlayPreference("relic.canvas.keepFocus", String(event.target.checked)); }} /><span><strong>Keep the last card open</strong></span></label></> : null}
         </fieldset>
-        <label className={styles.settingsCheck}><input type="checkbox" checked={speakReplies} onChange={event => { setSpeakReplies(event.target.checked); savePlayPreference("relic.voice.replies", String(event.target.checked)); }} /><span><strong>Speak Librarian replies</strong><small>Read answers aloud with this device&rsquo;s voice</small></span></label>
-        <label className={styles.settingsCheck}><input type="checkbox" checked={speakStage} onChange={event => { setSpeakStage(event.target.checked); savePlayPreference("relic.voice.stageReplies", String(event.target.checked)); }} /><span><strong>Speak during Stage</strong><small>Also read answers aloud in live play</small></span></label>
-        <label className={styles.settingsCheck}><input type="checkbox" checked={voiceCommands} onChange={event => { setVoiceCommands(event.target.checked); savePlayPreference("relic.voice.commands", String(event.target.checked)); }} /><span><strong>Voice commands</strong><small>Send held speech to OpenAI to transcribe</small></span></label>
-        {voiceCommands ? <label>Hold key for voice<select value={voiceKey} onChange={event => { setVoiceKey(event.target.value); savePlayPreference("relic.voice.shortcut", event.target.value); }}><option value="">Microphone button only</option>{["F2", "F4", "F8", "F9"].map(key => <option key={key}>{key}</option>)}</select></label> : null}
-        <a className={styles.settingsLink} href="/settings">AI usage, limits and Ink</a>
+        <label className={styles.settingsCheck}><input type="checkbox" checked={speakReplies} onChange={event => { setSpeakReplies(event.target.checked); savePlayPreference("relic.voice.replies", String(event.target.checked)); }} /><span><strong>Read replies aloud</strong></span></label>
+        <label className={styles.settingsCheck}><input type="checkbox" checked={speakStage} onChange={event => { setSpeakStage(event.target.checked); savePlayPreference("relic.voice.stageReplies", String(event.target.checked)); }} /><span><strong>Read replies aloud in play</strong></span></label>
+        <label className={styles.settingsCheck}><input type="checkbox" checked={voiceCommands} onChange={event => { setVoiceCommands(event.target.checked); savePlayPreference("relic.voice.commands", String(event.target.checked)); }} /><span><strong>Voice commands</strong><small>Your speech goes to OpenAI</small></span></label>
+        {voiceCommands ? <label>Hold to talk<select value={voiceKey} onChange={event => { setVoiceKey(event.target.value); savePlayPreference("relic.voice.shortcut", event.target.value); }}><option value="">Microphone button only</option>{["F2", "F4", "F8", "F9"].map(key => <option key={key}>{key}</option>)}</select></label> : null}
+        <a className={styles.settingsLink} href="/settings">AI usage and limits</a>
         <a className={styles.settingsLink} href="/settings/templates">Stat block templates</a>
         <button type="button" className={styles.settingsDone} onClick={() => closeSecondary(true)}>Done</button>
       </form>
     </FloatingSurface>
-    <FloatingSurface id={helpId} open={helpOpen} label="Help and support" role="dialog" triggerRef={trigger} onClose={closeSecondary} placement="bottom" align="start" width={288}>
+    <FloatingSurface id={helpId} open={helpOpen} label="Keyboard shortcuts" role="dialog" triggerRef={trigger} onClose={closeSecondary} placement="bottom" align="start" width={288}>
       <div className={styles.helpPanel}>
-        <div className={styles.settingsHeading}><strong>Keyboard guide</strong><small>Shortcuts work when the Canvas has focus</small></div>
+        <div className={styles.settingsHeading}><strong>Keyboard shortcuts</strong></div>
         <p><kbd>V</kbd> Select · <kbd>H</kbd> Hand · <kbd>C</kbd> Create · <kbd>B</kbd> Compose · <kbd>L</kbd> Connect</p>
-        <p><kbd>0</kbd> Fit Board · <kbd>1</kbd> Actual size · <kbd>F</kbd> Open Focus · <kbd>Alt</kbd>+arrows Next card</p>
+        <p><kbd>0</kbd> Fit board · <kbd>1</kbd> Actual size · <kbd>F</kbd> Open card · <kbd>Alt</kbd>+arrows Next card</p>
         <button type="button" className={styles.settingsDone} onClick={() => closeSecondary(true)}>Done</button>
       </div>
     </FloatingSurface>
@@ -358,7 +369,7 @@ export function CanvasViewControls({
       <CanvasGlyph name="zoomIn" />
     </IconButton>
     <span className={styles.controlDivider} aria-hidden="true" />
-    <IconButton label="Fit Board" onClick={onFitBoard}>
+    <IconButton label="Fit board" onClick={onFitBoard}>
       <CanvasGlyph name="fit" />
     </IconButton>
     <IconButton label="Fit selection" disabled={!hasSelection} onClick={onFitSelection}>
@@ -474,7 +485,7 @@ export function ContextualMinimap({
       className={styles.minimap}
       data-canvas-map
       aria-label="Canvas minimap"
-      title="Click or drag to move around the Board"
+      title="Minimap"
       onClick={(event) => { if (event.detail === 0) onNavigate({ x: boardBounds.x + boardBounds.width / 2, y: boardBounds.y + boardBounds.height / 2 }); }}
       onPointerDown={(event) => {
         dragging.current = event.pointerId;
@@ -743,7 +754,7 @@ export function CanvasChrome({
             open={Boolean(openMenu)} onClose={closeToolMenu} triggerRef={toolTrigger}
           >
             <span>{openMenu === "create" ? "New card" : openMenu === "compose" ? "Add to this board" : "Pointer"}</span>
-            {openMenu === "compose" && !shownItems.length ? <small className={styles.menuHint}>Select a few cards first, then group them here.</small> : null}
+            {openMenu === "compose" && !shownItems.length ? <small className={styles.menuHint}>Select cards to group them.</small> : null}
             {shownItems.map((item) => (
               <Button
                 key={item}
@@ -771,7 +782,7 @@ export function CanvasChrome({
         ) : null}
       </div> : null}
 
-      {showCanvasControls && activeTool === "connect" ? <div className={styles.modeNotice} role="status">Pick two cards to connect · Esc to stop</div> : null}
+      {showCanvasControls && activeTool === "connect" ? <div className={styles.modeNotice} role="status">Choose two cards · Esc to stop</div> : null}
 
       {showCanvasControls ? <div className={styles.viewArea}>
         <CanvasViewControls

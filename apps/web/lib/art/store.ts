@@ -3,10 +3,10 @@ import sharp from "sharp";
 import type {Asset} from "./media";
 
 export async function storeImage(sql:Sql,world:string,bytes:Buffer,description:string,origin:Asset["origin"],prompt?:string){
-  if(!description.trim()||description.length>500||bytes.length>12*1024*1024)throw Error("Check the image and description.");
+  if(!description.trim()||description.length>500||bytes.length>12*1024*1024)throw Error("Check the picture and description.");
   const photo=sharp(bytes,{limitInputPixels:36000000,failOn:"warning"});
   const info=await photo.metadata();
-  if(!["png","jpeg","webp"].includes(info.format??"")||(info.pages??1)!==1)throw Error("Use a still PNG, JPEG or WebP image.");
+  if(!["png","jpeg","webp"].includes(info.format??"")||(info.pages??1)!==1)throw Error("Use a still PNG, JPEG or WebP.");
   // Normalise orientation, strip metadata and keep the full frame for every crop.
   const full=await photo.rotate().resize(2048,2048,{fit:"inside",withoutEnlargement:true}).webp({quality:90}).toBuffer();
   const small=await sharp(full).resize(512,512,{fit:"inside",withoutEnlargement:true}).webp({quality:82}).toBuffer();

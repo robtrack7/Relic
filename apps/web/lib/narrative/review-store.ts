@@ -70,9 +70,9 @@ export async function saveReviewIn(tx: TransactionSql, world: WorldId, sessionId
   const [session] = await tx`
     select id from sessions where id = ${sessionId} and world_id = ${world}
     and state = 'played' and (settlement_confirmed_at is not null or ended_at <= now() - interval '60 seconds') for update`;
-  if (!session) return { error: "Wait until the session’s undo period ends, then try again." };
+  if (!session) return { error: "Wait for Undo to finish, then try again." };
   const [latest] = await tx`select coalesce(max(revision), 0) as revision from session_reviews where session_id = ${sessionId}`;
-  if (revision !== latest?.revision) return { error: "This changed in another tab. Copy your edits, then reload." };
+  if (revision !== latest?.revision) return { error: "Changed in another tab. Copy your edits, then reload." };
   const captures = await tx<{ id: string;kind:string }[]>`select id,kind from session_captures where session_id = ${sessionId}`;
   const refs=Array.isArray(input)?input.flatMap(e=>Array.isArray(e?.evidence)?e.evidence.filter((id:unknown)=>typeof id==="string"&&id.startsWith("voice:")):[]):[];
   const passages=refs.length?await passageEvidence(tx as unknown as Sql,world,sessionId,refs):[];
@@ -83,7 +83,7 @@ export async function saveReviewIn(tx: TransactionSql, world: WorldId, sessionId
   if (subjects.length) {
     const found = await tx`select id from world_objects where world_id=${world}
       and id in ${tx(subjects)} and lifecycle='active' for share`;
-    if (found.length !== subjects.length) return { error: "One event is about something no longer here. Choose someone else, or no one." };
+    if (found.length !== subjects.length) return { error: "One event is about a deleted card. Choose another, or no one." };
   }
   if(checkImpact&&!await checkImpact(tx as unknown as Sql))
     return {error:"Something that mentions this changed just now. Check again before you save."};

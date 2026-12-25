@@ -1,0 +1,22 @@
+.switcher { display: grid; gap: 10px; padding: 12px 12px 4px; font: 400 14px/1.4 var(--font-ui); }
+.switcher header { padding: 0 4px; }
+.switcher h2 { margin: 0; font: 600 24px/1.1 var(--font-editorial); }
+.switcher p { margin: 4px 0 0; color: var(--ink-quiet); font-size: 12px; }
+.search { box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 14px; border: 1px solid var(--rule); border-radius: var(--radius-pill); background: var(--card); color: var(--ink); font: inherit; }
+.search:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; }
+.tabs button { min-height: 36px; padding: 0 6px; border: 0; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--ink) 7%, transparent); box-shadow: none; color: var(--ink); font: 500 13px/1 var(--font-ui); cursor: pointer; }
+.tabs button:hover { background: color-mix(in srgb, var(--ink) 12%, transparent); }
+.tabs button[aria-pressed="true"] { background: var(--ink); color: var(--card-raised); }
+.tabs button:focus-visible, .row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.list { display: grid; align-content: start; gap: 2px; max-height: min(46vh, 380px); overflow-y: auto; }
+.row { display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; min-height: 50px; padding: 7px 10px; border: 0; border-radius: var(--radius-control); background: none; box-shadow: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.row:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.row[aria-current] { background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.row i { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--ink-quiet); }
+.row[aria-current] i { background: var(--orange); }
+.row span { display: grid; min-width: 0; flex: 1; }
+.row strong { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.row :is(small, em) { color: var(--ink-quiet); font: 400 12px/1.4 var(--font-ui); }
+.row em { flex: none; font-variant-numeric: tabular-nums; }
+.switcher .none { padding: 10px; font-size: 13px; line-height: 1.5; }

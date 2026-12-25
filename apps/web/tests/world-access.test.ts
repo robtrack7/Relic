@@ -4,7 +4,7 @@ import { afterAll, expect, it } from "vitest";
 import { notesFor, readNotes, saveNotes } from "@/lib/librarian/notes";
 import { closeDb, db } from "@/lib/world/db";
 import { asCompositionId, asSessionId } from "@/lib/world/model";
-import { createWorld, ownedWorlds, ownerDigest, replaceRecoveryKey, recoverWorkspace } from "@/lib/world/world-access";
+import { browserName, createWorld, linkBrowser, linkedBrowsers, makeLinkCode, ownedWorlds, ownerDigest, ownerOf, replaceRecoveryKey, recoverWorkspace, unlinkBrowser } from "@/lib/world/world-access";
 import { scopedRepository } from "@/lib/world/scoped-repository";
 import { MEMORY_REPOSITORY, must, testRepository } from "./support";
 
@@ -70,4 +70,43 @@ it.skipIf(MEMORY_REPOSITORY)("brings the GM's notes for the Librarian along with
   expect(await saveNotes(world,ownerDigest(next)!,{world:"Undead are fine."})).toEqual({...mine,world:"Undead are fine."});
   expect((await readNotes(await createWorld(sql,next,"Lantern Bay"))).everywhere).toBe(mine.everywhere);
   expect(await readNotes(foreign)).toEqual(theirs);
+});
+
+it.skipIf(MEMORY_REPOSITORY)("opens the same worlds in a second browser, once per code, until it is removed", async () => {
+  const sql = db();
+  const [desk, laptop, stranger, key, next] = Array.from({ length: 5 }, () => randomBytes(32).toString("hex")) as [string, string, string, string, string];
+  const world = await createWorld(sql, desk, "Astra"), own = await createWorld(sql, laptop, "Mine already"), foreign = await createWorld(sql, stranger, "Elsewhere");
+  const old = (await makeLinkCode(sql, desk))!, code = (await makeLinkCode(sql, desk))!;
+  expect(code).toMatch(/^[2-9A-Z]{5}-[2-9A-Z]{5}$/);
+  expect(await linkBrowser(sql, old, stranger, "Firefox")).toBe(false);
+  expect(await linkBrowser(sql, code.toLowerCase().replace("-", " "), laptop, browserName("Mozilla/5.0 (Windows NT 10.0) Chrome/140 Safari/537"))).toBe(true);
+  expect(await linkBrowser(sql, code, stranger, "Firefox")).toBe(false);
+  // It keeps its own worlds, and works in the other's as their owner.
+  expect((await ownedWorlds(sql, laptop)).map(w => w.id).sort()).toEqual([world, own].sort());
+  expect((await ownedWorlds(sql, desk)).map(w => w.id)).toEqual([world]);
+  expect(await ownerOf(sql, laptop, world)).toBe(ownerDigest(desk));
+  expect(await ownerOf(sql, laptop, foreign)).toBeNull();
+  expect(await ownerOf(sql, stranger, world)).toBeNull();
+  // Only the browser they belong to sees or removes the others.
+  expect(await linkedBrowsers(sql, laptop)).toEqual([]);
+  const [linked] = await linkedBrowsers(sql, desk);
+  expect(linked).toMatchObject({ label: "Chrome on Windows" });
+  expect(await unlinkBrowser(sql, stranger, linked!.id)).toBe(false);
+  expect(await unlinkBrowser(sql, desk, linked!.id)).toBe(true);
+  expect(await ownerOf(sql, laptop, world)).toBeNull();
+
+  // A browser with nothing of its own makes new worlds beside the ones it was given. Recovery shuts every browser out.
+  const tablet = randomBytes(32).toString("hex");
+  expect(await linkBrowser(sql, (await makeLinkCode(sql, desk))!, tablet, "Safari")).toBe(true);
+  const added = await createWorld(sql, tablet, "Added there");
+  expect((await ownedWorlds(sql, desk)).map(w => w.id).sort()).toEqual([world, added].sort());
+  const waiting = (await makeLinkCode(sql, desk))!;
+  await replaceRecoveryKey(sql, desk, key);
+  expect(await recoverWorkspace(sql, key, next)).toBe(true);
+  expect(await ownedWorlds(sql, tablet)).toEqual([]);
+  expect(await linkBrowser(sql, waiting, tablet, "Safari")).toBe(false);
+  // A code that has run out opens nothing.
+  const late = (await makeLinkCode(sql, next))!;
+  await sql`update workspace_links set expires_at = now() - interval '1 second' where workspace_id = (select id from ai_workspaces where owner_digest = ${ownerDigest(next)})`;
+  expect(await linkBrowser(sql, late, tablet, "Safari")).toBe(false);
 });

@@ -73,7 +73,7 @@ function baseProps(request: typeof fetch) {
 
 async function waitUntilReady(request: ReturnType<typeof vi.fn>) {
   await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
-  await screen.findByPlaceholderText("Ask about this world…");
+  await screen.findByPlaceholderText("Ask, find or draft…");
 }
 
 describe("Librarian carriage UI boundary", () => {
@@ -153,7 +153,7 @@ describe("Librarian carriage UI boundary", () => {
     post.resolve(streamResponse([{ type: "text", text: "Only a flooded stair." }]));
     await screen.findByRole("alert");
     expect((input as HTMLTextAreaElement).value).toBe("Keep this next question");
-    expect(screen.getByRole("alert").textContent).toContain("ended before the answer was complete");
+    expect(screen.getByRole("alert").textContent).toContain("cut short");
   });
 
   it("recovers after an explicit failed event and allows another send", async () => {
@@ -182,7 +182,7 @@ describe("Librarian carriage UI boundary", () => {
     const request = vi.fn<typeof fetch>().mockResolvedValue(getResponse(false));
     const props = baseProps(request);
     render(<Librarian {...props} />);
-    await screen.findByText(/can’t be reached right now/);
+    await screen.findByText(/Librarian is offline/);
     const input = screen.getByRole("textbox", { name: "Ask the Librarian" });
     await userEvent.type(input, "Try a grounded search");
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
@@ -237,8 +237,8 @@ describe("Librarian carriage UI boundary", () => {
     await waitUntilReady(request);
     const input = screen.getByRole("textbox", { name: "Ask the Librarian" });
     await userEvent.type(input, "Keep this question");
-    fireEvent.click(screen.getByRole("button", { name: "Collapse Librarian carriage" }));
-    fireEvent.click(screen.getByRole("button", { name: "Open Librarian carriage" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close Librarian panel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Librarian panel" }));
     expect((screen.getByRole("textbox", { name: "Ask the Librarian" }) as HTMLTextAreaElement).value).toBe("Keep this question");
 
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));

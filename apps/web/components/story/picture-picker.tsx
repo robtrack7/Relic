@@ -34,8 +34,8 @@ export function PicturePicker({ triggerRef, linked, has, onClose, onPick }: {
   return (
     <FloatingSurface open onClose={onClose} triggerRef={triggerRef} label="Choose a picture" placement="bottom" align="start" role="dialog" width={324}>
       <div className={styles.gallery}>{all.map(a => <button key={a.key} type="button" title={a.name} aria-label={a.name} onClick={() => onPick(a.image)}><Picture src={a.shown} width={180} height={120} /></button>)}</div>
-      {!all.length ? <p className={styles.note}>{state === "loading" ? "Looking through the world’s pictures…" : "This world has no pictures yet. Add one from this computer."}</p> : null}
-      {state === "failed" ? <p className={styles.note} role="alert">That picture couldn’t be added. Use a JPG, PNG or WebP up to 12 MB.</p> : null}
+      {!all.length ? <p className={styles.note}>{state === "loading" ? "Loading…" : "No pictures yet"}</p> : null}
+      {state === "failed" ? <p className={styles.note} role="alert">Couldn’t add that. Use a JPG, PNG or WebP up to 12 MB.</p> : null}
       <input ref={file} type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={event => { void send(event.target.files?.[0]); event.target.value = ""; }} />
       <div className={styles.foot}>
         <button type="button" disabled={state === "sending"} onClick={() => file.current?.click()}>{state === "sending" ? "Adding…" : "From this computer"}</button>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import {
   boundsOf,
@@ -48,13 +48,22 @@ import {
 } from "@/lib/desk/selection";
 import { artFields } from "@/lib/art/media";
 import { cardFacePreference, objectField, objectMedia, type CardFacePreference } from "@/lib/world/object-presentation";
-import {overviewFor,clusterCards,type Overview, tierFor, type Tier } from "@/lib/desk/zoom";
+import {closeUp,overviewFor,clusterCards,type Overview, tierFor, type Tier } from "@/lib/desk/zoom";
 import { groupName } from "@/lib/desk/group-name";
-import { cardRef, cardTitle, pictureName, DEFAULT_CARD_WIDTH, DEFAULT_CARD_HEIGHT, type BoardFace, type CardId, type RepresentationKind } from "@/lib/world/model";
+import { NATURAL, TINT_KEYS, TINT_NAMES, type WorldColours } from "@/lib/world/world-colours";
+import { cardRef, cardSheet, cardTitle, type PicturePin, cardReading, pictureName, READING_WIDTH, DEFAULT_CARD_WIDTH, DEFAULT_CARD_HEIGHT, type BoardFace, type CardId, type RepresentationKind } from "@/lib/world/model";
 
 import { cardSize, fitInto, BACKDROP, isBackdrop, isPicture, naturalSize, rowsAround } from "./picture-size";
 import { PictureViewer } from "./picture-viewer";
 import { DeskCard } from "./desk-card";
+import { PicturePins, PinPicker, PinPreview, type Placing } from "./picture-pins";
+import type { BoardPlaces } from "./use-board-places";
+import { keepView, keptView } from "@/lib/desk/saved-view";
+import { APPROACH_EDGE, closeOn, crossingTo, endCrossing, ENTER_EDGE, heavier, howFar, wayOut } from "@/lib/desk/crossing";
+import { wheelZoom } from "@/lib/desk/wheel-zoom";
+import { CrossingCue, type Approach } from "./crossing-cue";
+import { prefersReducedMotion } from "@/lib/motion/shared-element";
+import { usePlayPreference } from "./play-preferences";
 import { ObjectProposalPreview } from "@/components/world-objects/object-proposal";
 import { previewObjectProposal, type CanvasObjectProposal, type ObjectProposalReviewAction } from "@/lib/world/object-proposal";
 import type { SurfaceControlsRef } from "./surface-controls";
@@ -73,12 +82,14 @@ type Gesture =
   | { kind: "drag"; pointerId: number; ids: readonly CardId[]; startWorld: Point; lastWorld: Point; moved: boolean; pressed?: CardId; collectionId?: string; liftOffset?: Point; /** Where it was picked up, what it may line up with, and how far it has been put so far. */ held?: { base: Rect; others: readonly Rect[]; put: Point }; before: readonly import("@/lib/world/model").DeskCard[] };
 
 const NUDGE_COMMIT_MS = 350;
-const WHEEL_ZOOM_SENSITIVITY = 0.0022;
 
 type Props = {
   store: DeskStore;
   /** What this composition calls itself when it is empty. */
-  worldId?: string;
+  /** This world's card papers. */
+  colours?: WorldColours;
+  /** Opens the world's colours. */
+  onColours?: () => void;
   surfaceName: string;
   selection: Selection;
   onSelectionChange: (selection: Selection) => void;
@@ -120,11 +131,18 @@ type Props = {
    * softens without leaving. Focus and a selection's ties still take precedence.
    */
   lens?: ReadonlySet<string>;
+  /** This board, for reopening it where it was left (BRD-005). */
+  viewKey?: string;
+  /** Boards that are the inside of something here, and the pins on its maps. */
+  places?: BoardPlaces;
+  /** Opens a record that may have no card on this board. */
+  onOpenObject?: (objectId: string) => void;
 };
 
 export function DeskCanvas({
   store,
-  worldId,
+  colours = NATURAL,
+  onColours,
   surfaceName,
   selection,
   onSelectionChange,
@@ -147,10 +165,26 @@ export function DeskCanvas({
   onDismissProposal,
   firstDesk,
   lens,
-  shelf
+  shelf,
+  viewKey,
+  places,
+  onOpenObject
 }: Props) {
   const surface = useRef<HTMLDivElement>(null);
-  const { viewport, setViewport, navigate, stop: stopCamera } = useSpatialCamera();
+  const { viewport, setViewport, navigate, glide, stop: stopCamera } = useSpatialCamera();
+  /** Coming in from, or back out of, another board: the camera carries the movement on. */
+  const [crossing] = useState(() => crossingTo(viewKey));
+  const arriving = useRef(!!crossing);
+  /** Where the zoom is heading, once it is close to going through. */
+  const [approach, setApproachState] = useState<(Approach & { cardId?: CardId }) | null>(null);
+  const approachRef = useRef(approach);
+  const setApproach = useCallback((next: typeof approach) => { approachRef.current = next; setApproachState(next); }, []);
+  const fitRef = useRef<() => void>(() => {});
+  /** The last view that wasn't on its way through a door: the one worth coming back to. */
+  const settled = useRef<Viewport | null>(null);
+  const through = useRef<(next: Viewport, anchor: Point) => boolean>(() => false);
+  const weigh = useRef<(from: number, to: number, anchor: Point) => number>((_from, to) => to);
+  const zoomStep = useRef<(factor: number) => void>(() => {});
   const [size, setSize] = useState<Size>({ width: 0, height: 0 });
   const [toolbarInsets, setToolbarInsets] = useState({ top: 132, left: 84, right: 12, bottom: 90 });
   const insetsRef = useRef(toolbarInsets);
@@ -171,7 +205,7 @@ export function DeskCanvas({
   const [renameRequests, setRenameRequests] = useState<ReadonlyMap<string, number>>(new Map());
   const contextReturn = useRef<HTMLElement | null>(null);
   const [resizePreview, setResizePreview] = useState<{ cardId: CardId; width: number; height: number } | null>(null);
-  const [expandedCards, setExpandedCards] = useState<ReadonlySet<CardId>>(new Set());
+  const expandedCards = useMemo<ReadonlySet<CardId>>(() => new Set(store.cards.flatMap(card => card.presentation?.reading?.open ? [card.cardId] : [])), [store.cards]);
   const [measuredSizes, setMeasuredSizes] = useState<ReadonlyMap<CardId, Size>>(new Map());
   const collections = useMemo(() => store.spatial?.collections ?? [], [store.spatial?.collections]);
   const collectionsRef = useRef(collections);
@@ -181,14 +215,6 @@ export function DeskCanvas({
   /** A connection being drawn from a card's edge, and the card it would land on. */
   const [wire, setWire] = useState<{ from: Point; to: Point; target: CardId | null } | null>(null);
   const [looking, setLooking] = useState<CardId | null>(null);
-  const paletteKey = worldId && `relic.paper.${worldId}`;
-  const [palette, setPalette] = useState(PALETTES[0]!);
-  useEffect(() => {
-    try {
-      const name = paletteKey && localStorage.getItem(paletteKey);
-      setPalette(PALETTES.find(item => item.name === name) ?? PALETTES[0]!);
-    } catch { setPalette(PALETTES[0]!); }
-  }, [paletteKey]);
   const boardFace = cardFace?.value ?? "editorial";
   const [liftedCards, setLiftedCards] = useState<ReadonlySet<CardId>>(new Set());
   const [frozenOrigins, setFrozenOrigins] = useState<ReadonlyMap<string, Point> | undefined>();
@@ -202,12 +228,16 @@ export function DeskCanvas({
       const style = getComputedStyle(root);
       const left = Number.parseFloat(style.getPropertyValue('--workspace-left-inset')) || 0;
       const right = Number.parseFloat(style.getPropertyValue('--workspace-right-inset')) || 0;
-      const next = { top: Math.min(132, Math.max(12, size.height / 3)), left: left + (size.width > 480 ? 84 : 12), right: right + 12, bottom: Math.min(90, size.height / 4) };
+      // The open Shelf covers the bottom of the board, with the card count standing on it.
+      const tray = root.querySelector('[data-shelf][data-open] section')?.getBoundingClientRect(), floor = surface.current?.getBoundingClientRect().bottom ?? 0;
+      const next = { top: Math.min(132, Math.max(12, size.height / 3)), left: left + (size.width > 480 ? 84 : 12), right: right + 12, bottom: Math.min(size.height / 3, Math.max(Math.min(90, size.height / 4), tray ? floor - tray.top + 36 : 0)) };
       setToolbarInsets(current => Object.keys(next).every(key => current[key as keyof typeof current] === next[key as keyof typeof next]) ? current : next);
     };
     measure();
     const observer = new MutationObserver(measure);
     observer.observe(root, { attributes: true, attributeFilter: ['style', 'data-left-mode', 'data-right-mode'] });
+    const shelf = root.querySelector('[data-shelf]');
+    if (shelf) observer.observe(shelf, { attributes: true, attributeFilter: ['data-open'] });
     return () => observer.disconnect();
   }, [size]);
   useEffect(() => { if (!active) stopCamera(); }, [active, stopCamera]);
@@ -223,19 +253,42 @@ export function DeskCanvas({
 
   // Disclosure and measured footprints belong to this Canvas, never to object state.
   const baseCards = useMemo(() => store.cards.map(card => {
-    const expanded = expandedCards.has(card.cardId);
+    const reading = card.presentation?.reading, expanded = reading?.open;
     const measured = measuredSizes.get(card.cardId);
     const preview = resizePreview?.cardId === card.cardId ? resizePreview : null;
-    return { ...card, layout: { ...card.layout, width: preview?.width ?? (expanded ? Math.max(460, card.layout.width) : card.layout.width), height: preview?.height ?? measured?.height ?? card.layout.height } };
-  }), [store.cards, expandedCards, measuredSizes, resizePreview]);
+    return { ...card, ...(expanded && preview ? { presentation: { ...card.presentation!, reading: { ...reading, width: preview.width, height: preview.height } } } : {}), layout: { ...card.layout, width: preview?.width ?? (expanded ? reading.width ?? Math.max(READING_WIDTH, card.layout.width) : card.layout.width), height: preview?.height ?? measured?.height ?? card.layout.height } };
+  }), [store.cards, measuredSizes, resizePreview]);
   const cards = useMemo(() => projectCollections(baseCards, collections, liftedCards, frozenOrigins), [baseCards, collections, liftedCards, frozenOrigins]);
-  const toggleExpanded = (cardId: CardId) => setExpandedCards(current => { const next = new Set(current); if (next.has(cardId)) next.delete(cardId); else next.add(cardId); return next; });
+  const toggleExpanded = (cardId: CardId) => { store.setReading(cardId, { open: !expandedCards.has(cardId) }); };
+  /** An open card keeps the size it is read at, apart from the size it goes back to. */
+  const resizeTo = (cardId: CardId, width: number, height: number) => {
+    const card = store.byId.get(cardId);
+    if (card?.presentation?.reading?.open) store.setReading(cardId, { open: true, width, height });
+    else void store.resizeCard(cardId, width, height, !!card && isPicture(card, boardFace));
+  };
   const measureCard = (cardId: CardId, width: number, height: number) => {
     if (!width || !height) return;
     setMeasuredSizes(current => { const previous = current.get(cardId); if (previous && Math.abs(previous.width - width) < 1 && Math.abs(previous.height - height) < 1) return current; return new Map(current).set(cardId, { width, height }); });
   };
   const cardsRef = useRef(cards);
   cardsRef.current = cards;
+  /**
+   * On a big board, a card well out of sight keeps what it last drew instead of
+   * drawing again on every step of the camera. It is still there for the
+   * keyboard and screen readers, and catches up before it comes into view.
+   */
+  const drawnCards = useRef(new Map<CardId, { card: (typeof cards)[number]; state: string; drawn: ReactNode }>());
+  const resting = (card: (typeof cards)[number], draw: () => ReactNode): ReactNode => {
+    if (cards.length < BIG_BOARD || !size.width) return draw();
+    const { cardId, layout } = card, { x, y, scale } = viewport, left = layout.x * scale + x, top = layout.y * scale + y;
+    const near = left < size.width * 1.35 && left + layout.width * scale > size.width * -.35 && top < size.height * 1.35 && top + layout.height * scale > size.height * -.35;
+    const state = [selection.has(cardId), expandedCards.has(cardId), editing === cardId, focusId === cardId, trayCardId === cardId].join();
+    const last = drawnCards.current.get(cardId);
+    if (!near && last?.card === card && last.state === state) return last.drawn;
+    const drawn = draw();
+    drawnCards.current.set(cardId, { card, state, drawn });
+    return drawn;
+  };
   const cardAt = (point: Point, except?: CardId) => [...cardsRef.current].sort((a, b) => b.z - a.z).find(({ cardId, layout }) => cardId !== except && point.x >= layout.x && point.y >= layout.y && point.x <= layout.x + layout.width && point.y <= layout.y + layout.height);
   /** What something held can line up with: the cards in view, and each stack as one thing. */
   const neighboursOf = (ids: readonly CardId[]): Rect[] => {
@@ -261,7 +314,7 @@ export function DeskCanvas({
     return () => touches.forEach(kind => window.removeEventListener(kind, opened, { capture: true }));
   }, []);
   useEffect(() => {
-    if (!opening.current || !initialFootprints.current.length || !measuredSizes.size || !size.width) return;
+    if (!opening.current || arriving.current || !initialFootprints.current.length || !measuredSizes.size || !size.width) return;
     setViewport(fitSpatialScene(cards, collections, size, insetsRef.current));
   }, [cards, collections, measuredSizes, size, toolbarInsets]);
   const chooseConnectionCard = (cardId: CardId) => {
@@ -288,13 +341,41 @@ export function DeskCanvas({
       setSize(next);
       if (!centred.current && next.width > 0) {
         centred.current = true;
-        setViewport(
-          fitSpatialScene(cardsRef.current, collectionsRef.current, next, insetsRef.current)
-        );
+        // Back where it was left, unless everything has since moved out from under that spot.
+        const kept = viewKey ? keptView(viewKey, next) : null;
+        const seen = kept && { x: -kept.x / kept.scale, y: -kept.y / kept.scale, width: next.width / kept.scale, height: next.height / kept.scale };
+        const back = kept && seen && cardsRef.current.some(card => rectsIntersect(card.layout, seen)) ? kept : null;
+        const home = back ?? fitSpatialScene(cardsRef.current, collectionsRef.current, next, insetsRef.current);
+        if (back) opening.current = false;
+        if (!crossing || prefersReducedMotion()) { arriving.current = false; setViewport(home); return; }
+        // Going in, the board comes up to meet the GM. Coming out, it starts at the thing they were inside and draws back.
+        const door = crossing.way === "out" ? cardsRef.current.find(card => card.objectId === crossing.from) : undefined;
+        const doorSeen = door && rectsIntersect(door.layout, { x: -home.x / home.scale, y: -home.y / home.scale, width: next.width / home.scale, height: next.height / home.scale });
+        setViewport(doorSeen ? closeOn(door.layout, next) : zoomAboutCentre(home, next, crossing.way === "out" ? 1.7 : .7));
+        requestAnimationFrame(() => navigate(home, crossing.way === "out" ? 620 : 480));
+        setTimeout(() => {
+          arriving.current = false; endCrossing();
+          // A first visit is framed again once its cards have their real size.
+          if (opening.current) navigate(fitSpatialScene(cardsRef.current, collectionsRef.current, sizeRef.current, insetsRef.current), 260);
+        }, 680);
       }
     });
     observer.observe(node);
     return () => observer.disconnect();
+  }, []);
+
+  // Kept as the GM moves about, and once more on the way out. Going inside moves the camera too, but that isn't where they were.
+  const leaving = useRef(false);
+  const keep = useRef(() => {});
+  keep.current = () => { if (viewKey && centred.current && !opening.current && !arriving.current && !leaving.current && !approachRef.current) keepView(viewKey, viewportRef.current, sizeRef.current); };
+  useEffect(() => { if (!approachRef.current && !arriving.current) settled.current = viewport; }, [viewport]);
+  // A zoom that stops short is only a closer look.
+  useEffect(() => { if (!approach || leaving.current) return; const timer = setTimeout(() => setApproach(null), 1400); return () => clearTimeout(timer); }, [approach, setApproach]);
+  useEffect(() => { const timer = setTimeout(() => keep.current(), 400); return () => clearTimeout(timer); }, [viewport]);
+  useEffect(() => {
+    const now = () => keep.current();
+    window.addEventListener("pagehide", now);
+    return () => { window.removeEventListener("pagehide", now); now(); };
   }, []);
 
   /*
@@ -307,6 +388,7 @@ export function DeskCanvas({
    */
   useEffect(() => {
     controls.current = {
+      whole: () => fitRef.current(),
       landing: () => centreOfView(viewportRef.current, sizeRef.current),
       at: ({ clientX, clientY }) => {
         const node = surface.current, rect = node?.getBoundingClientRect();
@@ -352,7 +434,16 @@ export function DeskCanvas({
     const node = surface.current;
     if (!node) return;
 
+    // The wheel that brought the GM here is often still turning. Let it run down before it counts again.
+    let quietBy = crossing ? performance.now() + 900 : 0, lastTurn = performance.now();
     const onWheel = (event: WheelEvent) => {
+      const turned = performance.now(), since = turned - lastTurn;
+      lastTurn = turned;
+      if (leaving.current || (turned < quietBy && since < 160 + (quietBy && arriving.current ? 700 : 0))) { event.preventDefault(); return; }
+      quietBy = 0;
+      // A long entry being read whole scrolls until it runs out. Then the canvas moves again.
+      const page = wheelNavigationIntent(event) === "pan" ? (event.target as Element).closest<HTMLElement>("[data-reading]") : null;
+      if (page && Math.abs(event.deltaY) > Math.abs(event.deltaX) && (event.deltaY > 0 ? page.scrollTop + page.clientHeight < page.scrollHeight - 1 : page.scrollTop > 0)) return;
       event.preventDefault();
       if (gesture.current.kind !== "none") return;
       const rect = node.getBoundingClientRect();
@@ -361,12 +452,8 @@ export function DeskCanvas({
       const anchor = { x: event.clientX - rect.left, y: event.clientY - rect.top };
       const multiplier = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? sizeRef.current.height : 1;
       if (wheelNavigationIntent(event) === "zoom") {
-        const factor = Math.exp(-event.deltaY * multiplier * WHEEL_ZOOM_SENSITIVITY);
-        setViewport((current) => {
-          const next = zoomBy(current, anchor, factor);
-          viewportRef.current = next;
-          return next;
-        });
+        const { factor, notch } = wheelZoom(event, sizeRef.current.height);
+        glide(anchor, factor, notch, (next, at) => { if (through.current(next, at)) return true; viewportRef.current = next; return false; }, (from, to) => weigh.current(from, to, anchor));
       } else {
         setViewport((current) => {
           const next = panBy(current, -event.deltaX * multiplier, -event.deltaY * multiplier);
@@ -562,7 +649,8 @@ export function DeskCanvas({
         const mid = { x: (points[0]!.x + points[1]!.x) / 2, y: (points[0]!.y + points[1]!.y) / 2 };
         const distance = Math.max(1, Math.hypot(points[0]!.x - points[1]!.x, points[0]!.y - points[1]!.y));
         const rect = surface.current!.getBoundingClientRect();
-        setViewport(current => zoomBy(panBy(current, mid.x - active.lastMid.x, mid.y - active.lastMid.y), { x: mid.x - rect.left, y: mid.y - rect.top }, distance / active.lastDistance));
+        const at = { x: mid.x - rect.left, y: mid.y - rect.top }, next = zoomBy(panBy(viewportRef.current, mid.x - active.lastMid.x, mid.y - active.lastMid.y), at, distance / active.lastDistance);
+        if (!through.current(next, at)) { viewportRef.current = next; setViewport(next); }
         active.lastMid = mid; active.lastDistance = distance;
         return;
       }
@@ -586,10 +674,11 @@ export function DeskCanvas({
             width += snap.dx; height += snap.dy;
             setGuides(snap.guides);
           }
-          const card = store.byId.get(active.cardId), picture = !!card && isPicture(card, boardFace);
+          const card = store.byId.get(active.cardId), open = !!card?.presentation?.reading?.open, picture = !!card && !open && isPicture(card, boardFace);
           // A picture keeps its shape, following whichever way it is pulled further. Shift lets it be cropped.
           if (picture && !event.shiftKey) { const by = Math.max(width / active.original.width, height / active.original.height); width = active.original.width * by; height = active.original.height * by; }
-          setResizePreview({ cardId: active.cardId, ...cardSize(Math.max(1, width), Math.max(1, height), picture) });
+          const asked = { width: Math.max(1, width), height: Math.max(1, height) }, held = open ? cardReading({ open, ...asked }) : cardSize(asked.width, asked.height, picture);
+          setResizePreview({ cardId: active.cardId, width: held?.width ?? asked.width, height: held?.height ?? asked.height });
           return;
         }
         case "wire": {
@@ -702,7 +791,7 @@ export function DeskCanvas({
         return;
       }
       if (active.kind === "resize") {
-        if (resizePreview?.cardId === active.cardId) { const card = store.byId.get(active.cardId); void store.resizeCard(active.cardId, resizePreview.width, resizePreview.height, !!card && isPicture(card, boardFace)); }
+        if (resizePreview?.cardId === active.cardId) resizeTo(active.cardId, resizePreview.width, resizePreview.height);
         setResizePreview(null);
         return;
       }
@@ -718,7 +807,7 @@ export function DeskCanvas({
           const epoch = liftEpoch.current;
           void store.commitCollectionMove(active.ids, destination?.id, active.before).then(ok => {
             if (epoch === liftEpoch.current) { setLiftedCards(new Set()); setFrozenOrigins(undefined); }
-            setAnnouncement(ok ? destination ? `Added to ${destination.title}.` : "Collection arrangement saved." : "That move could not be saved. Try it again.");
+            setAnnouncement(ok ? destination ? `Added to ${destination.title}.` : "Arranged." : "Couldn’t move that. Try again.");
           });
           setDropCollection(null);
           return;
@@ -788,6 +877,7 @@ export function DeskCanvas({
       if (event.key === "Escape") {
         if (contextMenu) { event.preventDefault(); setContextMenu(null); return; }
         if (gesture.current.kind !== "none") { event.preventDefault(); cancelGesture(); return; }
+        if (placingRef.current) { event.preventDefault(); stopPinRef.current(); return; }
         if (tool !== "select") { event.preventDefault(); changeTool("select"); return; }
         // Leave the deepest thing first. Escaping out of Focus and out of the
         // selection at once would lose the place the reader was in.
@@ -803,7 +893,8 @@ export function DeskCanvas({
       if (!event.metaKey && !event.ctrlKey && !event.altKey && (event.key === "0" || event.key === "1" || event.key === "+" || event.key === "=" || event.key === "-")) {
         event.preventDefault();
         if (event.key === "0") setViewport(fitSpatialScene(cardsRef.current, collectionsRef.current, sizeRef.current, insetsRef.current));
-        else setViewport((current) => zoomAboutCentre(current, sizeRef.current, event.key === "1" ? 1 / current.scale : event.key === "-" ? 1 / 1.2 : 1.2));
+        else if (event.key === "1") setViewport((current) => zoomAboutCentre(current, sizeRef.current, 1 / current.scale));
+        else zoomStep.current(event.key === "-" ? 1 / 1.2 : 1.2);
         return;
       }
       if (event.key.toLowerCase() === "f" && !event.metaKey && !event.ctrlKey) {
@@ -900,6 +991,7 @@ export function DeskCanvas({
     ]
   );
 
+  const placingRef = useRef(false), stopPinRef = useRef(() => {});
   const pitch = useMemo(() => gridStep(viewport.scale), [viewport.scale]);
 
   /*
@@ -915,6 +1007,9 @@ export function DeskCanvas({
   const tier = tierFor(viewport.scale, lastTier);
   if (overview !== lastOverview) setOverview(overview);
   if (tier !== lastTier) setTier(tier);
+  const detail = usePlayPreference("relic.canvas.detail") === "true", [reading, setReading] = useState(false);
+  const near = useMemo(() => closeUp(detail ? cards.filter(card => !isPicture(card, boardFace)) : [], viewport, size, tier, reading), [detail, cards, boardFace, viewport, size, tier, reading]);
+  if (reading !== (near.full !== null)) setReading(near.full !== null);
   /**
    * Below 15% a Section is one object (D41), unless the card being worked on,
    * or one it is tied to, is inside: then its cards stay cards.
@@ -945,19 +1040,121 @@ export function DeskCanvas({
   })), sections.length ? [...clusters.map(clusterRect), ...cards.filter(card => !grouped.has(card.cardId)).map(card => card.layout)] : [], 16 / viewport.scale);
   const [litSection, setLitSection] = useState<string | null>(null);
 
-  const zoom = useCallback(
-    (factor: number) => navigate(zoomAboutCentre(viewportRef.current, size, factor)),
-    [navigate, size]
-  );
+  const zoom = useCallback((factor: number) => {
+    glide({ x: size.width / 2, y: size.height / 2 }, factor, true, (next, at) => { if (through.current(next, at)) return true; viewportRef.current = next; return false; });
+  }, [glide, size]);
+  zoomStep.current = zoom;
   const fit = useCallback(
     () => navigate(fitSpatialScene(cards, collections, size, insetsRef.current)),
     [cards, collections, navigate, size]
   );
+  useEffect(() => { fitRef.current = fit; }, [fit]);
   const selectedCards = cards.filter(card => selection.has(card.cardId));
   const selectionBounds = boundsOf(selectedCards.map(card => card.layout));
   const selectedCard = selectedCards.length === 1 ? selectedCards[0] : null;
   const source = cards.find(card => card.cardId === connectionSource);
   const target = cards.find(card => card.cardId === connectionTarget);
+  const [gone, setGone] = useState(false), stuck = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(stuck.current), []);
+  /** Into something's own board: the camera leans in while the board opens, and comes back if it can't. */
+  const goInside = (objectId: string, rect: Rect, kind?: RepresentationKind | null) => {
+    if (!places || leaving.current) return;
+    const from = goAway();
+    if (!prefersReducedMotion()) {
+      const scale = Math.min(4, Math.max(from.scale * 1.7, closeOn(rect, size).scale)), x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+      navigate({ scale, x: size.width / 2 - x * scale, y: size.height / 2 - y * scale });
+    }
+    void places.enter(objectId, kind).then(ok => { if (!ok) comeBack(from); });
+  };
+  /** Off this board, one way or the other. What is kept is where they were before they headed for the door. */
+  const goAway = (): Viewport => {
+    const from = approachRef.current && settled.current ? settled.current : viewportRef.current;
+    if (viewKey && centred.current) keepView(viewKey, from, sizeRef.current);
+    leaving.current = true; setGone(true);
+    clearTimeout(stuck.current);
+    stuck.current = setTimeout(() => comeBack(from), 10_000);
+    return from;
+  };
+  const comeBack = (from: Viewport) => { clearTimeout(stuck.current); leaving.current = false; setGone(false); setApproach(null); navigate(from); };
+  const goOut = () => {
+    if (!places?.out || leaving.current) return;
+    goAway();
+    if (!prefersReducedMotion()) navigate(zoomAboutCentre(viewportRef.current, size, .6), 320);
+    places.leave();
+  };
+  /** What the zoom is on, if it has a board: a pin it is near, or else the card on top there. */
+  const doorAt = (anchor: Point) => {
+    const box = surface.current?.getBoundingClientRect();
+    if (!places || !box) return null;
+    let near: { pin: PicturePin; away: number } | null = null;
+    for (const node of surface.current!.querySelectorAll<HTMLElement>("[data-pin][data-door]")) {
+      const mark = node.getBoundingClientRect(), away = Math.hypot(mark.left + 14 - box.left - anchor.x, mark.top + 14 - box.top - anchor.y);
+      const pin = places.pins.find(item => item.id === node.dataset.pin);
+      if (pin && away < Math.min(90, near?.away ?? 90)) near = { pin, away };
+    }
+    const at = screenToWorld(viewportRef.current, anchor), card = cardAt(at);
+    if (near) return { objectId: near.pin.target.objectId as string, name: near.pin.target.label, kind: near.pin.target.kind, rect: { x: at.x - 60, y: at.y - 45, width: 120, height: 90 }, cardId: card?.cardId };
+    return card && canEnter(card) ? { objectId: card.objectId as string, name: cardTitle(card), kind: cardRef(card).kind, rect: card.layout, cardId: card.cardId } : null;
+  };
+  // Zooming on goes through: into what has a board of its own, or out to the board around this one. It never makes one.
+  through.current = (next, anchor) => {
+    if (!places || leaving.current || editing || placing) return false;
+    const closer = next.scale > viewportRef.current.scale, door = next.scale >= APPROACH_EDGE ? doorAt(anchor) : null;
+    if (door) {
+      const amount = howFar(next.scale, APPROACH_EDGE, ENTER_EDGE);
+      setApproach({ way: "in", name: door.name, amount, cardId: door.cardId });
+      if (!closer || amount < 1) return false;
+      goInside(door.objectId, door.rect, door.kind);
+      return true;
+    }
+    const edge = places.out && wayOut(fitSpatialScene(cards, collections, size, insetsRef.current).scale);
+    if (edge && next.scale <= edge.start) {
+      const amount = howFar(next.scale, edge.start, edge.leave);
+      setApproach({ way: "out", name: places.out!.name, amount });
+      if (closer || amount < 1) return false;
+      goOut();
+      return true;
+    }
+    if (approachRef.current) setApproach(null);
+    return false;
+  };
+  weigh.current = (from, to, anchor) => {
+    if (!places || leaving.current) return to;
+    if (to > from) return to > APPROACH_EDGE && doorAt(anchor) ? heavier(from, to, APPROACH_EDGE, ENTER_EDGE) : to;
+    if (!places.out) return to;
+    const edge = wayOut(fitSpatialScene(cards, collections, size, insetsRef.current).scale);
+    return heavier(from, to, edge.start, edge.leave);
+  };
+  const goInsideCard = (card: import("@/lib/world/model").DeskCard) => goInside(card.objectId, card.layout, cardRef(card).kind);
+  const canEnter = (card: import("@/lib/world/model").DeskCard) => !!places && places.here !== card.objectId && (places.inside.has(card.objectId) || isThread(card));
+  /** Every named thread already has an inside: its line in the story. */
+  const isThread = (card: import("@/lib/world/model").DeskCard) => cardRef(card).kind === "thread" && !!cardSheet(card).label?.trim();
+  /** Putting a pin on a picture: first the spot, then what is there. A pin being moved already knows. */
+  const [placing, setPlacing] = useState<(Placing & { cardId: CardId; anchor: HTMLElement | null }) | null>(null);
+  const [openPin, setOpenPin] = useState<{ id: string; cardId: CardId; anchor: HTMLElement; at: number } | null>(null);
+  const shownPin = openPin && places?.pins.find(pin => pin.id === openPin.id);
+  const pinsOn = useMemo(() => { const by = new Map<string, PicturePin[]>(); for (const pin of places?.pins ?? []) by.set(pin.pictureId, [...by.get(pin.pictureId) ?? [], pin]); return by; }, [places?.pins]);
+  const parent = places?.here ? cards.find(card => card.objectId === places.here) : undefined;
+  const startPin = (cardId: CardId, moved: PicturePin | null = null) => {
+    onSelectionChange(EMPTY_SELECTION); setOpenPin(null); setTool("select");
+    setPlacing({ cardId, target: moved?.target ?? null, spot: null, anchor: null });
+    // A map too small to aim at comes closer first.
+    const picture = cards.find(card => card.cardId === cardId)?.layout;
+    if (!picture) return;
+    const clear = { width: size.width - toolbarInsets.left - toolbarInsets.right, height: size.height - toolbarInsets.top - toolbarInsets.bottom };
+    const scale = Math.min(4, .92 * clear.width / picture.width, .92 * clear.height / picture.height);
+    if (picture.width * viewport.scale >= 480 || scale <= viewport.scale) controls.current?.show([cardId], true);
+    else navigate({ scale, x: toolbarInsets.left + clear.width / 2 - (picture.x + picture.width / 2) * scale, y: toolbarInsets.top + clear.height / 2 - (picture.y + picture.height / 2) * scale });
+  };
+  const stopPin = () => { setPlacing(null); surface.current?.focus({ preventScroll: true }); };
+  const putPin = async (pictureId: string, target: import("@/lib/world/model").ObjectRef, spot: Point) => {
+    stopPin();
+    if (await places!.setPin(pictureId, target, spot)) setAnnouncement(`${target.label} is pinned.`);
+  };
+  placingRef.current = !!placing; stopPinRef.current = stopPin;
+  // The camera moving leaves a pin's card behind, so it closes.
+  // Moving the board puts the preview away. Opening it stops any move still settling, whose last frame may only be drawn now.
+  useEffect(() => { setOpenPin(was => was && performance.now() - was.at < 120 ? was : null); }, [viewport]);
   const lookedAt = looking ? store.byId.get(looking) : undefined, lookedMedia = lookedAt && objectMedia(lookedAt);
   const fitSelected = () => navigate(fitClear(selectionBounds, size, insetsRef.current));
   const selectedCollection = collections.find(collection => collection.cardIds.length === selection.size && collection.cardIds.every(id => selection.has(id)));
@@ -968,34 +1165,34 @@ export function DeskCanvas({
   // Regular once expanded. A card inside a stack is the stack's selection.
   const trayCardId = toolbarVisible && selectedCard && !toolbarCollection ? selectedCard.cardId : null;
   const trayCard = trayCardId ? selectedCard : null;
-  const selectionActions = selectedCard ? (trayCardId && !expandedCards.has(selectedCard.cardId) ? <>
-    <Button variant="quiet" aria-label="Open Focus" onClick={() => onFocusChange(selectedCard.cardId)}>Focus</Button>
-    <IconButton data-tray-priority="1" label="Expand card" onClick={() => toggleExpanded(selectedCard.cardId)}><CanvasGlyph name="fit" /></IconButton>
-    <IconButton data-tray-priority="2" label="Open in Builder" onClick={() => onEditingChange(selectedCard.cardId)}><CanvasGlyph name="edit" /></IconButton>
-    {objectMedia(selectedCard) ? <IconButton data-tray-priority="4" label="Look at the picture" onClick={() => setLooking(selectedCard.cardId)}><CanvasGlyph name="image" /></IconButton> : null}
-    <IconButton data-tray-priority="3" label="Connect this card" onClick={() => changeTool("connect")}><CanvasGlyph name="connect" /></IconButton>
+  const selectionActions = selectedCard ? (trayCardId ? <>
+    <Button variant="quiet" aria-label="Open card" onClick={() => onFocusChange(selectedCard.cardId)}>Open</Button>
+    <IconButton data-tray-priority="1" label={expandedCards.has(selectedCard.cardId) ? "Collapse card" : "Expand card"} onClick={() => toggleExpanded(selectedCard.cardId)}><CanvasGlyph name={expandedCards.has(selectedCard.cardId) ? "collapse" : "fit"} /></IconButton>
+    <IconButton data-tray-priority="2" label="Edit card" onClick={() => onEditingChange(selectedCard.cardId)}><CanvasGlyph name="edit" /></IconButton>
+    {objectMedia(selectedCard) ? <IconButton data-tray-priority="4" label="View picture" onClick={() => setLooking(selectedCard.cardId)}><CanvasGlyph name="image" /></IconButton> : null}
+    <IconButton data-tray-priority="3" label="Connect card" onClick={() => changeTool("connect")}><CanvasGlyph name="connect" /></IconButton>
     <ToolbarSpacer />
-    <IconButton label="More selection actions" aria-haspopup="menu" aria-expanded={Boolean(contextMenu)} onClick={event => openContextMenu(event, selectedCard.cardId)}><CanvasGlyph name="more" /></IconButton>
+    <IconButton label="More" aria-haspopup="menu" aria-expanded={Boolean(contextMenu)} onClick={event => openContextMenu(event, selectedCard.cardId)}><CanvasGlyph name="more" /></IconButton>
   </> : <>
-    <Button variant="quiet" onClick={() => onFocusChange(selectedCard.cardId)}>Open Focus</Button>
+    <Button variant="quiet" onClick={() => onFocusChange(selectedCard.cardId)}>Open card</Button>
     {expandedCards.has(selectedCard.cardId)
       ? <IconButton data-tray-priority="1" label="Collapse card" onClick={() => toggleExpanded(selectedCard.cardId)}><CanvasGlyph name="collapse" /></IconButton>
       : <Button variant="quiet" onClick={() => toggleExpanded(selectedCard.cardId)}>Expand card</Button>}
-    <IconButton data-tray-priority="2" label="Open in Builder" onClick={() => onEditingChange(selectedCard.cardId)}><CanvasGlyph name="edit" /></IconButton>
-    {objectMedia(selectedCard) ? <IconButton data-tray-priority="4" label="Look at the picture" onClick={() => setLooking(selectedCard.cardId)}><CanvasGlyph name="image" /></IconButton> : null}
-    <IconButton data-tray-priority="3" label="Connect this card" onClick={() => changeTool("connect")}><CanvasGlyph name="connect" /></IconButton>
+    <IconButton data-tray-priority="2" label="Edit card" onClick={() => onEditingChange(selectedCard.cardId)}><CanvasGlyph name="edit" /></IconButton>
+    {objectMedia(selectedCard) ? <IconButton data-tray-priority="4" label="View picture" onClick={() => setLooking(selectedCard.cardId)}><CanvasGlyph name="image" /></IconButton> : null}
+    <IconButton data-tray-priority="3" label="Connect card" onClick={() => changeTool("connect")}><CanvasGlyph name="connect" /></IconButton>
     <ToolbarSpacer />
-    <IconButton label="More selection actions" aria-haspopup="menu" aria-expanded={Boolean(contextMenu)} onClick={event => openContextMenu(event, selectedCard.cardId, selectedCollection?.id)}><CanvasGlyph name="more" /></IconButton>
+    <IconButton label="More" aria-haspopup="menu" aria-expanded={Boolean(contextMenu)} onClick={event => openContextMenu(event, selectedCard.cardId, selectedCollection?.id)}><CanvasGlyph name="more" /></IconButton>
   </>) : <>
     <span>{selectedCards.length} selected</span>
-    <Button variant="quiet" onClick={() => selectedCollection ? void store.changeCollection({ kind: "collapse", id: selectedCollection.id, collapsed: !selectedCollection.collapsed }) : collectSelection(true)}>{selectedCollection ? selectedCollection.collapsed ? "Expand collection" : "Stack collection" : "Collect in stack"}</Button>
+    <Button variant="quiet" onClick={() => selectedCollection ? void store.changeCollection({ kind: "collapse", id: selectedCollection.id, collapsed: !selectedCollection.collapsed }) : collectSelection(true)}>{selectedCollection ? selectedCollection.collapsed ? "Expand group" : "Stack group" : "Stack"}</Button>
     <Button variant="quiet" aria-haspopup="menu" onClick={event => openContextMenu(event, undefined, undefined, "arrange")}>Arrange</Button>
-    <IconButton label="More selection actions" aria-haspopup="menu" aria-expanded={Boolean(contextMenu)} onClick={event => openContextMenu(event, undefined, selectedCollection?.id)}><CanvasGlyph name="more" /></IconButton>
+    <IconButton label="More" aria-haspopup="menu" aria-expanded={Boolean(contextMenu)} onClick={event => openContextMenu(event, undefined, selectedCollection?.id)}><CanvasGlyph name="more" /></IconButton>
   </>;
   const collectSelection = (collapsed: boolean) => {
     if (!selection.size) { setAnnouncement("Select cards, then collect them into a Section or Stack."); return; }
     void store.changeCollection({ kind: "create", id: crypto.randomUUID(), title: groupName(selectedCards, collections.map(group => group.title)), cardIds: [...selection].sort((a, b) => (store.byId.get(a)?.z ?? 0) - (store.byId.get(b)?.z ?? 0)), collapsed });
-    setAnnouncement(collapsed ? "Cards gathered into a stack." : "Collection created. Drag its heading to move it together.");
+    setAnnouncement(collapsed ? "Stacked." : "Grouped.");
   };
   const bringForward = (id: CardId) => {
     const group = collectionFor(collections, id);
@@ -1024,7 +1221,7 @@ export function DeskCanvas({
   const order = (how: (items: readonly Item[]) => Places, said: string) => {
     const items = toOrder(), places = how(items);
     const done = store.shiftCards(new Map(items.flatMap(item => { const to = places.get(item.id); return to ? item.cardIds.map(id => [id, { x: to.x - Math.round(item.rect.x), y: to.y - Math.round(item.rect.y) }] as const) : []; })));
-    setAnnouncement(done ? `${said} Ctrl+Z puts it back.` : "Already in order.");
+    setAnnouncement(done ? `${said} Ctrl+Z to undo.` : "Already in order.");
   };
   const straighten = () => order(tidy, selection.size > 1 ? "Selection tidied." : "Board tidied.");
   straightenRef.current = straighten;
@@ -1092,9 +1289,20 @@ export function DeskCanvas({
     const members = baseCards.filter(card => group.cardIds.includes(card.cardId));
     void store.arrangeCards(group.cardIds, new Map(members.map(card => [card.cardId, card.layout])));
   };
+  /** A thread made inside a place, or a faction, is about it, so it is linked as soon as its card is there. The story lists it under that name. */
+  const begun = useRef(new Set<CardId>());
+  useEffect(() => {
+    for (const id of begun.current) {
+      const made = cards.find(card => card.cardId === id);
+      if (!made) continue;
+      begun.current.delete(id);
+      if (parent && cardSheet(parent).label?.trim()) void store.assert(made.objectId, "involved-with", cardTitle(parent), cardRef(parent));
+    }
+  });
   const createMaterial = (kind: RepresentationKind | "fragment", point: Point) => {
     const id = store.capture(point.x, point.y, "", kind === "fragment" ? undefined : kind);
     onSelectionChange(only(id));
+    if (kind === "thread") begun.current.add(id);
     if (kind === "fragment" || kind === "note") onEditingChange(id); else onFocusChange(id);
   };
   const menuCard = contextMenu?.cardId ? store.byId.get(contextMenu.cardId) : selectedCard;
@@ -1115,48 +1323,45 @@ export function DeskCanvas({
     }) },
   ] : contextMenu.page === "placement" ? [
     back(),
-    { label: "On this Board", actions: [
+    { label: "On this board", actions: [
       { label: "Bring to front", onSelect: () => bringForward(contextMenu.cardId!) }, { label: "Send to back", onSelect: () => { void store.sendToBack(menuIds); } },
-      ...(menuIds.length > 1 ? [{ label: "Arrange…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "arrange" }) }] : []), { label: "Collect in stack", onSelect: () => collectSelection(true) }, { label: "Create Section", onSelect: () => collectSelection(false) }, ...(collections.length ? [{ label: "Add to collection…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "organize" as const }) }] : []), ...(menuIds.some(id => collectionFor(collections, id)) ? [{ label: "Take out of collection", shortcut: "Ctrl Shift G", onSelect: () => { void store.changeCollection({ kind: "transfer", id: null, cardIds: menuIds }); } }] : [])] },
+      ...(menuIds.length > 1 ? [{ label: "Arrange…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "arrange" }) }] : []), { label: "Stack", onSelect: () => collectSelection(true) }, { label: "New section", onSelect: () => collectSelection(false) }, ...(collections.length ? [{ label: "Add to group…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "organize" as const }) }] : []), ...(menuIds.some(id => collectionFor(collections, id)) ? [{ label: "Remove from group", shortcut: "Ctrl Shift G", onSelect: () => { void store.changeCollection({ kind: "transfer", id: null, cardIds: menuIds }); } }] : [])] },
   ] : contextMenu.page === "create" ? [{ actions: [{ label: "Back", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: undefined }) }] }, { label: "New card", actions: (["character", "place", "faction", "artifact", "event", "thread", "note", "source"] as const).map(kind => ({ label: kind.charAt(0).toUpperCase() + kind.slice(1), onSelect: () => createMaterial(kind, contextMenu.world) })) }] : contextMenu.page === "paper" ? [
     back(menuCollection ? undefined : "look"),
-    { label: "Paper tint · this Board", actions: palette.colors.map(([tint, label, swatch]) => ({
-      label, swatch, checked: menuIds.every(id => store.byId.get(id)?.presentation?.tint === tint),
+    { label: "Paper tint", actions: TINT_KEYS.map(tint => ({
+      label: TINT_NAMES[tint], swatch: colours[tint], checked: menuIds.every(id => store.byId.get(id)?.presentation?.tint === tint),
       onSelect: () => { void store.setCardTint(menuIds, tint); }
     })) },
-    { label: "World palette · this device", actions: PALETTES.map(item => ({
-      label: item.name, checked: item === palette, keepOpen: true, onSelect: () => {
-        setPalette(item);
-        try { if (paletteKey) localStorage.setItem(paletteKey, item.name); } catch { /* Session only. */ }
-      }
-    })) }
+    ...(onColours ? [{ actions: [{ label: "Campaign colours…", onSelect: onColours }] }] : [])
   ] : contextMenu.page === "size" ? [
     back("look"),
-    menuCard && isPicture(menuCard, boardFace) ? { label: "Picture size · this Board", actions: ([["Small", DEFAULT_CARD_WIDTH], ["Medium", 520], ["Large", 960], ["Fill the view", "view"], ["Actual size", "real"]] as const).map(([label, wanted]) => ({ label, onSelect: () => { void pictureWidth(menuCard.cardId, wanted); } })) }
-    : { label: "Card dimensions · this Board", actions: ([['Standard', DEFAULT_CARD_WIDTH, DEFAULT_CARD_HEIGHT], ['Wide', 360, 220], ['Large', 440, 300]] as const).map(([label, width, height]) => ({ label, onSelect: () => { if (menuCard) void store.resizeCard(menuCard.cardId, width, height); } })) }
+    menuCard && isPicture(menuCard, boardFace) ? { label: "Picture size", actions: ([["Small", DEFAULT_CARD_WIDTH], ["Medium", 520], ["Large", 960], ["Fill the view", "view"], ["Actual size", "real"]] as const).map(([label, wanted]) => ({ label, onSelect: () => { void pictureWidth(menuCard.cardId, wanted); } })) }
+    : { label: "Card size", actions: ([['Standard', DEFAULT_CARD_WIDTH, DEFAULT_CARD_HEIGHT], ['Wide', 360, 220], ['Large', 440, 300]] as const).map(([label, width, height]) => ({ label, onSelect: () => { if (menuCard) void store.resizeCard(menuCard.cardId, width, height); } })) }
   ] : contextMenu.page === "look" ? [
     back(),
     { actions: [{ label: "Card size…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "size" }) }, { label: "Paper tint…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "paper" }) }] },
     { label: "Card look", actions: !onCardLook ? [] : LOOKS.filter(([face]) => face === "full-art" ? menuCard && objectMedia(menuCard) : menuCard?.representation || face === "editorial" || face === null).map(([face, label]) => ({ label, checked: (menuCard && objectField(menuCard, "composition") ? cardFacePreference(menuCard) : null) === face, onSelect: () => { void chooseLook(menuIds, face); } })) }
   ] : contextMenu.page === "arrange" ? arrangeMenu(contextMenu.cardId ? () => setContextMenu({ ...contextMenu, page: undefined }) : undefined) : contextMenu.page === "organize" ? [
     back("placement"),
-    { label: "Add to collection", actions: collections.filter(group => !menuIds.every(id => group.cardIds.includes(id))).map(group => ({ label: group.title, onSelect: () => { void store.changeCollection({ kind: "transfer", id: group.id, cardIds: menuIds }); } })) }
+    { label: "Add to group", actions: collections.filter(group => !menuIds.every(id => group.cardIds.includes(id))).map(group => ({ label: group.title, onSelect: () => { void store.changeCollection({ kind: "transfer", id: group.id, cardIds: menuIds }); } })) }
   ] : menuCollection ? [
-    { actions: [{ label: menuCollection.collapsed ? "Expand collection" : "Stack collection", shortcut: "E", onSelect: () => { void store.changeCollection({ kind: "collapse", id: menuCollection.id, collapsed: !menuCollection.collapsed }); } }, { label: "Arrange cards", onSelect: () => arrangeCollection(menuCollection.id) }, { label: "Rename collection", shortcut: "F2", onSelect: () => setRenameRequests(current => new Map(current).set(menuCollection.id, (current.get(menuCollection.id) ?? 0) + 1)) }] },
-    { actions: [{ label: "Paper tint…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "paper" }) }, { label: "Ungroup cards", onSelect: () => { void store.changeCollection({ kind: "dissolve", id: menuCollection.id }); } }] }
+    { actions: [{ label: menuCollection.collapsed ? "Expand group" : "Stack group", shortcut: "E", onSelect: () => { void store.changeCollection({ kind: "collapse", id: menuCollection.id, collapsed: !menuCollection.collapsed }); } }, { label: "Arrange", onSelect: () => arrangeCollection(menuCollection.id) }, { label: "Rename", shortcut: "F2", onSelect: () => setRenameRequests(current => new Map(current).set(menuCollection.id, (current.get(menuCollection.id) ?? 0) + 1)) }] },
+    { actions: [{ label: "Paper tint…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "paper" }) }, { label: "Ungroup", onSelect: () => { void store.changeCollection({ kind: "dissolve", id: menuCollection.id }); } }] }
   ] : contextMenu.cardId ? [
-    { actions: [{ label: "Open Focus", shortcut: "F", onSelect: () => onFocusChange(contextMenu.cardId!) }, { label: "Open in Builder", shortcut: "Enter", onSelect: () => onEditingChange(contextMenu.cardId!) }, { label: expandedCards.has(contextMenu.cardId) ? "Collapse card" : "Expand card", shortcut: "E", onSelect: () => toggleExpanded(contextMenu.cardId!) }, ...(menuCard && objectMedia(menuCard) ? [{ label: "Look at the picture", onSelect: () => setLooking(contextMenu.cardId!) }] : []), { label: "Connect to…", shortcut: "L", onSelect: () => { onSelectionChange(only(contextMenu.cardId!)); setConnectionSource(contextMenu.cardId!); setTool("connect"); } }] },
+    { actions: [...(places && menuIds.length === 1 && menuCard && cardSheet(menuCard).label?.trim() && places.here !== menuCard.objectId ? [{ label: isThread(menuCard) ? "Show in Story" : "Open board", onSelect: () => goInsideCard(menuCard) }] : []),
+      ...(places && menuCard && isPicture(menuCard, boardFace) ? [{ label: "Add pin", onSelect: () => startPin(menuCard.cardId) }] : []),
+      { label: "Open card", shortcut: "F", onSelect: () => onFocusChange(contextMenu.cardId!) }, { label: "Edit card", shortcut: "Enter", onSelect: () => onEditingChange(contextMenu.cardId!) }, { label: expandedCards.has(contextMenu.cardId) ? "Collapse card" : "Expand card", shortcut: "E", onSelect: () => toggleExpanded(contextMenu.cardId!) }, ...(menuCard && objectMedia(menuCard) ? [{ label: "View picture", onSelect: () => setLooking(contextMenu.cardId!) }] : []), { label: "Connect to…", shortcut: "L", onSelect: () => { onSelectionChange(only(contextMenu.cardId!)); setConnectionSource(contextMenu.cardId!); setTool("connect"); } }] },
     { actions: [
       ...(relationships.length ? [{ label: `Connections (${relationships.length})…`, keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "connections" as const }) }] : []),
       { label: "Appearance…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "look" as const }) },
       { label: "Arrange & group…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "placement" as const }) }
     ] },
-    { actions: [...(shelf ? [{ label: "Set aside on the shelf", onSelect: () => { shelf.aside(menuIds); onSelectionChange(EMPTY_SELECTION); } }] : []), { label: "Remove from Board", destructive: true, shortcut: "Delete", onSelect: () => { store.remove(menuIds); onSelectionChange(EMPTY_SELECTION); } }] }
+    { actions: [...(shelf ? [{ label: "Move to Shelf", onSelect: () => { shelf.aside(menuIds); onSelectionChange(EMPTY_SELECTION); } }] : []), { label: "Remove from board", destructive: true, shortcut: "Delete", onSelect: () => { store.remove(menuIds); onSelectionChange(EMPTY_SELECTION); } }] }
   ] : [
-    { actions: [{ label: "New fragment", shortcut: "N", onSelect: () => createMaterial("fragment", contextMenu.world) }, { label: "Add pictures…", onSelect: () => choosePictures(contextMenu.world) }, { label: "New card…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "create" }) }, ...(selection.size ? [{ label: "Collect selection in stack", onSelect: () => collectSelection(true) }] : [])] },
+    { actions: [{ label: "New fragment", shortcut: "N", onSelect: () => createMaterial("fragment", contextMenu.world) }, { label: "Add pictures…", onSelect: () => choosePictures(contextMenu.world) }, { label: "New card…", keepOpen: true, onSelect: () => setContextMenu({ ...contextMenu, page: "create" }) }, ...(selection.size ? [{ label: "Stack selected cards", onSelect: () => collectSelection(true) }] : [])] },
     { actions: [{ label: selection.size > 1 ? "Tidy up selected cards" : `Tidy up this ${surfaceName}`, shortcut: "Shift T", disabled: cards.length < 2, onSelect: straighten }] },
     { actions: [{ label: "Undo arrangement", shortcut: "Ctrl Z", disabled: !store.canUndo, onSelect: () => { void store.undo(); } }, { label: "Redo arrangement", shortcut: "Ctrl Shift Z", disabled: !store.canRedo, onSelect: () => { void store.redo(); } }] },
-    { actions: [{ label: "Fit Board", shortcut: "0", onSelect: fit }, { label: "Actual size", shortcut: "1", onSelect: () => zoom(1 / viewport.scale) }, { label: gridVisible ? "Hide dot grid" : "Show dot grid", onSelect: () => setGridVisible(current => !current) }] }
+    { actions: [{ label: "Fit board", shortcut: "0", onSelect: fit }, { label: "Actual size", shortcut: "1", onSelect: () => zoom(1 / viewport.scale) }, { label: gridVisible ? "Hide dot grid" : "Show dot grid", onSelect: () => setGridVisible(current => !current) }, ...(onColours ? [{ label: "Campaign colours…", onSelect: onColours }] : [])] }
   ];
   // Ties (D40–D43): projected from card rects every render, never stored.
   const edgeCard = focusId ? cards.find(card => card.cardId === focusId) : selectedCard;
@@ -1213,10 +1418,10 @@ export function DeskCanvas({
   });
   const activePlacementZ = Math.max(0, ...cards.map(card => card.z)) + 1000;
   const lastMenu = useRef<{ point: Point; label: string; groups: DeskMenuGroup[] } | null>(null);
-  if (contextMenu) lastMenu.current = { point: contextMenu.point, label: menuCollection ? "Collection actions" : contextMenu.cardId ? "Card actions" : "Canvas actions", groups: menuGroups };
+  if (contextMenu) lastMenu.current = { point: contextMenu.point, label: menuCollection ? "Group actions" : contextMenu.cardId ? "Card actions" : "Canvas actions", groups: menuGroups };
 
   return (
-    <div className={styles.canvasFrame} style={Object.fromEntries(palette.colors.map(([key, , color]) => [`--tint-${key}`, color]))} onKeyDown={event => {
+    <div className={styles.canvasFrame} style={{ ...Object.fromEntries(TINT_KEYS.map(key => [`--tint-${key}`, colours[key]])), ...(colours.paper === NATURAL.paper ? {} : { "--paper-tint": "color-mix(in oklab, var(--tint-paper) var(--tint-keep, 100%), var(--card))" }) } as React.CSSProperties} onKeyDown={event => {
       if (event.key === "Escape" && !event.defaultPrevented && !surface.current?.contains(event.target as Node)) {
         event.preventDefault();
         if (contextMenu) setContextMenu(null); else onSelectionChange(EMPTY_SELECTION);
@@ -1233,6 +1438,8 @@ export function DeskCanvas({
         tabIndex={0}
         onPointerDown={onSurfacePointerDown}
         onPointerDownCapture={event => {
+          // While a pin is being put down only its picture listens, though the board can still be moved.
+          if (placing && event.button === 0 && !spaceHeld && event.target instanceof Element && event.target.closest("[data-card-id]") && !event.target.closest("[data-pin-spot]")) { event.preventDefault(); event.stopPropagation(); return; }
           if (event.pointerType !== "touch") return;
           touches.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
           if (touches.current.size !== 2) return;
@@ -1267,7 +1474,8 @@ export function DeskCanvas({
           const section = sections.find(({ collection }) => { const r = tokenRects.get(collection.id)!; return point.x >= r.x && point.y >= r.y && point.x <= r.x + r.width && point.y <= r.y + r.height; });
           if (section) { goInto(section.bounds); return; }
           const hit = cardAt(point);
-          if (hit) { onSelectionChange(only(hit.cardId)); onFocusChange(hit.cardId); }
+          if (hit && canEnter(hit)) goInsideCard(hit);
+          else if (hit) { onSelectionChange(only(hit.cardId)); onFocusChange(hit.cardId); }
           else captureAt(point);
         }}
         style={{
@@ -1277,13 +1485,14 @@ export function DeskCanvas({
         }}
       >
         <div
-          className={styles.world} data-overview={overview}
+          className={styles.world} data-overview={overview} data-approach={approach?.way} data-gone={gone || undefined} data-arriving={crossing?.way}
           style={{
             transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.scale})`,
             // Lets screen-space affordances (card actions, handles) keep their hit size at any zoom.
             // Small on screen, a card's own buttons would cover its name. Selecting it brings the tray.
             "--card-actions": viewport.scale < .7 ? "none" : "block",
-            "--canvas-scale": viewport.scale
+            "--canvas-scale": viewport.scale,
+            "--approach": approach?.amount ?? 0
           } as React.CSSProperties}
         >
           {/* The tray lies just beneath its own card (D39) and above every neighbour, at screen size. */}
@@ -1305,7 +1514,7 @@ export function DeskCanvas({
               onArrange={() => arrangeCollection(collection.id)} onContextMenu={event => openContextMenu(event, undefined, collection.id)}
               onBrowse={bringForward} onDissolve={() => { void store.changeCollection({ kind: "dissolve", id: collection.id }); }} /> : null;
           })}
-          {tieGeometry.length ? <svg className={styles.semanticEdges} role="group" aria-label="Board relationships">
+          {tieGeometry.length ? <svg className={styles.semanticEdges} role="group" aria-label="Connections">
             <TieLayers ties={tieGeometry} scale={viewport.scale}>{layer => tieGeometry.filter(tie => (layer === "upper") === UPPER.has(tie.tier)).map(tie => {
               const meta = tieMeta.get(tie.key)!;
               return <Tie key={tie.key} tie={tie} scale={viewport.scale} label={meta.labelText} title={meta.title}
@@ -1326,20 +1535,23 @@ export function DeskCanvas({
               {members.map(objectMedia).filter(Boolean).slice(0,2).map((media,i)=><img key={i} alt="" src={media!.src} style={{objectPosition:media!.position}}/>)}
               <strong>{members.length}</strong>
             </button>
-            <div role="group" aria-label="Cluster members">
+            <div role="group" aria-label="In this group">
               {members.map(c=><button type="button" key={c.cardId} onClick={()=>{
                 onSelectionChange(only(c.cardId));
                 navigate(fitToBounds(c.layout,size));
               }}>{cardTitle(c)||"Untitled"}</button>)}
             </div>
           </div>)}
-          {cards.filter(c=>!grouped.has(c.cardId)).map((card) => (
+          {cards.filter(c=>!grouped.has(c.cardId)).map((card) => resting(card, () => (
             <DeskCard
               key={card.cardId}
               card={{ ...card, z: isBackdrop(card) && !expandedCards.has(card.cardId) ? card.z : trayCardId === card.cardId ? activePlacementZ + 2 : expandedCards.has(card.cardId) || editing === card.cardId || (interacting === "drag" && selection.has(card.cardId)) || pulledLayout.has(card.cardId) ? activePlacementZ : card.z, layout: { ...(pulledLayout.get(card.cardId) ?? card.layout), height: resizePreview?.cardId === card.cardId ? resizePreview.height : store.byId.get(card.cardId)?.layout.height ?? card.layout.height } }}
-              source={store.byId.get(card.cardId)}
+              source={resizePreview?.cardId === card.cardId ? card : store.byId.get(card.cardId)}
               tier={tier}
+              close={near.full === card.cardId ? "full" : near.seen.has(card.cardId) ? "more" : undefined}
+              orbits={detail && tier !== "far"}
               selected={selection.has(card.cardId)}
+              approached={approach?.cardId === card.cardId}
               editing={editing === card.cardId}
               expanded={expandedCards.has(card.cardId)}
               trayed={trayCardId === card.cardId}
@@ -1362,17 +1574,17 @@ export function DeskCanvas({
                   // A selection with ties: unrelated cards rest back (§5 5C).
                   : selectedCard && projectedTies.company.size ? selectedCard.cardId !== card.cardId && !projectedTies.company.has(card.cardId)
                   // The Prep lens: tonight's context in front.
+                  : near.full ? near.full !== card.cardId && !selection.has(card.cardId)
                   : Boolean(lens && !lens.has(card.objectId))
               }
               onPointerDown={onCardPointerDown(card.cardId)}
               onContextMenu={event => openContextMenu(event, card.cardId)}
               onResizeStart={card.layout.width * viewport.scale < TRAY_MIN ? undefined : event => beginResize(card, event)}
-              onResizeKeyDown={card.layout.width * viewport.scale < TRAY_MIN ? undefined : event => {
-                const step = event.shiftKey ? 32 : 8;
-                const dx = event.key === "ArrowRight" ? step : event.key === "ArrowLeft" ? -step : 0;
-                const dy = event.key === "ArrowDown" ? step : event.key === "ArrowUp" ? -step : 0;
-                if (dx || dy) { event.preventDefault(); const layout = store.byId.get(card.cardId)?.layout ?? card.layout; const picture = isPicture(card, boardFace), by = (layout.width + dx + dy) / layout.width; void store.resizeCard(card.cardId, picture ? layout.width * by : layout.width + dx, picture ? layout.height * by : layout.height + dy, picture); }
+              onResizeBy={(dx, dy) => {
+                const { width, height } = card.layout, picture = !expandedCards.has(card.cardId) && isPicture(card, boardFace), by = (width + dx + dy) / width;
+                resizeTo(card.cardId, picture ? width * by : width + dx, picture ? height * by : height + dy);
               }}
+              onEnter={canEnter(card) ? () => goInsideCard(card) : undefined}
               onTitleChange={card.representation ? label => { void store.editSheet(card.objectId, label, card.representation!.fields); } : undefined}
               onOpen={(section) => {
                 onSelectionChange(only(card.cardId));
@@ -1388,8 +1600,15 @@ export function DeskCanvas({
                 onEditingChange(null);
                 surface.current?.focus();
               }}
-            />
-          ))}
+            >{places && (placing?.cardId === card.cardId || pinsOn.has(card.objectId)) && isPicture(card, boardFace) && !expandedCards.has(card.cardId) && editing !== card.cardId
+              ? <PicturePins card={card} scale={viewport.scale} pins={pinsOn.get(card.objectId) ?? []} doors={places.inside} placing={placing?.cardId === card.cardId ? placing : null} still={tool !== "select" || spaceHeld}
+                openPin={openPin?.cardId === card.cardId ? openPin.id : null}
+                onOpen={(pin, anchor) => { stopCamera(); onSelectionChange(EMPTY_SELECTION); setOpenPin(was => was?.id === pin.id && was.cardId === card.cardId ? null : { id: pin.id, cardId: card.cardId, anchor, at: performance.now() }); }}
+                onEnter={pin => { setOpenPin(null); goInside(pin.target.objectId, card.layout); }}
+                onMove={(pin, spot) => { void places.setPin(pin.pictureId, pin.target, spot); }}
+                onSpot={(spot, anchor) => { if (placing?.target) void putPin(card.objectId, placing.target, spot); else setPlacing(now => now && { ...now, spot, anchor }); }} />
+              : null}</DeskCard>
+          )))}
 
           {onApplyProposal && onDismissProposal ? proposals.map(({ card, proposal }) => { const preview = previewObjectProposal(card, proposal); return <div key={proposal.id} className={styles.objectProposalPlacement} data-proposal-id={proposal.id} style={{ left: preview.layout.x, top: preview.layout.y, width: Math.max(360, preview.layout.width) }} onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}><ObjectProposalPreview card={card} proposal={proposal} onApply={onApplyProposal} onDismiss={() => onDismissProposal(proposal.id)}/></div>; }) : null}
 
@@ -1410,21 +1629,19 @@ export function DeskCanvas({
 
         {cards.length === 0 && firstDesk ? (
           <div className={styles.emptyDesk} data-first-desk>
-            <h1>Your Saga begins here.</h1>
-            <p>Use the Canvas tools to build freely, or work with the Librarian.</p>
+            <h1>A blank Desk</h1>
             <div className={styles.emptyActions} onPointerDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
               <button type="button" data-primary onClick={() => captureAt(centreOfView(viewportRef.current, sizeRef.current))}>Create</button>
               <button type="button" onClick={firstDesk.onOpenLibrarian}>Open Librarian</button>
               <button type="button" onClick={firstDesk.onPrepareSession} disabled={firstDesk.preparing}>{firstDesk.preparing ? "Preparing…" : "Prepare Session 1"}</button>
             </div>
-            <small>Or double-click anywhere, press <kbd>N</kbd>, or drop in pictures and maps.</small>
+            <small>Double-click to write, or drop in pictures and maps.</small>
           </div>
         ) : cards.length === 0 ? (
           <div className={styles.emptyDesk}>
             <h1>This {surfaceName} is empty</h1>
-            <p>Bring in a record from the Library or capture a new note.</p>
-            <button type="button" onPointerDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()} onClick={() => captureAt(centreOfView(viewportRef.current, sizeRef.current))}>Capture a fragment</button>
-            <small>Double-click anywhere or press <kbd>N</kbd> to capture.</small>
+            <button type="button" onPointerDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()} onClick={() => captureAt(centreOfView(viewportRef.current, sizeRef.current))}>Write a fragment</button>
+            <small>or double-click anywhere</small>
           </div>
         ) : null}
       </div>
@@ -1437,6 +1654,24 @@ export function DeskCanvas({
         }
       }}/>: null}
 
+      {approach ? <CrossingCue way={approach.way} name={approach.name} amount={approach.amount} /> : null}
+      {places && placing && !placing.spot ? <div className={styles.pinNotice} role="status">{placing.target ? `Click where ${placing.target.label} belongs` : "Click where the pin goes"}<button type="button" onClick={stopPin}>Cancel</button></div> : null}
+      {places && placing?.spot && placing.anchor ? (() => {
+        const picture = store.byId.get(placing.cardId), spot = placing.spot;
+        return picture ? <PinPicker anchor={placing.anchor} store={store} taken={new Set([picture.objectId, ...(pinsOn.get(picture.objectId) ?? []).map(pin => pin.target.objectId)])}
+          onPick={ref => { void putPin(picture.objectId, ref, spot); }} onClose={stopPin}
+          onCreate={async label => { const ref = await places.createPlace(label); if (ref) await putPin(picture.objectId, ref, spot); }} /> : null;
+      })() : null}
+      {places && openPin && shownPin ? <PinPreview pin={shownPin} anchor={openPin.anchor} worldId={places.worldId} inside={places.inside.get(shownPin.target.objectId)}
+        parent={parent?.representation?.kind === "place" ? cardRef(parent) : null}
+        onEnter={() => { const map = store.byId.get(openPin.cardId); setOpenPin(null); goInside(shownPin.target.objectId, map?.layout ?? { x: 0, y: 0, width: 0, height: 0 }); }}
+        onFocus={() => { setOpenPin(null); onOpenObject?.(shownPin.target.objectId); }}
+        onMove={() => startPin(openPin.cardId, shownPin)}
+        onRemove={() => { setOpenPin(null); void places.removePin(shownPin).then(ok => { if (ok) setAnnouncement(`${shownPin.target.label} is no longer pinned here.`); surface.current?.focus({ preventScroll: true }); }); }}
+        onRelate={() => store.assert(shownPin.target.objectId, "location", cardTitle(parent!), cardRef(parent!))}
+        onClose={restore => { const { anchor } = openPin; setOpenPin(null); if (restore) anchor.focus({ preventScroll: true }); }} /> : null}
+      {places?.problem ? <div className={styles.addingPictures} role="alert"><span>{places.problem}</span><button type="button" onClick={places.dismissProblem}>Close</button></div> : null}
+
       {edgeChips.map(chip => <TieEdgeChip key={chip.key} predicate={chip.predicate} name={chip.name} x={chip.x} y={chip.y} direction={chip.direction}
         onActivate={() => { const far = cards.find(card => card.cardId === chip.far); if (far) navigate(centreOn(viewport, size, far.layout)); }} />)}
       {toolbarVisible && toolbarBounds && !trayCardId ? <CanvasSelectionToolbar
@@ -1448,7 +1683,7 @@ export function DeskCanvas({
         onShelve={shelf ? () => { setLooking(null); shelf.aside([lookedAt.cardId]); onSelectionChange(EMPTY_SELECTION); } : undefined} /> : null}
 
       {tool === "connect" && source && target ? <section className={styles.connectionEditor} aria-label="New connection" onPointerDown={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
-        <h2 className={styles.connectionHeading}>How are they connected?</h2>
+        <h2 className={styles.connectionHeading}>Relationship</h2>
         <RelationshipComposer key={`${source.cardId}-${target.cardId}`} card={source} store={store} initialTarget={cardRef(target)} boardProjection
           onCancel={() => { changeTool("select"); surface.current?.focus(); }} onSaved={() => { changeTool("select"); surface.current?.focus(); }}/>
       </section> : null}
@@ -1467,6 +1702,7 @@ export function DeskCanvas({
           if (action === "Picture") { choosePictures(point); return; }
           const kind = action.toLowerCase() as RepresentationKind;
           const cardId = store.capture(point.x, point.y, "", kind);
+          if (kind === "thread") begun.current.add(cardId);
           onSelectionChange(only(cardId));
           if (kind === "note") onEditingChange(cardId); else onFocusChange(cardId);
         }} />
@@ -1487,13 +1723,8 @@ function isTextEntry(target: EventTarget | null): boolean {
   );
 }
 
-const PALETTES: readonly { name: string; colors: readonly [import("@/lib/world/model").CardTint, string, string][] }[] = [
-  { name: "Natural", colors: [["paper", "Natural paper", "#fbf9f4"], ["sand", "Warm sand", "#f4ecdc"], ["sage", "Pale sage", "#edf0e7"], ["slate", "Soft slate", "#eaf0f2"], ["rose", "Dusty rose", "#f4e9e5"]] },
-  { name: "Neon", colors: [["paper", "Cold white", "#f3f7ff"], ["sand", "Electric yellow", "#fff075"], ["sage", "Laser mint", "#80ffce"], ["slate", "Cyan", "#86eaff"], ["rose", "Hot pink", "#ffa3da"]] },
-  { name: "Ink wash", colors: [["paper", "Rice paper", "#faf6e8"], ["sand", "Ochre", "#edd4aa"], ["sage", "Jade", "#bedace"], ["slate", "Diluted ink", "#bdc5d0"], ["rose", "Vermilion", "#edb7aa"]] }
-];
 
-const LOOKS: readonly (readonly [CardFacePreference | null, string])[] = [[null, "The board’s choice"], ["editorial", "Standard"], ["written", "Editorial"], ["full-art", "Full picture"], ["compact", "Compact"]];
+const LOOKS: readonly (readonly [CardFacePreference | null, string])[] = [[null, "Same as the board"], ["editorial", "Standard"], ["written", "Editorial"], ["full-art", "Full picture"], ["compact", "Compact"]];
 const BOARD_FACE_LABELS: readonly (readonly [BoardFace, string])[] = [["editorial", "Standard"], ["written", "Editorial"], ["full-art", "Full art"], ["compact", "Compact"]];
 
 /** The closest card in one direction, preferring what lies straight ahead over what is merely near. */
@@ -1516,6 +1747,9 @@ function nearestCard<T extends { cardId: CardId; layout: Rect }>(cards: readonly
 }
 
 /** Fit into the part of the canvas the rail, the bars and any open panel leave clear. */
+/** Fewer cards than this cost nothing to draw again. */
+const BIG_BOARD = 80;
+
 function fitClear(bounds: ReturnType<typeof boundsOf>, size: Size, insets: Insets): Viewport {
   if (!bounds) return fitToBounds(null, size);
   const fit = fitToBounds(bounds, { width: Math.max(1, size.width - insets.left - insets.right), height: Math.max(1, size.height - insets.top - insets.bottom) }, 24);

@@ -59,9 +59,9 @@
 .portrait .picture { position: absolute; inset: 0; }
 .initials { color: var(--ink); font: 500 30px/1 var(--font-editorial); letter-spacing: .04em; }
 .seal { position: absolute; top: 8px; left: 8px; padding: 3px 7px; border-radius: var(--radius-pill); background: var(--ink); color: var(--card-raised); font: 600 11px/1.4 var(--font-ui); letter-spacing: .04em; }
-.facts { display: flex; flex-direction: column; gap: 4px; margin: 0; padding-top: 8px; }
-.facts div { display: flex; align-items: baseline; gap: 8px; }
-.facts dt { width: 64px; flex: none; color: var(--ink-faint); font: 600 11px/1.4 var(--font-ui); letter-spacing: .08em; text-transform: uppercase; }
+.facts { display: grid; grid-template-columns: minmax(64px, max-content) minmax(0, 1fr); gap: 4px 8px; margin: 0; padding-top: 8px; }
+.facts div { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; }
+.facts dt { color: var(--ink-faint); font: 600 11px/1.4 var(--font-ui); letter-spacing: .08em; text-transform: uppercase; }
 .facts dd { margin: 0; color: var(--ink); font: 500 13px/1.4 var(--font-ui); letter-spacing: -0.01em; }
 
 /* Place: image-led */
@@ -73,8 +73,8 @@
 .emblem { display: grid; width: 64px; height: 64px; flex: none; place-items: center; border: 1px solid var(--rule); border-radius: var(--radius-emblem); background: var(--family-tint-cool); color: var(--ink); font: 500 30px/1 var(--font-editorial); letter-spacing: .04em; }
 
 /* Artifact: object plate */
-.plate { display: flex; flex: none; align-items: center; justify-content: center; padding: 14px; background: var(--family-tint-green); }
-.object { width: 132px; height: 132px; overflow: hidden; border-radius: var(--radius-control); }
+.plate { display: flex; flex: none; align-items: center; justify-content: center; padding: var(--plate, 14px); background: var(--family-tint-green); }
+.object { width: var(--object, 132px); height: var(--object, 132px); overflow: hidden; border-radius: var(--radius-control); }
 
 /* Source: provenance and scan */
 .sourceSplit { display: flex; align-items: flex-start; gap: 14px; padding: 16px 16px 14px; }
@@ -117,6 +117,29 @@
 .face { display: grid; width: 26px; height: 26px; box-sizing: border-box; margin-right: -4px; place-items: center; overflow: hidden; border: 1.5px solid var(--card); border-radius: var(--radius-pill); background: var(--family-tint-cool); color: var(--ink); font: 600 11px/1 var(--font-ui); letter-spacing: .04em; object-fit: cover; }
 .face:last-child { margin-right: 0; }
 
+.tiesButton { position: relative; display: inline-flex; align-items: center; gap: 8px; flex: none; min-height: 0; padding: 0; border: 0; background: none; color: var(--ink-quiet); font: 500 11px/1.4 var(--font-ui); cursor: pointer; }
+.header .tiesButton { gap: 3px; }
+/* Easier to rest on than it is to see. */
+.tiesButton::before { position: absolute; inset: -9px -8px; content: ""; }
+.tiesButton:hover { color: var(--ink); }
+
+/* A card made bigger. Its lead and its own words stay as they were; what is left over fills from the rest of the
+   record, whole lines at a time: the writing first, then who it is tied to, then more facts. */
+.card[data-roomy] :is(.body, .sourceSplit) { flex: 1; min-height: 0; }
+.card[data-roomy] .sourceSplit { align-items: stretch; }
+.card[data-roomy] .lead { height: var(--lead, clamp(164px, 34cqi, 240px)); }
+.more { flex: 1 1 0; min-height: 0; container: more / size; }
+.rest { display: -webkit-box; -webkit-box-orient: vertical; margin: 6px 0 0; overflow: hidden; color: var(--ink-quiet); font: var(--type-card-body); white-space: pre-line; overflow-wrap: anywhere; }
+.written .rest { margin-top: 0; color: var(--ink); }
+.moreTies, .moreFacts { display: none; box-sizing: border-box; height: 34px; margin: 0; overflow: hidden; color: var(--ink-quiet); font: 400 11px/18px var(--font-ui); }
+.moreTies { padding-top: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.moreFacts { height: 52px; padding-top: 12px; gap: 16px; }
+.moreFacts > div { min-width: 0; flex: 1; }
+.moreFacts dt { color: var(--ink-faint); font: 600 11px/1.4 var(--font-ui); letter-spacing: .08em; text-transform: uppercase; }
+.moreFacts dd { margin: 2px 0 0; overflow: hidden; color: var(--ink); font: 500 13px/1.4 var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
+@container more (min-height: 110px) { .moreTies { display: block; } }
+@container more (min-height: 170px) { .moreFacts { display: flex; } }
+
 /* Placement resize allows cards down to 180px. Keep family faces readable at
    that width instead of letting fixed media columns consume the whole card.
    The camera still owns semantic zoom. These queries only adapt the authored
@@ -128,8 +151,7 @@
   .sourceSplit { gap: 8px; padding: 12px; }
   .scan { width: clamp(56px, 24cqi, 72px); height: auto; aspect-ratio: 3 / 4; }
   .footer { padding-inline: 12px; gap: 5px; }
-  .facts div { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 6px; }
-  .facts dt { width: auto; }
+  .facts { grid-template-columns: max-content minmax(0, 1fr); column-gap: 6px; }
 }
 
 @container (max-width: 210px) {

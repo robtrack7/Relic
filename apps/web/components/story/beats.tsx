@@ -118,7 +118,7 @@ export const Beats = memo(function Beats({ sceneId, beats, entities, hands, grow
           </div>
         );
       })}
-      {more ? <button type="button" className={styles.more} data-more aria-label="Add another beat" title="What else happens here?"
+      {more ? <button type="button" className={styles.more} data-more aria-label="Add another beat" title="What else happens?"
         style={{ translate: `${last.x + push(last.x) + 22}px ${last.y}px` }}
         onPointerDown={event => event.stopPropagation()} onClick={() => hands.growing({ sceneId })}>
         <svg width="9" height="9" viewBox="0 0 9 9" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" aria-hidden="true"><path d="M4.5 1.5v6M1.5 4.5h6" /></svg>
@@ -128,10 +128,10 @@ export const Beats = memo(function Beats({ sceneId, beats, entities, hands, grow
 });
 
 /** One line of writing that grows with its words. Enter keeps it, Tab keeps it and goes on, Escape lets it go. */
-export function Line({ initial = "", label, className, onDone }: { initial?: string; label: string; className?: string; onDone: (text: string, more: boolean) => void }) {
+export function Line({ initial = "", label, className, stays, onDone }: { initial?: string; label: string; className?: string; /** It is always there to write in, so leaving it empty finishes nothing. */ stays?: boolean; onDone: (text: string, more: boolean) => void }) {
   const [text, setText] = useState(initial);
   const done = useRef(false);
-  const finish = (value: string, more = false) => { if (!done.current) { done.current = true; onDone(value, more); } };
+  const finish = (value: string, more = false) => { if (!done.current && !(stays && !value.trim())) { done.current = true; onDone(value, more); } };
   return (
     <span className={`${styles.grow} ${className ?? ""}`} data-value={text || label} data-editing>
       <input value={text} placeholder={label} aria-label={label} maxLength={300} size={1} autoFocus onFocus={event => event.currentTarget.select()}
@@ -140,7 +140,7 @@ export function Line({ initial = "", label, className, onDone }: { initial?: str
           event.stopPropagation();
           if (event.nativeEvent.isComposing) return;
           if (event.key === "Enter" || (event.key === "Tab" && !event.shiftKey && text.trim())) { event.preventDefault(); finish(text, event.key === "Tab"); }
-          else if (event.key === "Escape") { event.preventDefault(); finish(initial); }
+          else if (event.key === "Escape") { event.preventDefault(); if (stays) { setText(""); event.currentTarget.blur(); } else finish(initial); }
         }} />
     </span>
   );

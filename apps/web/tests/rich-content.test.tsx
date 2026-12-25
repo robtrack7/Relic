@@ -63,7 +63,7 @@ describe("RichContentEditor", () => {
     />);
     const editor = await screen.findByRole("textbox", { name: "Narrative" });
     fireEvent.focus(editor);
-    fireEvent.click(await screen.findByRole("button", { name: /insert reference/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /link a card/i }));
     fireEvent.click(await screen.findByRole("option", { name: /mara vey/i }));
     expect(onChange).toHaveBeenCalled();
     expect(onReference).not.toHaveBeenCalled();
@@ -80,7 +80,7 @@ describe("RichContentEditor", () => {
       const editor = await screen.findByRole("textbox", { name: "Narrative" });
       fireEvent.focus(editor);
       expect(editor.getAttribute("contenteditable")).toBe("true");
-      expect(screen.queryByText(/Esc to leave editing/)).toBeNull();
+      expect(screen.queryByText(/Esc to finish/)).toBeNull();
       expect(screen.queryByRole("toolbar", { name: "Formatting" })).toBeNull();
     });
 
@@ -90,7 +90,7 @@ describe("RichContentEditor", () => {
       fireEvent.focus(editor);
       fireEvent.keyDown(editor, { key: "F10", altKey: true });
       const toolbar = await screen.findByRole("toolbar", { name: "Formatting" });
-      for (const name of ["Heading 2", "Heading 3", "Bold", "Italic", "Bulleted list", "Numbered list", "Quote", "Link", "Insert reference"]) {
+      for (const name of ["Heading 2", "Heading 3", "Bold", "Italic", "Bulleted list", "Numbered list", "Quote", "Link", "Link a card"]) {
         expect(toolbar.querySelector(`button[title^="${name}"]`)).toBeTruthy();
       }
     });

@@ -101,13 +101,13 @@ export function DeskStack({
     <div className={styles.stack}>
       <div className={styles.stackToolbar}>
         <h2>Stack</h2>
-        {onCapture ? <Button variant="primary" onClick={onCapture}><CanvasGlyph name="create" />Capture a fragment</Button> : null}
+        {onCapture ? <Button variant="primary" onClick={onCapture}><CanvasGlyph name="create" />Write a fragment</Button> : null}
       </div>
       <div className={styles.stackScroll} role="region" aria-label="Stack cards" tabIndex={0}>
       {ordered.length === 0 ? (
         <div className={styles.emptyStack}>
           <h1>An empty {surfaceName}</h1>
-          <p>Bring in a record from the Library or capture a new note.</p>
+          <p>No cards yet</p>
         </div>
       ) : null}
 

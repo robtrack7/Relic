@@ -2,6 +2,9 @@ import { notFound, redirect } from "next/navigation";
 
 import { DeskSurface } from "@/components/desk/desk-surface";
 import { asCompositionId } from "@/lib/world/model";
+import { UUID } from "@/lib/story/canvas";
+import { sceneName, scenesWith } from "@/lib/story/here";
+import { db } from "@/lib/world/db";
 import { currentWorld, deskRepository } from "@/lib/world/store";
 
 export const dynamic = "force-dynamic";
@@ -18,11 +21,14 @@ export const dynamic = "force-dynamic";
  * never a copy of it.
  */
 export default async function CompositionPage({
-  params
+  params,
+  searchParams
 }: {
   params: Promise<{ compositionId: string }>;
+  searchParams: Promise<{ via?: string; scene?: string }>;
 }) {
   const { compositionId } = await params;
+  const { via, scene } = await searchParams;
   const repository = deskRepository();
 
   const view = await repository.openComposition(asCompositionId(compositionId));
@@ -37,11 +43,18 @@ export default async function CompositionPage({
     if (session) redirect(`/session/${session.sessionId}`);
   }
 
+  // The way back to the story: the scenes this board's subject is in, and the one the GM came from.
+  const focus = workspace.compositions.find(item => item.compositionId === view.compositionId)?.focus;
+  const [scenes, from] = await Promise.all([focus ? scenesWith(db(), view.worldId, focus.objectId) : undefined, typeof scene === "string" && UUID.test(scene) ? sceneName(db(), view.worldId, scene) : null]);
+
   return (
     <DeskSurface
       key={view.compositionId}
       workspace={workspace}
       initial={view}
+      scenes={scenes}
+      fromScene={scene && from ? { id: scene, name: from } : null}
+      via={typeof via === "string" ? via : null}
     />
   );
 }

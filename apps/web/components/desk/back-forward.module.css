@@ -1,0 +1,5 @@
+/* Pinned beside the Relic mark, so Back is in the same spot on every page. */
+.ways { display: flex; flex: none; margin-right: auto; pointer-events: auto; }
+.ways .way { width: 32px; min-width: 32px; height: 44px; min-height: 44px; padding: 0; border: 0; background: none; box-shadow: none; color: var(--ink-quiet); }
+.ways .way:hover:not(:disabled) { background: none; color: var(--ink); }
+.ways .way:disabled { opacity: .3; }
