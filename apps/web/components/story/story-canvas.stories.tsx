@@ -4,6 +4,7 @@ import { emptyDoc } from "@/lib/story/model";
 import { ENTITIES, ironshore, longStory } from "@/lib/story/samples";
 import { sketchInto, type SketchPlan, type SketchScene, type Sketched as SketchedStory } from "@/lib/story/sketch";
 import { waysOn, type Here } from "@/lib/story/route";
+import { canPrepare } from "@/lib/story/start";
 import { useState } from "react";
 import { StoryCanvas } from "./story-canvas";
 
@@ -229,7 +230,7 @@ export const BeatsBranch: Story = {
   play: async ({ canvasElement }) => {
     await settled(canvasElement);
     const before = beatsIn(canvasElement).length, first = beatsIn(canvasElement)[0]!, title = within(first).getByRole<HTMLTextAreaElement>("textbox", { name: "Beat" }).value;
-    within(first).getByRole("button", { name: `Branch from ${title}` }).focus();
+    within(first).getByRole("button", { name: `Add beat after ${title}` }).focus();
     await userEvent.keyboard("{Enter}");
     await userEvent.type(await within(canvasElement).findByRole("textbox", { name: /^(What happens\?|Or this happens)$/ }), "They turn back{Enter}");
     await waitFor(() => expect(beatsIn(canvasElement)).toHaveLength(before + 1));
@@ -269,7 +270,11 @@ const skipped = (() => { const open = ironshore(doc => ({ ...doc, story: { ...do
 export const PlansNotPlayed: Story = {
   args: { open: skipped },
   play: async ({ canvasElement }) => {
-    const root = within(canvasElement), page = within(document.body), panel = within(await root.findByRole("region", { name: "After Session 11" })), on = (id: string) => canvasElement.querySelector(`[data-scene="${id}"]`);
+    const root = within(canvasElement), page = within(document.body), on = (id: string) => canvasElement.querySelector(`[data-scene="${id}"]`);
+    // The cards ask nothing until the GM starts the review.
+    await expect(root.queryByRole("radiogroup", { name: /^How .+ went$/ })).toBeNull();
+    await userEvent.click(await root.findByRole("button", { name: "Review" }));
+    const panel = within(root.getByRole("region", { name: "After Session 11" }));
     const what = (title: string) => within(panel.getByRole("radiogroup", { name: `What to do with ${title}` }));
     await expect(what("The lower door").getByRole("radio", { name: "Keep planned" })).toBeChecked();
     await expect(what("Marr steps down").getByRole("radio", { name: "Keep planned" })).toBeChecked();
@@ -300,6 +305,25 @@ export const PlansNotPlayed: Story = {
     await userEvent.click(room.getByRole("button", { name: "Restore plan" }));
     await expect(await room.findByDisplayValue("Marr steps down")).toBeVisible();
     await expect(room.getAllByText("Not played").length).toBeGreaterThan(0);
+  }
+};
+/** Deleting asks first, and what is deleted waits to be restored. */
+export const DeleteAScene: Story = {
+  play: async ({ canvasElement }) => {
+    const root = within(canvasElement), page = within(document.body), on = () => canvasElement.querySelector<HTMLElement>('[data-scene="door"]');
+    on()!.focus();
+    await userEvent.keyboard("{Delete}");
+    await userEvent.click(within(await page.findByRole("dialog", { name: "Delete “The lower door”?" })).getByRole("button", { name: "Cancel" }));
+    await expect(on()).not.toBeNull();
+    on()!.focus();
+    await userEvent.keyboard("{Delete}");
+    await userEvent.click(within(await page.findByRole("dialog", { name: "Delete “The lower door”?" })).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(on()).toBeNull());
+    const group = within(await root.findByRole("region", { name: "Deleted" }));
+    await userEvent.click(group.getByRole("button", { name: "Deleted 1" }));
+    await userEvent.click(group.getByRole("button", { name: /^The lower door/ }));
+    await userEvent.click(group.getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(on()).not.toBeNull());
   }
 };
 /** If they fail, go somewhere else: a beat leads to another scene, made on the spot. */
@@ -440,6 +464,44 @@ export const WhatIf: Story = {
   }
 };
 
+/** Pressing someone opens them beside the story. Pressing twice goes into the board they already have. */
+export const TwiceOpensTheirBoard: Story = {
+  args: { onOpenEntity: fn(), onEnterEntity: fn(), boards: new Set(["mara"]) },
+  play: async ({ canvasElement, args }) => {
+    within(canvasElement).getByRole("button", { name: /^The lower door/ }).focus();
+    await userEvent.keyboard("e");
+    const who = (name: RegExp) => within(canvasElement).findByRole("button", { name });
+    await userEvent.dblClick(await who(/^Kael Durin\./));
+    await waitFor(() => expect(args.onOpenEntity).toHaveBeenCalledWith("kael"));
+    await expect(args.onEnterEntity).not.toHaveBeenCalled();
+    await userEvent.dblClick(await who(/^Mara Veyra\./));
+    await waitFor(() => expect(args.onEnterEntity).toHaveBeenCalledWith("mara", expect.any(String)));
+    // Close the ring, so what it dimmed comes back.
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(canvasElement.querySelector("[data-orbit][data-phase=open]")).toBeNull());
+  }
+};
+/** One more beat after one that already leads somewhere is another way on, and the kinds narrow the search for a card. */
+export const LinkACard: Story = {
+  play: async ({ canvasElement }) => {
+    within(canvasElement).getByRole("button", { name: /^The lower door/ }).focus();
+    await userEvent.keyboard("e");
+    await userEvent.click(await within(canvasElement).findByRole("button", { name: "Link a card" }));
+    const page = within(document.body), find = await page.findByRole("combobox"), found = () => page.queryAllByRole("option").map(o => o.textContent);
+    await userEvent.click(page.getByRole("button", { name: "Place" }));
+    await expect(page.getByRole("button", { name: "Place" })).toHaveAttribute("aria-pressed", "true");
+    await expect(found()).not.toContain("Captain Marr");
+    await userEvent.type(find, "marr");
+    await expect(found()).toEqual([]);
+    await userEvent.click(page.getByRole("button", { name: "Place" }));
+    await expect(found()).toContain("Captain Marr");
+    // What was typed goes with the GM into making something new.
+    await userEvent.type(find, "igold");
+    await userEvent.click(page.getByRole("button", { name: /^New card/ }));
+    await expect(page.getByLabelText("Name")).toHaveValue("marrigold");
+  }
+};
+
 const settle = fn(async () => null);
 /** Naming someone new from a scene: the Library, the scene, then the Desk and their connections. */
 export const SomeoneNewFromAScene: Story = {
@@ -448,10 +510,12 @@ export const SomeoneNewFromAScene: Story = {
     const card = within(canvasElement).getByRole("button", { name: /^The lower door/ });
     card.focus();
     await userEvent.keyboard("e");
-    await userEvent.click(await within(canvasElement).findByRole("button", { name: "Add a card" }));
+    await userEvent.click(await within(canvasElement).findByRole("button", { name: "Link a card" }));
     const page = within(document.body);
-    // Making someone is offered before a word is typed.
-    await userEvent.click(await page.findByRole("button", { name: "New person" }));
+    // The kinds narrow what is found. Making someone new is its own choice.
+    await userEvent.click(await page.findByRole("button", { name: "Person" }));
+    await expect(page.getByRole("combobox")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "New person" }));
     await userEvent.type(page.getByLabelText("Name"), "Oren Pell{Enter}");
     await userEvent.type(page.getByLabelText(/^One line/), "Keeps the key.{Enter}");
     await expect(args.world?.create).toHaveBeenCalledWith(expect.any(String), "Oren Pell", "person", "Keeps the key.");
@@ -460,6 +524,34 @@ export const SomeoneNewFromAScene: Story = {
     await userEvent.click(next.getByRole("button", { name: "Add" }));
     await waitFor(() => expect(settle).toHaveBeenCalledWith(expect.objectContaining({ desk: true, ties: [expect.objectContaining({ kind: "location" })] })));
     await waitFor(() => expect(page.queryByRole("dialog", { name: "Oren Pell is in the Library" })).toBeNull());
+  }
+};
+/** Any scene still ahead can be where the next session begins, from the scene itself. */
+export const StartingASession: Story = {
+  args: { onPrepare: fn(async () => null) },
+  play: async ({ canvasElement, args }) => {
+    const root = within(canvasElement), page = within(document.body), later = ironshore().doc.story.scenes.filter(s => canPrepare(ironshore().doc, s)).at(-1)!;
+    fireEvent.contextMenu(canvasElement.querySelector(`[data-scene="${later.id}"]`)!);
+    await userEvent.click(await page.findByRole("menuitem", { name: "Start Session 12 here" }));
+    await waitFor(() => expect(args.onPrepare).toHaveBeenCalledWith(later.id, { first: true }));
+    await waitFor(() => expect(root.getByText(`Session 12 starts at “${later.title}”.`)).toBeVisible());
+  }
+};
+/** Prepare can ask for a scene. The next one clicked answers, and one already played says why it can't. */
+const pick = fn(), cancel = fn();
+export const PickingAScene: Story = {
+  args: { picking: { says: "Click a scene to add it to Session 12. Esc to cancel.", pick, cancel } },
+  play: async ({ canvasElement }) => {
+    const root = within(canvasElement), { doc } = ironshore(), ahead = doc.story.scenes.find(s => canPrepare(doc, s))!, played = doc.story.scenes.find(s => s.state === "happened" && doc.layout.at[s.id])!;
+    const click = (id: string) => userEvent.click(canvasElement.querySelector(`[data-scene="${id}"]`)!);
+    pick.mockClear(); cancel.mockClear();
+    await click(played.id);
+    await expect(await root.findByText("Already played. Choose a scene still ahead.")).toBeVisible();
+    await expect(pick).not.toHaveBeenCalled();
+    await click(ahead.id);
+    await expect(pick).toHaveBeenCalledWith({ id: ahead.id, title: ahead.title });
+    await userEvent.keyboard("{Escape}");
+    await expect(cancel).toHaveBeenCalled();
   }
 };
 /** Sessions pencilled in after Now. Each has a name and a purpose, and the next one can be prepared from here. */
@@ -481,6 +573,20 @@ export const PlannedSessions: Story = {
     await userEvent.click(name);
     await userEvent.click(await page.findByRole("button", { name: "Draft with the Librarian" }));
     await expect(args.onAsk).toHaveBeenCalledWith("Write Session 12 from what I’ve planned for it. ");
+  }
+};
+/** Moving where a session ends asks once what should come with it. */
+export const MoveASessionsEnd: Story = {
+  args: { onFitSession: fn(async () => null), open: ironshore(doc => ({ ...doc, layout: { ...doc.layout, arcs: [{ session: 12, x: doc.layout.at.door!.x - 40 }] } })) },
+  play: async ({ canvasElement, args }) => {
+    const root = within(canvasElement), grip = await root.findByRole("button", { name: /^End of Session 12/ });
+    grip.focus();
+    for (let i = 0; i < 4; i++) await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
+    const ask = within(await root.findByRole("group", { name: "Update Session 12" }));
+    await expect(ask.getByRole("status")).toHaveTextContent(/^Add .*to Session 12\?$/);
+    await userEvent.click(ask.getByRole("button", { name: "Update session" }));
+    await waitFor(() => expect(args.onFitSession).toHaveBeenCalledWith(12, expect.arrayContaining(["door"]), []));
+    await waitFor(() => expect(root.queryByRole("group", { name: "Update Session 12" })).toBeNull());
   }
 };
 /** One key puts the story in order, and one Undo puts it back. */

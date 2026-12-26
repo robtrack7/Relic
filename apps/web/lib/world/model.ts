@@ -11,6 +11,8 @@
  * touch the object it points at.
  */
 
+import type { Sheet } from "@/lib/prep/sheet";
+import type { Where } from "@/lib/prep/where";
 import type { MechanicsProfile } from "./entity-document";
 
 declare const brand: unique symbol;
@@ -715,10 +717,14 @@ export type ChecklistItem = Readonly<{
  * `beats` is the whole running order — scene by scene, then the unplaced.
  */
 export type Prep = Readonly<{
-  plans?: { id: string; title: string; revision:number; refs: ObjectRef[] }[];
+  /** The scenes of the story it can be made from, and where it could begin. */
+  story?: import("@/lib/story/start").Ahead;
   /** What the GM marked out for this session on the Story canvas. */
   planned?: { name?: string; aim?: string; scenes: readonly string[] };
-  previous?: { sessionId: string; number: number; recap: string; events: string[] };
+  /** Where the story stands before this session. Only while it is being prepared. */
+  where?: Where;
+  /** The page it is run from, once there is one. */
+  sheet?: Sheet | null;
   session: Session;
   scenes: readonly Scene[];
   beats: readonly Beat[];

@@ -47,6 +47,9 @@ Tell apart what happened in the story from everything else said at the table: jo
 
 What was said at the table outranks what was planned or noted before. When the two disagree, follow the table and say so in "check".
 
+A note is often shorthand, typed in a hurry, with words missing or misspelt. Read it for what the GM most likely meant. When a word is unclear, use the GM's own words for it. Never turn an unclear word into a mystery, a stranger or an event of its own.
+A note about what the GM wants to prepare, or what should happen next time, is a plan. It did not happen. Leave it out of the changes, and out of what you say happened.
+
 Leave out anything that would not matter in a later session. Never invent names, motives, results or anyone's gender. Return only JSON.`;
 
 const kinds = RELATIONSHIP_TYPES.filter(t => t.key !== "located-at").map(t => t.label).join(", ");
@@ -85,7 +88,7 @@ Rules:
 
 export const REST = `The parts of the session have been read. Finish the record.
 
-{"recap":"What happened this whole session, from its start, for the GM to read before the next one. 80 to 160 words, past tense, plain. End with what is unresolved.",
+{"recap":"What happened this whole session, from its start, for the GM to read before the next one. 80 to 160 words, past tense, plain. End with what the players know is unresolved, only where the evidence says so.",
  "same":[[2,7]],
  "over":[{"tie":"T4","change":3}],
  "beats":[{"beat":1,"outcome":"completed","changes":[1,3],"reason":"One short sentence."}],

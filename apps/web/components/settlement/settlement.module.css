@@ -174,14 +174,6 @@
 .carriageBody > details > summary { color: var(--ink); font: var(--type-ui); }
 .carriageBody > details[open] > summary { margin-bottom: 8px; }
 
-/* What was written down at the table */
-.log { display: grid; margin: 0; padding: 0; list-style: none; }
-.log li { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 8px; padding: 7px 0; border-top: 1px solid var(--rule); color: var(--ink); font: 400 13px/1.45 var(--font-ui); }
-.log li:first-child { border-top: 0; }
-.log time { color: var(--ink-quiet); font-size: 12px; line-height: 19px; font-variant-numeric: tabular-nums; }
-.log span { min-width: 0; overflow-wrap: anywhere; }
-.log small { display: block; color: var(--ink-quiet); font: 400 12px/1.45 var(--font-ui); font-variant-numeric: tabular-nums; }
-
 /* The story as it now reads */
 .events { display: grid; margin: 0; padding: 0; list-style: none; }
 .events li { padding: 10px 0; border-top: 1px solid var(--rule); color: var(--ink); font: var(--type-focus-prose); overflow-wrap: anywhere; }

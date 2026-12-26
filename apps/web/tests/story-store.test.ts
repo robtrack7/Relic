@@ -1,17 +1,17 @@
 // @vitest-environment node
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
-import { preparedPlans } from "@/lib/narrative/prepared-links";
-import { addPiece, gatherThread, connect, fromShelf, joinToThread, takeOffThread, linkEntity, nameThread, placeOf, removeScenes, setColour, setCondition, setState, setThread, settleScene, toShelf } from "@/lib/story/actions";
+import { aheadIn } from "@/lib/story/start";
+import { addPiece, editWords, gatherThread, connect, fromShelf, joinToThread, takeOffThread, linkEntity, nameThread, placeOf, removeScenes, setColour, setCondition, setState, setThread, settleScene, toShelf } from "@/lib/story/actions";
 import { diff, merge, readPatch } from "@/lib/story/canvas";
 import { aheadBrief, storyContext } from "@/lib/librarian/story";
 import { inkedBeats } from "@/lib/narrative/reconcile";
 import { eventsOf } from "@/lib/story/events";
 import { isLoose, threadsOf, TOP, type StoryDoc } from "@/lib/story/model";
 import { arrangeTop, gatherThreads } from "@/lib/story/top";
-import { describeArc, planSession } from "@/lib/story/arcs";
-import { prepareScene, prepareStretch } from "@/lib/story/prepare";
-import { readStory, saveStory, type OpenStory } from "@/lib/story/store";
+import { describeArc, moveArc, planSession, redrawn, stretches } from "@/lib/story/arcs";
+import { fitSession, prepareScene, prepareStretch } from "@/lib/story/prepare";
+import { readStory, saveStory, saveStoryIn, type OpenStory } from "@/lib/story/store";
 import { closeDb, db } from "@/lib/world/db";
 import { asBeatId, asClaimId, asCompositionId, asSessionId, asWorldObjectId, type WorldId } from "@/lib/world/model";
 import { PostgresDeskRepository } from "@/lib/world/postgres-store";
@@ -55,6 +55,31 @@ describe.skipIf(MEMORY_REPOSITORY)("the Story canvas in a world", () => {
     await save(world, once, takeOffThread(once.doc, [b], bell));
     expect(on(await open(world), b)).toEqual([debt]);
   });
+  it("remembers what the Librarian drafted after the GM makes it theirs", async () => {
+    const world = await fresh(), [drawn, mine, bare] = [id(), id(), id()] as [string, string, string], start = await open(world), of = (o: OpenStory, s: string) => o.doc.story.scenes.find(x => x.id === s)!;
+    const by = async (was: OpenStory, now: StoryDoc) => db().begin(tx => saveStoryIn(tx, world, diff(was.doc, now, was.revisions, was.canvasRevision)!, "librarian"));
+    await save(world, start, addPiece(addPiece(start.doc, { id: mine, title: "Mine", text: "My words." }, { x: 0, y: 0 }), { id: bare, title: "12345" }, { x: 300, y: 0 }));
+    const two = await open(world);
+    await by(two, editWords(editWords(addPiece(two.doc, { id: drawn, title: "Drawn" }, { x: 600, y: 0 }), mine, { title: "Mine", text: "Reworded." }), bare, { title: "A storm owed", text: "It comes due." }));
+    const three = await open(world);
+    expect([drawn, mine, bare].map(s => !!of(three, s).drafted)).toEqual([true, false, true]);
+    expect(of(three, drawn).maker).toBe("librarian");
+    await save(world, three, editWords(three.doc, drawn, { title: "Drawn, then mine", text: "" }));
+    const last = of(await open(world), drawn);
+    expect(last).toMatchObject({ title: "Drawn, then mine", drafted: true });
+    expect(last.maker).toBeUndefined();
+  });
+  it("takes a condition that names a way out of a choice as that way", async () => {
+    const world = await fresh(), [choice, a, b] = [id(), id(), id()] as [string, string, string], way = id(), start = await open(world);
+    let doc = addPiece(start.doc, { id: choice, kind: "choice", title: "Who holds the key?", ways: [{ id: way, title: "Go below" }, { id: id(), title: "Take passage" }] }, { x: 0, y: 0 });
+    doc = joined(joined(addPiece(addPiece(doc, { id: a, title: "Below" }, { x: 400, y: 0 }), { id: b, title: "Else" }, { x: 400, y: 300 }), choice, a), choice, b);
+    doc = doc.story.links.reduce((d, l) => setCondition(d, l.id, l.to === a ? "Go below" : "the tide is out"), doc);
+    await save(world, start, doc);
+    const links = (await open(world)).doc.story.links;
+    expect(links.find(l => l.to === a)).toMatchObject({ way });
+    expect(links.find(l => l.to === a)!.condition).toBeUndefined();
+    expect(links.find(l => l.to === b)).toMatchObject({ condition: "the tide is out" });
+  });
   it("keeps scenes, lines, threads, places and who is in them", async () => {
     const world = await fresh(), repo = PostgresDeskRepository.open(db());
     const mara = id(), thread = id(), a = id(), b = id(), loose = id();
@@ -78,7 +103,7 @@ describe.skipIf(MEMORY_REPOSITORY)("the Story canvas in a world", () => {
     expect(again.doc.story.pressures).toEqual(doc.story.pressures);
     expect(again.entities).toMatchObject([{ id: mara, name: "Mara", kind: "person" }]);
     // A loose idea is not something to prepare yet.
-    expect((await preparedPlans(db(), world)).map(p => p.title)).toEqual(["The lower door", "The bell rings"]);
+    expect(aheadIn(again.doc).scenes.map(s => s.title)).toEqual(["The lower door", "The bell rings"]);
     expect(diff(again.doc, again.doc, again.revisions, again.canvasRevision)).toBeNull();
   });
 
@@ -168,7 +193,7 @@ describe.skipIf(MEMORY_REPOSITORY)("the Story canvas in a world", () => {
     await save(world, plan, settleScene(plan.doc, a, 11, { title: "Mara breaks the gate", text: "Kael never came." }));
     const [scene] = (await open(world)).doc.story.scenes;
     expect(scene).toMatchObject({ state: "happened", session: 11, title: "Mara breaks the gate", was: { title: "Kael opens the gate", text: "He keeps his oath." } });
-    expect(await preparedPlans(db(), world)).toEqual([]);
+    expect(aheadIn((await open(world)).doc)).toMatchObject({ scenes: [], next: [], last: { id: a, session: 11 } });
     const history = await db()`select snapshot->>'title' as title from story_revisions where item_id=${a} order by revision`;
     expect(history.map(h => h.title)).toEqual(["Kael opens the gate", "Mara breaks the gate"]);
   });
@@ -212,8 +237,8 @@ describe.skipIf(MEMORY_REPOSITORY)("preparing a scene", () => {
     const first = await prepareScene(db(), world, a);
     expect(first).toMatchObject({ started: true });
     if (!("sessionId" in first)) return;
-    expect(await prepareScene(db(), world, a)).toEqual({ sessionId: first.sessionId, started: false });
-    expect(await prepareScene(db(), world, b)).toEqual({ sessionId: first.sessionId, started: false });
+    expect(await prepareScene(db(), world, a)).toMatchObject({ sessionId: first.sessionId, started: false });
+    expect(await prepareScene(db(), world, b)).toMatchObject({ sessionId: first.sessionId, started: false });
     const [row] = await db()<{ composition_id: string }[]>`select composition_id from sessions where id=${first.sessionId}`;
     const prep = await repo.openPrep(asCompositionId(row!.composition_id));
     expect(prep!.scenes).toMatchObject([{ title: "The tide turns", purpose: "Fog on the water.", place: { label: "The quay" } }, { title: "The ferry" }]);
@@ -243,6 +268,28 @@ describe.skipIf(MEMORY_REPOSITORY)("preparing a scene", () => {
     await db()`update sessions set title='My own name',intent='My own words' where id=${made.sessionId}`;
     expect(await prepareStretch(db(), world, 1)).toMatchObject({ started: false });
     expect((await db()`select title,intent from sessions where id=${made.sessionId}`)[0]).toEqual({ title: "My own name", intent: "My own words" });
+  });
+
+  it("brings a session into line when the GM moves where it ends", async () => {
+    const world = await createWorld(db(), randomBytes(32).toString("hex"), "The watch"), ids = [id(), id(), id()] as [string, string, string], [a, b, c] = ids, start = await open(world);
+    const drawn = ids.reduce((d, scene, i) => addPiece(d, { id: scene, title: ["First", "Second", "Third"][i]!, state: i === 2 ? "possible" : "planned" }, { x: i * 400, y: 0 }), start.doc);
+    await save(world, start, moveArc(planSession(drawn, []), [], 1, 760));
+    expect(await prepareStretch(db(), world, 1)).toHaveProperty("sessionId");
+    const before = await open(world), was = stretches(before.doc, before.sessions);
+    expect(was[0]!.scenes).toEqual([a, b]);
+    const wider = moveArc(before.doc, before.sessions, 1, 1200), [more] = redrawn(wider, was, stretches(wider, before.sessions));
+    expect(more).toEqual({ session: 1, add: [c], out: [] });
+    const narrow = moveArc(before.doc, before.sessions, 1, 350), [less] = redrawn(narrow, was, stretches(narrow, before.sessions));
+    expect(less).toEqual({ session: 1, add: [], out: [b] });
+    expect(await fitSession(db(), world, 1, [c], [b])).toHaveProperty("sessionId");
+    const after = await open(world);
+    expect([...after.sessions[0]!.scenes].sort()).toEqual([a, c].sort());
+    expect(after.doc.story.scenes.map(s => s.id).sort()).toEqual([...ids].sort());
+    expect(after.doc.story.scenes.find(s => s.id === c)!.state).toBe("planned");
+    // One that can't go in leaves the session as it was.
+    expect(await fitSession(db(), world, 1, [id()], [a])).toHaveProperty("problem");
+    expect((await open(world)).sessions[0]!.scenes).toContain(a);
+    expect(await fitSession(db(), world, 2, [b], [])).toHaveProperty("problem");
   });
 
   it("says why when it can't, and leaves nothing half made", async () => {

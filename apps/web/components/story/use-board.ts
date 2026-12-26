@@ -18,7 +18,7 @@ type Held =
   /** Everything chosen moves together. `chosen` is set when the one pressed was already among them. */
   | { kind: "move"; ids: ReadonlySet<string>; pressed: string; adds: boolean; chosen: boolean }
   | { kind: "band"; from: Point; keep: ReadonlySet<string> }
-  | { kind: "wire"; from: string; branch: boolean };
+  | { kind: "wire"; from: string };
 export type Beyond = Readonly<{ name: string; go: () => void }>;
 /** The canvas passes on what is typed. True when the board had a use for it. */
 export type BoardKeys = { current: ((event: KeyboardEvent) => boolean) | null };
@@ -44,7 +44,7 @@ export function useBoard<Over extends object>(board: {
   overMove: (event: Mouse, ids: ReadonlySet<string>) => Over;
   overWire?: (event: Mouse) => Over;
   onMove: (places: readonly (readonly [string, Point])[], over: Over, ids: ReadonlySet<string>) => void;
-  onWire?: (from: string, branch: boolean, to: { at: Point; over: Over } | null) => void;
+  onWire?: (from: string, to: { at: Point; over: Over } | null) => void;
   onNudge: (by: Point, ids: ReadonlySet<string>) => void;
   onRemove: (ids: ReadonlySet<string>) => void;
   onFloor?: (at: Point) => void;
@@ -167,7 +167,7 @@ export function useBoard<Over extends object>(board: {
     const both = [...fingers.current.values()], at = world(event), adds = event.shiftKey || event.ctrlKey || event.metaKey;
     const what: Held = both.length === 2 ? { kind: "pinch", apart: Math.hypot(both[0]!.x - both[1]!.x, both[0]!.y - both[1]!.y) }
       : event.button === 1 || tool === "hand" || board.space || event.pointerType === "touch" && !id ? { kind: "pan" }
-      : id && board.wires?.(id) && (dot || tool === "connect") ? { kind: "wire", from: id, branch: dot?.dataset.dot === "branch" }
+      : id && board.wires?.(id) && (dot || tool === "connect") ? { kind: "wire", from: id }
       : id ? { kind: "move", ids: selection.has(id) ? selection : adds ? new Set([...selection, id]) : new Set([id]), pressed: id, adds, chosen: selection.has(id) }
       : { kind: "band", from: at, keep: adds ? selection : NONE };
     if (what.kind === "move" && !what.chosen) setSelection(what.ids);
@@ -212,13 +212,13 @@ export function useBoard<Over extends object>(board: {
     letGo(event);
     if (!from || !was) return;
     if (!from.moved) {
-      if (was.kind === "wire") { if (tool === "connect") setSelection(new Set([was.from])); else board.onWire?.(was.from, was.branch, null); return; }
+      if (was.kind === "wire") { if (tool === "connect") setSelection(new Set([was.from])); else board.onWire?.(was.from, null); return; }
       if (was.kind === "move" && was.adds) { if (was.chosen) setSelection(chosen => new Set([...chosen].filter(id => id !== was.pressed))); rest(); return; }
       if (was.kind === "move") setSelection(new Set([was.pressed]));
       if (from.field && was.kind !== "pan") { from.field.focus({ preventScroll: true }); from.field.setSelectionRange(from.field.value.length, from.field.value.length); } else rest();
       return;
     }
-    if (was.kind === "wire") { touched.current = true; board.onWire?.(was.from, was.branch, { at: world(event), over: board.overWire?.(event) ?? {} as Over }); setTool("select"); return; }
+    if (was.kind === "wire") { touched.current = true; board.onWire?.(was.from, { at: world(event), over: board.overWire?.(event) ?? {} as Over }); setTool("select"); return; }
     rest();
     if (!landed || was.kind !== "move") return;
     touched.current = true;

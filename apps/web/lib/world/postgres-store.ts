@@ -2089,11 +2089,15 @@ export class PostgresDeskRepository implements DeskRepository {
         update session_beats set reached_at = now()
          where id = (select current_beat_id from sessions where id = ${input.sessionId}) and reached_at is null
       `;
-      // Ending finalizes recording (STG-015). Undo does not start it again:
+      // Leaving play finalizes recording (STG-015). Undo does not start it again:
       // recording is something the GM turns on, never something Relic resumes.
-      if (input.move === "end") {
+      if (input.move === "unstart") {
+        await tx`update sessions set current_scene_id = null, current_beat_id = null where id = ${input.sessionId}`;
+        await tx`update session_beats set reached_at = null where session_id = ${input.sessionId} and reached_at is not null`;
+      }
+      if (input.move === "end" || input.move === "unstart") {
         await tx`
-          update session_recordings set ended_at = ${after.ended_at}
+          update session_recordings set ended_at = ${after.ended_at ?? now()}
            where session_id = ${input.sessionId} and ended_at is null
         `;
       }

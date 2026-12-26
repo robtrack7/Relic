@@ -69,4 +69,5 @@ Build **STG-015 — End Session & Undo** as a two-step end action with a recover
 
 ## Implementation note (2026-11-21)
 
+- **Back to Prepare** (2026-12-25), in the same panel as End, backs out of a session started too soon. It returns to Ready. Notes and rolls stay with the session. Its start time, place in the story and marks of what was reached are cleared, and nothing goes to Settlement.
 - Settlement opens when the GM confirms or 60 seconds after `ended_at`, whichever comes first. Explicit confirmation is recorded in `settlement_confirmed_at`.

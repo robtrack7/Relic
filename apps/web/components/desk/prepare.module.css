@@ -33,6 +33,11 @@
 /* Scenes & beats */
 .scenes { display: flex; flex-direction: column; gap: 0; margin: 0; padding: 0; list-style: none; }
 .scene { display: flex; flex-direction: column; }
+/* Where a scene being dragged would land. */
+.scene[data-over] { box-shadow: 0 -2px 0 var(--workflow-accent); }
+.scenes[data-over] { box-shadow: 0 2px 0 var(--workflow-accent); }
+.body[data-scene-over] { outline: 2px solid var(--workflow-accent); outline-offset: -4px; border-radius: var(--radius-control); }
+.sceneRow[draggable="true"] { cursor: grab; }
 .sceneRow {
   display: flex; width: 100%; align-items: center; gap: 10px; padding: 7px 8px; border: 0; border-radius: var(--radius-control);
   background: transparent; color: var(--ink); text-align: left; cursor: pointer;
@@ -42,6 +47,7 @@
 .sceneRow:focus-visible { outline: 2px solid var(--workflow-accent); outline-offset: -2px; }
 .sceneTitle { flex: 1; min-width: 0; font: 500 13px/1.4 var(--font-ui); letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .sceneRow[data-open] .sceneTitle { font-weight: 600; line-height: 1.15; }
+.sceneRow[data-open] .meta { color: var(--ink-quiet); }
 .sceneBody { display: flex; flex-direction: column; gap: 4px; padding: 6px 0 4px 34px; }
 .beats { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .beat { display: block; }
@@ -54,11 +60,12 @@
 .proposed { color: var(--workflow-ink); font: 400 11px/1.45 var(--font-ui); }
 .beatEditing { display: flex; flex-direction: column; gap: 4px; padding: 2px 0; }
 .sceneActions { display: flex; flex-wrap: wrap; gap: 4px 12px; }
-.sceneActions button {
+.sceneActions :is(button, a) {
   min-height: 24px; padding: 0; border: 0; background: none; color: var(--ink-faint);
   font: 400 11px/1.45 var(--font-ui); cursor: pointer;
 }
-.sceneActions button:hover:not(:disabled) { color: var(--ink); }
+.sceneActions :is(button, a):hover:not(:disabled) { color: var(--ink); }
+.sceneActions a { display: inline-flex; align-items: center; text-decoration: none; }
 .sceneActions button:disabled { opacity: .45; cursor: default; }
 
 /* In context */
@@ -112,3 +119,9 @@
 .plan { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
 .plan + .plan { margin-top: 12px; }
 .plan .meta { white-space: normal; overflow-wrap: anywhere; }
+
+/* What a scene still lacks, where the scene is. */
+.missing { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 0 8px 6px 34px; color: var(--ink-quiet); font: 400 11px/1.45 var(--font-ui); }
+.missing button { min-height: 24px; padding: 0; border: 0; background: none; color: var(--workflow-ink); font: inherit; text-decoration: underline; cursor: pointer; }
+/* Room below what is being written, so the carriage never cuts it off at its edge. */
+.input, .textarea { scroll-margin-block: 24px; }

@@ -1,5 +1,5 @@
 /** One step of making a campaign: one question to the model, answered by one tool. */
-import type {CompositionId,DeskCard,WorldId} from "@/lib/world/model";
+import type {CompositionId,DeskCard,Prep,WorldId} from "@/lib/world/model";
 import type {Catalogue} from "../context";
 import type {Known} from "../invention/invention";
 import type {Job} from "../job";
@@ -15,7 +15,7 @@ export type Work=Readonly<{
   cards:readonly DeskCard[];selected:readonly string[];
   /** Every tool this screen offers, as the checklist uses them, and all of Relic's own for laying the plan down. */
   tools:readonly LibrarianTool[];own:readonly LibrarianTool[];sources:Catalogue;known:Known;/** How the GM likes to work. */notes:string;
-  /** The world as it stands, without anything dealt. */brief:string;settled:string;goal:string;job?:Job|null;
+  /** The world as it stands, without anything dealt. */brief:string;settled:string;goal:string;job?:Job|null;/** Another session of this world, in full. */openPrep?:(composition:string)=>Promise<Prep|null>;
   dealt?:(round:number)=>string;reads?:(tools:readonly LibrarianTool[])=>readonly LibrarianTool[];
 }>;
 

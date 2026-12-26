@@ -26,7 +26,7 @@ export const listens=(kind:Kind="turn",words?:string)=>async(use:Use,turn:Turn,t
     ...(questions?{questions:questions.items.properties.about.enum.slice(0,questions.minItems).map(about=>({about,ask:`What about the road, for ${about}?`,options:["First way","Second way","Third way"].map(label=>({label:`${label} ${about}`,means:"It goes differently."}))}))}:{})});
 };
 /** Answers each step by the tool it is offered. `fail` stops it at a step, once. */
-export function writer(answers:Partial<Record<"chat"|"what_i_see"|"what_i_heard"|"world_behind_it"|"way_in"|"next_session",(use:Use,turn:Turn,tools:readonly LibrarianTool[])=>Promise<void>>>={},fail?:string){
+export function writer(answers:Partial<Record<"chat"|"what_i_see"|"what_i_heard"|"world_behind_it"|"way_in"|"next_session"|"ready_session"|"read_back",(use:Use,turn:Turn,tools:readonly LibrarianTool[])=>Promise<void>>>={},fail?:string){
   const turns:{step:string;turn:Turn}[]=[];
   let failed=false;
   const provider={ready:true,name:"openai",model:"test",async *converse(turn:Turn,tools:readonly LibrarianTool[]){
@@ -38,7 +38,7 @@ export function writer(answers:Partial<Record<"chat"|"what_i_see"|"what_i_heard"
       if(outcome.effect)events.push({type:"acted",note:outcome.told,effect:outcome.effect});
       return outcome.told;
     };
-    const step=["what_i_see","what_i_heard","pitch","world_behind_it","way_in","next_session","leave_item"].find(name=>tools.some(t=>t.name===name))??"chat";
+    const step=["what_i_see","what_i_heard","pitch","world_behind_it","way_in","next_session","ready_session","read_back","leave_item"].find(name=>tools.some(t=>t.name===name))??"chat";
     turns.push({step,turn});
     if(fail===step&&!failed){failed=true;yield {type:"failed",message:"The Librarian stopped mid-sentence."};return;}
     if(step==="what_i_see")await (answers.what_i_see??(u=>u("what_i_see",{pictures:turn.pictures!.map((_,i)=>({picture:i+1,seen:"A wall with a gap in it.",map:false,landmarks:[]}))})))(use,turn,tools);
@@ -47,12 +47,13 @@ export function writer(answers:Partial<Record<"chat"|"what_i_see"|"what_i_heard"
     else if(step==="world_behind_it")await (answers.world_behind_it??(u=>u("world_behind_it",WORLD)))(use,turn,tools);
     else if(step==="way_in")await (answers.way_in??(u=>u("way_in",WAY)))(use,turn,tools);
     else if(step==="next_session")await (answers.next_session??(u=>u("next_session",NEXT)))(use,turn,tools);
+    else if(step==="ready_session"||step==="read_back")await answers[step]?.(use,turn,tools);
     else if(step==="leave_item"){
       // Writing up a place names the people in it, which must not count as a change to them.
       const here=[...turn.ask.matchAll(/\[(\d+)\] ([^:\n]+):/g)].filter(m=>WORLD.people.some(p=>p.name===m[2])).map(m=>Number(m[1]));
       for(const [,line] of turn.ask.matchAll(/^\d+\. NOW · .+\n {3}(\[.+)$/gm)){
         const [,n,name]=/^\[(\d+)\] ([^:]+):/.exec(line!)!;
-        const place=[...WORLD.places,...NEXT.places].some(p=>p.name===name);
+        const place=[...WORLD.places,...NEXT.places,{name:"The ford"}].some(p=>p.name===name);
         for(let twice=0;twice<2;twice++)await use(place?"build_place":"build_character",place?{subject:Number(n),narrative:`${name}, in full.`,secrets:"What only the GM knows.",here}:{subject:Number(n),narrative:`${name}, in full.`,goals:"What they want.",template:"relic-character"});
       }
     }else await answers.chat?.(use,turn,tools);

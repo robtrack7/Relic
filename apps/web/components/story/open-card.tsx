@@ -64,7 +64,7 @@ export function OpenCard({ scene, x, y, width, height, entities, onGrown, onWord
         </ol>
         <div className={styles.openedFoot}>
           {others.slice(0, 5).map(e => <button key={e.id} type="button" className={styles.portrait} aria-label={e.name} title={e.part ? `${e.name}. ${e.part}` : e.name} onClick={event => onPick(e, event.currentTarget)} onContextMenu={event => { event.preventDefault(); event.stopPropagation(); onMore(e, event.currentTarget); }}>{e.image ? <Picture src={e.image} width={72} /> : <KindGlyph kind={e.kind} />}</button>)}
-          <button type="button" className={styles.portrait} data-add aria-label="Add a card" title="Who or what is here?" onClick={event => onLink(event.currentTarget)}>
+          <button type="button" className={styles.portrait} data-add aria-label="Link a card" title="Who or what is here?" onClick={event => onLink(event.currentTarget)}>
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true"><path d="M10 5v10M5 10h10" /></svg>
           </button>
           <span>{others.length < 4 ? place?.name : null}</span>

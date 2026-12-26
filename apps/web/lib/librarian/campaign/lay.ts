@@ -82,7 +82,7 @@ export function layStoryTool(world:WorldId,sql:Sql):LibrarianTool{
       const open=await readStory(sql,world,""),drawn=input.next?{...drawNext(open.doc,campaign.plan,campaign.made),pressures:campaign.made.pressures}:drawCampaign(open.doc,campaign.plan,campaign.made),patch=diff(open.doc,drawn.doc,open.revisions,open.canvasRevision);
       if(!patch)throw Error("The plan has nothing to draw");
       let saved;
-      try{saved=await tx.savepoint(sp=>saveStoryIn(sp,world,patch));}catch(error){if(error instanceof StoryRefused)throw Error(error.message);throw error;}
+      try{saved=await tx.savepoint(sp=>saveStoryIn(sp,world,patch,"librarian"));}catch(error){if(error instanceof StoryRefused)throw Error(error.message);throw error;}
       if(!("saved" in saved))throw Error("The story changed in the meantime");
       await changeCampaign(tx,campaign,{made:{...campaign.made,scenes:drawn.scenes,pressures:drawn.pressures}});
       const first=drawn.scenes[campaign.plan.scenes[0]!.title]!;

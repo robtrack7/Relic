@@ -192,7 +192,7 @@
 .threadName[data-far]:hover { background: var(--chrome-hover); }
 .naming { position: absolute; width: max-content; translate: -10px calc(-100% - 8px); padding: 5px 10px; border: 1px solid var(--orange); border-radius: 10px; background: var(--canvas-surface); box-shadow: var(--lift-raised); font: italic 500 19px/24px var(--font-editorial); }
 .naming > div { position: absolute; left: 0; top: calc(100% + 7px); }
-.condition { position: absolute; translate: -50% -100%; width: max-content; max-width: 220px; min-height: 0; padding: 4px 11px; overflow: hidden; border: 1px solid var(--rule-strong); border-radius: 999px; background: var(--canvas-surface); box-shadow: var(--lift); color: var(--ink-quiet); font: 400 12px/16px var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
+.condition { position: absolute; translate: 0 -100%; width: max-content; max-width: var(--wide, 220px); min-height: 0; padding: 2px 6px; overflow: hidden; border: 1px solid transparent; border-radius: 6px; background: var(--paper); box-shadow: none; color: var(--ink-quiet); font: 400 12px/16px var(--font-ui); text-overflow: ellipsis; white-space: nowrap; }
 .condition:hover { border-color: var(--ink); color: var(--ink); }
 .condition[data-writing] { max-width: 340px; overflow: visible; border-color: var(--orange); color: var(--ink); }
 
@@ -253,8 +253,9 @@
 .pill button[aria-checked="true"] { background: var(--ink); color: var(--paper); }
 .pill button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .slot:has(.segments):not([data-dragging]) { z-index: 5; }
-.segments { position: absolute; top: calc(100% + 34px); left: -18px; z-index: 6; }
-.hadPlanned { position: absolute; left: 0; right: 0; top: calc(100% + 82px); margin: 0; padding: 8px 12px; border: 1px dashed var(--ink-faint); border-radius: 10px; background: var(--paper); color: var(--ink-quiet); font: italic 400 13px/17px var(--font-reading); }
+.asks { position: absolute; left: 0; top: calc(100% + 30px + var(--drop, 0px)); color: var(--ink-quiet); font: 500 12px/16px var(--font-ui); white-space: nowrap; }
+.segments { position: absolute; top: calc(100% + 50px + var(--drop, 0px)); left: 0; z-index: 6; }
+.hadPlanned { position: absolute; left: 0; right: 0; top: calc(100% + 98px + var(--drop, 0px)); margin: 0; padding: 8px 12px; border: 1px dashed var(--ink-faint); border-radius: 10px; background: var(--paper); color: var(--ink-quiet); font: italic 400 13px/17px var(--font-reading); }
 
 /* People in the GM's hand */
 .carried { position: absolute; left: 0; top: 0; z-index: 12; display: flex; align-items: center; gap: 10px; pointer-events: none; }
@@ -281,8 +282,9 @@
 .far g[data-state="happened"] .mark { fill: currentColor; }
 .far g[data-state="possible"] .mark { stroke-linecap: round; }
 .far .ring { fill: none; stroke: var(--orange); stroke-width: 1.5px; }
-.far .beatTrail { transform: scale(min(var(--unzoom, 1), var(--room))); fill: var(--paper); stroke: currentColor; stroke-width: .9px; stroke-linejoin: round; pointer-events: none; }
-.far g[data-state="happened"] .beatTrail { fill: currentColor; }
+.far .beatRing { opacity: clamp(0, (var(--room) / var(--unzoom, 1) - .58) * 8, 1); transform: scale(var(--unzoom, 1)); pointer-events: none; }
+.far .beatRing path { fill: none; stroke: currentColor; stroke-width: 1.4px; opacity: .5; }
+.far .beatRing path[data-played] { stroke-width: 2.8px; opacity: 1; }
 .far .spot { transform: scale(var(--unzoom, 1)); }
 /* Where threads meet, a scene is named once its neighbours stand clear of it. */
 .far .crossing { opacity: clamp(0, (var(--room) / var(--unzoom, 1) - 1) * 5, 1); paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; pointer-events: none; }
@@ -340,6 +342,10 @@
 .notice { position: absolute; z-index: 9; bottom: calc(var(--workspace-edge) + var(--shelf-lift, 0px) + 78px); left: calc((var(--workspace-left-inset, 0px) + 100% - var(--story-right, 0px)) / 2); width: max-content; max-width: min(460px, 80%); margin: 0; padding: 9px 16px; border: 1px solid var(--chrome-rule); border-radius: 18px; background: var(--chrome-surface); box-shadow: var(--lift-raised); color: var(--ink); font: 400 13px/18px var(--font-ui); opacity: 0; translate: -50% 0; transition: opacity 160ms ease-out; pointer-events: none; }
 .notice[data-shown] { opacity: 1; }
 /* Said above the bar it is about, never across its buttons. */
+.past[data-start] > span:first-child { overflow: hidden; min-width: 0; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }
+.past[data-start] .choices { flex: none; }
+/* Where the next session begins, hung under its scene. */
+.begins { position: absolute; bottom: 0; left: 0; padding: 3px 10px; border-radius: 999px; background: var(--workflow-ink); color: var(--on-workflow); font: 600 12px/16px var(--font-ui); pointer-events: none; }
 .past ~ .notice { bottom: calc(var(--workspace-edge) + var(--shelf-lift, 0px) + 134px); }
 .bar { position: absolute; left: 0; top: 0; z-index: 8; }
 .following { position: absolute; z-index: 7; left: calc((var(--workspace-left-inset, 0px) + 100% - var(--story-right, 0px)) / 2); top: calc(var(--workspace-top) + 62px); display: flex; align-items: center; gap: 11px; padding: 5px 6px 5px 5px; border: 1px solid var(--chrome-rule); border-radius: 999px; background: var(--chrome-surface); box-shadow: var(--chrome-lift); color: var(--ink-quiet); font: 400 13px/18px var(--font-ui); translate: -50% 0; white-space: nowrap; }

@@ -170,7 +170,7 @@ export async function putOnThread(tx:TransactionSql,world:WorldId,ids:readonly s
   const thread=doc.story.threads.find(t=>same(t.name,name))??{id:randomUUID(),name,colour:THREAD_COLOURS.find(c=>!used.has(c))??"slate"};
   const patch=diff(doc,setThread(doc,ids,thread),revisions,canvasRevision);
   if(!patch)return null;
-  const saved=await saveStoryIn(tx,world,patch);
+  const saved=await saveStoryIn(tx,world,patch,"librarian");
   if(!("saved" in saved))throw new Error("The scenes couldn’t be put on their thread");
   return {before:doc,revisions:saved.revisions,canvasRevision:saved.canvasRevision,canvasBefore:canvasRevision};
 }
@@ -186,7 +186,7 @@ export async function unshape(tx:TransactionSql,world:WorldId,shaped:Shaped,stoo
   const before=shaped.canvasBefore??shaped.canvasRevision-(all.canvas?1:0);
   const patch={...all,canvas:before===shaped.canvasRevision?undefined:all.canvas,scenes:all.scenes.filter(s=>mine(s.scene.id)),removed:all.removed.filter(mine)};
   try{
-    const saved=await tx.savepoint(sp=>saveStoryIn(sp,world,patch));
+    const saved=await tx.savepoint(sp=>saveStoryIn(sp,world,patch,"librarian"));
     if(!("saved" in saved))return "The story changed after this. Later edits preserved.";
     // A thread made here goes too, unless something else has come to hold it.
     const had=new Set(shaped.before.story.threads.map(t=>t.id)),made=now.doc.story.threads.filter(t=>!had.has(t.id)).map(t=>t.id);
@@ -237,7 +237,7 @@ export function shapeTool(world:WorldId,hands:Hands,sql:Sql):LibrarianTool{
       const patch=diff(open.doc,shaped.doc,open.revisions,open.canvasRevision);
       if(!patch)return {told:"Nothing changed."};
       let saved;
-      try{saved=await tx.savepoint(sp=>saveStoryIn(sp,world,patch));}
+      try{saved=await tx.savepoint(sp=>saveStoryIn(sp,world,patch,"librarian"));}
       catch(error){if(error instanceof StoryRefused)return {told:error.message};throw error;}
       if(!("saved" in saved))return {told:"stale" in saved?"The story changed meanwhile. Read it again before shaping.":saved.refused};
       const first=patch.scenes[0]?.scene.id??open.doc.story.scenes[0]?.id??"";

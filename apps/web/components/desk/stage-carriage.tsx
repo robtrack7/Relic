@@ -1,5 +1,4 @@
 "use client";
-import {stageSourcesAction} from "@/app/actions";
 import {readPlayPreference,savePlayPreference} from "./play-preferences";
 
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type RefObject } from "react";
@@ -77,7 +76,7 @@ export function StageCarriage({
       return saved ? receipt : receipt+" · May not be saved";
     } catch { return "Couldn’t roll that."; }
   };
-  useImperativeHandle(controls, () => ({ absorb: prep.absorb, rollSheet }));
+  useImperativeHandle(controls, () => ({ absorb: prep.absorb, reread: prep.reread, rollSheet }));
   const now = useNow();
   const { session, stage } = prep;
   const scene = prep.scenes.find(item => item.id === stage.sceneId) ?? null;
@@ -114,6 +113,7 @@ export function StageCarriage({
     >
       <div className={styles.body}>
         {prep.problem ? <p className={styles.problem} role="alert">{prep.problem} <button type="button" onClick={prep.dismissProblem}>Dismiss</button></p> : null}
+        {initial.sheet && !ended ? <a className={styles.sheetLink} href={`/session/${session.id}/sheet`} target="_blank" rel="noreferrer">Open run sheet</a> : null}
         <Now prep={prep} scene={scene} route={route} onPlay={onPlay ?? (here => void prep.play(here))} layout={stageLayout} onLayout={setStageLayout} />
         <EncounterSection prep={prep} sceneRefs={sceneRefs} onReveal={onReveal} onFocus={setFocusId} />
         {sceneRefs.length ? <section className={styles.section} aria-label="In this scene">
@@ -166,23 +166,15 @@ function Now({ prep, scene, route, onPlay, layout, onLayout }: { prep: PrepStore
   const at = beats.findIndex(beat => beat.id === prep.stage.beatId);
   const index = scene ? prep.scenes.indexOf(scene) : -1;
   const current = beats[at];
-  const [comparisons,setComparisons]=useState<Awaited<ReturnType<typeof stageSourcesAction>>>(null);
-  const linked=prep.beats.some(b=>b.storySource);
-  useEffect(()=>{
-    setComparisons(null);
-    if(!linked||prep.session.state!=="in_play")return;
-    let sequence=0;
-    const refresh=()=>{
-      const request=++sequence;
-      void stageSourcesAction(prep.session.compositionId).then(rows=>{
-        if(request===sequence&&rows)setComparisons(rows);
-      }).catch(()=>{ /* Keep the last known comparison while offline. */ });
-    };
-    window.addEventListener("focus",refresh);
-    return ()=>{sequence++;window.removeEventListener("focus",refresh)};
-  },[linked,prep.session.compositionId,prep.session.state]);
-  const compared=comparisons?.find(row=>row.id===current?.id&&row.storyRevision===current.storyRevision);
-  const change=compared?compared.sourceChange:current?.sourceChange;
+  const linked = prep.beats.some(b => b.storySource) && prep.session.state === "in_play", { reread } = prep;
+  // The story may have been changed in another tab. What was planned there is what is played here.
+  useEffect(() => {
+    if (!linked) return;
+    const refresh = () => void reread();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [linked, reread]);
+  const change = current?.sourceChange;
   const following = scene ? prep.scenes[index+1] : undefined;
   const next = current ? beats[at+1] : beats[0];
   const firstLoose = prep.beats.find(beat=>!beat.sceneId);
@@ -206,7 +198,7 @@ function Now({ prep, scene, route, onPlay, layout, onLayout }: { prep: PrepStore
       </select></label>
     </Head>
     {prep.scenes.length === 0 && !beats.length ? <p className={styles.empty}>No scenes yet</p> : <>
-      <button type="button" className={styles.sceneTitle} aria-expanded={choosing} aria-label={scene ? `${scene.title}: change scene` : "Choose the current scene"} onClick={() => setChoosing(was => !was)}>
+      <button type="button" className={styles.sceneTitle} aria-expanded={choosing} aria-label={scene ? `${scene.title}: change scene` : `${current ? "Other beats" : "No scene"}: choose a scene`} onClick={() => setChoosing(was => !was)}>
         {scene ? scene.title : current ? "Other beats" : "No scene"}
       </button>
       {scene && !here ? <div className={styles.sceneNav} aria-label="Scene navigation">
@@ -458,6 +450,10 @@ function LiveActions({ prep, now, onEnded }: { prep: PrepStore; now: number; onE
       <div className={styles.panelActions}>
         <Button variant="primary" onClick={() => { setPanel(null); void prep.move("end"); }}>End session</Button>
         <Button variant="secondary" onClick={() => setPanel(null)}>Keep playing</Button>
+      </div>
+      <p className={styles.backOut}>Started too soon? Your notes and rolls stay, but not your place in the story.</p>
+      <div className={styles.panelActions}>
+        <Button variant="secondary" onClick={() => { setPanel(null); void prep.move("unstart"); }}>Back to Prepare</Button>
       </div>
     </div> : null}
     <div className={styles.actions} role="group" aria-label="Live actions">

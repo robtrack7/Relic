@@ -6,6 +6,8 @@ import {plannedSessions} from "@/lib/story/arcs";
 import type {Scene,StoryDoc,StorySession} from "@/lib/story/model";
 import {MAX_SKETCH,readSketch,sayScenes,sketchInto,type SketchPlan} from "@/lib/story/sketch";
 import {buildSketch} from "@/lib/story/sketch-store";
+import {aheadIn} from "@/lib/story/start";
+import type {OpenStory} from "@/lib/story/store";
 import {putOnThread} from "./story-shape";
 import type {Hands} from "./hands";
 import type {LibrarianTool} from "./model";
@@ -131,6 +133,15 @@ export async function readSketches(sql:Sql,world:WorldId):Promise<{waiting:Pendi
   return {waiting:waiting&&{id:waiting.row.id,plan:waiting.plan},built:later?{task:shaped.task,ids:shaped.ids,changed:true}:built&&{task:built.row.task,ids:built.plan.scenes.map(s=>s.scene.id)}};
 }
 
+/** Where the table is in the story, in titles the Librarian can use as they are. */
+export function whereTheTableIs({doc,entities,sessions}:Pick<OpenStory,"doc"|"entities"|"sessions">){
+  const ahead=aheadIn(doc,entities),title=new Map(doc.story.scenes.map(s=>[s.id,s.title||"Untitled"])),said=(ids:readonly string[])=>ids.flatMap(id=>title.get(id)??[]),next=sessions.find(s=>s.state==="planned"||s.state==="ready");
+  return {
+    ...(ahead.last?{lastPlayed:ahead.last.title}:{}),...(ahead.next.length?{comesNext:said(ahead.next)}:{}),
+    ...(next?{nextSession:{number:next.number,title:next.title,...(next.starts?{startsAt:title.get(next.starts)}:{}),holds:said(next.scenes)}}:{})
+  };
+}
+
 /** What the Librarian is told about the canvas: names and joins, never positions. */
 export function describeCanvas(doc:StoryDoc,names:ReadonlyMap<string,string>,waiting:PendingSketch|null,id?:string,sessions:readonly StorySession[]=[]){
   const title=new Map(doc.story.scenes.map(s=>[s.id,s.title||"Untitled"])),thread=new Map(doc.story.threads.map(t=>[t.id,t.name||"Unnamed thread"]));
@@ -147,8 +158,6 @@ export function describeCanvas(doc:StoryDoc,names:ReadonlyMap<string,string>,wai
   const conditions=new Map<string,string[]>();
   for(const l of doc.story.links)if(l.condition)conditions.set(l.to,[...(conditions.get(l.to)??[]),`after ${title.get(l.from)}: ${l.condition}`]);
   const scenes=doc.story.scenes.filter(s=>!doc.layout.shelf.includes(s.id)&&!s.sheet),selected=doc.story.scenes.find(s=>s.id===id);
-  // Where the table left the planned story, for joining on what they play next.
-  const left=scenes.filter(s=>s.state==="happened"&&!s.record&&doc.layout.at[s.id]).sort((a,b)=>(b.session??0)-(a.session??0)||doc.layout.at[b.id]!.x-doc.layout.at[a.id]!.x)[0];
   // Before the first session, an opening belongs at the front of the plan, not beyond its end.
   const begins=scenes.some(s=>s.state==="happened")?undefined:scenes.filter(s=>doc.layout.at[s.id]&&doc.story.links.some(l=>l.from===s.id)&&!doc.story.links.some(l=>l.to===s.id)).sort((a,b)=>doc.layout.at[a.id]!.x-doc.layout.at[b.id]!.x)[0];
   const planned=plannedSessions(doc,sessions);
@@ -158,7 +167,8 @@ export function describeCanvas(doc:StoryDoc,names:ReadonlyMap<string,string>,wai
     scenes:scenes.slice(-120).map(s=>say(s,false)),
     ...(scenes.length>120?{earlierScenesNotShown:scenes.length-120}:{}),
     now:played?`after Session ${played}`:scenes.some(s=>s.state==="happened")?"after what has happened":"before anything has happened",
-    ...(left?{lastPlayed:title.get(left.id)}:{}),
+    // Where the table left the planned story, for joining on what they play next.
+    ...whereTheTableIs({doc,entities:[],sessions}),
     ...(begins?{begins:title.get(begins.id)}:{}),
     threads:doc.story.threads.filter(t=>t.name).map(t=>({name:t.name,colour:t.colour,...((doc.layout.sagas??[]).find(g=>g.threads.includes(t.id))?{saga:(doc.layout.sagas??[]).find(g=>g.threads.includes(t.id))!.name}:{})})),
     stacks:doc.layout.folds.map(f=>({name:f.name,scenes:f.members.map(m=>title.get(m)).filter(Boolean)})),

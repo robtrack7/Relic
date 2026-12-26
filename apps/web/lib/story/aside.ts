@@ -3,7 +3,7 @@
  * The story closes up around it, and restoring it puts back exactly what was there. Nothing here says that anything happened.
  */
 import type { Point } from "@/lib/desk/viewport";
-import { addBeat, addPiece, clearBelow, prune, sceneOf, threadOf, type Heights } from "./actions";
+import { addBeat, addPiece, clearBelow, prune, removeScenes, sceneOf, threadOf, type Heights } from "./actions";
 import { beatLines, lineKey, reaches, withLines, type Joined } from "./beats";
 import { isOn, linkId, type AsideBeat, type AsideScene, type Beat, type BeatLine, type Link, type Scene, type StoryDoc, type StorySession } from "./model";
 
@@ -64,11 +64,11 @@ const idsOf = (rows: readonly { id: string }[]) => new Set(rows.map(r => r.id));
 /** Only a plan can be set aside. What happened keeps its place, and ideas have the shelf. */
 export const canSetAside = (doc: StoryDoc, scene: Scene | undefined) => !!scene && !scene.record && !scene.sheet && scene.state !== "happened" && scene.kind !== "idea" && !doc.layout.shelf.includes(scene.id);
 
-export function setAside(doc: StoryDoc, ids: Iterable<string>, session?: number): StoryDoc {
+export function setAside(doc: StoryDoc, ids: Iterable<string>, session?: number, deleted = false): StoryDoc {
   const going = new Set([...ids].filter(id => canSetAside(doc, sceneOf(doc, id))));
   if (!going.size) return doc;
   const was = asideOf(doc), scenes = doc.story.scenes.filter(s => !going.has(s.id));
-  const aside = [...was, ...doc.story.scenes.filter(s => going.has(s.id)).map((scene): AsideScene => ({ id: scene.id, scene, ...(session ? { session } : {}) }))];
+  const aside = [...was, ...doc.story.scenes.filter(s => going.has(s.id)).map((scene): AsideScene => ({ id: scene.id, scene, ...(session ? { session } : {}), ...(deleted ? { deleted: true } : {}) }))];
   const next = withScenes(doc, scenes, settleLines(realLines(doc.story.links, was), idsOf(scenes), aside, doc.story.links));
   return { ...next, layout: { ...next.layout, folds: prune(next.layout.folds, going) } };
 }
@@ -90,6 +90,19 @@ export const throwAwayAside = (doc: StoryDoc, id: string): StoryDoc => {
   const { [id]: _, ...at } = doc.layout.at;
   return { ...withScenes(doc, doc.story.scenes, linesWithout(doc.story.links, idsOf(doc.story.scenes), was, id)), layout: { ...doc.layout, at } };
 };
+
+/** Whether deleting it would lose anything the GM or the Librarian wrote. */
+export const saysAnything = (s: Scene) => !!(s.title.trim() || s.text.trim() || s.image || s.beats.length || s.aside?.length);
+/** What can be brought back after it is deleted. An empty card has nothing to keep, and ideas and played scenes go for good. */
+export const keptWhenDeleted = (doc: StoryDoc, scene: Scene | undefined) => !!scene && canSetAside(doc, scene) && saysAnything(scene);
+/** Off the board, and kept with what was deleted. The story closes up around it. */
+export function deleteScenes(doc: StoryDoc, ids: Iterable<string>): StoryDoc {
+  const all = [...ids], kept = all.filter(id => keptWhenDeleted(doc, sceneOf(doc, id)));
+  return setAside(removeScenes(doc, new Set(all.filter(id => !kept.includes(id)))), kept, undefined, true);
+}
+/** Something set aside that the GM no longer wants. */
+export const deleteAside = (doc: StoryDoc, id: string): StoryDoc => asideOf(doc).some(a => a.id === id && !a.deleted)
+  ? { ...doc, story: { ...doc.story, aside: asideOf(doc).map(a => a.id === id ? { ...a, deleted: true as const } : a) } } : doc;
 
 /** A copy with a life of its own. The first stays set aside. */
 export function reuseScene(doc: StoryDoc, id: string, made: { id: string; newId: () => string }, at: Point, thread?: string): StoryDoc {

@@ -75,3 +75,11 @@ Build **PREP-005 — Scene & Beat Stack** as lightweight Session-local compositi
 
 - Scenes are `session_scenes`; a beat has an optional `sceneId` and is ordered within its scene. `Prep.beats` is the running order (scene by scene, then beats in no scene). Removing a scene archives its beats. Reorder works within one scene.
 - Code: `supabase/migrations/20261121000000_session_model.sql`, `apps/web/lib/world/session.ts` (`orderBeats`).
+
+## Scenes and the story (2026-12-25)
+
+- A Scene is added by finding it by name, picking it from the list, clicking it on the canvas, or dragging it in. A name the story already has is that Scene. A new name joins the story in Pencil after the Scene before it.
+- A Session's Scenes follow the story while it is being prepared and while it is live: new wording, Beats and Places come through, and a Scene that leaves the story leaves the Session unless it was already played. Whatever the GM has changed for the evening stays as they wrote it.
+- Code: `apps/web/lib/story/start.ts`, `prepare.ts`, `match.ts`.
+
+- Dragging where a planned Session ends on the Story canvas offers to add or take out the Scenes it now covers or leaves. Nothing changes until the GM says so.

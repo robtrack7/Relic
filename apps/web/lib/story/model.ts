@@ -58,6 +58,8 @@ export type Scene = Readonly<{
   was?: Readonly<{ title: string; text: string }>;
   /** Drawn by the Librarian, and not yet touched by the GM. */
   maker?: "librarian";
+  /** First written by the Librarian, whoever has changed it since. */
+  drafted?: true;
   /** Part of the What if sheet, not of the story. */
   sheet?: boolean;
   /** Settled in a session review or recorded on the Desk. Its words are corrected there, with their consequences shown. */
@@ -89,7 +91,7 @@ export const textAfter = ({ title, text }: Pick<Scene, "title" | "text">) => { c
 export type Pressure = Readonly<{ id: string; name: string; next: string; filled: number; steps: number }>;
 
 /** A planned scene the story has moved past, kept whole with the lines it had. `session` is the one that went another way. */
-export type AsideScene = Readonly<{ id: string; scene: Scene; lines?: readonly Link[]; /** Lines that stand in for it while it is away. */ over?: readonly string[]; session?: number }>;
+export type AsideScene = Readonly<{ id: string; scene: Scene; lines?: readonly Link[]; /** Lines that stand in for it while it is away. */ over?: readonly string[]; session?: number; /** The GM deleted it. It is kept only so that they can change their mind. */ deleted?: true }>;
 
 export type Story = Readonly<{ name: string; /** Set aside, so off every board until the GM brings them back. */ aside?: readonly AsideScene[]; scenes: readonly Scene[]; links: readonly Link[]; threads: readonly Thread[]; pressures: readonly Pressure[] }>;
 
@@ -122,7 +124,7 @@ export type Layout = Readonly<{ at: Readonly<Record<string, Point>>; shelf: read
 export type StoryDoc = Readonly<{ story: Story; layout: Layout }>;
 
 /** A session as the canvas needs it: which scenes were prepared for it, and whether it has been played. */
-export type StorySession = Readonly<{ id: string; number: number; title: string; state: "planned" | "ready" | "in_play" | "played"; scenes: readonly string[]; /** The beats prepared for it. */ beats?: readonly string[]; /** Every scene and beat the table got to. */ reached?: readonly string[]; /** Settlement has it, so nothing else asks how it went. */ reviewed?: boolean }>;
+export type StorySession = Readonly<{ id: string; number: number; title: string; state: "planned" | "ready" | "in_play" | "played"; scenes: readonly string[]; /** The scene it opens on. */ starts?: string; /** The beats prepared for it. */ beats?: readonly string[]; /** Every scene and beat the table got to. */ reached?: readonly string[]; /** Settlement has it, so nothing else asks how it went. */ reviewed?: boolean }>;
 
 export const CARD_WIDTH = 178;
 /** Used until a card has been measured on screen. */

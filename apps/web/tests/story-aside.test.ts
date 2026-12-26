@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addBeat, addPiece, connect, nameThread, setCondition, setState, setThread } from "@/lib/story/actions";
-import { asideOf, neverPlayed, restoreBeat, restoreScene, reuseBeat, reuseScene, setAside, setAsideBeats, throwAwayAside, throwAwayAsideBeat, unplayedIn } from "@/lib/story/aside";
+import { asideOf, deleteAside, deleteScenes, neverPlayed, restoreBeat, restoreScene, reuseBeat, reuseScene, setAside, setAsideBeats, throwAwayAside, throwAwayAsideBeat, unplayedIn } from "@/lib/story/aside";
 import { beatLines, isDrawn } from "@/lib/story/beats";
 import { diff, merge, readPatch } from "@/lib/story/canvas";
 import { emptyDoc, type StoryDoc, type StorySession } from "@/lib/story/model";
@@ -36,6 +36,13 @@ describe("a scene set aside", () => {
     const [first, second] = back as [string, string], half = restoreScene(away, first);
     expect(lines(half)).toEqual([line(T, first), line(first, E)].sort());
     same(restoreScene(half, second), doc);
+  });
+  it("is kept when it is deleted, unless there was nothing in it", () => {
+    const blank = uuid(9), doc = addPiece(road(), { id: blank, title: "" }, { x: 0, y: 900 }), away = deleteScenes(doc, [D, blank]);
+    expect(away.story.scenes.map(s => s.id)).toEqual([T, L, E]);
+    expect(asideOf(away)).toMatchObject([{ id: D, deleted: true }]);
+    same(restoreScene(away, D), deleteScenes(doc, [blank]));
+    expect(asideOf(deleteAside(setAside(road(), [D]), D))).toMatchObject([{ id: D, deleted: true }]);
   });
   it("adds no line where another way already leads", () => {
     const doc = connect(road(), T, L, { condition: "They take the cliff path" }).doc!, away = setAside(doc, [D]);

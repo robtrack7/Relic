@@ -140,7 +140,7 @@ export function NotesPage({request,onDone,onSuggest}:{request:typeof fetch;onDon
   return <section className={styles.page} aria-label="Notes for the Librarian">
     <h3>Notes for the Librarian</h3>
     <p>Sent with every request.</p>
-    {field("world","This world","No spellcasters. Names I can say out loud.")}
+    {field("world","This world","We play D&D 5e. No spellcasters.")}
     {field("everywhere","All your worlds","Sessions run three hours. Two lines per scene.")}
     <div className={styles.voice}>
       {field("voice","Voice","Dockside slang, short sentences.",4)}

@@ -6,6 +6,7 @@ import { closeDb } from "@/lib/world/db";
 import { sessionLine } from "@/lib/world/session";
 import {
   asBeatId,
+  asCaptureId,
   asCardId,
   asChecklistItemId,
   asCompositionId,
@@ -291,6 +292,25 @@ describe("Lifecycle (SES-001, STG-015)", () => {
     expect(confirmed.endedAt).toBe(ended.endedAt);
     expect(confirmed.settlementConfirmedAt).not.toBeNull();
     expect(undoRemaining(confirmed, Date.now())).toBe(0);
+  });
+
+  it("backs out of a session started too soon, keeping what was written down", async () => {
+    const prep = await session();
+    const sessionId = prep.session.id, sceneId = asSceneId(randomUUID()), beatId = asBeatId(randomUUID());
+    must(await repo.setScene({ sessionId, sceneId, title: "The gate", purpose: null, placeId: null }), "scene");
+    must(await repo.setBeat({ sessionId, sceneId, beatId, body: "It opens.", refs: [], author: "gm" }), "beat");
+    expect((await repo.moveSession({ sessionId, move: "unstart", observedVersion: prep.session.version })).state).toBe("refused");
+    const live = must(await repo.moveSession({ sessionId, move: "start", observedVersion: prep.session.version }), "start");
+    expect((await reopen(prep)).beats[0]!.reachedAt).toBeTruthy();
+    must(await repo.capture({ sessionId, captureId: asCaptureId(randomUUID()), kind: "roll", body: "d20 = 4", sceneId: null }), "capture");
+    const back = must(await repo.moveSession({ sessionId, move: "unstart", observedVersion: live.version }), "back");
+    expect(back).toMatchObject({ state: "ready", startedAt: null, endedAt: null });
+    const now = await reopen(prep);
+    expect(now.stage).toMatchObject({ sceneId: null, beatId: null });
+    expect(now.beats[0]!.reachedAt).toBeFalsy();
+    expect(now.stage.captures).toHaveLength(1);
+    // It is out of the way of another session, and can be started again.
+    expect(must(await repo.moveSession({ sessionId, move: "start", observedVersion: back.version }), "again").state).toBe("in_play");
   });
 
   it("the undo window closes after a minute", () => {

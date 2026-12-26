@@ -75,6 +75,8 @@ export function pathOf(scenes: readonly Scene[], places: ReadonlyMap<string, Rec
 }
 
 export type Dot = Readonly<{ beat: Beat; x: number; y: number; main: boolean; from?: Point }>;
+/** How far apart a scene's beats may stand and still end within this width. */
+export const beatStep = (beats: readonly Beat[], width: number, most: number) => Math.min(most, Math.max(6, width / Math.max(1, ...beatDots(beats, { x: 1, y: 1 }, { x: 0, y: 0 }).map(d => d.x))));
 /** Beats as connected dots: those that follow in a row, and branches stepping down from the beat they leave. */
 export function beatDots(beats: readonly Beat[], step = { x: 20, y: 12 }, origin: Point = { x: 5, y: 5 }): Dot[] {
   const placed = new Map<string, Dot>(), taken = new Map<string, number>();

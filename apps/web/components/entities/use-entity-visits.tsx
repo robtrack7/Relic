@@ -8,8 +8,10 @@ import { EntityBuilderVisit, EntityFocusVisit } from "./entity-visits";
  * Focus and the Builder for a surface that holds no cards of its own. Everything
  * opened stays mounted, so writing in progress survives moving between records.
  */
-export function useEntityVisits({ worldId, origin, onShowOnDesk, onClosed, onAsk }: {
+export function useEntityVisits({ worldId, origin, onShowOnDesk, boards, onOpenBoard, onClosed, onAsk }: {
   worldId: string; /** Where closing returns to. */ origin: string; onShowOnDesk?: (id: string) => void;
+  /** What has a board of its own, and how to go there. */
+  boards?: { has: (id: string) => boolean }; onOpenBoard?: (id: string) => void;
   /** Records may have been renamed or given a picture while they were open. */
   onClosed?: () => void; onAsk?: (opening: string) => void;
 }) {
@@ -39,7 +41,7 @@ export function useEntityVisits({ worldId, origin, onShowOnDesk, onClosed, onAsk
       onFocusOpenChange: (on: boolean) => { if (!on) close(); else if (last.current) show(last.current); },
       focusPanel: visits.length ? visits.map(id => <EntityFocusVisit key={id} worldId={worldId} objectId={id} active={(focused ?? last.current) === id} open={focused === id} page={pages[id] ?? "overview"}
         onPageChange={page => setPages(was => ({ ...was, [id]: page }))} onClose={close} onBuilder={() => build(id)} onFollow={id => open(id)} canBack={trail.index > 0} onBack={() => step(-1)} canForward={trail.index < trail.ids.length - 1} onForward={() => step(1)}
-        builderEntityId={building} origin={origin} onShowOnDesk={onShowOnDesk ? () => onShowOnDesk(id) : undefined} />) : undefined,
+        builderEntityId={building} origin={origin} onShowOnDesk={onShowOnDesk ? () => onShowOnDesk(id) : undefined} onOpenBoard={onOpenBoard && boards?.has(id) ? () => onOpenBoard(id) : undefined} />) : undefined,
       overlayChildren: visits.map(id => <EntityBuilderVisit key={id} worldId={worldId} objectId={id} active={building === id} onClose={closeBuilder} onFollow={id => open(id)}
         onAsk={onAsk ? passage => onAsk(`About this passage: “${passage.length > 600 ? `${passage.slice(0, 600)}…` : passage}”\n\n`) : undefined} />)
     }

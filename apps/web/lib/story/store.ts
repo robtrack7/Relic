@@ -57,11 +57,12 @@ export async function readStory(sql: Sql, world: WorldId, name: string, events?:
       select distinct on(o.id) o.id,r.kind,coalesce(nullif(trim(r.label),''),'Untitled') as name,r.fields->>'image' as image
       from world_objects o join representations r on r.object_id=o.id
       where o.world_id=${world} and o.lifecycle='active' and r.lifecycle='active' and r.kind not in ('thread','event') order by o.id,r.seq`,
-    sql<(Omit<StorySession, "scenes" | "beats" | "reached"> & { scenes: string[]; beats: string[]; reached: string[] })[]>`
+    sql<(Omit<StorySession, "scenes" | "beats" | "reached" | "starts"> & { scenes: string[]; beats: string[]; reached: string[]; starts: string | null })[]>`
       select s.id,s.number,s.title,s.state,coalesce(array_agg(b.story_source) filter (where b.story_source is not null),'{}') as scenes,
         coalesce(array_agg(b.story_beat) filter (where b.story_beat is not null),'{}') as beats,
         coalesce(array_agg(distinct b.story_source) filter (where b.story_source is not null and exists(select 1 from session_beats r where r.scene_id=b.scene_id and r.lifecycle='active' and r.reached_at is not null)),'{}') || coalesce(array_agg(distinct b.story_beat) filter (where b.reached_at is not null and b.story_beat is not null),'{}') as reached,
-        exists(select 1 from session_reviews v where v.session_id=s.id) as reviewed
+        exists(select 1 from session_reviews v where v.session_id=s.id) as reviewed,
+        (select (select h.story_source from session_beats h where h.scene_id=p.id and h.lifecycle='active' and h.story_source is not null limit 1) from session_scenes p where p.session_id=s.id and p.lifecycle='active' order by p.position,p.seq limit 1) as starts
       from sessions s left join session_beats b on b.session_id=s.id and b.lifecycle='active'
       where s.world_id=${world} group by s.id order by s.number`,
     sql<{ thread: string; other: string }[]>`
@@ -112,8 +113,13 @@ export async function readStory(sql: Sql, world: WorldId, name: string, events?:
     order.set(item.id, item.storyOrder);
     scenes.push(sceneOf(item, on(item.id, canvas.unnamed.includes(canvas.on[item.id] ?? "") ? canvas.on[item.id] : item.threadIds.find(t => threadIds.has(t)), item.threadIds)));
   }
+  /** “Only if” they took a way out of a choice is that way, so it is drawn from there and not said twice. */
+  const byWay = (link: Omit<Link, "id">): Omit<Link, "id"> => {
+    const { condition, ...rest } = link, said = condition?.trim().toLowerCase(), way = said && !link.way ? scenes.find(s => s.id === link.from)?.ways?.find(w => w.title.trim().toLowerCase() === said) : undefined;
+    return way ? { ...rest, way: way.id } : link;
+  };
   // Consequences planned on a thread before the canvas existed. They become scenes of their own the first time the GM touches one.
-  const links: Omit<Link, "id">[] = lines.map(({ from, to, metadata }) => ({ from, to, ...(metadata?.way ? { way: metadata.way } : {}), ...(strings(metadata?.beats).length ? { beats: strings(metadata.beats) } : {}), ...(metadata?.condition ? { condition: metadata.condition } : {}), ...(isStanding(metadata?.standing) ? { standing: metadata.standing } : {}) }));
+  const links: Omit<Link, "id">[] = lines.map(({ from, to, metadata }) => byWay({ from, to, ...(metadata?.way ? { way: metadata.way } : {}), ...(strings(metadata?.beats).length ? { beats: strings(metadata.beats) } : {}), ...(metadata?.condition ? { condition: metadata.condition } : {}), ...(isStanding(metadata?.standing) ? { standing: metadata.standing } : {}) }));
   for (const thread of named) for (const [i, branch] of thread.plan.branches.entries()) {
     if (revisions[branch.id] !== undefined) continue;
     order.set(branch.id, 1e6 + i);
@@ -151,7 +157,7 @@ export async function readStory(sql: Sql, world: WorldId, name: string, events?:
   return {
     doc: arrange(doc, order), revisions, canvasRevision: rows[0]?.revision ?? 0,
     entities, ties,
-    sessions: sessions.map(s => ({ ...s, scenes: s.scenes.map(own), reached: s.reached.map(own) }))
+    sessions: sessions.map(({ starts, ...s }) => ({ ...s, scenes: s.scenes.map(own), reached: s.reached.map(own), ...(starts ? { starts: own(starts) } : {}) }))
   };
 }
 
@@ -165,7 +171,7 @@ function sceneOf({ id, kind, title, summary, state, metadata: m }: StoryItem, th
     id, kind: piece, title, text: summary, state: state === "established" ? "happened" : state === "possible" ? "possible" : "planned",
     beats: readBeats(m.beats), ...readAsideBeats(m.asideBeats), entities: readEntityLinks(strings(m.participants).map(entityId => ({ entityId, part: parts[entityId] }))), ...thread,
     ...(piece === "choice" ? { ways: readWays(m.ways) } : {}), ...(image ? { image } : {}), ...(typeof m.session === "number" ? { session: m.session } : {}), ...(was ? { was } : {}),
-    ...(m.author === "librarian" ? { maker: "librarian" as const } : {}), ...(m.sheet === true ? { sheet: true } : {})
+    ...(m.author === "librarian" ? { maker: "librarian" as const } : {}), ...(m.drafted === true || m.author === "librarian" ? { drafted: true as const } : {}), ...(m.sheet === true ? { sheet: true } : {})
   };
 }
 
@@ -183,7 +189,7 @@ export async function saveStory(sql: Sql, world: WorldId, patch: Patch): Promise
 }
 
 /** The same save, inside a transaction the caller holds. A refusal throws `StoryRefused`, so hold a savepoint around it. */
-export async function saveStoryIn(tx: TransactionSql, world: WorldId, patch: Patch): Promise<Saved> {
+export async function saveStoryIn(tx: TransactionSql, world: WorldId, patch: Patch, /** Who made what is new in it. */ by: "gm" | "librarian" = "gm"): Promise<Saved> {
   if (!(await tx`select id from worlds where id=${world} for update`).length) throw new Refused("This world is gone.");
   const scoped = tx as unknown as Sql;
   const adopted = await adoptPlans(tx, world, new Set([...patch.removed, ...(patch.aside ?? []).map(a => a.id), ...patch.scenes.flatMap(s => [s.scene.id, ...s.into.map(l => l.from)])]));
@@ -220,6 +226,8 @@ export async function saveStoryIn(tx: TransactionSql, world: WorldId, patch: Pat
     piece: scene.kind, participants: cast.map(e => e.entityId), parts: Object.fromEntries(cast.filter(e => e.part).map(e => [e.entityId, e.part])),
     beats: scene.beats.map(present), asideBeats: scene.aside?.map(a => ({ ...a, beat: present(a.beat) })), ways: scene.ways, image: scene.image
   }; };
+  /** Whose words a scene started as: the Librarian drew it, or filled in one that said nothing yet. */
+  const drafted = (scene: Scene, old: StoryItem | undefined) => old?.metadata.drafted === true || old?.metadata.author === "librarian" || (old ? by === "librarian" && !old.summary.trim() && !!scene.text.trim() : by === "librarian" || !!scene.maker || !!scene.drafted) || undefined;
   for (const { scene, into } of inOrder) {
     const old = items.get(scene.id);
     const after = Math.max(-Infinity, ...into.map(l => orders.get(l.from) ?? -Infinity)) + 1;
@@ -229,8 +237,8 @@ export async function saveStoryIn(tx: TransactionSql, world: WorldId, patch: Pat
       id: scene.id, worldId: world, kind: old?.kind ?? "beat", title: scene.title, summary: scene.text, storyOrder, arcId: old?.arcId ?? null, revision: old?.revision ?? 0,
       state: scene.state === "happened" ? "established" : scene.state, threadIds: threadsOf(scene).filter(id => known.get(id)),
       metadata: JSON.parse(JSON.stringify({
-        ...old?.metadata, aside: undefined, ...said(scene), follows: into.map(l => l.from),
-        session: scene.state === "happened" ? scene.session : undefined, was: scene.was, sheet: scene.sheet, author: scene.maker === "librarian" && old?.metadata.author === "librarian" ? "librarian" : "gm"
+        ...old?.metadata, aside: undefined, ...said(scene), drafted: drafted(scene, old), follows: into.map(l => l.from),
+        session: scene.state === "happened" ? scene.session : undefined, was: scene.was, sheet: scene.sheet, author: old ? scene.maker === "librarian" && old.metadata.author === "librarian" ? "librarian" : "gm" : by
       }))
     };
     keep(old ? await updateStoryItem(scoped, world, scene.id, old.revision, next) : await createStoryItem(scoped, world, next));
@@ -248,7 +256,7 @@ export async function saveStoryIn(tx: TransactionSql, world: WorldId, patch: Pat
     if (old?.state === "established") throw new Refused("That scene is already played.");
     const next: StoryItem = {
       id, worldId: world, kind: old?.kind ?? "beat", title: scene.title, summary: scene.text, state: "retired", storyOrder: old?.storyOrder ?? latest + 1, arcId: null, revision: old?.revision ?? 0, threadIds: threadsOf(scene).filter(t => known.get(t)),
-      metadata: JSON.parse(JSON.stringify({ ...old?.metadata, ...said(scene), follows: [], author: scene.maker === "librarian" && old?.metadata.author === "librarian" ? "librarian" : "gm", aside: { ...kept, state: scene.state, thread, also: also.length ? also : undefined } }))
+      metadata: JSON.parse(JSON.stringify({ ...old?.metadata, ...said(scene), drafted: drafted(scene, old), follows: [], author: scene.maker === "librarian" && old?.metadata.author === "librarian" ? "librarian" : "gm", aside: { ...kept, state: scene.state, thread, also: also.length ? also : undefined } }))
     };
     keep(old ? await updateStoryItem(scoped, world, id, old.revision, next) : await createStoryItem(scoped, world, next));
     going.add(id);

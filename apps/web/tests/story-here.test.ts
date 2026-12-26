@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, expect, it } from "vitest";
 import { addBeat, addPiece, linkEntity } from "@/lib/story/actions";
 import { diff, readPatch } from "@/lib/story/canvas";
-import { beginSceneWith, sceneName, scenesWith } from "@/lib/story/here";
+import { beginSceneWith, placesFor, sceneName, scenesWith } from "@/lib/story/here";
 import { joinBeats, leaveBy, putInRoom } from "@/lib/story/room";
 import { readStory, saveStory } from "@/lib/story/store";
 import { closeDb, db } from "@/lib/world/db";
@@ -46,4 +46,16 @@ it.skipIf(MEMORY_REPOSITORY)("shows a place the scenes it is in, begins new ones
   expect(again.layout.rooms).toEqual({ [toll!]: { [refuse]: { x: 40, y: 260 } } });
   // Someone or something that is only in a beat is still in the scene.
   expect((await scenesWith(sql, world, mill)).map(s => s.id)).toEqual([toll]);
+});
+
+it.skipIf(MEMORY_REPOSITORY)("puts a new scene where the GM says, on a thread and after another scene", async () => {
+  const sql = db(), world = await createWorld(sql, randomBytes(32).toString("hex"), "Ironshore"), gate = await place(world, "Norandell");
+  const first = (await beginSceneWith(sql, world, gate, "The toll", { newThread: "The gate" }))!, { threads: [thread], start } = await placesFor(sql, world, gate);
+  expect(thread).toMatchObject({ name: "The gate", scenes: [{ id: first, title: "The toll" }] });
+  expect(start).toEqual({ thread: thread!.id, after: first });
+  const second = (await beginSceneWith(sql, world, gate, "The guard talks", start))!, { doc } = await readStory(sql, world, "");
+  expect(doc.story.links).toMatchObject([{ from: first, to: second }]);
+  expect(doc.story.scenes.find(s => s.id === second)).toMatchObject({ thread: thread!.id, entities: [{ entityId: gate }] });
+  expect(doc.layout.at[second]!.x).toBeGreaterThan(doc.layout.at[first]!.x);
+  expect(await beginSceneWith(sql, world, gate, "Lost", { after: randomUUID() })).toBeNull();
 });

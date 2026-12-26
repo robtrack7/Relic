@@ -55,7 +55,7 @@ const under = (event: { clientX: number; clientY: number }, carried?: string): O
  * Inside a scene. It is a board like any other: move about, zoom, put things where they help, and zoom out to leave.
  * Its beats also run left to right, because their order is what gets played.
  */
-export function SceneRoom({ doc, scene, entities, sessions, preparing, boards, outName, space, grid, keys, apply, say, menu, onGrid, onBack, onGo, onEnter, onLink, onPick, onMore, onPicture, onLift, onLead, onReuse, onPrepare, live }: {
+export function SceneRoom({ doc, scene, entities, sessions, preparing, boards, outName, space, grid, keys, apply, say, menu, onGrid, onBack, onGo, onEnter, onLink, onPick, onMore, onPicture, onLift, onLead, onReuse, coming, onPrepare, live }: {
   doc: StoryDoc; scene: Scene; entities: ReadonlyMap<string, Entity>; sessions: readonly StorySession[]; preparing?: boolean;
   /** Who and what has a board of its own, so zooming in on them goes there. */
   boards?: ReadonlySet<string>;
@@ -80,7 +80,9 @@ export function SceneRoom({ doc, scene, entities, sessions, preparing, boards, o
   onLead: (beatId: string, point: Point) => void;
   /** Offers somewhere else for a beat that was set aside. */
   onReuse: (beatId: string, point: Point) => void;
-  onPrepare?: () => void;
+  /** Puts this scene in the next session, or makes that session start here. */
+  onPrepare?: (spot?: { first?: boolean }) => void;
+  coming?: Readonly<{ session: number; starts?: string; scenes: ReadonlySet<string> }>;
   live?: LivePlay;
 }) {
   const words = useRef<HTMLDivElement>(null);
@@ -145,8 +147,8 @@ export function SceneRoom({ doc, scene, entities, sessions, preparing, boards, o
       else if (id && a && b && a !== id && b !== id) apply(d => { const slotted = slotBeat(d, scene.id, id, a, b); return slotted.doc && put?.[id] ? arrangeRoom(slotted.doc, scene.id, places) : slotted; });
       else apply(d => arrangeRoom(d, scene.id, places));
     },
-    onWire: (from, branch, to) => {
-      if (!to) setAdding(branch || plan.stands.find(s => s.beat.id === from)?.beat.from ? { from } : { after: from });
+    onWire: (from, to) => {
+      if (!to) setAdding(lines.some(l => l.from === from) ? { from } : { after: from });
       else if (to.over.beat) { if (to.over.beat !== from) apply(d => joinBeats(d, scene.id, from, to.over.beat!)); }
       else if (to.over.door && out.some(l => l.to === to.over.door)) apply(d => leaveBy(d, scene.id, from, to.over.door!));
       else if (to.over.door) say("That scene already comes before this one.");
@@ -199,12 +201,14 @@ export function SceneRoom({ doc, scene, entities, sessions, preparing, boards, o
       { actions: [{ label: "Open scene", onSelect: () => onGo(to) }, ...(beatId ? [{ label: "Remove this line", destructive: true, onSelect: () => apply(d => stopLeaving(d, scene.id, beatId, to)) }] : [])] }
     ]);
   };
+  /** One more beat after this. Where something already follows, it is another way on, and nothing that was there moves. */
+  const following = (id: string) => lines.some(l => l.from === id) ? { from: id } : { after: id }, grow = (id: string) => setAdding(following(id));
   const beatMenu = (beat: Beat, point: Point) => {
     const later = lines.filter(l => l.from === beat.id), leaves = out.filter(l => leavesBy(scene, l.beats).includes(beat.id)), others = out.filter(l => !leaves.includes(l));
     const step = (way: "sooner" | "later", label: string) => stepBeat(doc, scene.id, beat.id, way) ? [{ label, onSelect: () => apply(d => stepBeat(d, scene.id, beat.id, way) ?? d) }] : [];
     menu(point, beat.title, [
       ...(inPlay ? [{ actions: [...(playing && here?.beat === beat.id ? [] : [{ label: "Play this beat", onSelect: () => playBeat(beat.id) }]), ...(reached?.has(beat.id) ? [{ label: "Mark not played", onSelect: () => live!.onUnplay({ scene: scene.id, beat: beat.id }) }] : [])] }] : []),
-      { actions: [{ label: "What’s next?", onSelect: () => setAdding({ after: beat.id }) }, { label: "Another way", onSelect: () => setAdding({ from: beat.id }) }, { label: "Add a card…", onSelect: () => onLink(point, beat.id) }] },
+      { actions: [{ label: "Add beat", onSelect: () => grow(beat.id) }, { label: "Link a card…", onSelect: () => onLink(point, beat.id) }] },
       { label: "Leads to", actions: [
         ...later.map(l => ({ label: scene.beats.find(b => b.id === l.to)?.title ?? "", keepOpen: true, onSelect: () => lineMenu(beat.id, l.to, point) })),
         ...leaves.map(l => ({ label: `${byId.get(l.to)!.title} (scene)`, checked: true, keepOpen: true, onSelect: () => outMenu(beat.id, l.to, point) })),
@@ -261,7 +265,7 @@ export function SceneRoom({ doc, scene, entities, sessions, preparing, boards, o
   /** After the beat that is chosen, or in the middle of what the GM is looking at. */
   const addHere = () => {
     const at = screenToWorld(view.current, { x: size.width / 2, y: size.height / 2 });
-    setAdding(one && isBeat(one) ? { after: one } : ends.length === 1 ? { after: ends[0]! } : { alone: true, at: { x: at.x - BEAT.width / 2, y: at.y } });
+    setAdding(one && isBeat(one) ? following(one) : ends.length === 1 ? { after: ends[0]! } : { alone: true, at: { x: at.x - BEAT.width / 2, y: at.y } });
   };
   const floorMenu = (event: React.MouseEvent) => {
     event.preventDefault(); event.stopPropagation();
@@ -269,7 +273,7 @@ export function SceneRoom({ doc, scene, entities, sessions, preparing, boards, o
     menu(point, scene.title, [
       ...(locked ? [] : [{ actions: [
         { label: "Add a beat here", shortcut: "Double-click", onSelect: () => setAdding({ alone: true, at: { x: at.x - BEAT.width / 2, y: at.y } }) },
-        { label: "Add a card…", onSelect: () => onLink(point) },
+        { label: "Link a card…", onSelect: () => onLink(point) },
         { label: scene.image ? "Change the picture…" : "Add a picture…", onSelect: () => onPicture(point) }
       ] }]),
       { actions: [{ label: "Show the whole scene", shortcut: "0", onSelect: fit }, { label: "Select everything", shortcut: "Ctrl A", onSelect: () => setSelection(new Set(all)) }, ...(put && !locked ? [{ label: "Tidy up", onSelect: () => { apply(d => tidyRoom(d, scene.id)); board.settle(); } }] : [])] }
@@ -287,9 +291,9 @@ export function SceneRoom({ doc, scene, entities, sessions, preparing, boards, o
 
   /* ——— Drawing ——— */
   const leaves = (id: string): Point => { const p = spot(id); return { x: p.x + BEAT.width, y: p.y }; };
-  const wired = held?.kind === "wire" && board.moved ? curveBetween(held.branch ? { x: leaves(held.from).x - BEAT.width / 2, y: leaves(held.from).y + 30 } : leaves(held.from), held.over.beat ? spot(held.over.beat) : held.over.door && out.some(l => l.to === held.over.door) ? spot(held.over.door) : held.at) : null;
+  const wired = held?.kind === "wire" && board.moved ? curveBetween(leaves(held.from), held.over.beat ? spot(held.over.beat) : held.over.door && out.some(l => l.to === held.over.door) ? spot(held.over.door) : held.at) : null;
   const { band } = board, group = selection.size > 1 && !held && !locked ? boundsOf([...selection].map(roughly)) : null;
-  const ready = preparedFor(sessions, scene.id);
+  const ready = preparedFor(sessions, scene.id), next = coming?.session ?? nextSession(sessions);
   const line = (key: string, curve: Curve, state: string, extra: { name?: string; on?: (point: Point) => void; lit?: boolean } = {}): ReactNode => <g key={key} data-lit={extra.lit || undefined}>
     {extra.on ? <path className={styles.grab} data-beat-line={extra.name} d={d(curve)} onClick={event => extra.on!({ x: event.clientX, y: event.clientY })} onContextMenu={event => { event.preventDefault(); event.stopPropagation(); extra.on!({ x: event.clientX, y: event.clientY }); }} /> : null}
     <path data-state={state} d={d(curve)} />
@@ -310,7 +314,7 @@ export function SceneRoom({ doc, scene, entities, sessions, preparing, boards, o
           {locked ? <h2 className={styles.title}>{scene.title}</h2> : <Keep multiline className={styles.title} label="Scene title" value={scene.title} onKeep={title => title && apply(d => editWords(d, scene.id, { title, text: scene.text }))} />}
           {locked ? <p className={styles.prose}>{scene.text}</p> : <Keep multiline className={styles.prose} label="What happens in this scene" placeholder="What happens here?" value={scene.text} onKeep={text => apply(d => editWords(d, scene.id, { title: scene.title, text }))} />}
           {locked ? null : <div className={styles.adds}>
-            <button type="button" onClick={event => onLink(event.currentTarget)}>Add a card</button>
+            <button type="button" onClick={event => onLink(event.currentTarget)}>Link a card</button>
             {scene.image ? null : <button type="button" onClick={event => onPicture(event.currentTarget)}>Add a picture</button>}
           </div>}
         </div>
@@ -350,8 +354,7 @@ export function SceneRoom({ doc, scene, entities, sessions, preparing, boards, o
             {unplayed.has(beat.id) ? <small className={styles.unplayed}>Not played</small> : null}
             {who.length ? <div className={styles.who}>{who.map(e => <button key={e.id} type="button" className={canvas.portrait} title={e.part ? `${e.name}. ${e.part}` : e.name} aria-label={e.name} onClick={event => onPick(e, event.currentTarget, beat.id)} onContextMenu={event => { event.preventDefault(); event.stopPropagation(); onMore(e, event.currentTarget, beat.id); }}>{e.image ? <Picture src={e.image} width={52} /> : <KindGlyph kind={e.kind} />}</button>)}</div> : null}
             {locked ? null : <>
-              <button type="button" data-dot="next" className={styles.next} aria-label={`What follows ${beat.title}`} title="What’s next? Drag to a beat or scene to link it." onClick={event => { if (event.detail === 0) setAdding({ after: beat.id }); }} />
-              <button type="button" data-dot="branch" className={styles.branch} aria-label={`Branch from ${beat.title}`} title="Another way" onClick={event => { if (event.detail === 0) setAdding({ from: beat.id }); }} />
+              <button type="button" data-dot="next" className={styles.next} aria-label={`Add beat after ${beat.title}`} title="Add beat. Drag to link one that’s already here." onClick={event => { if (event.detail === 0) grow(beat.id); }} />
               <button type="button" className={styles.person} aria-label={`Link someone to ${beat.title}`} title="Who or what is here?" onClick={event => onLink(event.currentTarget, beat.id)}>
                 <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true"><path d="M6 2.5v7M2.5 6h7" /></svg>
               </button>
@@ -377,8 +380,10 @@ export function SceneRoom({ doc, scene, entities, sessions, preparing, boards, o
         <div className={`${canvas.pill} ${styles.foot}`}>
           {live && !locked && scene.state !== "happened" ? <><span>{live.over ? `Session ${live.session} has ended` : playing ? `Playing · Session ${live.session}` : "Not in play"}</span>{playing || live.over ? null : <button type="button" className={canvas.primary} onClick={() => live.onPlay({ scene: scene.id })}>Play this scene</button>}</>
             : scene.state === "happened" ? <span>{scene.session ? `Played · Session ${scene.session}` : "Happened before play"}</span>
-            : ready ? <><span>Ready for Session {ready.number}</span><a className={canvas.primary} href={`/session/${ready.id}`}>{ready.state === "in_play" ? "Return to Stage" : "Play from here"}</a></>
-            : <><span>Not in a session</span><button type="button" className={canvas.primary} disabled={!onPrepare || preparing} onClick={onPrepare}>{preparing ? "Preparing…" : `Prepare for Session ${sessions.find(s => s.state === "planned" || s.state === "ready")?.number ?? nextSession(sessions)}`}</button></>}
+            : ready?.state === "in_play" ? <><span>In Session {ready.number}</span><a className={canvas.primary} href={`/session/${ready.id}`}>Return to Stage</a></>
+            : coming?.starts === scene.id ? <><span>Session {next} starts here</span>{ready ? <a className={canvas.plain} data-plain href={`/session/${ready.id}`}>Open Prepare</a> : null}</>
+            : coming?.scenes.has(scene.id) ? <><span>In Session {next}</span><button type="button" className={canvas.primary} disabled={!onPrepare || preparing} onClick={() => onPrepare?.({ first: true })}>Start Session {next} here</button></>
+            : <><span>Not in a session</span>{onPrepare ? <button type="button" className={canvas.plain} data-plain disabled={preparing} onClick={() => onPrepare()}>Add to Session {next}</button> : null}<button type="button" className={canvas.primary} disabled={!onPrepare || preparing} onClick={() => onPrepare?.({ first: true })}>{preparing ? "Preparing…" : `Start Session ${next} here`}</button></>}
         </div>
       </div>
       <div className={canvas.dock} data-chrome data-tool-area><CanvasToolCluster activeTool={tool} openMenu={null} onToolPress={onTool} connectAvailable={scene.beats.length > 1 || !!out.length} /></div>

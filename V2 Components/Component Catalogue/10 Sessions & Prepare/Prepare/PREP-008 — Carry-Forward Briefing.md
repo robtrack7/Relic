@@ -59,6 +59,15 @@ Compact and skimmable. Do not overwhelm the Prep Carriage with a long historical
 - [[OBJ-EVT — Event Representation Family]]
 - [[PREP-009 — Prep Librarian Context Bridge]]
 
+## Prep me and the run sheet
+
+- The briefing leads Prepare: the last played Session, the GM's own notes, what they noted for next time, and the players' characters. A recap nobody has reviewed says so. Where a note and a recap disagree, the note is right.
+- A played Session with nothing written down asks what happened. It is never guessed.
+- What a Scene lacks (beats, a place, anyone in it) shows on that Scene without the Librarian.
+- **Prep me** runs only when the GM asks. It drafts what is missing, reads it back against what they asked for, and fills the Session in one step that one Undo reverses. It never rewrites the GM's own beats, and replaces only Scenes made wholly by the Librarian.
+- Prep me begins at the Scene the Session starts at and uses the story's planned Scenes before it writes its own. When the story has more than one way on, it asks which. A Scene it writes joins the story in Pencil, and the same Undo takes it out.
+- The run sheet is Session preparation, not world truth: a recap and opening to read aloud, then Scenes, clues, people and stat blocks.
+
 ## Temporal source
 
 Carry-Forward uses the latest settled story-valid Now projection from [[CHR-003 — Temporal Resolver & Now Projection]], plus any explicitly marked Pending overlay described by [[CHR-010 — Temporal Truth Layers]].

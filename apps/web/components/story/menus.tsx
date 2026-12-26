@@ -50,14 +50,16 @@ export function EntityFinder({ triggerRef, entities, here, title, onClose, onPic
 }) {
   const [query, setQuery] = useState("");
   const [making, setMaking] = useState<EntityKind | null>(null);
+  /** Narrows what is found to one kind. */
+  const [only, setOnly] = useState<EntityKind | null>(null);
   const [line, setLine] = useState("");
   const [at, setAt] = useState(0);
-  const lineField = useRef<HTMLInputElement>(null);
+  const lineField = useRef<HTMLInputElement>(null), search = useRef<HTMLInputElement>(null);
   const said = query.trim();
   const found = useMemo(() => {
     const words = said.toLowerCase(), rank = (e: Entity) => { const n = e.name.toLowerCase(); return n.startsWith(words) ? 0 : n.split(/\s+/).some(w => w.startsWith(words)) ? 1 : n.includes(words) ? 2 : 9; };
-    return [...entities.values()].filter(e => !here.has(e.id)).map(e => ({ e, r: rank(e) })).filter(x => x.r < 9).sort((a, b) => a.r - b.r || a.e.name.localeCompare(b.e.name)).slice(0, 6).map(x => x.e);
-  }, [entities, here, said]);
+    return [...entities.values()].filter(e => !here.has(e.id) && (!only || e.kind === only)).map(e => ({ e, r: rank(e) })).filter(x => x.r < 9).sort((a, b) => a.r - b.r || a.e.name.localeCompare(b.e.name)).slice(0, 6).map(x => x.e);
+  }, [entities, here, only, said]);
   const taken = [...entities.values()].find(e => e.name.toLowerCase() === said.toLowerCase());
   const make = () => { if (making && said && !taken) onCreate(said, making, line.trim() || undefined); };
 
@@ -77,27 +79,27 @@ export function EntityFinder({ triggerRef, entities, here, title, onClose, onPic
   );
   return (
     <FloatingSurface open onClose={onClose} triggerRef={triggerRef} label={title} placement="bottom" align="center" role="dialog" width={300}>
-      <input className={styles.find} role="combobox" aria-expanded aria-controls="story-finder" aria-activedescendant={found.length ? `story-finder-${at}` : undefined} aria-label={title} placeholder="Search cards" value={query} maxLength={120} autoComplete="off"
+      <input ref={search} className={styles.find} role="combobox" aria-expanded aria-controls="story-finder" aria-activedescendant={found.length ? `story-finder-${at}` : undefined} aria-label={title} placeholder="Search cards" value={query} maxLength={120} autoComplete="off"
         onChange={event => { setQuery(event.target.value); setAt(0); }}
         onKeyDown={event => {
           if (event.key === "Escape" || event.key === "Tab") return;
           event.stopPropagation();
           if ((event.key === "ArrowDown" || event.key === "ArrowUp") && found.length) { event.preventDefault(); setAt((at + (event.key === "ArrowDown" ? 1 : -1) + found.length) % found.length); }
-          else if (event.key === "Enter") { event.preventDefault(); const hit = found[at]; if (hit) onPick(hit); else if (said && !taken) setMaking("person"); }
+          else if (event.key === "Enter") { event.preventDefault(); const hit = found[at]; if (hit) onPick(hit); else if (said && !taken) setMaking(only ?? "person"); }
         }} />
+      <div className={styles.kinds} data-filter role="group" aria-label="Show only">
+        {KINDS.map(k => <button key={k.kind} type="button" aria-pressed={only === k.kind} aria-label={k.name} onClick={() => { setOnly(only === k.kind ? null : k.kind); setAt(0); search.current?.focus(); }}><KindGlyph kind={k.kind} /><span>{k.name}</span></button>)}
+      </div>
       <div id="story-finder" role="listbox" aria-label="Found" className={styles.found}>
         {found.map((e, i) => (
           <button key={e.id} id={`story-finder-${i}`} type="button" role="option" aria-selected={i === at} tabIndex={-1} onPointerEnter={() => setAt(i)} onClick={() => onPick(e)}>
             <span className={styles.mark}>{e.image ? <Picture src={e.image} width={56} /> : <KindGlyph kind={e.kind} />}</span><span>{e.name}</span>
           </button>
         ))}
-        {!found.length ? <p>{taken ? "Already here." : said ? `No matches for “${said}”` : "No cards yet"}</p> : null}
+        {!found.length ? <p>{taken && here.has(taken.id) ? "Already here." : said ? `No ${only ? `${KIND_NAMES[only].toLowerCase()} ` : ""}matches for “${said}”` : only ? `No ${only === "person" ? "people" : `${KIND_NAMES[only].toLowerCase()}s`} yet` : "No cards yet"}</p> : null}
       </div>
       <div className={styles.fresh}>
-        <p id="story-finder-new">{said && !taken ? <>New: “{said}”</> : "New"}</p>
-        <div className={styles.kinds} role="group" aria-labelledby="story-finder-new">
-          {KINDS.map(k => <button key={k.kind} type="button" aria-label={`New ${k.name.toLowerCase()}`} onClick={() => { if (taken) setQuery(""); setMaking(k.kind); }}><KindGlyph kind={k.kind} /><span>{k.name}</span></button>)}
-        </div>
+        <button type="button" onClick={() => { if (taken) setQuery(""); setMaking(only ?? "person"); }}><span aria-hidden="true">+</span>New {only ? KIND_NAMES[only].toLowerCase() : "card"}{said && !taken ? <> “{said}”</> : null}</button>
       </div>
     </FloatingSurface>
   );

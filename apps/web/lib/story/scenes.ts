@@ -9,6 +9,8 @@ export type LibraryScene = Readonly<{
   id: string; title: string; text: string; state: SceneState; image?: string;
   /** Set aside: a plan the story has moved past. The Library keeps it with what is archived. */
   aside?: boolean;
+  /** The GM deleted it, and could still bring it back. */
+  deleted?: boolean;
   /** The session it was played in. */
   session?: number;
   /** Every session it was prepared for or played in. */
@@ -30,14 +32,14 @@ export function libraryScenes({ doc, entities, sessions }: Pick<OpenStory, "doc"
   const shelf = new Set(doc.layout.shelf), known = new Map(entities.map(e => [e.id, e])), threads = new Map(doc.story.threads.map(t => [t.id, t]));
   const sagas = new Map(hasSagas(doc) ? doc.layout.sagas!.flatMap(s => s.threads.map(t => [t, s.name] as const)) : []);
   const place = (id: string) => doc.layout.at[id] ?? { x: 0, y: 0 };
-  const entry = (scene: Scene, aside: boolean): Omit<LibraryScene, "order"> => {
+  const entry = (scene: Scene, aside: boolean, deleted?: boolean): Omit<LibraryScene, "order"> => {
     const missed = neverPlayed(scene, sessions), ties = new Map<string, LibraryScene["with"][number]>();
     for (const { entityId, part } of [...scene.entities, ...scene.beats.flatMap(b => b.entities ?? [])]) {
       const found = known.get(entityId);
       if (found && !ties.get(entityId)?.part) ties.set(entityId, { id: found.id, name: found.name, kind: found.kind, ...(part ? { part } : {}) });
     }
     return {
-      id: scene.id, title: scene.title.trim() || "Untitled scene", text: scene.text, state: scene.state, ...(scene.image ? { image: scene.image } : {}), ...(aside ? { aside } : {}),
+      id: scene.id, title: scene.title.trim() || "Untitled scene", text: scene.text, state: scene.state, ...(scene.image ? { image: scene.image } : {}), ...(aside ? { aside } : {}), ...(deleted ? { deleted } : {}),
       ...(scene.session ? { session: scene.session } : {}),
       sessions: [...new Set([...(scene.session ? [scene.session] : []), ...sessions.filter(s => s.scenes.includes(scene.id)).map(s => s.number)])],
       threads: threadsOf(scene).flatMap(id => { const t = threads.get(id), saga = sagas.get(id); return t?.name.trim() ? [{ id, name: t.name, ...(saga ? { saga } : {}) }] : []; }),
@@ -46,14 +48,14 @@ export function libraryScenes({ doc, entities, sessions }: Pick<OpenStory, "doc"
     };
   };
   const listed = doc.story.scenes.filter(s => s.record !== "object" && !s.sheet && s.kind !== "idea" && s.kind !== "gap" && !shelf.has(s.id));
-  return [...listed.map(scene => ({ scene, aside: false })), ...asideOf(doc).map(a => ({ scene: a.scene, aside: true }))]
+  return [...listed.map(scene => ({ scene, aside: false, deleted: false })), ...asideOf(doc).map(a => ({ scene: a.scene, aside: true, deleted: !!a.deleted }))]
     .sort((a, b) => place(a.scene.id).x - place(b.scene.id).x || place(a.scene.id).y - place(b.scene.id).y)
-    .map(({ scene, aside }, order) => ({ ...entry(scene, aside), order }));
+    .map(({ scene, aside, deleted }, order) => ({ ...entry(scene, aside, deleted), order }));
 }
 
 /** "Played in Session 3", "Planned", "Set aside". */
-export const sceneStanding = (s: Pick<LibraryScene, "aside" | "state" | "session">) =>
-  s.aside ? "Set aside" : s.state === "happened" && s.session ? `Played in Session ${s.session}` : stateWord(s);
+export const sceneStanding = (s: Pick<LibraryScene, "aside" | "deleted" | "state" | "session">) =>
+  s.deleted ? "Deleted" : s.aside ? "Set aside" : s.state === "happened" && s.session ? `Played in Session ${s.session}` : stateWord(s);
 
 const plain = (text: string) => text.toLocaleLowerCase();
 const says = (word: string, ...texts: readonly (string | undefined)[]) => texts.some(t => t && plain(t).includes(word));

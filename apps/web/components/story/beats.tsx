@@ -2,7 +2,7 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Beat, Entity } from "@/lib/story/model";
 import { gather } from "@/lib/story/orbit";
-import { beatDots } from "@/lib/story/view";
+import { beatDots, beatStep } from "@/lib/story/view";
 import type { Growing, Hands } from "./hands";
 import { Orbit, ORBIT_TUNING } from "./orbit";
 import styles from "./beats.module.css";
@@ -14,10 +14,12 @@ const FAN = { width: 22, height: 22 };
  * A scene's beats, as connected dots beneath its card. Resting on a dot opens it
  * where it stands: the dot becomes its title and the ones after it move along.
  */
-export const Beats = memo(function Beats({ sceneId, beats, entities, hands, growing, above, quiet, held, calm, locked }: {
+export const Beats = memo(function Beats({ sceneId, beats, entities, hands, growing, above, width, quiet, held, calm, locked }: {
   sceneId: string; beats: readonly Beat[]; entities: ReadonlyMap<string, Entity>; hands: Hands;
   growing?: Growing | null;
   above?: boolean;
+  /** How wide the card is. The dots close up rather than run past it. */
+  width: number;
   /** Something else has the GM's attention. */
   quiet?: boolean;
   /** The beat whose fan has a menu open. */
@@ -32,12 +34,13 @@ export const Beats = memo(function Beats({ sceneId, beats, entities, hands, grow
   const pill = useRef<HTMLDivElement>(null);
   const shown = editing ?? (quiet ? null : open);
 
-  const dots = useMemo(() => {
-    if (!growing) return beatDots(beats);
+  const [step, dots] = useMemo(() => {
+    const spread = (all: readonly Beat[]) => { const x = beatStep(all, width - 72, 20); return [x, beatDots(all, { x, y: 12 })] as const; };
+    if (!growing) return spread(beats);
     const list = [...beats], blank: Beat = { id: "new", title: "", ...(growing.from ? { from: growing.from } : {}) };
     list.splice(growing.after ? list.findIndex(b => b.id === growing.after) + 1 : list.length, 0, blank);
-    return beatDots(list);
-  }, [beats, growing]);
+    return spread(list);
+  }, [beats, growing, width]);
   const wide = growing ? "new" : shown;
   const opened = dots.find(d => d.beat.id === wide);
 
@@ -82,7 +85,7 @@ export const Beats = memo(function Beats({ sceneId, beats, entities, hands, grow
       })}
       {dots.map(d => d.from ? (
         <svg key={d.beat.id} className={styles.branch} width="1" height="1" aria-hidden="true" style={{ translate: `${d.x + push(d.x)}px ${d.y}px` }}>
-          <path d={d.from.y === d.y ? "M-20 0H0" : `M-20 ${d.from.y - d.y}C-11 ${d.from.y - d.y} -13 0 0 0`} />
+          <path d={d.from.y === d.y ? `M${-step} 0H0` : `M${-step} ${d.from.y - d.y}C${-step * .55} ${d.from.y - d.y} ${-step * .65} 0 0 0`} />
         </svg>
       ) : null)}
       {dots.map((d, i) => {

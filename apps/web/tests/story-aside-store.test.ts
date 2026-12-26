@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { addPiece, connect, linkEntity, setColour, setThread } from "@/lib/story/actions";
 import { restoreScene, setAside, throwAwayAside, unplayedIn } from "@/lib/story/aside";
+import { deleteScene } from "@/lib/story/delete-store";
 import { decideUnplayed } from "@/lib/story/aside-store";
 import { diff } from "@/lib/story/canvas";
 import type { StoryDoc } from "@/lib/story/model";
@@ -39,6 +40,19 @@ describe.skipIf(MEMORY_REPOSITORY)("plans set aside, in the world", () => {
     return { world, repo, doc, mara, a, b, c, tint };
   }
 
+  it("keeps a scene deleted from a board until the GM brings it back", async () => {
+    const { world, doc, b } = await begin(), other = await begin();
+    expect(await deleteScene(db(), other.world, b)).toBe(false);
+    expect(await deleteScene(db(), world, b)).toBe(true);
+    expect(await deleteScene(db(), world, b)).toBe(true);
+    const gone = (await open(world)).doc;
+    expect(gone.story.scenes.map(s => s.id)).not.toContain(b);
+    expect(gone.story.aside).toMatchObject([{ id: b, deleted: true }]);
+    expect(await deleteScene(db(), world, b, true)).toBe(true);
+    const back = (await open(world)).doc, was = (d: StoryDoc) => d.story.scenes.find(s => s.id === b)!;
+    expect(was(back)).toMatchObject({ title: was(doc).title, text: was(doc).text, beats: was(doc).beats, entities: was(doc).entities });
+    expect(back.story.links.map(l => l.id).sort()).toEqual(doc.story.links.map(l => l.id).sort());
+  });
   it("keeps a scene whole across a reload, out of the story until it is brought back", async () => {
     const { world, doc, b, c } = await begin();
     const away = await change(world, d => setAside(d, [b, c], 4));

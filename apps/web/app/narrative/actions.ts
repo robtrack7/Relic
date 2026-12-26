@@ -6,7 +6,7 @@ import { savePlanIn, wholePlan } from "@/lib/librarian/campaign/store";
 import { readPatch, UUID } from "@/lib/story/canvas";
 import type { EntityKind } from "@/lib/story/model";
 import { makeNewcomer, settleNewcomer, type Settling } from "@/lib/story/newcomer";
-import { prepareScene, prepareStretch } from "@/lib/story/prepare";
+import { fitSession, prepareScene, prepareStretch } from "@/lib/story/prepare";
 import { readStory, saveStory, WORLD_KIND, type OpenStory, type Saved } from "@/lib/story/store";
 import { db } from "@/lib/world/db";
 import { relationshipTypeFor } from "@/lib/world/relationship-types";
@@ -49,12 +49,21 @@ export async function settleStoryEntity(raw: Settling): Promise<string | null> {
 }
 
 /** Puts a scene in the next session. Says what went wrong, or nothing when it worked. */
-export async function prepareStoryScene(sceneId: string): Promise<string | null> {
+export async function prepareStoryScene(sceneId: string, spot?: { first?: boolean }): Promise<string | null> {
   if (typeof sceneId !== "string" || !UUID.test(sceneId)) return "That scene can’t be prepared.";
-  const result = await prepareScene(db(), await currentWorld(), sceneId);
+  const result = await prepareScene(db(), await currentWorld(), sceneId, spot?.first === true ? { first: true } : {});
   if ("problem" in result) return result.problem;
   revalidatePath("/session/[sessionId]", "page");
   if (result.started) revalidatePath("/", "layout");
+  return null;
+}
+
+/** Brings a session into line after the GM moves where it ends. */
+export async function fitStorySession(session: number, add: readonly string[], out: readonly string[]): Promise<string | null> {
+  if (!Number.isSafeInteger(session) || session < 1 || ![add, out].every(ids => Array.isArray(ids) && ids.length <= 200 && ids.every(id => typeof id === "string" && UUID.test(id)))) return "That session can’t be changed.";
+  const result = await fitSession(db(), await currentWorld(), session, add, out);
+  if ("problem" in result) return result.problem;
+  revalidatePath("/session/[sessionId]", "page");
   return null;
 }
 

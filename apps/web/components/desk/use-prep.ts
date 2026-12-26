@@ -10,6 +10,7 @@ import {
   removeContextEntryAction,
   removeSceneAction,
   reorderBeatsAction,
+  reorderScenesAction,
   setBeatAction,
   setChecklistItemAction,
   setContextEntryAction,
@@ -49,6 +50,7 @@ import {
   type WorldObjectId
 } from "@/lib/world/model";
 import { playAction } from "@/app/narrative/shelf";
+import { bringSceneAction, keepSceneAction, newSceneAction, readPrepAction, type Brought, type SceneSpot } from "@/app/prepare/actions";
 import { sceneBehind, type Here } from "@/lib/story/route";
 import { orderBeats, type SessionMove } from "@/lib/world/session";
 
@@ -71,6 +73,8 @@ export function usePrep(initial: Prep) {
 
   /** The last state the server confirmed. Where a refused write reverts to. */
   const confirmed = useRef<Prep>(initial);
+  /** Writes on their way. A fresh reading waits for them. */
+  const writing = useRef(0);
   const sessionSaves = useRef<Promise<void>>(Promise.resolve());
   const sessionRevision = useRef(0);
   const current = useRef(prep);
@@ -99,6 +103,7 @@ export function usePrep(initial: Prep) {
     failure: string
   ): Promise<T | null> => {
     setPrep(optimistic);
+    writing.current++;
     try {
       const result = await request();
       if (result.state !== "ok") {
@@ -112,10 +117,14 @@ export function usePrep(initial: Prep) {
     } catch {
       revert(failure);
       return null;
-    }
+    } finally { writing.current--; }
   }, [revert]);
 
+  /** The running order as the server has it now, beside what is still being written here. */
+  const takeIn = (was: Prep, { prep: fresh }: { prep: Prep }): Prep => ({ ...was, scenes: fresh.scenes, beats: fresh.beats, context: fresh.context, story: fresh.story, planned: fresh.planned });
+
   const withBeats = (was: Prep, beats: readonly Beat[]): Prep => ({ ...was, beats: orderBeats(was.scenes, beats) });
+  const withScenes = (was: Prep, scenes: readonly Prep["scenes"][number][]): Prep => { const placed = scenes.map((s, i) => ({ ...s, position: i + 1 })); return { ...was, scenes: placed, beats: orderBeats(placed, was.beats) }; };
   const putBeat = (was: Prep, beat: Beat): Prep =>
     withBeats(was, was.beats.some(b => b.id === beat.id) ? was.beats.map(b => (b.id === beat.id ? beat : b)) : [...was.beats, beat]);
 
@@ -166,18 +175,52 @@ export function usePrep(initial: Prep) {
 
   // Scenes ----------------------------------------------------------------
 
-  const addScene = useCallback((title: string): SceneId => {
-    const sceneId = asSceneId(crypto.randomUUID());
-    const sessionId = current.current.session.id;
-    const position = current.current.scenes.length + 1;
-    void change(
-      was => ({ ...was, scenes: [...was.scenes, { id: sceneId, sessionId, title, purpose: null, place: null, position, version: 1 }] }),
-      () => setSceneAction({ sessionId, sceneId, title }),
-      (was, scene) => ({ ...was, scenes: was.scenes.map(item => (item.id === scene.id ? scene : item)) }),
+  /** Shows a scene where it is going, asks for it, and answers which of the session's scenes it became. */
+  const put = useCallback(async (title: string, spot: SceneSpot, here: SceneId | undefined, request: (sessionId: string) => Promise<Brought>): Promise<SceneId | null> => {
+    const sessionId = current.current.session.id, waiting = here ?? asSceneId(crypto.randomUUID());
+    const done = await change<{ prep: Prep; scene?: string }>(
+      was => {
+        if (here && !spot.first && spot.before === undefined) return was;
+        const scene = was.scenes.find(s => s.id === here) ?? { id: waiting, sessionId, title, purpose: null, place: null, position: 0, version: 0 }, rest = was.scenes.filter(s => s.id !== waiting);
+        const at = spot.first ? 0 : spot.before ? rest.findIndex(s => s.id === spot.before) : -1;
+        return withScenes(was, at < 0 ? [...rest, scene] : [...rest.slice(0, at), scene, ...rest.slice(at)]);
+      },
+      async () => { const answer = await request(sessionId); return "problem" in answer ? { state: "refused", reason: answer.problem.replace(/\.$/, "") } : { state: "ok", data: answer }; },
+      takeIn,
       "Couldn’t add that scene."
     );
-    return sceneId;
+    return done?.scene ? asSceneId(done.scene) : null;
   }, [change]);
+
+  /** A scene of the story, with its beats. One that is here already moves instead. */
+  const bringScene = useCallback((scene: { id: string; title: string }, spot: SceneSpot = {}, first?: () => Promise<unknown>) =>
+    put(scene.title, spot, current.current.beats.find(b => b.storySource && sceneBehind(b) === scene.id)?.sceneId ?? undefined, async sessionId => { await first?.(); return bringSceneAction(sessionId, scene.id, spot); }), [put]);
+  /** A scene the story doesn't have yet. It joins the story too. */
+  const newScene = useCallback((title: string, spot: SceneSpot = {}, first?: () => Promise<unknown>) => put(title, spot, undefined, async sessionId => { await first?.(); return newSceneAction(sessionId, title, spot); }), [put]);
+  /** A scene only this session has joins the story, or becomes the one of that name already there. */
+  const keepScene = useCallback((sceneId: SceneId) => put("", {}, sceneId, sessionId => keepSceneAction(sessionId, sceneId)), [put]);
+
+  const orderScenes = useCallback((sceneIds: readonly SceneId[]) => {
+    const { session, scenes } = current.current, place = new Map(sceneIds.map((id, i) => [id, i]));
+    if (sceneIds.length !== scenes.length || scenes.every(s => place.has(s.id)) === false || scenes.every((s, i) => place.get(s.id) === i)) return;
+    const sorted = (was: Prep) => withScenes(was, [...was.scenes].sort((a, b) => (place.get(a.id) ?? Infinity) - (place.get(b.id) ?? Infinity)));
+    void change(sorted, () => reorderScenesAction({ sessionId: session.id, sceneIds }), sorted, "Couldn’t move that scene.");
+  }, [change]);
+  /** Puts one scene in front of another, or last. */
+  const moveScene = useCallback((sceneId: SceneId, before: string | null) => {
+    const rest = current.current.scenes.map(s => s.id).filter(id => id !== sceneId), at = before ? rest.findIndex(id => id === before) : -1;
+    if (before !== sceneId) orderScenes(at < 0 ? [...rest, sceneId] : [...rest.slice(0, at), sceneId, ...rest.slice(at)]);
+  }, [orderScenes]);
+
+  /** Reads the session again after the story changed. Nothing being written is lost: it waits until that is done. */
+  const reread = useCallback(async () => {
+    if (writing.current) return false;
+    const answer = await readPrepAction(current.current.session.id).catch(() => null);
+    if (!answer || "problem" in answer || writing.current) return false;
+    confirmed.current = takeIn(confirmed.current, answer);
+    setPrep(was => takeIn(was, answer));
+    return true;
+  }, []);
 
   const renameScene = useCallback((sceneId: SceneId, title: string) => {
     const scene = current.current.scenes.find(item => item.id === sceneId);
@@ -187,6 +230,17 @@ export function usePrep(initial: Prep) {
       () => setSceneAction({ sessionId: scene.sessionId, sceneId, title, purpose: scene.purpose, placeId: scene.place?.objectId ?? null }),
       (was, saved) => ({ ...was, scenes: was.scenes.map(item => (item.id === saved.id ? saved : item)) }),
       "Couldn’t rename that scene."
+    );
+  }, [change]);
+
+  const placeScene = useCallback((sceneId: SceneId, place: ObjectRef) => {
+    const scene = current.current.scenes.find(item => item.id === sceneId);
+    if (!scene) return;
+    void change(
+      was => ({ ...was, scenes: was.scenes.map(item => (item.id === sceneId ? { ...item, place } : item)) }),
+      () => setSceneAction({ sessionId: scene.sessionId, sceneId, title: scene.title, purpose: scene.purpose, placeId: place.objectId }),
+      (was, saved) => ({ ...was, scenes: was.scenes.map(item => (item.id === saved.id ? saved : item)) }),
+      "Couldn’t set that place."
     );
   }, [change]);
 
@@ -346,7 +400,7 @@ export function usePrep(initial: Prep) {
 
   // Lifecycle -------------------------------------------------------------
 
-  /** Mark ready, go back to planning, or enter Stage. Waits for the store: a move is not optimistic. */
+  /** Mark ready, go back to planning, enter Stage, or back out of it. Waits for the store: a move is not optimistic. */
   const move = useCallback(async (to: SessionMove): Promise<Session | null> => {
     const session = current.current.session;
     return change(
@@ -355,9 +409,10 @@ export function usePrep(initial: Prep) {
       (prep, saved) => {
         // The store opens play on the first prepared scene. Show the same.
         const first = to === "start" && !prep.stage.sceneId && !prep.stage.beatId ? prep.scenes[0] : undefined;
+        if (to === "unstart") return { ...prep, session: saved, beats: prep.beats.map(beat => ({ ...beat, reachedAt: undefined })), stage: { ...prep.stage, sceneId: null, beatId: null } };
         return { ...prep, session: saved, ...(first ? { stage: { ...prep.stage, sceneId: first.id, beatId: prep.beats.find(beat => beat.sceneId === first.id)?.id ?? null } } : {}) };
       },
-      to === "start" ? "Couldn’t start the session." : "Couldn’t change the session."
+      to === "start" ? "Couldn’t start the session." : to === "unstart" ? "Couldn’t go back to Prepare." : "Couldn’t change the session."
     );
   }, [change]);
 
@@ -527,8 +582,14 @@ export function usePrep(initial: Prep) {
     dismissProblem: useCallback(() => setProblem(null), []),
     absorb,
     describe,
-    addScene,
+    bringScene,
+    newScene,
+    keepScene,
+    orderScenes,
+    moveScene,
+    reread,
     renameScene,
+    placeScene,
     removeScene,
     add,
     reword,

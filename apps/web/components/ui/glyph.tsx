@@ -5,7 +5,7 @@ export type GlyphName =
   | "character" | "place" | "fragment" | "faction" | "artifact" | "source" | "event" | "thread" | "scene"
   | "check" | "connect" | "set-aside" | "history" | "canvas" | "collapse"
   | "sessions" | "collapse-left" | "edit" | "plus" | "stage" | "focus" | "close"
-  | "pin" | "stack" | "chevron-right" | "more";
+  | "pin" | "stack" | "chevron-right" | "more" | "delete";
 
 /**
  * A Relic glyph painted in the current text colour (a CSS mask), so it

@@ -27,7 +27,7 @@ import { DeskStack } from "./desk-stack";
 import { Finder } from "./finder";
 import { Librarian } from "./librarian";
 import { Library } from "./library";
-import { readScenesAction } from "@/app/narrative/shelf";
+import { readNamesAction, readScenesAction } from "@/app/narrative/shelf";
 import { BoardTiesContext, type BoardTies } from "@/components/world-objects/board-ties";
 import { EntityFocusVisit, EntityBuilderVisit } from "@/components/entities/entity-visits";
 import { EntityCreation } from "@/components/entities/entity-creation";
@@ -243,7 +243,7 @@ export function DeskSurface({
     window.addEventListener("relic:art",refresh);
     return ()=>window.removeEventListener("relic:art",refresh);
   },[initial.worldId,builderId,entityFocusId,store.refreshObjects]);
-  const [asking, setAsking] = useState<{ text: string } | null>(null);
+  const [asking, setAsking] = useState<{ text: string; send?: boolean } | null>(null);
   useEffect(() => onEntityCommitted(entity => {
     if (entity.worldId !== initial.worldId) return;
     const cards = store.cards.filter(card => card.objectId === entity.objectId).map(card => ({ ...card, body: entity.body, bodyVersion: entity.bodyVersion, representation: entity.representation, sheet: entity.sheet, claims: entity.claims, links: entity.links, former: entity.former, maturity: entity.maturity, settled: entity.settled, written: entity.written }));
@@ -497,6 +497,8 @@ export function DeskSurface({
       if(!effect.live)router.refresh();
       return;
     }
+    // Scenes brought in from the story, or a new place to start.
+    if(effect.kind==="story"&&effect.prepared){ router.refresh(); return; }
     if(effect.kind==="roll"){ prepControls.current?.absorb([],effect.capture); return; }
     // A new board joins Boards, and Stage reads itself again; both come from the server.
     if(effect.kind==="board"||effect.kind==="stage"){ router.refresh(); return; }
@@ -593,7 +595,7 @@ export function DeskSurface({
         focusOpen={Boolean(entityFocusId)}
         focusRequest={entityFocusRequest}
         onFocusOpenChange={open => { if (!open) closeDetails(); else if (lastFocus.current) openEntity(lastFocus.current, entityPages[lastFocus.current] ?? "overview", false); }}
-        focusPanel={<BoardTiesContext.Provider value={boardTies}>{entityVisits.map(objectId => <EntityFocusVisit key={objectId} worldId={initial.worldId} objectId={objectId} seed={store.cards.find(card => card.objectId === objectId)} active={(entityFocusId ?? lastFocus.current) === objectId} open={entityFocusId === objectId} page={entityPages[objectId] ?? "overview"} onPageChange={page => setEntityPages(current => ({ ...current, [objectId]: page }))} onClose={closeDetails} onBuilder={() => openBuilder(objectId)} onFollow={id => openEntity(id)} onBack={backInEntityFocus} canBack={entityTrail.index > 0} onForward={forwardInEntityFocus} canForward={entityTrail.index < entityTrail.ids.length - 1} builderEntityId={builderId} origin={initial.name || "Desk"} asOf={asOf} follow={following && entityFocusId === objectId ? { pinned: focusPinned, paused: focusPinned || followHeld, onPin: pinFocus } : undefined}/>)}</BoardTiesContext.Provider>}
+        focusPanel={<BoardTiesContext.Provider value={boardTies}>{entityVisits.map(objectId => <EntityFocusVisit key={objectId} worldId={initial.worldId} objectId={objectId} seed={store.cards.find(card => card.objectId === objectId)} active={(entityFocusId ?? lastFocus.current) === objectId} open={entityFocusId === objectId} page={entityPages[objectId] ?? "overview"} onPageChange={page => setEntityPages(current => ({ ...current, [objectId]: page }))} onClose={closeDetails} onBuilder={() => openBuilder(objectId)} onFollow={id => openEntity(id)} onBack={backInEntityFocus} canBack={entityTrail.index > 0} onForward={forwardInEntityFocus} canForward={entityTrail.index < entityTrail.ids.length - 1} builderEntityId={builderId} origin={initial.name || "Desk"} asOf={asOf} follow={following && entityFocusId === objectId ? { pinned: focusPinned, paused: focusPinned || followHeld, onPin: pinFocus } : undefined} onOpenBoard={!staging && places.inside.has(objectId) && places.here !== objectId ? () => void places.enter(objectId) : undefined}/>)}</BoardTiesContext.Provider>}
         overlayChildren={<>{entityVisits.map(objectId => <EntityBuilderVisit key={objectId} worldId={initial.worldId} objectId={objectId} seed={store.cards.find(card => card.objectId === objectId)} active={builderId === objectId} onClose={closeBuilder} onFollow={id => openEntity(id)} onAsk={passage => { setAsking({ text: `About this passage: “${passage.length > 600 ? `${passage.slice(0, 600)}…` : passage}”\n\n` }); setLibrarianOpen(true); }}/>)}{creating ? <EntityCreation worldId={initial.worldId} onClose={() => setCreating(false)} onCreated={id => { setCreating(false); openBuilder(id); }}/>:null}</>}
 
         navigation={() => <WorkspaceNavigation active={worldNavigation?.destination ?? currentDestination(surface)} expanded={worldNavigation?.destination}
@@ -630,7 +632,7 @@ export function DeskSurface({
         } : prep ? {
           id: "prepare", label: "Prepare", title: "Prepare", variant: "prepare", defaultWidth: 336,
           render: (carriage) => <PrepareCarriage initial={prep} selected={selectedRefs} controls={prepControls} onReveal={revealRef}
-            onLens={setLens} onEnterStage={() => router.refresh()} onAddPlanned={prepareSession} onCollapse={carriage.onCollapse} carriage={carriage} />
+            onLens={setLens} onEnterStage={() => router.refresh()} onAddPlanned={prepareSession} onAsk={text => { setLibrarianOpen(true); setAsking({ text, send: true }); }} onCollapse={carriage.onCollapse} carriage={carriage} />
         } : {
           id: "stage", label: "Stage", title: "Stage", variant: "stage", defaultWidth: 312,
           status: "Not in play", statusTone: "quiet",
@@ -689,7 +691,7 @@ export function DeskSurface({
               editing={arrangement === "stack" ? editing : null} onEditingChange={cardId => { const card = cardId ? store.byId.get(cardId) : null; if (card) openBuilder(card.objectId); else setEditing(cardId); }} focusId={focusId} onFocusChange={setFocusId}
               neighbours={neighbours} controls={stackControls} onCapture={captureFromChrome} />
           </div>
-          <div hidden={!libraryOpen} inert={!libraryOpen}><Library readScenes={readScenesAction} navigator={libraryNavigator} sessions={workspace.sessions} boards={workspace.compositions.filter(item => item.kind === "board")} worldId={initial.worldId} activeEntityId={entityFocusId} onInspectEntity={id => openEntity(id)} onBuildEntity={openBuilder} onCreateEntity={() => { builderOrigin.current = { focusId: entityFocusId, page: "overview" }; setCreating(true); }} onCloseInspection={closeDetails} store={store} controls={controls} active={libraryOpen && !builderId && !creating} compositionName={initial.name ?? "this board"} initialQuery={libraryQuery} onArrive={arrive} onClose={closeLibrary} /></div>
+          <div hidden={!libraryOpen} inert={!libraryOpen}><Library readScenes={readScenesAction} readNames={readNamesAction} navigator={libraryNavigator} sessions={workspace.sessions} boards={workspace.compositions.filter(item => item.kind === "board")} worldId={initial.worldId} activeEntityId={entityFocusId} onInspectEntity={id => openEntity(id)} onBuildEntity={openBuilder} onCreateEntity={() => { builderOrigin.current = { focusId: entityFocusId, page: "overview" }; setCreating(true); }} onCloseInspection={closeDetails} store={store} controls={controls} active={libraryOpen && !builderId && !creating} compositionName={initial.name ?? "this board"} initialQuery={libraryQuery} onArrive={arrive} onClose={closeLibrary} /></div>
           {shelved ? shelfBar(status) : status}
         </div>
       </WorkspaceShell>

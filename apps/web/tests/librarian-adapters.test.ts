@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
+import OpenAI from "openai";
 import type { LibrarianEvent, LibrarianTool, Turn } from "@/lib/librarian/model";
 import { chosenPace, MAX_RESUMES, modelChoices, RAN_OUT, RESUME } from "@/lib/librarian/models";
 import { AnthropicLibrarian } from "@/lib/librarian/anthropic";
@@ -38,6 +39,25 @@ describe("an OpenAI account that has reached its limit", () => {
     };
     expect(await failing({ code: "insufficient_quota", message: "" })).toMatchObject({ type: "failed", message: expect.stringContaining("reached its spending limit") });
     expect(await failing({ code: "server_error", message: "" })).toMatchObject({ type: "failed", message: "The Librarian could not answer that." });
+    vi.restoreAllMocks();
+  });
+});
+
+describe("a request that is turned away", () => {
+  it("holds nothing back from the budget, but keeps the place of one that may have been charged", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const held = async (error: unknown, begun?: { type: string }[]) => {
+      const settled: number[] = [], client = { responses: { create: async () => { if (!begun) throw error; return (async function* () { yield* begun; throw error; })(); } } };
+      const meter = async () => async (spend: { input: number; output: number }) => { settled.push(spend.input + spend.output); };
+      for await (const event of new OpenAILibrarian(undefined, client as never).converse({ worldId: "w", soul: "", brief: "", history: [], ask: "A drawing", meter } as unknown as Turn, [])) void event;
+      return settled;
+    };
+    expect(await held(new OpenAI.RateLimitError(429, { code: "insufficient_quota" }, "", new Headers()))).toEqual([0]);
+    expect(await held(new OpenAI.InternalServerError(500, {}, "", new Headers()))).toEqual([]);
+    // OpenAI often says it in the reply instead, with no status.
+    const broke = new OpenAI.APIError(undefined, { code: "insufficient_quota" }, "", undefined);
+    expect(await held(broke, [{ type: "response.created" }])).toEqual([0]);
+    expect(await held(broke, [{ type: "response.created" }, { type: "response.output_item.added" }])).toEqual([]);
     vi.restoreAllMocks();
   });
 });

@@ -181,9 +181,9 @@ export function readAsideBeats(v: unknown): { aside?: AsideBeat[] } {
   return aside.length ? { aside } : {};
 }
 /** What a scene set aside keeps besides itself. */
-export function readKept(v: unknown): Pick<AsideScene, "lines" | "over" | "session"> {
+export function readKept(v: unknown): Pick<AsideScene, "lines" | "over" | "session" | "deleted"> {
   const a = obj(v), lines = withIds(list(a.lines, 400).flatMap(l => isId(l.from) && isId(l.to) && l.from !== l.to ? [{ from: l.from, to: l.to, ...(isId(l.way) ? { way: l.way } : {}), ...readLeaves(l.beats), ...readWhen(l) }] : []));
-  return { ...(lines.length ? { lines } : {}), ...readOver(a.over), ...readSession(a.session) };
+  return { ...(lines.length ? { lines } : {}), ...readOver(a.over), ...readSession(a.session), ...(a.deleted === true ? { deleted: true as const } : {}) };
 }
 
 export function readScene(v: unknown): Scene | null {
@@ -195,7 +195,7 @@ export function readScene(v: unknown): Scene | null {
     id: s.id, kind, title: title || text.split("\n")[0]!.slice(0, 180), text, state: s.sheet === true ? "possible" : s.state as Scene["state"],
     beats: readBeats(s.beats), ...readAsideBeats(s.aside), entities: readEntityLinks(s.entities),
     ...(typeof s.thread === "string" && UUID.test(s.thread) ? { thread: s.thread, ...(also => also.length ? { also } : {})(readAlso(s.also, s.thread)) } : {}), ...(kind === "choice" ? { ways } : {}), ...(image ? { image } : {}),
-    ...(session ? { session: Math.round(session) } : {}), ...(was ? { was } : {}), ...(s.maker === "librarian" ? { maker: "librarian" as const } : {}), ...(s.sheet === true ? { sheet: true } : {})
+    ...(session ? { session: Math.round(session) } : {}), ...(was ? { was } : {}), ...(s.maker === "librarian" ? { maker: "librarian" as const } : {}), ...(s.drafted === true ? { drafted: true as const } : {}), ...(s.sheet === true ? { sheet: true } : {})
   };
 }
 

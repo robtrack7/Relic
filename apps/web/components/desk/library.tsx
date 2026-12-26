@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { MechanicsLibrary } from "@/components/entities/shared-mechanics";
 import { onEntityCommitted } from "@/components/entities/entity-session";
 import { EntityBuilderVisit, EntityFocusVisit } from "@/components/entities/entity-visits";
+import { Linked, LinkedNames } from "@/components/entities/linked";
 import { Glyph, type GlyphName } from "@/components/ui/glyph";
 import { IconButton } from "@/components/ui/control";
 import { ObjectGlyph } from "@/components/world-objects/object-parts";
@@ -16,6 +17,7 @@ import { thumbnail } from "@/lib/art/media";
 import { libraryLine, sinceShort, type LibraryEntry, type LibraryLine } from "@/lib/world/library";
 import type { CardId, KindFilter, Maturity, SessionSummary, CompositionSummary, WorldCounts, WorldEntry, WorldObjectId } from "@/lib/world/model";
 import type { FocusPageId } from "@/lib/world/entity-composition";
+import type { Named } from "@/lib/world/mentions";
 import { richPlainText, richText } from "@/lib/world/entity-document";
 
 import styles from "./desk.module.css";
@@ -161,7 +163,7 @@ function Thumb({ line, title }: { line: LibraryLine; title: string }) {
 }
 
 export function Library({
-  store, controls, compositionName, initialQuery, active = true, worldId, sessions = [], boards = [], navigator = null, readScenes,
+  store, controls, compositionName, initialQuery, active = true, worldId, sessions = [], boards = [], navigator = null, readScenes, readNames,
   onInspectEntity, onBuildEntity, onCreateEntity, activeEntityId, onCloseInspection, onArrive, onClose
 }: {
   store: DeskStore;
@@ -172,6 +174,8 @@ export function Library({
   navigator?: HTMLElement | null;
   /** The Story's scenes, each with its beats inside it. */
   readScenes?: () => Promise<readonly LibraryScene[]>;
+  /** Everyone and everything with a name, so what is written here links to them. */
+  readNames?: () => Promise<readonly Named[]>;
   onInspectEntity?: (objectId: string) => void;
   onBuildEntity?: (objectId: string) => void;
   onCreateEntity?: () => void;
@@ -282,6 +286,9 @@ export function Library({
   // The story is only edited elsewhere, so it is read again each time the Library opens.
   const loadScenes = useCallback(() => { setScenesLost(false); readScenes?.().then(setScenes, () => setScenesLost(true)); }, [readScenes]);
   useEffect(() => { if (active) loadScenes(); }, [active, loadScenes]);
+  const [names, setNames] = useState<readonly Named[]>([]);
+  // Without them it all still reads, only without their links.
+  useEffect(() => { if (active) readNames?.().then(setNames, () => {}); }, [active, readNames]);
 
   useEffect(() => {
     try {
@@ -500,7 +507,7 @@ export function Library({
               : onCreateEntity ? <button type="button" className={css.quiet} onClick={onCreateEntity}>Create</button> : null}
           </div> : null}
 
-          <ul ref={list} className={view === "cards" ? css.cards : css.rows} onKeyDown={walk}>
+          <LinkedNames names={names} onOpen={inspect}><ul ref={list} className={view === "cards" ? css.cards : css.rows} onKeyDown={walk}>
             {rows.map(entry => {
               if (!("ref" in entry)) {
                 const peek = view === "list" && opened === entry.id, open = () => enter(entry), press = () => setOpened(peek ? null : entry.id);
@@ -535,7 +542,7 @@ export function Library({
                     <span className={css.line}><span>{line.kind}{entry.lifecycle === "archived" ? " · archived" : ""}</span><MaturityMark state={entry.maturity} /></span>
                     <h3><button type="button" data-open aria-expanded={inspected === id} onClick={() => inspect(id)}>{entry.ref.label}</button></h3>
                     {line.fact && line.fact !== body ? <strong>{line.fact}</strong> : null}
-                    {body && body !== entry.ref.label ? <p>{body}</p> : null}
+                    {body && body !== entry.ref.label ? <p><Linked self={id}>{body}</Linked></p> : null}
                     {links.length ? <div className={css.related}>{links.map((link, index) =>
                       <span key={link.relationshipId ?? index}>{relationshipPhrase(link.claimKind, link.direction)} <button type="button" onClick={() => inspect(link.other.objectId)}>{link.other.label}</button></span>
                     )}</div> : null}
@@ -567,7 +574,7 @@ export function Library({
                 </li>
               );
             })}
-          </ul>
+          </ul></LinkedNames>
 
           {more ? <button type="button" className={css.more} onClick={() => void load("more")}>Show more</button> : null}
         </div>
@@ -600,7 +607,7 @@ function Peek({ entry, onFocus, onFollow }: { entry: LibraryEntry; onFocus: () =
     <div>
       <h3>{entry.ref.label}</h3>
       <p className={css.line}>{more?.label ?? line.kind}</p>
-      {words && words !== entry.ref.label ? <p className={css.words}>{words}</p> : null}
+      {words && words !== entry.ref.label ? <p className={css.words}><Linked self={entry.ref.objectId}>{words}</Linked></p> : null}
       {more?.facts.length ? <dl>{more.facts.map(fact => <div key={fact.label}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl> : null}
       <button type="button" className={css.create} onClick={onFocus}>Open card</button>
     </div>

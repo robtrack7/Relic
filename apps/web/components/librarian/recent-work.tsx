@@ -15,7 +15,7 @@ const KIND:Record<string,string>={
   capture:"New note",build_character:"New character",build_saga:"New campaign",prepare_session:"Session plan",
   start_session:"Start Stage",compose_story:"Story element",sketch_story:"Scenes",roll_dice:"Dice roll",attach_artwork:"Picture",
   assert:"Detail",rewrite:"Rewrite",deepen:"Detail",place:"Placement",arrange:"Arrangement",plan:"Plan",clear:"Removal",attend:"Attention",
-  shape_story:"Story changes",prepare_from_story:"Scenes prepared",make_board:"New board",make_artwork:"Picture",
+  shape_story:"Story changes",prepare_from_story:"Scenes prepared",start_next_session_at:"Where the session starts",make_board:"New board",make_artwork:"Picture",
   build_place:"New place",connect:"Connections",note_play:"Note from play",next_scene:"Scene change",encounter:"Encounter"
 };
 const STATUS:Record<string,string>={saved:"Saved",skipped:"Discarded",failed:"Failed",undone:"Undone",pending:"To review"};

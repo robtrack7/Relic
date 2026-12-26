@@ -5,6 +5,7 @@
  */
 import type {Sql,TransactionSql} from "postgres";
 import {readReviews} from "@/lib/narrative/review-store";
+import {looksAhead,sayParty,whereWeAre} from "@/lib/prep/where";
 import type {Link,StoryDoc} from "@/lib/story/model";
 import {CARD_WIDTH,linkId} from "@/lib/story/model";
 import {GAP_X,nameThread,removeScenes} from "@/lib/story/actions";
@@ -110,15 +111,17 @@ export async function notYet(sql:Sql,world:WorldId,campaign:Campaign):Promise<st
 }
 
 export async function whatHappened(sql:Sql,world:WorldId,campaign:Campaign):Promise<Played>{
-  const [sessions,{doc,sessions:evenings},reviews]=await Promise.all([sessionsOf(sql,world,campaign),readStory(sql,world,""),readReviews(sql,world)]);
+  const [sessions,{doc,sessions:evenings},reviews,where]=await Promise.all([sessionsOf(sql,world,campaign),readStory(sql,world,""),readReviews(sql,world),whereWeAre(sql,world)]);
   const last=sessions.at(-1),happened=doc.story.scenes.filter(s=>s.state==="happened"),events=(n:number)=>happened.filter(s=>s.session===n).map(s=>`- ${s.title}${s.text&&s.text!==s.title?`: ${s.text.replace(/\s+/g," ").slice(0,500)}`:""}`);
   const recapOf=(s:(typeof sessions)[number])=>reviews.find(r=>r.sessionId===s.id)?.recap?.trim()||s.recap?.trim()||"";
-  const said=await Promise.all(sessions.slice(-6).map(async s=>{
+  const said=sessions.slice(-6).map(s=>{
     const recap=recapOf(s),told=events(s.number),ended=s===last;
-    // Nobody has gone through it yet, so its own notes are all there is.
-    const notes=ended&&!recap&&!told.length?(await sql<{body:string}[]>`select body from session_captures where session_id=${s.id} and kind in ('fragment','mark') and trim(body)<>'' order by seq`).map(n=>`- ${n.body.replace(/\s+/g," ")}`).join("\n").slice(0,5000):"";
-    return `Session ${s.number}, “${s.title}”${ended?", the last one played":""}\n${[recap,...(ended||!recap?told.slice(-24):[]),notes&&`The GM’s own notes from it:\n${notes}`].filter(Boolean).join("\n")||"Nothing was written down about it."}`;
-  }));
+    // What the GM wrote themselves is always told. A recap can miss it or read it wrongly.
+    const notes=(where.played.find(p=>p.sessionId===s.id)?.notes??[]).filter(n=>!looksAhead(n)).map(n=>`- ${n.replace(/\s+/g," ")}`).join("\n").slice(0,5000);
+    return `Session ${s.number}, “${s.title}”${ended?", the last one played":""}\n${[recap,...(ended||!recap?told.slice(-24):[]),notes&&`The GM’s own notes from it. Where they and a recap disagree, the notes are right:\n${notes}`].filter(Boolean).join("\n")||"Nothing was written down about it."}`;
+  });
+  if(where.ahead.length)said.push(`What the GM said they want to do next. It has not happened, and none of it may be left out:\n${where.ahead.map(a=>`- ${a.body.replace(/\s+/g," ").slice(0,1500)}`).join("\n")}`);
+  if(where.party.length)said.push(sayParty(where.party));
   const standing=new Map(doc.story.scenes.map(s=>[s.id,s])),mine=new Set(Object.values(campaign.made.scenes)),next=evenings.find(s=>s.state==="planned"||s.state==="ready");
   const waiting=(next?.scenes??[]).flatMap(id=>{const s=standing.get(id);return s&&!mine.has(id)?[`- ${s.title}: ${s.text.replace(/\s+/g," ").slice(0,300)}`]:[];});
   const [plan]=plannedSessions(doc,evenings),there=new Set(next?.scenes),wanted=plan?[plan.name&&`The GM calls it “${plan.name}”.`,plan.aim&&`What the GM wants from it: ${plan.aim}`,

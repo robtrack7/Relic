@@ -12,7 +12,8 @@ import { PrepLensBar, StageViewBar } from "@/components/desk/prep-lens";
 import { StageCarriage } from "@/components/desk/stage-carriage";
 import type { PrepStore } from "@/components/desk/use-prep";
 import { LiveSheetRoll } from "@/components/entities/shared-mechanics";
-import { PrepareCarriage, type PrepControls, type PrepLens } from "@/components/desk/prepare-carriage";
+import type { SceneSpot } from "@/app/prepare/actions";
+import { PrepareCarriage, type PrepControls, type PrepLens, type PrepPicking } from "@/components/desk/prepare-carriage";
 import { WorldBar, type WorldNavigationRequest } from "@/components/desk/world-bar";
 import { useStoryCarriage } from "@/components/librarian/story-carriage";
 import { takeAsked } from "@/components/librarian/asked";
@@ -23,9 +24,11 @@ import { WorkspaceShell } from "@/components/workspace/workspace-shell";
 import type { Effect } from "@/lib/librarian/model";
 import type { StoryBeat } from "@/lib/narrative/model";
 import type { BuiltStory, PendingSketch } from "@/lib/librarian/sketch";
+import { plannedSessions } from "@/lib/story/arcs";
 import { WORLD_KIND, type Scene } from "@/lib/story/model";
+import { aheadIn } from "@/lib/story/start";
 import type { OpenStory } from "@/lib/story/store";
-import { boardFromScene } from "@/lib/desk/board-path";
+import { boardFromScene, boardHref } from "@/lib/desk/board-path";
 import { hasBegun } from "@/lib/desk/places";
 import { sessionPhase } from "@/lib/desk/context-label";
 import { asWorldObjectId, type ObjectRef, type Prep, type Workspace } from "@/lib/world/model";
@@ -35,6 +38,7 @@ import { StoryCanvas, type CanvasHold, type StoryPlace } from "./story-canvas";
 import type { StoryWorld } from "./use-story";
 import styles from "./story.module.css";
 
+const NONE: ReadonlySet<string> = new Set();
 type Part = Omit<StoryPlace, "name">;
 const written = (p: Part) => new URLSearchParams(Object.entries({ scene: p.inside, thread: p.thread, saga: p.saga, scenes: p.everything ? "all" : undefined }).flatMap(([k, v]) => v ? [[k, v]] : [])).toString() || "top";
 function placeHere(): Part | null {
@@ -43,7 +47,7 @@ function placeHere(): Part | null {
 }
 
 /** The Story destination: one world's whole story on one canvas, with the Librarian beside it. */
-export function StorySurface({ workspace, open, world, focus, inside, thread, saga, everything, records = [], prepareScene, prepareSession, inspectEvent, reviseEvent, sketches, campaign, savePlan, prep }: {
+export function StorySurface({ workspace, open, world, focus, inside, thread, saga, everything, records = [], prepareScene, prepareSession, fitSession, inspectEvent, reviseEvent, sketches, campaign, savePlan, prep }: {
   workspace: Workspace;
   open: OpenStory;
   world?: StoryWorld;
@@ -57,8 +61,9 @@ export function StorySurface({ workspace, open, world, focus, inside, thread, sa
   everything?: boolean;
   /** What settled sessions recorded, as it was written down. Correcting one goes through its own review. */
   records?: readonly StoryBeat[];
-  prepareScene?: (sceneId: string) => Promise<string | null>;
+  prepareScene?: (sceneId: string, spot?: SceneSpot) => Promise<string | null>;
   prepareSession?: (session: number) => Promise<string | null>;
+  fitSession?: (session: number, add: readonly string[], out: readonly string[]) => Promise<string | null>;
   inspectEvent?: typeof Inspect;
   reviseEvent?: typeof Revise;
   /** What the Librarian has offered and not yet been answered on, and the last thing it built. */
@@ -86,6 +91,33 @@ export function StorySurface({ workspace, open, world, focus, inside, thread, sa
   const stagePlay = stage?.play;
   const goTo = useCallback((here: Here) => { void stagePlay?.(here, { first: () => hold.current?.ready(here.scene) ?? Promise.resolve() }); }, [stagePlay]);
   const live = useMemo(() => played && { session: played.session.number, here: hereIn(played), reached: reachedIn(played), over: played.session.state !== "in_play", onPlay: goTo, onUnplay: (here: Here) => { void stagePlay?.(here, { unplayed: true }); } }, [goTo, played, stagePlay]);
+  /* Preparing. The carriage reads the story as it stands here, and a scene chosen here goes into the session there. */
+  const beside = !!prep && !staging, sessionNumber = prep?.session.number;
+  const ahead = useMemo(() => beside ? aheadIn(told, open.entities) : undefined, [beside, open.entities, told]);
+  const plannedFor = useMemo(() => beside ? plannedSessions(told, open.sessions).find(p => p.session === sessionNumber) : undefined, [beside, open.sessions, sessionNumber, told]);
+  const [picking, setPicking] = useState<PrepPicking | null>(null);
+  const saveStory = useCallback((scene?: string) => hold.current?.ready(scene) ?? Promise.resolve(), []);
+  const bringHere = useCallback(async (scene: string, spot?: SceneSpot) => {
+    const bring = prepControls.current?.bring, title = told.story.scenes.find(s => s.id === scene)?.title || "Untitled";
+    return bring ? bring({ id: scene, title }, spot) : prepareScene ? prepareScene(scene, spot) : null;
+  }, [prepareScene, told]);
+  /** A session's end was moved. Prepare, beside the canvas, shows it at once. */
+  const fit = useCallback(async (...change: Parameters<NonNullable<typeof fitSession>>) => {
+    const problem = await fitSession!(...change);
+    if (!problem) await prepControls.current?.reread?.();
+    return problem;
+  }, [fitSession]);
+  // What changes in a scene the session holds, or once held, changes in the session too, while it is played as well.
+  const following = beside || played?.session.state === "in_play", stagedScenes = useMemo(() => played?.beats.flatMap(b => b.storySource?.split("/").at(-1) ?? []), [played?.beats]);
+  const everHeld = useRef(new Set<string>());
+  if (following) for (const id of (beside ? lens?.scenes : stagedScenes) ?? []) everHeld.current.add(id);
+  const said = useMemo(() => following ? JSON.stringify(told.story.scenes.filter(s => everHeld.current.has(s.id)).map(s => [s.id, s.title, s.text, s.state, s.beats, s.entities])) : "", [following, told]);
+  const read = useRef(said);
+  useEffect(() => {
+    if (!following || said === read.current) return;
+    const timer = setTimeout(async () => { await saveStory(); if (await prepControls.current?.reread?.()) read.current = said; }, 900);
+    return () => clearTimeout(timer);
+  }, [following, said, saveStory]);
   const [about, setAbout] = useState<{ sceneId?: string; threadId?: string }>({});
   const desk = workspace.compositions.find(c => c.kind === "desk");
   /* Each scene, thread and saga is a step in the browser's history, so Back returns to the one before.
@@ -183,7 +215,7 @@ export function StorySurface({ workspace, open, world, focus, inside, thread, sa
     return open.entities.filter(e => ids.has(e.id)).map(e => ({ objectId: asWorldObjectId(e.id), label: e.name, kind: WORLD_KIND[e.kind], ...(e.image ? { image: e.image } : {}) }));
   }, [about.sceneId, open, prep]);
   const tonights = useMemo(() => prep && [...prep.beats.flatMap(b => b.storySource?.split("/").at(-1) ?? []), ...prep.planned?.scenes ?? []], [prep]);
-  const visits = useEntityVisits({ worldId: workspace.worldId, origin: "Story", /* Leaving for the Desk would close Stage in the middle of play. */ onShowOnDesk: staging ? undefined : entityId => router.push(`/?show=${entityId}`), onClosed: refresh, onAsk: talk });
+  const visits = useEntityVisits({ worldId: workspace.worldId, origin: "Story", /* Leaving for the Desk would close Stage in the middle of play. */ onShowOnDesk: staging ? undefined : entityId => router.push(`/?show=${entityId}`), boards, onOpenBoard: staging ? undefined : entityId => { startCrossing({ to: boards.get(entityId)!, way: "in", from: null }); router.push(boardHref(boards.get(entityId)!)); }, onClosed: refresh, onAsk: talk });
   const openEntity = (id: string) => visits.open(id);
 
   return (
@@ -203,8 +235,8 @@ export function StorySurface({ workspace, open, world, focus, inside, thread, sa
             onEnded={session => router.push(`/settlement?session=${session.id}`)} onCollapse={carriage.onCollapse} carriage={carriage} />
         } : prep ? {
           id: "prepare", label: "Prepare", title: "Prepare", variant: "prepare", defaultWidth: 336,
-          render: carriage => <PrepareCarriage initial={prep} selected={cast} controls={prepControls} onReveal={ref => visits.open(ref.objectId)} onLens={setLens}
-            onEnterStage={() => router.push(`/session/${prep.session.id}`)} onAddPlanned={prepareSession} onCollapse={carriage.onCollapse} carriage={carriage} />
+          render: carriage => <PrepareCarriage initial={prep} selected={cast} controls={prepControls} onReveal={ref => visits.open(ref.objectId)} onLens={setLens} story={ahead} planned={plannedFor} ready={saveStory} onPicking={setPicking}
+            onEnterStage={() => router.push(`/session/${prep.session.id}`)} onAddPlanned={prepareSession} onAsk={text => { setAsking(true); setOpener({ text, send: true }); }} onCollapse={carriage.onCollapse} carriage={carriage} />
         } : undefined}
         navigation={() => <WorkspaceNavigation active={navigation?.destination ?? "narrative"} expanded={navigation?.destination}
           onNavigate={(destination, trigger) => {
@@ -231,8 +263,8 @@ export function StorySurface({ workspace, open, world, focus, inside, thread, sa
             : prep ? <PrepLensBar sessionId={prep.session.id} sessionNumber={prep.session.number} on="story" view={["scene", "scenes"]} count={lens?.scenes?.size ?? 0} lit={lensOn} onLit={setLensOn} /> : undefined}
           actions={<ProfileControl label="GM" />} />}>
         {staging ? <div id="stage-focus-slot" className={deskStyles.stageFocusSlot} /> : null}
-        <StoryCanvas live={live} hold={hold} onStory={staging ? setTold : undefined} tonight={prep && lensOn && lens?.scenes?.size ? lens.scenes : undefined} plan={campaign && savePlan && !staging ? { open: planning && !correcting, toggle: () => { setCorrecting(null); setPlanning(on => !!correcting || !on); } } : undefined} open={open} world={world} focus={start.kept ? start.part.inside : focus} thread={start.part.thread} inside={start.part.inside} boards={boardIds} onEnterEntity={world && !staging ? enterEntity : undefined} onPlace={world ? keepPlace : undefined} saga={start.part.saga} everything={start.part.everything} home={home} viewKey={world && !prep ? workspace.worldId : undefined} preparing={staging ? undefined : tonights} onAttend={setAbout} onAsk={world ? talk : undefined}
-          onPrepare={prepareScene} onPrepareSession={prepareSession} onOpenEntity={openEntity} onCorrect={inspectEvent && reviseEvent && !staging ? correct : undefined} message={message}
+        <StoryCanvas live={live} hold={hold} onStory={prep ? setTold : undefined} coming={beside && lens ? { session: lens.sessionNumber, starts: lens.starts, scenes: lens.scenes ?? NONE } : undefined} picking={picking ? { says: picking.kind === "start" ? `Click the scene Session ${sessionNumber} starts at. Esc to cancel.` : `Click a scene to add it to Session ${sessionNumber}. Esc to cancel.`, pick: picking.pick, cancel: picking.cancel } : undefined} tonight={prep && lensOn && lens?.scenes?.size ? lens.scenes : undefined} plan={campaign && savePlan && !staging ? { open: planning && !correcting, toggle: () => { setCorrecting(null); setPlanning(on => !!correcting || !on); } } : undefined} open={open} world={world} focus={start.kept ? start.part.inside : focus} thread={start.part.thread} inside={start.part.inside} boards={boardIds} onEnterEntity={world && !staging ? enterEntity : undefined} onPlace={world ? keepPlace : undefined} saga={start.part.saga} everything={start.part.everything} home={home} viewKey={world && !prep ? workspace.worldId : undefined} preparing={staging ? undefined : tonights} onAttend={setAbout} onAsk={world ? talk : undefined}
+          onPrepare={beside ? bringHere : prepareScene} onPrepareSession={prepareSession} onFitSession={fitSession ? fit : undefined} onOpenEntity={openEntity} onCorrect={inspectEvent && reviseEvent && !staging ? correct : undefined} message={message}
           sketch={offered ? { id: offered.id, plan: offered.plan, busy: working || refreshing || !waiting, onBuild: () => void build(offered), onChange: () => talk("Change the plan: "), onDrop: () => void answer("skip", offered.id) } : undefined}
           show={added?.ids}
           built={taken ? { ids: taken.ids, changed: taken.changed, busy: working || refreshing, onUndo: () => void takeBack(taken.task), onAgain: () => void takeBack(taken.task, () => talk("Try it another way: ")), onKeep: () => { setAdded(null); setBuilding(null); } } : undefined} />

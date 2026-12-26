@@ -89,7 +89,7 @@ function writes(operation:string,input:Record<string,unknown>,entity:EntitySnaps
   return unpictured(entity);
 }
 
-function needsReview(mode:Task["mode"],name:string,{input,before}:Proposal,/** A campaign's own short card, being written up. */own=false){
+function needsReview(mode:Task["mode"],name:string,{input,before}:Proposal,/** A short card that this campaign or Prep me laid down itself, being written up. */own=false){
   // Ink is the GM's settled word. Changing it is always theirs to accept, however freely the Librarian works.
   if(WRITES_RECORD.has(name)&&input.subject!==undefined&&before[0]?.maturity==="ink")return true;
   if(name==="attach_artwork"&&(before[0]?.representation?.fields.image||before[0]?.maturity==="ink"))return true;
@@ -122,8 +122,9 @@ async function campaignCard(task:string,name:string,{input,before}:Proposal){
   const subject=before[0];
   if(!["build_place","build_character"].includes(name)||input.subject===undefined||subject?.maturity!=="pencil")return false;
   // Compared with the card as it was laid down. Writing up a place names the people in it without changing them.
-  const [laid]=await db()<{after:EntitySnapshot}[]>`select a as after from campaigns c join librarian_tasks t on t.world_id=c.world_id join librarian_steps s on s.task_id=t.id,jsonb_array_elements(s.changes->'after') a
-    where (c.task_id=${task} or c.made->'next'->>'task'=${task}) and s.status='saved' and s.operation='capture' and a->>'objectId'=${subject.objectId}
+  const [laid]=await db()<{after:EntitySnapshot}[]>`select a as after from librarian_tasks t join librarian_steps s on s.task_id=t.id,jsonb_array_elements(s.changes->'after') a
+    where (exists(select 1 from campaigns c where c.world_id=t.world_id and (c.task_id=${task} or c.made->'next'->>'task'=${task}))
+        or t.id=${task} and exists(select 1 from librarian_steps f where f.task_id=t.id and f.operation='fill_session' and f.status='saved')) and s.status='saved' and s.operation='capture' and a->>'objectId'=${subject.objectId}
     order by s.seq desc limit 1`;
   // By what it says and not its version: undoing a write-up brings back the words, one version on.
   // Connections and pictures don't count: Relic adds those itself, and writing up leaves them alone.

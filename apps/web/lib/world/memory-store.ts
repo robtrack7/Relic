@@ -1838,13 +1838,14 @@ export class MemoryDeskRepository implements DeskRepository {
       const first = input.move === "start" && !row.currentSceneId && !row.currentBeatId
         ? [...this.#t.scenes.values()].filter(scene => scene.sessionId === row.id && scene.lifecycle === "active").sort(byPosition)[0] : undefined;
       const opening = first ? { currentSceneId: first.id, currentBeatId: [...this.#t.beats.values()].filter(beat => beat.sceneId === first.id && beat.lifecycle === "active").sort(byPosition)[0]?.id ?? null } : {};
-      const after: SessionRow = { ...row, ...moveStamps(row, input.move, now()), ...opening, state, version: row.version + 1 };
+      const after: SessionRow = { ...row, ...moveStamps(row, input.move, now()), ...opening, ...(input.move === "unstart" ? { currentSceneId: null, currentBeatId: null } : {}), state, version: row.version + 1 };
       this.#t.sessions.set(row.id, after);
       if (input.move === "start") this.#reach(after.currentBeatId);
-      // Ending finalizes recording (STG-015). Undo does not start it again.
-      if (input.move === "end") {
+      if (input.move === "unstart") for (const beat of [...this.#t.beats.values()]) if (beat.sessionId === row.id && beat.reachedAt) this.#t.beats.set(beat.id, { ...beat, reachedAt: undefined });
+      // Leaving play finalizes recording (STG-015). Undo does not start it again.
+      if (input.move === "end" || input.move === "unstart") {
         const recording = this.#activeRecording(row.id);
-        if (recording) this.#t.recordings.set(recording.id, { ...recording, endedAt: after.endedAt });
+        if (recording) this.#t.recordings.set(recording.id, { ...recording, endedAt: after.endedAt ?? now() });
       }
       return ok(toSession(after));
     });

@@ -1,8 +1,9 @@
 "use client";
-import { forwardRef, memo, useRef, useState, type ReactNode } from "react";
+import { forwardRef, memo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { UpMark } from "@/components/desk/board-mark";
 import type { Point } from "@/lib/desk/viewport";
 import { type Entity, type Pressure, type Scene, type StorySession } from "@/lib/story/model";
+import { beatDots } from "@/lib/story/view";
 import { NotPlayed, type MissedRow } from "./aside";
 import { KindGlyph } from "./orbit";
 import { Picture } from "./picture";
@@ -108,12 +109,15 @@ export function HowItWent({ scene, answer, onAnswer }: { scene: Scene; answer?: 
   const choices: { label: string; value: Answer }[] = scene.kind === "choice" && scene.ways?.length
     ? [...scene.ways.map(w => ({ label: w.title, value: { how: "way" as const, way: w.id } })), { label: "Not yet", value: { how: "not yet" } }]
     : [{ label: "As planned", value: { how: "planned" } }, { label: "Changed", value: { how: "different", words: { title: scene.title, text: scene.text } } }, { label: "Not yet", value: { how: "not yet" } }];
+  /** Beneath the last of its beats, however far they branch. */
+  const clear = { "--drop": `${Math.max(0, ...beatDots(scene.beats).map(d => d.y - 5))}px` } as CSSProperties;
   return (
     <>
-      <div className={`${styles.pill} ${styles.segments}`} data-editing role="radiogroup" aria-label={`How ${scene.title} went`}>
+      <span className={styles.asks} style={clear} aria-hidden="true">How did this go?</span>
+      <div className={`${styles.pill} ${styles.segments}`} style={clear} data-editing role="radiogroup" aria-label={`How ${scene.title} went`}>
         {choices.map(c => { const on = answer?.how === c.value.how && answer.way === c.value.way; return <button key={c.label} type="button" role="radio" aria-checked={on} onClick={() => onAnswer(on && c.value.how !== "different" ? undefined : c.value)}>{c.label}</button>; })}
       </div>
-      {answer?.how === "different" ? <p className={styles.hadPlanned}>Planned: {scene.title}</p> : null}
+      {answer?.how === "different" ? <p className={styles.hadPlanned} style={clear}>Planned: {scene.title}</p> : null}
     </>
   );
 }

@@ -36,6 +36,26 @@ export const Review: Story = {
     await expect(await ui.findByText("Saved")).toBeVisible();
   }
 };
+/** The evening by the clock. What holds more than its line opens to show it. */
+export const Log: Story = {
+  args: {
+    captures: [
+      { ...captures[0]!, id: asCaptureId("roll"), kind: "roll", body: "2d10 + d12 = 12 · d1=3, d2=4 · d3=5", elapsedMs: 384000 },
+      { ...captures[0]!, id: asCaptureId("mark"), kind: "mark", body: "The bargain", recordingOffsetMs: 61000, elapsedMs: 361000 },
+      { ...captures[0]!, id: asCaptureId("long"), body: "The players went looking for food and ran across the survivors of a ruined convoy.", elapsedMs: 355000 }
+    ],
+    times: [{ id: "start", at: 0, kind: "start", text: "" }, { id: "scene", at: 4000, kind: "scene", text: "The Keeper’s Offer" }, { id: "on", at: 300000, kind: "recording", text: "" }, { id: "off", at: 400000, kind: "stopped", text: "" }, { id: "end", at: 5025000, kind: "end", text: "" }]
+  },
+  play: async ({ canvasElement }) => {
+    const log = within(within(canvasElement).getByText("Session log").closest("section")!), rows = log.getAllByRole("listitem");
+    expect(rows.map(r => r.querySelector("time")!.textContent)).toEqual(["00:00:00", "00:00:04", "00:05:00", "00:05:55", "00:06:01", "00:06:24", "00:06:40", "01:23:45"]);
+    await userEvent.click(within(rows[3]!).getByText("Capture"));
+    await expect(rows[3]!.querySelector("details p")).toBeVisible();
+    await userEvent.click(within(rows[5]!).getByText("Dice roll"));
+    await expect(within(rows[5]!).getByText("2d10 (3, 4) + d12 (5)")).toBeVisible();
+    await expect(within(rows[4]!).getByText("00:01:01 into the recording")).toBeInTheDocument();
+  }
+};
 const planned = ironshoreDoc().story.scenes;
 /** Planned and never reached. Each answer is kept at once, and one that can't be kept goes back. */
 export const NotPlayed: Story = {

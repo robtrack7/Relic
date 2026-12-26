@@ -2,7 +2,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { paint, stateWord, CARD_HEIGHT, CARD_WIDTH, textAfter, type CardFace, type CardSize, type Entity, type PieceKind, type Scene, type Thread } from "@/lib/story/model";
 import { gather } from "@/lib/story/orbit";
-import { beatDots, TITLE_WIDTH, type Level } from "@/lib/story/view";
+import { beatDots, beatStep, TITLE_WIDTH, type Level } from "@/lib/story/view";
 import { CornerGrip } from "@/components/canvas/corner-grip";
 import { Beats } from "./beats";
 import { isTyping, type After, type Growing, type Hands, type Words } from "./hands";
@@ -134,8 +134,8 @@ function sayScene({ title, kind, state, session }: Scene, role?: string) {
 
 /** A card far enough away to be only its name. It keeps its size on screen through `--unzoom`, so zooming never redraws it. */
 /** The same connected dots as on the card, small enough to read at a title's size. */
-const TitleBeats = memo(function TitleBeats({ beats }: { beats: Scene["beats"] }) {
-  const dots = beatDots(beats, { x: 13, y: 8 }, { x: 3, y: 3 }), main = dots.filter(d => d.main), r = 2.3;
+const TitleBeats = memo(function TitleBeats({ beats, width }: { beats: Scene["beats"]; width: number }) {
+  const dots = beatDots(beats, { x: beatStep(beats, width - 40, 13), y: 8 }, { x: 3, y: 3 }), main = dots.filter(d => d.main), r = 2.3;
   const ring = (d: { x: number; y: number }) => `M${d.x - r} ${d.y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`;
   return (
     <svg className={styles.titleBeats} width="1" height="1" aria-hidden="true">
@@ -154,7 +154,7 @@ export const TitleCard = memo(function TitleCard({ scene, x, mid, width, hands, 
         <span className={styles.unseen}>{sayScene(scene, role)}</span>
         <span className={styles.title} aria-hidden="true">{scene.title || "Untitled scene"}</span>
       </div>
-      {scene.beats.length ? <TitleBeats beats={scene.beats} /> : null}
+      {scene.beats.length ? <TitleBeats beats={scene.beats} width={width} /> : null}
     </div>
   );
 });
@@ -231,7 +231,8 @@ export const SceneCard = memo(function SceneCard({ scene, threads, x, y, entitie
   const titles = level === "titles";
   const name = scene.title || "Untitled scene";
   /* The name says which scene this is. What is written on it follows as a description, so moving between cards stays quick. */
-  const about = editing || titles ? undefined : [kind === "choice" ? scene.ways?.map(w => w.title).join(" or ") : scene.text, kind === "scene" && linked.map(e => e.name).join(", "), threads && `On ${threads.map(t => t.name || "a thread with no name").join(" and ")}`, scene.maker && "Drafted by the Librarian"].filter(Boolean).join(". ") || undefined;
+  const drafted = !!(scene.drafted || scene.maker);
+  const about = editing || titles ? undefined : [kind === "choice" ? scene.ways?.map(w => w.title).join(" or ") : scene.text, kind === "scene" && linked.map(e => e.name).join(", "), threads && `On ${threads.map(t => t.name || "a thread with no name").join(" and ")}`, drafted && "Drafted by the Librarian"].filter(Boolean).join(". ") || undefined;
 
   const spoken = sayScene(scene, role);
 
@@ -283,7 +284,7 @@ export const SceneCard = memo(function SceneCard({ scene, threads, x, y, entitie
         }}>
         {editing ? null : <span className={styles.unseen}>{spoken}</span>}
         {size && !editing && !loosePicture && kind !== "anchor" ? <div className={styles.sizedBody}>{body}</div> : body}
-        {scene.maker && !editing && !titles ? <span className={styles.maker} title="Drafted by the Librarian" aria-hidden="true" /> : null}
+        {drafted && !editing && !titles ? <span className={styles.maker} title="Drafted by the Librarian" aria-hidden="true" /> : null}
         {editing || openOnClick || level !== "cards" || loosePicture ? null : <>
           <span className={styles.port} data-port="before" data-wired={wiredIn || undefined} title="Drag to link before" aria-hidden="true" />
           {kind === "choice" && scene.ways?.length ? null : <span className={styles.port} data-port="after" data-wired={wiredOut || undefined} title="Drag to link after, click for ideas" aria-hidden="true" />}
@@ -291,7 +292,7 @@ export const SceneCard = memo(function SceneCard({ scene, threads, x, y, entitie
       </div>
       {!editing && level === "cards" && !openOnClick && onResizeStart ? <CornerGrip radius={12} selected={selected} onStart={onResizeStart} onStep={onResizeBy} /> : null}
       {editing || level !== "cards" || (kind !== "scene" && !scene.beats.length) ? null
-        : <Beats sceneId={id} beats={scene.beats} entities={entities} hands={hands} growing={growing} above={beatsAbove} calm={calm} held={held === "scene" ? undefined : held} quiet={(busy && !growing && (!held || held === "scene")) || lifted} locked={!editable} />}
+        : <Beats sceneId={id} beats={scene.beats} entities={entities} hands={hands} growing={growing} above={beatsAbove} width={size?.width ?? CARD_WIDTH} calm={calm} held={held === "scene" ? undefined : held} quiet={(busy && !growing && (!held || held === "scene")) || lifted} locked={!editable} />}
       {children}
     </div>
   );

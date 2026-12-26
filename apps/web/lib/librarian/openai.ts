@@ -131,12 +131,14 @@ export class OpenAILibrarian implements LibrarianProvider {
 
     let spoken = "";
     let resumes = 0;
+    // Gives back what is held for the request in hand, when it is turned away before any of an answer.
+    let release: (() => Promise<void>) | undefined;
 
     try {
       for (let lookup = 0; ; lookup += 1) {
-        const ask = async () => ({
-          settle: await turn.meter?.(model, {instructions,input,definitions}, maxOutput),
-          stream: await client.responses.create({
+        const ask = async () => {
+          const settle = await turn.meter?.(model, {instructions,input,definitions}, maxOutput);
+          const stream = await client.responses.create({
             model,
             instructions,
             input,
@@ -155,8 +157,13 @@ export class OpenAILibrarian implements LibrarianProvider {
             store: false,
             include: ["reasoning.encrypted_content"],
             stream: true
-          }, {signal:turn.signal})
-        });
+          }, {signal:turn.signal}).catch(async (error: unknown) => {
+            // Turned away before it was read, so nothing was charged and nothing stays held.
+            if (error instanceof OpenAI.APIError && REFUSED.has(error.status ?? 0)) await settle?.(nothing(model));
+            throw error;
+          });
+          return { settle, stream };
+        };
         // A connection that drops before an answer starts is tried once more. The
         // first try keeps its place in the budget, since it may have been charged.
         const { settle, stream } = await ask().catch((error: unknown) => {
@@ -165,8 +172,10 @@ export class OpenAILibrarian implements LibrarianProvider {
         });
 
         let reply: OpenAI.Responses.Response | null = null;
+        release = async () => { await settle?.(nothing(model)); };
 
         for await (const event of stream) {
+          if (event.type.startsWith("response.output") || event.type.startsWith("response.reasoning")) release = undefined;
           if (event.type === "response.output_text.delta" && event.delta) {
             spoken += event.delta;
             yield { type: "text", text: event.delta };
@@ -177,7 +186,9 @@ export class OpenAILibrarian implements LibrarianProvider {
           if (event.type === "response.failed") {
             const { code, message } = event.response.error ?? {};
             console.error("[librarian] OpenAI answer failed", code ?? "no reason given");
-            yield { type: "failed", message: outOfCredit(code, message) ?? "The Librarian could not answer that." };
+            const broke = outOfCredit(code, message);
+            if (broke && !event.response.usage) await release?.();
+            yield { type: "failed", message: broke ?? "The Librarian could not answer that." };
             return;
           }
         }
@@ -311,6 +322,7 @@ export class OpenAILibrarian implements LibrarianProvider {
         }
       }
     } catch (error) {
+      if (error instanceof OpenAI.APIError && outOfCredit(error.code, error.type)) await release?.();
       yield { type: "failed", message: explain(error) };
       return;
     }
@@ -439,6 +451,10 @@ function explain(error: unknown): string {
   }
   return "Something went wrong reaching the Librarian.";
 }
+
+/** Answers that mean a request was turned away at the door. */
+const REFUSED = new Set([400, 401, 403, 404, 413, 422, 429]);
+const nothing = (model: string): Spend => ({ provider: "openai", model, input: 0, cacheWrite: 0, cacheRead: 0, output: 0 });
 
 /** The account behind the key has stopped paying. Only its owner can change that, so say where. */
 function outOfCredit(...said: (string | null | undefined)[]): string | null {

@@ -10,7 +10,7 @@ import type { Beat, ObjectRef, Prep, Scene, Session, SessionState } from "./mode
 /** How long after End an Undo still puts the Session back in play (STG-015). */
 export const UNDO_WINDOW_MS = 60_000;
 
-export type SessionMove = "ready" | "unready" | "start" | "end" | "undo_end" | "confirm_end";
+export type SessionMove = "ready" | "unready" | "start" | "end" | "undo_end" | "confirm_end" | "unstart";
 
 const MOVES: Record<SessionMove, Readonly<{ from: readonly SessionState[]; to: SessionState }>> = {
   // Ready is not a lock: preparing can carry on, and the GM can take it back.
@@ -18,6 +18,8 @@ const MOVES: Record<SessionMove, Readonly<{ from: readonly SessionState[]; to: S
   unready: { from: ["ready"], to: "planned" },
   // Entering Stage never needs Ready: Relic supports improvised play.
   start: { from: ["planned", "ready"], to: "in_play" },
+  // Started too soon, or only to try it. What was written down stays; how far play got does not.
+  unstart: { from: ["in_play"], to: "ready" },
   end: { from: ["in_play"], to: "played" },
   undo_end: { from: ["played"], to: "in_play" },
   confirm_end: { from: ["played"], to: "played" }
@@ -46,6 +48,7 @@ export function moveStamps(session: Pick<Session, "readyAt" | "startedAt" | "end
     case "ready": return { readyAt: at, startedAt: session.startedAt, endedAt: session.endedAt, settlementConfirmedAt: session.settlementConfirmedAt ?? null };
     case "unready": return { readyAt: null, startedAt: session.startedAt, endedAt: session.endedAt, settlementConfirmedAt: session.settlementConfirmedAt ?? null };
     case "start": return { readyAt: session.readyAt, startedAt: at, endedAt: null, settlementConfirmedAt: null };
+    case "unstart": return { readyAt: session.readyAt ?? at, startedAt: null, endedAt: null, settlementConfirmedAt: null };
     case "end": return { readyAt: session.readyAt, startedAt: session.startedAt, endedAt: at, settlementConfirmedAt: null };
     case "undo_end": return { readyAt: session.readyAt, startedAt: session.startedAt, endedAt: null, settlementConfirmedAt: null };
     case "confirm_end": return { readyAt: session.readyAt, startedAt: session.startedAt, endedAt: session.endedAt, settlementConfirmedAt: at };
@@ -53,7 +56,7 @@ export function moveStamps(session: Pick<Session, "readyAt" | "startedAt" | "end
 }
 
 const label = (state: SessionState) => ({ planned: "planned", ready: "ready", in_play: "live", played: "played" })[state];
-const verb = (move: SessionMove) => ({ ready: "be marked ready", unready: "go back to planning", start: "enter Stage", end: "end", undo_end: "undo its end", confirm_end: "be confirmed ended" })[move];
+const verb = (move: SessionMove) => ({ ready: "be marked ready", unready: "go back to planning", start: "enter Stage", end: "end", undo_end: "undo its end", confirm_end: "be confirmed ended", unstart: "go back to Prepare" })[move];
 
 /** Everything in the Session's context, as distinct objects: objects and Section members alike. */
 export function contextObjects(prep: Pick<Prep, "context">): readonly ObjectRef[] {

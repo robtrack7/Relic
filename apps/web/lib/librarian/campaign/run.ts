@@ -178,20 +178,21 @@ const AGAIN=["What happened, and what follows","Everything on the table"] as con
 /** Whether a checklist belongs to a next session, rather than to a new campaign. */
 export const carriesOn=(job?:Job|null)=>job?.items[0]?.title===AGAIN[0];
 
-type Progress=(stage:number,note:string)=>Promise<LibrarianEvent[]>;
+/** `kept` is saved with the checklist, for a later step to go on from. */
+export type Progress=(stage:number,note:string,kept?:unknown)=>Promise<LibrarianEvent[]>;
 type Ready=Readonly<{/** Everyone and everywhere still to be written in full. */items:readonly {title:string;ref:ObjectRef;gist:string}[];brief:string;/** What the writer is told from here on, when a step changed it. */turn?:Turn}>;
 /**
  * Runs the steps of a campaign as a checklist that can be stopped and carried on,
  * then has each card they put down written up in full. `steps` skips what is
  * already done, and hands back nothing when the writing-up had already begun.
  */
-async function* carry(work:Work,stages:readonly string[],steps:(at:Progress)=>AsyncGenerator<LibrarianEvent,Ready|undefined>,closing:(job:Job)=>string|undefined):AsyncGenerator<LibrarianEvent,void>{
+export async function* carry(work:Work,stages:readonly string[],steps:(at:Progress)=>AsyncGenerator<LibrarianEvent,Ready|undefined>,closing:(job:Job)=>string|undefined):AsyncGenerator<LibrarianEvent,void>{
   const {task,sources}=work;
   let turn=work.turn;
   let job:Job=work.job??{items:stages.map(title=>({title,status:"open",tries:0}))};
   const save=()=>db()`update librarian_tasks set job=${db().json(job as never)},moved_at=now() where id=${task.id} and world_id=${work.world} and status='running'`;
   const show=(running=true):LibrarianEvent=>({type:"job",job:viewOf(task.id,work.goal,running,job)});
-  const at:Progress=async(n,note)=>{job={items:job.items.map((item,i)=>i<n&&stages.includes(item.title)?{...item,status:"done"}:item),...(job.brief?{brief:job.brief}:{}),now:[n]};await save();return [show(),{type:"consulting",note}];};
+  const at:Progress=async(n,note,kept=job.kept)=>{job={items:job.items.map((item,i)=>i<n&&stages.includes(item.title)?{...item,status:"done"}:item),...(job.brief?{brief:job.brief}:{}),...(kept?{kept}:{}),now:[n]};await save();return [show(),{type:"consulting",note}];};
   const beat=setInterval(()=>{void db()`update librarian_tasks set moved_at=now() where id=${task.id} and status='running'`.catch(()=>{});},30_000);
   try{
     const ready=yield* steps(at);
@@ -205,7 +206,7 @@ async function* carry(work:Work,stages:readonly string[],steps:(at:Progress)=>As
     if(work.turn.signal?.aborted)job={...job,paused:"Stopped."};
     else if(error instanceof Unfinished)job={...job,paused:error.message};
     else{console.error("Campaign step failed",task.id,error instanceof Error?error.message:error);job={...job,paused:"Something went wrong."};}
-    job={items:job.items,...(job.brief?{brief:job.brief}:{}),paused:job.paused};
+    job={items:job.items,...(job.brief?{brief:job.brief}:{}),...(job.kept?{kept:job.kept}:{}),paused:job.paused};
     await db()`update librarian_tasks set job=${db().json(job as never)},moved_at=now() where id=${task.id} and world_id=${work.world}`;
     yield show(false);
     yield {type:"done",body:`${job.paused} What is done so far is kept. Press Continue to carry on.`};

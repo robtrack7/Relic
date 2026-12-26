@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { Linked } from "@/components/entities/linked";
 import { Glyph } from "@/components/ui/glyph";
 import { thumbnail } from "@/lib/art/media";
 import { sceneStanding, type LibraryBeat, type LibraryScene } from "@/lib/story/scenes";
@@ -36,8 +37,8 @@ export function SceneRow({ scene, found, now }: { scene: LibraryScene; found?: L
 function Beats({ scene, found }: { scene: LibraryScene; found?: LibraryBeat }) {
   return scene.beats.length ? <ol className={css.beats} aria-label="Beats">
     {scene.beats.map(beat => <li key={beat.id} data-found={beat.id === found?.id || undefined}>
-      <b>{beat.title}</b>{beat.unplayed ? <small>Not played</small> : null}
-      {beat.text ? <span>{beat.text}</span> : null}
+      <b><Linked>{beat.title}</Linked></b>{beat.unplayed ? <small>Not played</small> : null}
+      {beat.text ? <span><Linked>{beat.text}</Linked></span> : null}
     </li>)}
   </ol> : null;
 }
@@ -48,7 +49,7 @@ export function ScenePeek({ scene, found, onOpen, onFollow }: { scene: LibrarySc
     <div>
       <h3>{scene.title}</h3>
       <p className={css.line}>{kindLine(scene)}</p>
-      {scene.text ? <p className={css.words}>{scene.text}</p> : null}
+      {scene.text ? <p className={css.words}><Linked>{scene.text}</Linked></p> : null}
       <Beats scene={scene} found={found} />
       <button type="button" className={css.create} onClick={onOpen}>{scene.aside ? "Open Story" : "Open board"}</button>
     </div>
@@ -75,7 +76,7 @@ export function SceneArticle({ scene, onOpen, onFollow }: { scene: LibraryScene;
   return <article className={css.article}>
     <span className={css.line}>{kindLine(scene)}</span>
     <h3><button type="button" data-open onClick={onOpen}>{scene.title}</button></h3>
-    {scene.text ? <p>{scene.text}</p> : null}
+    {scene.text ? <p><Linked>{scene.text}</Linked></p> : null}
     <Beats scene={scene} />
     {scene.with.length ? <div className={css.related}>{scene.with.map(item => <span key={item.id}>{item.part ? `${item.part} ` : ""}<button type="button" onClick={() => onFollow(item.id)}>{item.name}</button></span>)}</div> : null}
   </article>;

@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import {stageSourcesAction} from "@/app/__mocks__/actions";
-import { expect, fireEvent, userEvent, waitFor, within } from "storybook/test";
+import {moveSessionAction} from "@/app/__mocks__/actions";
+import {readPrepAction} from "@/app/prepare/actions";
+import { expect, fireEvent, userEvent, waitFor, within, type fn } from "storybook/test";
 
 import { contextObjects, readiness, readinessLine } from "@/lib/world/session";
 
@@ -161,7 +162,7 @@ export const IronshorePrepare: Story = {
     const scene = within(canvasElement);
     const carriage = within(await scene.findByRole("complementary", { name: "Prepare" }));
     await expect(carriage.getByText("Session 12 · The Bell at Low Tide · Planned")).toBeVisible();
-    for (const title of ["Harbour reopens", "The Archivist’s door", "Night at the Spire"]) await expect(carriage.getByRole("button", { name: new RegExp(title) })).toBeVisible();
+    for (const title of ["Harbour reopens", "The Archivist’s door", "Night at the Spire"]) await expect(carriage.getByRole("button", { name: new RegExp("^" + title) })).toBeVisible();
     await expect(carriage.getByText("Ironshore research")).toBeVisible();
     await expect(carriage.getByText(readinessLine(readiness(prep!)))).toBeVisible();
     await expect(carriage.getByRole("button", { name: "Start session" })).toBeEnabled();
@@ -191,7 +192,8 @@ export const StageSourceChanges:Story={
     await expect(order.getByRole("button",{name:/Harbour reopens.*No beats/})).toBeVisible();
     await expect(order.getAllByRole("button",{name:/Other beat/}).length).toBeGreaterThan(0);
     await expect(order.getByRole("button",{name:"No scene"})).toBeEnabled();
-    stageSourcesAction.mockResolvedValueOnce([{id:world(loaded).prep!.stage.beatId!,storyRevision:3,sourceChange:null}]);
+    const {prep}=world(loaded);
+    (readPrepAction as unknown as ReturnType<typeof fn>).mockResolvedValueOnce({prep:{...prep!,beats:prep!.beats.map(b=>b.id===prep!.stage.beatId?{...b,storySource:"guard",storyRevision:3,sourceChange:null}:b)}});
     window.dispatchEvent(new Event("focus"));
     await expect(await ui.findByText(/Removed from Story/)).toBeVisible();
     await expect(ui.getByText("The bell cage is warm",{selector:"p"})).toBeVisible();
@@ -243,6 +245,27 @@ export const IronshoreStage: Story = {
     await expect(reference.getByRole("button", { name: "Roll 1d6 + 3" })).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await expect(scene.queryByRole("region", { name: "Drowned Bellringer, encounter reference" })).toBeNull();
+  }
+};
+
+/** A session started too soon goes back to Prepare, from beside End. */
+export const BackOutOfASession: Story = {
+  render: (_args, { loaded }) => {
+    const { prep, desk, workspace } = world(loaded);
+    if (!prep) throw Error("Stage fixture missing");
+    return <DeskSurface workspace={workspace} initial={desk} prep={{ ...prep, stage: { ...prep.stage, recording: null } }} />;
+  },
+  parameters: { world: "ironshore", moment: "stage" },
+  play: async ({ canvasElement, userEvent }) => {
+    const stage = within(await within(canvasElement).findByRole("complementary", { name: "Stage" }));
+    await userEvent.click(within(stage.getByRole("group", { name: "Live actions" })).getByRole("button", { name: "End" }));
+    const panel = within(stage.getByRole("dialog", { name: "End the session" }));
+    await expect(panel.getByRole("button", { name: "End session" })).toBeVisible();
+    const before = moveSessionAction.mock.calls.length;
+    await userEvent.click(panel.getByRole("button", { name: "Back to Prepare" }));
+    await waitFor(() => expect(moveSessionAction.mock.calls.length).toBe(before + 1));
+    await expect(moveSessionAction.mock.calls.at(-1)![0]).toMatchObject({ move: "unstart" });
+    await expect((await moveSessionAction.mock.results.at(-1)!.value) as unknown).toMatchObject({ state: "ok", data: { state: "ready" } });
   }
 };
 

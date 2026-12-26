@@ -749,9 +749,9 @@ export async function removeChecklistItemAction(raw: { itemId: string }): Promis
   return sessionWrite(() => deskRepository().removeChecklistItem({ itemId: asChecklistItemId(id(raw.itemId, "itemId")) }));
 }
 
-const SESSION_MOVES: readonly SessionMove[] = ["ready", "unready", "start", "end", "undo_end", "confirm_end"];
+const SESSION_MOVES: readonly SessionMove[] = ["ready", "unready", "start", "end", "undo_end", "confirm_end", "unstart"];
 
-/** Ready, back to planning, enter Stage, End, or Undo an End. The rules are the store's. */
+/** Ready, back to planning, enter Stage, back out of it, End, or Undo an End. The rules are the store's. */
 export async function moveSessionAction(raw: { sessionId: string; move: string; observedVersion: number }): Promise<ActionResult<Session>> {
   return sessionWrite(async () => {
     if (!SESSION_MOVES.includes(raw.move as SessionMove)) throw new InvalidInput("not a way a session can move");
@@ -778,13 +778,6 @@ function hitPoints(value: unknown): { current: number; max: number } | null {
   if (value === null || value === undefined) return null;
   const hp = value as { current?: unknown; max?: unknown };
   return { current: wholeNumber(hp.current, "hp.current"), max: wholeNumber(hp.max, "hp.max") };
-}
-
-/** Compare linked sources without resetting the GM's position or live controls. */
-export async function stageSourcesAction(composition:string){
-  const prep=await deskRepository().openPrep(asCompositionId(id(composition,"compositionId")));
-  if(prep?.session.state!=="in_play")return null;
-  return prep.beats.filter(b=>b.storySource).map(({id,storyRevision,sourceChange})=>({id,storyRevision,sourceChange}));
 }
 
 /** Where the table is: the current scene and beat (STG-004). */

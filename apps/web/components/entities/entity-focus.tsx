@@ -20,7 +20,7 @@ import styles from "./entity-workspace.module.css";
 /** With "Open in Focus" chosen, Focus follows the selection until the GM pins it. */
 export type FocusFollowing = Readonly<{ pinned: boolean; paused: boolean; onPin: (pinned: boolean) => void }>;
 
-export function EntityFocus({ entity, session, page = "overview", onPageChange, onBuilder, onClose, onFollow, onBack, canBack = false, onForward, canForward = false, builderEntityId, origin = "Desk", asOf, follow, onShowOnDesk }: {
+export function EntityFocus({ entity, session, page = "overview", onPageChange, onBuilder, onClose, onFollow, onBack, canBack = false, onForward, canForward = false, builderEntityId, origin = "Desk", asOf, follow, onShowOnDesk, onOpenBoard }: {
   entity: EntitySnapshot; session: EntitySession; page?: FocusPageId; onPageChange: (page: FocusPageId) => void;
   onBuilder: () => void; onClose: () => void; onFollow: (id: string) => void; onBack?: () => void; canBack?: boolean; onForward?: () => void; canForward?: boolean; builderEntityId?: string | null;
   /** Where this was opened from, so the GM knows what closing returns to. */
@@ -30,6 +30,8 @@ export function EntityFocus({ entity, session, page = "overview", onPageChange, 
   follow?: FocusFollowing;
   /** Offered where Focus is open somewhere other than the Desk. */
   onShowOnDesk?: () => void;
+  /** Offered for what has a board of its own, unless this is already it. */
+  onOpenBoard?: () => void;
 }) {
   const [activeEdits, setActiveEdits] = useState<ReadonlySet<string>>(() => new Set());
   const editingChanged = useCallback((id: string, editing: boolean) => setActiveEdits(current => {
@@ -104,7 +106,7 @@ export function EntityFocus({ entity, session, page = "overview", onPageChange, 
         {selected === "content" ? <><h2 className={styles.focusSection}>{family === "source" ? "Content" : "Participants & consequences"}</h2>{entity.representation?.fields.excerpt ? <blockquote>{String(entity.representation.fields.excerpt)}</blockquote> : null}{entity.representation?.fields.participants ? <p>{String(entity.representation.fields.participants)}</p> : null}<EntityRelationships entity={entity} session={session} onFollow={onLink} readOnly={locked}/></> : null}
       </div>
     </div>
-    <footer className={styles.focusFooter}><EntitySaveStatus session={session}/>{onShowOnDesk && !locked ? <button type="button" className={styles.showOnDesk} onClick={onShowOnDesk}>Show on Desk</button> : null}{locked ? <span className={styles.caption}>Editing</span> : <button type="button" className={styles.builderAction} onClick={onBuilder}>Edit card<svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor"><path d="M5 15 15 5M5 5h10v10"/></svg></button>}</footer>
+    <footer className={styles.focusFooter}><EntitySaveStatus session={session}/>{onOpenBoard && !locked ? <button type="button" className={styles.showOnDesk} onClick={onOpenBoard}>Open board</button> : onShowOnDesk && !locked ? <button type="button" className={styles.showOnDesk} onClick={onShowOnDesk}>Show on Desk</button> : null}{locked ? <span className={styles.caption}>Editing</span> : <button type="button" className={styles.builderAction} onClick={onBuilder}>Edit card<svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor"><path d="M5 15 15 5M5 5h10v10"/></svg></button>}</footer>
   </aside>;
 }
 

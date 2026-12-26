@@ -127,7 +127,7 @@ export function Orbit({ label, entities, card, phase, tuning = ORBIT_TUNING, arr
         );
       })}
       {onAdd && seats[count - 1] ? (
-        <button type="button" data-star className={`${styles.star} ${styles.add}`} style={common(seats[count - 1] as Seat, count - 1)} tabIndex={open ? 0 : -1} aria-label="Add a card"
+        <button type="button" data-star className={`${styles.star} ${styles.add}`} style={common(seats[count - 1] as Seat, count - 1)} tabIndex={open ? 0 : -1} aria-label="Link a card"
           onPointerDown={event => event.stopPropagation()} onClick={event => onAdd(event.currentTarget)} onFocus={() => setPointed(null)}>
           <span className={styles.seat}><span className={styles.disc}><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true"><path d="M10 5v10M5 10h10" /></svg></span></span>
         </button>

@@ -168,6 +168,7 @@ button.capture:hover { background: var(--state-hover, rgb(28 24 21 / 8%)); }
 .panel, .linePanel { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 0; }
 .panel .linePanel { padding: 0; }
 .panel p { margin: 0; color: var(--ink); font: 400 13px/1.45 var(--font-ui); }
+.panel .backOut { padding-top: 10px; border-top: 1px solid var(--rule); color: var(--ink-quiet); }
 .panelActions { display: flex; flex-wrap: wrap; gap: 8px; }
 .panelActions > * { flex: 1; min-width: 0; }
 .input {
@@ -224,3 +225,4 @@ button.trackValue { cursor: pointer; }
 }
 .dice:hover { color: var(--workflow-ink); }
 .defences { margin: 0; color: var(--ink-quiet); font: 400 11px/1.45 var(--font-ui); }
+.sheetLink { display: inline-block; padding: 10px 0 2px; color: var(--workflow-ink); font: 400 12px/1.45 var(--font-ui); }

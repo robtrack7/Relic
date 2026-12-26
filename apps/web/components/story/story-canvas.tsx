@@ -15,18 +15,21 @@ import { APPROACH_EDGE, heavier, howFar, wayOut } from "@/lib/desk/crossing";
 import { CrossingCue } from "@/components/desk/crossing-cue";
 import {
   addBeat, addPiece, addToStack, answered, askWhatIf, bridgeTo, clearBelow, connect, disconnect, downstream, editBeat, editWords, fillGap, foldPast, foldScenes, fromShelf, GAP_X, insertOnLink, keepSheet, takeUp, liftOut, linkEntity, moveScenes, resizeScene,
-  nameThread, onThread, pathThrough, placeBeside, putPressure, reconnect, removeBeat, removePressure, removeScenes, renameStory, sceneOf, sceneRect, setCards, setColour, setCondition, setPicture, setStanding, setState as setSceneState, setThread, setWays, settleScene,
+  nameThread, onThread, pathThrough, placeBeside, putPressure, reconnect, removeBeat, removePressure, renameStory, sceneOf, sceneRect, setCards, setColour, setCondition, setPicture, setStanding, setState as setSceneState, setThread, setWays, settleScene,
   takeWay, threadOf, throwAwaySheet, toShelf, unfold, unfoldPast, unlinkEntity, type Outcome, gatherThread, nameSaga, renameFold, sagaOf, joinToThread, takeOffThread } from "@/lib/story/actions";
 import { anchorRole, CARD_HEIGHT, CARD_WIDTH, GAP_WORDS, isLoose, isOn, lineState, paint, threadsOf, stateWord, textAfter, THREAD_COLOURS, type CardFace, type Entity, type Link, type PieceKind, type Scene, type SceneState, type StoryDoc } from "@/lib/story/model";
 import type { Orbiter } from "@/lib/story/orbit";
 import { sketchInto, type SketchPlan } from "@/lib/story/sketch";
 import type { OpenStory } from "@/lib/story/store";
+import { canPrepare } from "@/lib/story/start";
+import type { SceneSpot } from "@/app/prepare/actions";
+import { spotAt } from "@/components/prep/session-scenes";
 import { offerTies, type OfferedTie } from "@/lib/story/ties";
-import { beatDots, boxFor, crowdedBelow, FOLD_HEIGHT, heightsOf, INSIDE, levelOf, makeWay, nowLine, pathOf, preparedFor, sessionAt, stacksOf, toSettle, wayMid, type Box, type Stack } from "@/lib/story/view";
+import { beatDots, boxFor, crowdedBelow, FOLD_HEIGHT, heightsOf, INSIDE, levelOf, makeWay, nextSession, nowLine, pathOf, preparedFor, sessionAt, stacksOf, toSettle, wayMid, type Box, type Stack } from "@/lib/story/view";
 import { Guides, useSnapping } from "@/components/canvas/guides";
 import type { Guide } from "@/lib/canvas/snap";
 import { align, distribute } from "@/lib/canvas/tidy";
-import { beginning, describeArc, dropArc, firstAhead, moveArc, planSession, standing, stretches } from "@/lib/story/arcs";
+import { beginning, describeArc, dropArc, moveArc, nextToPlan, planSession, redrawn, standing, stretches, type Stretch } from "@/lib/story/arcs";
 import { reorder, tidyStory } from "@/lib/story/tidy";
 import { CAST, castOf, joinThread, openThreads, startSpot, threadAlone, tiedTo } from "@/lib/story/threads";
 import { ArcEditor, ArcLines } from "./arcs";
@@ -37,7 +40,9 @@ import { Line } from "./beats";
 import { ColourPicker, ColourRow } from "./colour";
 import { FarView, linkTints, StoryMap, useRest, viewRect } from "./far";
 import { isTyping, useHands, type After, type Growing, type Words } from "./hands";
-import { asideOn, canSetAside, restoreScene, reuseBeat, reuseBeatAlone, reuseScene, setAside, setAsideBeats, throwAwayAside } from "@/lib/story/aside";
+import { asideOn, canSetAside, deleteAside, deleteScenes, keptWhenDeleted, restoreScene, reuseBeat, reuseBeatAlone, reuseScene, saysAnything, setAside, setAsideBeats, throwAwayAside } from "@/lib/story/aside";
+import { Confirm } from "@/components/ui/confirm";
+import { beatLines } from "@/lib/story/beats";
 import { asideScene, missedRows, SetAside } from "./aside";
 import { along, curveBetween, LinkLine } from "./links";
 import { Ask, CreateMenu, EntityFinder, Newcomer, PressureEditor, type Made } from "./menus";
@@ -82,6 +87,7 @@ type Overlay =
   | { kind: "menu"; point: Point; label: string; groups: readonly DeskMenuGroup[]; /** The orbit or fan it was opened from, which stays out under it. */ from?: { sceneId: string; beatId?: string } }
   | { kind: "create" }
   | { kind: "arc"; point: Point; session: number }
+  | { kind: "delete"; point: Point; ids: readonly string[] }
   | { kind: "colour"; point: Point; ids: readonly string[]; thread: string }
   | { kind: "mix"; point: Point }
   | { kind: "find"; point: Point; sceneId: string; beatId?: string }
@@ -128,13 +134,20 @@ export type StoryCanvasProps = {
   onPlace?: (place: StoryPlace) => void;
   /** Remembers where this GM was standing in this world. */
   viewKey?: string;
-  onPrepare?: (sceneId: string) => Promise<string | null>;
+  /** Puts a scene in the next session, or makes it the one that session starts at. */
+  onPrepare?: (sceneId: string, spot?: SceneSpot) => Promise<string | null>;
+  /** The session being prepared beside this, as it stands there: its scenes, and the one it starts at. */
+  coming?: Readonly<{ session: number; starts?: string; scenes: ReadonlySet<string> }>;
+  /** The GM is looking for a scene, and a click on one here is the answer. */
+  picking?: Readonly<{ says: string; pick: (scene: { id: string; title: string }) => void; cancel: () => void }>;
   /** The scenes of the session being prepared. The rest step back. */
   tonight?: ReadonlySet<string>;
   /** Opened beside a session being prepared, with its scenes in view. */
   preparing?: readonly string[];
   /** Puts everything planned for one session into it. */
   onPrepareSession?: (session: number) => Promise<string | null>;
+  /** Takes scenes into a session being prepared, and others out, after its end has moved. */
+  onFitSession?: (session: number, add: readonly string[], out: readonly string[]) => Promise<string | null>;
   onOpenEntity?: (id: string) => void;
   /** A settled record is corrected with its consequences shown. */
   onCorrect?: (scene: Scene) => void;
@@ -183,7 +196,7 @@ function useCalm() {
   return [calm, useCallback((to: boolean) => { set(to); try { localStorage.setItem(CALM, to ? "1" : "0"); } catch { /* the same */ } }, [])] as const;
 }
 
-export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSaga, everything, home, onPlace, inside: startsInside, boards, onEnterEntity, viewKey, tonight, preparing: beside, onPrepare, onPrepareSession, onOpenEntity, onCorrect, onAttend, onAsk, sketch, built, show, message, plan, live: play, hold: holder, onStory }: StoryCanvasProps) {
+export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSaga, everything, home, onPlace, inside: startsInside, boards, onEnterEntity, viewKey, tonight, preparing: beside, coming: beingPrepared, picking, onPrepare, onPrepareSession, onFitSession, onOpenEntity, onCorrect, onAttend, onAsk, sketch, built, show, message, plan, live: play, hold: holder, onStory }: StoryCanvasProps) {
   const story = useStory(open, world);
   const { doc, entities, sessions, ties, current, say, notice, apply: change } = story;
   /** The one thread being looked at. The rest of the story is still there, out of sight. */
@@ -339,9 +352,15 @@ export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSa
   const waiting = useMemo(() => openThreads(doc).filter(t => !within || within.threads.includes(t.id)), [doc, within]);
   /** The sessions marked out ahead of Now. */
   const planned = useMemo(() => stretches(live.arc ? moveArc(doc, sessions, live.arc.session, live.arc.x, heights.current) : doc, sessions, standing(doc, heights.current)), [doc, live.arc, measured, sessions]);
+  /** How the sessions stood before the GM began moving their ends, until they say whether the sessions should follow. */
+  const [stood, setStood] = useState<readonly Stretch[] | null>(null);
+  const [asks] = useMemo(() => stood && onFitSession && !live.arc ? redrawn(doc, stood, planned) : [], [doc, live.arc, onFitSession, planned, stood]);
+  const dragged = live.arc?.session;
   const looking = live.now !== undefined ? sessionAt(timed, stands, live.now) : back?.session;
   const isBack = looking !== undefined && !!now && (live.now ?? back!.x) < now.x - 24;
   const faded = useMemo(() => {
+    // While its end is dragged, a session shows what it would hold.
+    if (dragged) { const held = new Set(planned.find(s => s.session === dragged)?.scenes); return new Set([...scenes, ...points].filter(s => !held.has(s.id)).map(s => s.id)); }
     if (following) { const keep = new Set(trail); return new Set([...scenes, ...points].filter(s => !keep.has(s.id)).map(s => s.id)); }
     if (isBack) { const ahead = (s: Scene) => s.state !== "happened" || (s.session ?? 0) > looking!; return new Set([...[...scenes, ...points].filter(ahead).map(s => s.id), ...folds.filter(f => f.scenes.every(ahead)).map(f => f.fold.id)]); }
     if (only) { const theirs = met && cast.find(m => m.entity.id === met)?.scenes; return theirs?.length ? new Set(scenes.filter(s => !theirs.includes(s.id)).map(s => s.id)) : only.through; }
@@ -355,15 +374,18 @@ export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSa
   const sheetScenes = scenes.filter(s => s.sheet);
   const sheetRects = [...sheetScenes.map(s => boxOf(s.id)), ...(draft?.sheet ? [boxOf(draft.id)] : [])], sheetBounds = level !== "points" ? boundsOf(sheetRects) : null;
   const sheet = sheetBounds && { x: sheetBounds.x - 30, y: sheetBounds.y - 72, width: Math.max(470, sheetBounds.width + 60), height: sheetBounds.height + 72 + 108 };
+  const played = useMemo(() => new Set(sessions.flatMap(s => s.state === "played" ? s.reached ?? [] : [])), [sessions]);
   const [later, setLater] = useState(false);
+  /** The session the GM is going through. Nothing on the cards asks about it until they say so. */
+  const [reviewing, setReviewing] = useState<string | null>(null);
   const unsettled = useMemo(() => later || part ? null : toSettle(doc, sessions), [doc, later, part, sessions]);
   /** A scene the table never got to is “not yet” until the GM says otherwise, and one they say it of is a plan to keep or set aside. */
   const outcome = useMemo(() => {
     if (!unsettled) return null;
-    const missed = new Set(unsettled.unplayed.scenes.map(s => s.id)), given = Object.fromEntries(unsettled.scenes.flatMap(s => { const a = answers[s.id] ?? (missed.has(s.id) ? { how: "not yet" as const } : undefined); return a ? [[s.id, a]] : []; })) as Record<string, Answer>;
+    const reached = new Set(unsettled.session.reached), missed = new Set([...unsettled.unplayed.scenes, ...unsettled.scenes.filter(s => reached.size && !reached.has(s.id))].map(s => s.id)), given = Object.fromEntries(unsettled.scenes.flatMap(s => { const a = answers[s.id] ?? (missed.has(s.id) ? { how: "not yet" as const } : undefined); return a ? [[s.id, a]] : []; })) as Record<string, Answer>;
     const extra = unsettled.scenes.filter(s => !missed.has(s.id) && given[s.id]?.how === "not yet" && canSetAside(doc, s));
     const rows = missedRows({ scenes: [...unsettled.unplayed.scenes.filter(s => !given[s.id] || given[s.id]!.how === "not yet"), ...extra], beats: unsettled.unplayed.beats }), here = new Set(rows.map(r => r.key));
-    return { given, rows, aside: new Set([...dropping].filter(k => here.has(k))) };
+    return { given, rows, missed, aside: new Set([...dropping].filter(k => here.has(k))) };
   }, [answers, doc, dropping, unsettled]);
 
   /* ——— Where the GM is standing ——— */
@@ -601,6 +623,10 @@ export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSa
   const pick = useCallback((ids: Iterable<string>) => { setSelection(new Set(ids)); setPickedLink(null); }, []);
   const focusCard = (id: string) => requestAnimationFrame(() => stage.current?.querySelector<HTMLElement>(`[data-scene="${id}"]`)?.focus({ preventScroll: true }));
   const [sole] = selection.size === 1 ? selection : [];
+  /** The next session: the one being prepared beside this, or whichever is waiting. */
+  const waitingFor = sessions.find(s => s.state === "planned" || s.state === "ready"), nextUp = beingPrepared ?? { session: waitingFor?.number ?? nextSession(sessions), starts: waitingFor?.starts, scenes: new Set(waitingFor?.scenes) };
+  /** What can be said about a scene and that session. */
+  const startable = (id: string | undefined) => { const scene = id ? byId.get(id) : undefined; return !!onPrepare && !play && canPrepare(doc, scene) && scene.kind !== "anchor"; };
   useEffect(() => {
     const here = new Set(doc.story.scenes.map(s => s.id));
     setSelection(was => [...was].every(id => here.has(id)) ? was : new Set([...was].filter(id => here.has(id))));
@@ -705,14 +731,19 @@ export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSa
     else setEditing(id);
   };
 
-  const remove = () => {
-    if (pickedLink) { apply(d => disconnect(d, pickedLink)); return; }
-    if (!selection.size) return;
-    const stuck = [...selection].filter(id => byId.get(id)?.record).length;
-    apply(d => removeScenes(d, selection));
-    say(stuck === selection.size ? "Already played. Open it to edit or remove it." : stuck ? "Removed. Played scenes stay." : null);
-    surface.current?.focus({ preventScroll: true });
+  const deleteNow = (ids: readonly string[], stays?: boolean) => {
+    if (apply(d => deleteScenes(d, ids))) say(`${ids.length === 1 ? "Deleted" : `${said(ids.length)} deleted`}.${stays ? " Played scenes stay." : ""} Ctrl+Z to undo.`);
+    pick([]); surface.current?.focus({ preventScroll: true });
   };
+  /** Asks first, unless there is nothing written to lose. */
+  const askDelete = (ids: Iterable<string>, at?: Point) => {
+    const all = [...ids], going = all.filter(id => { const s = sceneOf(current(), id); return s && !s.record; });
+    if (!going.length) { if (all.length) say("Already played. Open it to edit or remove it."); return; }
+    if (!going.some(id => saysAnything(sceneOf(current(), id)!))) { deleteNow(going, going.length < all.length); return; }
+    const card = stage.current?.querySelector(`[data-scene="${going[0]}"]`);
+    setOverlay({ kind: "delete", point: at ?? (card ? beneath(card) : { x: innerWidth / 2, y: innerHeight / 2 }), ids: going });
+  };
+  const remove = (at?: Point) => { if (pickedLink) apply(d => disconnect(d, pickedLink)); else askDelete(selection, at); };
   /** Join two chosen scenes left to right, without needing to drag. */
   const joinPicked = () => {
     const [a, b] = selection;
@@ -768,7 +799,7 @@ export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSa
   const shelfMenu = (id: string, point: Point) => {
     const scene = byId.get(id), name = scene?.title || entities.get(id)?.name || "Picture";
     openMenu(point, name, [{ actions: scene
-      ? [{ label: "Add to Story", onSelect: () => place(id) }, ...(scene.record ? [] : [{ label: "Delete", destructive: true, onSelect: () => { apply(d => removeScenes(d, new Set([id]))); say("Deleted. Ctrl+Z to undo."); } }])]
+      ? [{ label: "Add to Story", onSelect: () => place(id) }, ...(scene.record ? [] : [{ label: "Delete", destructive: true, onSelect: () => askDelete([id], point) }])]
       : [{ label: "Add to selected scene", disabled: selection.size !== 1, onSelect: () => linkKept(id) }, ...(onOpenEntity ? [{ label: "Open", onSelect: () => onOpenEntity(id) }] : []), { label: "Remove from Shelf", onSelect: () => apply(d => takeUp(d, id)) }] }]);
   };
   const spare = () => THREAD_COLOURS.find(c => !doc.story.threads.some(t => t.colour === c)) ?? "blue";
@@ -830,20 +861,21 @@ export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSa
     const state = (to: SceneState, label: string) => ({ label, checked: scene.state === to, disabled: locked, onSelect: () => apply(d => setSceneState(d, many, to, to === "happened" ? played : undefined)) });
     const colours = { label: scene.thread ? "Colour…" : "Colour…", swatch: scene.thread ? paint(threadOf(current(), scene.thread)?.colour) : undefined, onSelect: () => setOverlay({ kind: "colour", point, ids: [...many], thread: scene.thread ?? newId() }) };
     const onto = current().story.threads.some(t => t.name.trim() && t.id !== (many.size === 1 ? scene.thread : undefined)) ? [{ label: "Add to thread…", keepOpen: true, onSelect: () => threadMenu(many, point) }] : [];
-    if (many.size > 1) { openMenu(point, said(many.size), [{ actions: [...(part ? [] : [{ label: "Fold into a stack", shortcut: "G", onSelect: () => gather(many) }]), ...onto, colours, { label: "Arrange…", keepOpen: true, onSelect: () => arrangeMenu(point) }, { label: "Move to Shelf", onSelect: () => shelve(many) }, ...([...many].some(id => canSetAside(current(), sceneOf(current(), id))) ? [{ label: "Set aside", onSelect: () => putAside(many) }] : []), ...(onAsk ? [{ label: "Make scenes…", onSelect: () => workIn(many) }] : [])] }, { label: "These are", actions: [state("happened", played ? "Played" : "Happened"), state("planned", "Planned"), state("possible", "Possible")] }, { actions: [{ label: "Remove", shortcut: "Del", destructive: true, onSelect: () => { apply(d => removeScenes(d, many)); } }] }]); return; }
+    if (many.size > 1) { openMenu(point, said(many.size), [{ actions: [...(part ? [] : [{ label: "Fold into a stack", shortcut: "G", onSelect: () => gather(many) }]), ...onto, colours, { label: "Arrange…", keepOpen: true, onSelect: () => arrangeMenu(point) }, { label: "Move to Shelf", onSelect: () => shelve(many) }, ...([...many].some(id => canSetAside(current(), sceneOf(current(), id))) ? [{ label: "Set aside", onSelect: () => putAside(many) }] : []), ...(onAsk ? [{ label: "Make scenes…", onSelect: () => workIn(many) }] : [])] }, { label: "These are", actions: [state("happened", played ? "Played" : "Happened"), state("planned", "Planned"), state("possible", "Possible")] }, { actions: [{ label: "Delete…", shortcut: "Del", destructive: true, onSelect: () => askDelete(many, point) }] }]); return; }
     openMenu(point, scene.title || "Scene", [
       { actions: [
         ...(scene.record === "review" && onCorrect ? [{ label: "Edit event…", onSelect: () => correct(scene) }] : locked ? [] : [{ label: scene.kind === "gap" ? "Edit scene" : "Open", shortcut: "Enter", onSelect: () => edit(id) }]),
         { label: "Open board", shortcut: "Double-click", onSelect: () => goInside(id) },
-        ...(scene.state === "happened" || scene.sheet || !onPrepare ? [] : preparedFor(sessions, id) ? [] : [{ label: next ? `Prepare for Session ${next.number}` : "Prepare for the next session", onSelect: () => void prepare(id) }]),
+        ...(play && !play.over && scene.state !== "happened" && !scene.sheet && play.here?.scene !== id ? [{ label: "Play this scene", onSelect: () => play.onPlay({ scene: id }) }] : []),
+        ...(startable(id) ? [...(nextUp.starts === id ? [] : [{ label: `Start Session ${nextUp.session} here`, onSelect: () => void prepare(id, { first: true }) }]), ...(nextUp.scenes.has(id) ? [] : [{ label: `Add to Session ${nextUp.session}`, onSelect: () => void prepare(id) }])] : []),
         ...(onAsk && scene.title ? [{ label: "Ask the Librarian…", onSelect: () => onAsk(`About “${scene.title}”: `) }] : [])
       ] },
       { label: "Add", actions: [{ label: "Scene after", shortcut: "Tab", onSelect: () => beginBeside(id) }, { label: "Scene before", onSelect: () => beginBeside(id, "before") }, { label: "Three choices", onSelect: () => offerFrom(id) }, { label: "What if…", onSelect: () => whatIf(id) }] },
-      ...(locked ? [] : [{ label: "Here", actions: [{ label: "Add a card…", onSelect: () => setOverlay({ kind: "find", point, sceneId: id }) }, { label: "Add a beat", onSelect: () => setGrowing({ sceneId: id }) }, { label: scene.image ? "Change the picture…" : "Add a picture…", onSelect: () => setOverlay({ kind: "picture", point, sceneId: id }) }] }]),
+      ...(locked ? [] : [{ label: "Here", actions: [{ label: "Link a card…", onSelect: () => setOverlay({ kind: "find", point, sceneId: id }) }, { label: "Add a beat", onSelect: () => setGrowing({ sceneId: id }) }, { label: scene.image ? "Change the picture…" : "Add a picture…", onSelect: () => setOverlay({ kind: "picture", point, sceneId: id }) }] }]),
       { actions: [{ label: "Thread…", swatch: colours.swatch, keepOpen: true, onSelect: () => threadMenu(many, point, [...threadsOf(scene).filter(t => t !== alone).map((t, _, all) => ({ label: all.length > 1 ? `Open “${threadOf(current(), t)?.name || "Unnamed thread"}”` : "Open thread", onSelect: () => openThread(t) })), colours, ...(threadOf(current(), scene.thread)?.name ? [] : [{ label: "Name thread", onSelect: () => nameLine(id) }]), ...(scene.thread && !threadOf(current(), scene.thread)?.name ? [{ label: "Remove from thread", onSelect: () => { apply(d => takeOffThread(d, [id], scene.thread!)); } }] : [])]) }] },
       ...(locked ? [] : [{ label: "This is", actions: [state("happened", stateWord({ state: "happened", session: scene.state === "happened" ? scene.session : played })), state("planned", "Planned"), state("possible", "Possible")] }]),
       ...(isLoose(scene) ? [{ actions: [{ label: "Move back to Shelf", onSelect: () => shelve(new Set([id])) }] }] : []),
-      ...(locked ? [] : [{ actions: [...(scene.state === "happened" ? [] : [{ label: "Move to Shelf", onSelect: () => shelve(new Set([id])) }]), ...(canSetAside(current(), scene) ? [{ label: "Set aside", onSelect: () => putAside(new Set([id])) }] : []), { label: "Remove", shortcut: "Del", destructive: true, onSelect: () => { apply(d => removeScenes(d, new Set([id]))); surface.current?.focus({ preventScroll: true }); } }] }])
+      ...(locked ? [] : [{ actions: [...(scene.state === "happened" ? [] : [{ label: "Move to Shelf", onSelect: () => shelve(new Set([id])) }]), ...(canSetAside(current(), scene) ? [{ label: "Set aside", onSelect: () => putAside(new Set([id])) }] : []), { label: "Delete…", shortcut: "Del", destructive: true, onSelect: () => askDelete([id], point) }] }])
     ]);
   };
   /** What a line still ahead is to the story. Once both its scenes are played there is nothing left to say. */
@@ -868,7 +900,7 @@ export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSa
     const scene = sceneOf(current(), sceneId), beat = scene?.beats.find(b => b.id === beatId);
     if (!scene || !beat) return;
     openMenu(point, beat.title, [
-      { actions: [{ label: "What’s next?", onSelect: () => setGrowing({ sceneId, after: beatId }) }, { label: "Another way", onSelect: () => setGrowing({ sceneId, from: beatId }) }, { label: "Add a card…", onSelect: () => setOverlay({ kind: "find", point, sceneId, beatId }) }, { label: "Turn into a scene", onSelect: () => { const id = newId(); apply(d => liftOut(d, sceneId, beatId, id, placeBeside(d, sceneId, "after", heights.current))); pick([id]); } }] },
+      { actions: [{ label: "Add beat", onSelect: () => setGrowing(beatLines(scene.beats).some(l => l.from === beatId) ? { sceneId, from: beatId } : { sceneId, after: beatId }) }, { label: "Link a card…", onSelect: () => setOverlay({ kind: "find", point, sceneId, beatId }) }, { label: "Turn into a scene", onSelect: () => { const id = newId(); apply(d => liftOut(d, sceneId, beatId, id, placeBeside(d, sceneId, "after", heights.current))); pick([id]); } }] },
       { actions: [{ label: "Set aside", onSelect: () => { apply(d => setAsideBeats(d, sceneId, [beatId])); say("Set aside."); } }, { label: "Remove", destructive: true, onSelect: () => apply(d => removeBeat(d, sceneId, beatId)) }] }
     ]);
   };
@@ -882,7 +914,12 @@ export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSa
     ]), from);
   };
   /** A picture or a name takes the GM to who or what it is, beside the story. Everything else is in their menu. */
+  const pressed = useRef({ id: "", at: 0 });
   const openWho = (sceneId: string, beatId: string | undefined, who: Orbiter, at: Element) => {
+    // Pressed twice, whoever has a board of their own opens it, as they do everywhere else.
+    const again = pressed.current.id === who.id && performance.now() - pressed.current.at < 450;
+    pressed.current = { id: who.id, at: performance.now() };
+    if (again && onEnterEntity && boards?.has(who.id)) return enterBoard(who.id, sceneId);
     if (who.members || !onOpenEntity) return entityMenu(sceneId, beatId, who, at);
     void story.present(who.id).then(() => onOpenEntity(who.id));
     // The panel opens beside the canvas, so the scene they came from stays in sight.
@@ -911,12 +948,24 @@ export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSa
   /** The correction opens beside the canvas, so the scene it is about comes clear of it. */
   const correct = (scene: Scene) => { onCorrect?.(scene); setTimeout(() => reveal(boxOf(scene.id)), 420); };
 
+  const titled = (ids: readonly string[]) => ids.length > 2 ? said(ids.length) : ids.map(id => `“${byId.get(id)?.title || "Untitled"}”`).join(" and ");
   const planNext = (at?: number) => {
     const before = current(), after = planSession(before, sessions, heights.current, at), made = stretches(after, sessions).at(-1);
     apply(() => after);
     if (!made) return;
     reveal({ x: made.to - 20, y: middle().y, width: 160, height: 0 });
     say(`Session ${made.session} added.`);
+  };
+  const moveEnd = (session: number, x: number, key?: string) => { const was = planned; setStood(now => now ?? (live.arc ? stretches(doc, sessions, standing(doc, heights.current)) : was)); apply(d => moveArc(d, sessions, session, x, heights.current), key); };
+  /** The session takes in what now stands before its end, and lets go of what doesn't. */
+  const refill = async ({ session, add, out }: NonNullable<typeof asks>) => {
+    if (!onFitSession) return;
+    setPreparing(true);
+    await story.flush();
+    const problem = await onFitSession(session, add, out).catch(() => "Couldn’t connect. Try again.");
+    if (!problem) { await story.refresh(); setStood(null); }
+    setPreparing(false);
+    say(problem ?? `Session ${session} updated.`);
   };
   const prepareAll = async (session: number) => {
     if (!onPrepareSession) return;
@@ -937,15 +986,27 @@ export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSa
   /** Loose thoughts go to the Librarian, who sketches them as scenes for the GM to accept. */
   const workIn = (ids: Iterable<string>) => { const words = [...ids].flatMap(id => { const s = sceneOf(current(), id); return s?.title ? [`“${s.title}”`] : []; }); if (words.length) onAsk?.(`Work ${words.length === 1 ? "this" : "these"} into the story as scenes: ${words.join(", ")}. `); };
 
-  const prepare = async (id: string) => {
+  const prepare = async (id: string, spot?: SceneSpot) => {
     if (!onPrepare) return;
+    const held = beingPrepared?.scenes.has(id);
     setPreparing(true);
     // Getting it ready for the table is deciding to play it.
     if (sceneOf(current(), id)?.state === "possible") apply(d => setSceneState(d, [id], "planned"));
     await story.flush();
-    const problem = await onPrepare(id).catch(() => "Couldn’t connect. Try again.");
+    const problem = await onPrepare(id, spot).catch(() => "Couldn’t connect. Try again.");
     setPreparing(false);
-    if (problem) say(problem); else { await story.refresh(); say(`“${sceneOf(current(), id)?.title ?? "That scene"}” added to the session.`); }
+    if (problem) { say(problem); return; }
+    await story.refresh();
+    const title = `“${sceneOf(current(), id)?.title || "That scene"}”`;
+    say(spot?.first ? `Session ${nextUp.session} starts at ${title}.` : `${title} ${held ? "moved in" : "added to"} Session ${nextUp.session}.`);
+  };
+  /** A click answers whoever was looking for a scene. */
+  const choose = (id: string) => { const scene = sceneOf(current(), id), played = scene?.state === "happened"; if (canPrepare(current(), scene)) picking?.pick({ id, title: scene.title || "Untitled" }); else say(played ? "Already played. Choose a scene still ahead." : "Choose a scene."); };
+  /** Prepare, beside the canvas, takes scenes dropped on it. */
+  const overSession = (ids: ReadonlySet<string>, event: { clientX: number; clientY: number }) => {
+    const spot = beingPrepared && onPrepare && ids.size && [...ids].every(startable) ? spotAt(event) : null, body = document.querySelector("[data-takes-scenes]");
+    body?.toggleAttribute("data-scene-over", !!spot);
+    return spot;
   };
 
   /* ——— The pointer ——— */
@@ -972,8 +1033,8 @@ export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSa
     const id = sceneAt(at, what.sceneId), over = id && byId.get(id);
     return over && !over.record ? { to: "scene", id } : { to: "own" };
   };
-  const dropSays = (drop: BeatDrop) => drop.to === "next" ? "What’s next?" : drop.to === "branch" ? "Another way" : drop.to === "own" ? "New scene" : `Move to “${byId.get(drop.id)?.title}”`;
-  const stop = () => { gesture.current = null; setLive(IDLE); };
+  const dropSays = (drop: BeatDrop) => drop.to === "next" ? "Next beat" : drop.to === "branch" ? "Another way" : drop.to === "own" ? "New scene" : `Move to “${byId.get(drop.id)?.title}”`;
+  const stop = () => { gesture.current = null; setLive(IDLE); document.querySelector("[data-scene-over]")?.removeAttribute("data-scene-over"); };
   const beginResize = (scene: Scene, event: React.PointerEvent<HTMLElement>) => {
     if (event.button !== 0 || gesture.current || editing || level !== "cards") return;
     event.preventDefault(); event.stopPropagation();
@@ -1063,9 +1124,9 @@ export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSa
         return;
       }
       case "move": {
-        const dx = at.x - what.from.x, dy = at.y - what.from.y, over = !what.whole && overShelf(event), stack = over || what.whole ? undefined : stackAt(what.ids, at), slot = over || stack ? undefined : slotFor(what.ids, dx, dy);
+        const dx = at.x - what.from.x, dy = at.y - what.from.y, into = what.whole ? null : overSession(what.ids, event), over = !what.whole && overShelf(event), stack = over || what.whole ? undefined : stackAt(what.ids, at), slot = over || stack ? undefined : slotFor(what.ids, dx, dy);
         const put = landing(what, dx, dy, event.altKey || over || !!stack || !!slot);
-        setLive({ move: { ids: what.ids, dx: put.dx, dy: put.dy }, guides: put.guides, into: slot?.link, target: stack?.id ?? slot?.gap, shelf: over, says: stack ? { text: `Add to “${stack.name}”`, at: here } : undefined });
+        setLive({ move: { ids: what.ids, dx: put.dx, dy: put.dy }, guides: put.guides, into: slot?.link, target: stack?.id ?? slot?.gap, shelf: over, says: stack ? { text: `Add to “${stack.name}”`, at: here } : into ? { text: `Add to Session ${nextUp.session}`, at: here } : undefined });
         return;
       }
       case "resize": {
@@ -1122,11 +1183,15 @@ export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSa
       }
       case "move": {
         if (!moved) {
+          if (picking && what.pressed && byId.has(what.pressed)) { choose(what.pressed); return; }
           if (what.additive) setSelection(was => new Set([...was].filter(id => id !== what.pressed)));
           else if (what.pressed && byId.has(what.pressed) && !event.shiftKey && !event.ctrlKey && !event.metaKey) pick([what.pressed]);
           return;
         }
         if (!what.whole && overShelf(event)) { shelve(what.ids); return; }
+        const spot = what.whole ? null : overSession(what.ids, event);
+        document.querySelector("[data-scene-over]")?.removeAttribute("data-scene-over");
+        if (spot) { const ids = [...what.ids].sort((a, b) => boxOf(a).x - boxOf(b).x); void (async () => { for (const id of ids) await prepare(id, ids.length > 1 ? undefined : spot); })(); return; }
         const stack = what.whole ? undefined : stackAt(what.ids, at);
         if (stack) { apply(d => addToStack(d, stack.id, what.ids)); pick([]); return; }
         const slot = slotFor(what.ids, at.x - what.from.x, at.y - what.from.y), [only] = what.ids, put = landing(what, at.x - what.from.x, at.y - what.from.y, event.altKey || !!slot), dx = Math.round(put.dx), dy = Math.round(put.dy);
@@ -1184,7 +1249,7 @@ export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSa
         setBack(x < now.x - 24 ? { x, session } : null);
         return;
       }
-      case "arc": if (moved) apply(d => moveArc(d, sessions, what.session, at.x - what.off, heights.current)); else setOverlay({ kind: "arc", point: { x: event.clientX, y: event.clientY + 14 }, session: what.session });
+      case "arc": if (moved) moveEnd(what.session, at.x - what.off); else setOverlay({ kind: "arc", point: { x: event.clientX, y: event.clientY + 14 }, session: what.session });
     }
   };
   const onPointerCancel = (event: React.PointerEvent<HTMLDivElement>) => { touches.current.delete(event.pointerId); if (gesture.current?.pointer === event.pointerId) stop(); };
@@ -1216,6 +1281,7 @@ export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSa
     if (command && key === "a") return run(() => pick(scenes.map(s => s.id)));
     if (event.key === "Escape") return run(() => {
       if (gesture.current) stop();
+      else if (picking) picking.cancel();
       else if (opening.id) { const id = opening.id; opening.close(); focusCard(id); }
       else if (offers || growing) { setOffers(null); setGrowing(null); }
       else if (following) setFollowing(null);
@@ -1229,8 +1295,8 @@ export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSa
     const fold = target?.closest("[data-fold]")?.getAttribute("data-fold");
     if (fold && (event.key === "Enter" || event.key === " ")) return run(() => apply(d => unfold(d, fold)));
     if (onControl) return;
-    if (event.key === "Delete" || event.key === "Backspace") return run(remove);
-    if (event.key === "Enter" && sole) return run(() => edit(sole));
+    if (event.key === "Delete" || event.key === "Backspace") return run(() => remove());
+    if (event.key === "Enter" && sole) return run(() => picking ? choose(sole) : edit(sole));
     if (event.key === "Tab" && sole && !event.shiftKey && target?.getAttribute("data-scene") === sole && !doc.story.links.some(l => l.from === sole)) return run(() => beginBeside(sole));
     const nudge = { ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 } }[event.key];
     if (nudge && selection.size) { const by = event.shiftKey ? 40 : 8; return run(() => apply(d => moveScenes(d, selection, nudge.x * by, nudge.y * by), `nudge:${[...selection].join()}`)); }
@@ -1293,11 +1359,15 @@ export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSa
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const farLines = useMemo(() => level === "points" ? lines.filter(l => !onSheet(l)).map(drawLink) : null, [boxes, byId, draft, faded, level, lines, live.held, live.into, pickedLink, tints]);
   const middleOf = (l: (typeof lines)[number]) => { const e = ends(l.a, l.b, l.link.way); return cubicAt(curveBetween({ x: e.x1, y: e.y1 }, { x: e.x2, y: e.y2 }), 0.5); };
-  /** Its lower edge rests just inside the top of the scene it guards, at any zoom. Several stack upwards. */
-  const conditionAt = (l: (typeof lines)[number]) => { const b = boxOf(l.b), above = lines.filter(o => o.b === l.b && (o.link.condition || writing === o.link.id)).indexOf(l); return { x: b.x + (b.width && b.width / 2), y: b.y + (b.width ? 7 : -12 / scale) - Math.max(0, above) * 28 / scale }; };
+  /** A caption clear of the top of the scene it guards, at any zoom. Several stack upwards, and so does whatever stands on them. */
+  const captionAt = (id: string, above: number) => { const b = boxOf(id); return { x: b.x, y: b.y - (level === "cards" && crowded.has(id) ? 30 : 0) - (b.width ? 7 + above * 24 : 14) / scale }; };
+  const conditionsOn = (id: string) => level === "cards" ? lines.filter(o => o.b === id && (o.link.condition || writing === o.link.id)) : [];
+  /** Where the last of them ends, for a thread's name to stand on. */
+  const roofOf = (id: string) => { const n = conditionsOn(id).length + (nextUp.starts === id && !play ? 1 : 0); return n || crowded.has(id) ? captionAt(id, n).y : boxOf(id).y; };
+  const conditionAt = (l: (typeof lines)[number]) => captionAt(l.b, Math.max(0, conditionsOn(l.b).indexOf(l)));
   const label = (p: Point): CSSProperties => ({ transform: `translate(${p.x}px, ${p.y}px) scale(${1 / scale})` });
   // On its own, a thread's name is already at the top.
-  const firsts = doc.story.threads.filter(t => t.id !== alone || naming === t.id).flatMap(t => { const all = scenes.filter(s => isOn(s, t.id) && !s.sheet && s.kind !== "idea"), own = all.filter(s => s.thread === t.id), on = own.length ? own : all, first = on.reduce<Scene | undefined>((a, s) => !a || boxOf(s.id).x < boxOf(a.id).x ? s : a, undefined), row = folds.find(f => f.thread === t.id); return first ? [{ thread: t, box: boxOf(first.id), beside: level !== "cards", faded: faded.has(first.id) }] : row ? [{ thread: t, box: boxOf(row.fold.id), beside: true, faded: row.scenes.every(s => faded.has(s.id)) }] : []; })
+  const firsts = doc.story.threads.filter(t => t.id !== alone || naming === t.id).flatMap(t => { const all = scenes.filter(s => isOn(s, t.id) && !s.sheet && s.kind !== "idea"), own = all.filter(s => s.thread === t.id), on = own.length ? own : all, first = on.reduce<Scene | undefined>((a, s) => !a || boxOf(s.id).x < boxOf(a.id).x ? s : a, undefined), row = folds.find(f => f.thread === t.id); return first ? [{ thread: t, first: first.id, box: boxOf(first.id), beside: level !== "cards", faded: faded.has(first.id) }] : row ? [{ thread: t, first: "", box: boxOf(row.fold.id), beside: true, faded: row.scenes.every(s => faded.has(s.id)) }] : []; })
     // Two threads that begin at the same scene say so one above the other.
     .map((f, i, all) => ({ ...f, above: all.slice(0, i).filter(o => o.box.x === f.box.x && o.box.y === f.box.y).length }));
   /* Far enough out to see threads whole, a saga stands to the left of their names, level with its highest, and a bracket reaches each one. Measured in pixels on screen. */
@@ -1313,10 +1383,11 @@ export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSa
   const peek = level === "points" && resting ? byId.get(resting) : undefined;
   const nowX = live.now ?? (isBack ? back!.x : now?.x), room = inside ? byId.get(inside) : undefined;
   const shown = (s: Scene): Scene => { const a = answers[s.id]; return a?.how === "different" && a.words ? { ...s, ...a.words } : s; };
-  const nextArc = (planned.at(-1)?.session ?? firstAhead(sessions, doc.story.scenes) - 1) + 1, arcStart = nowX ?? beginning(doc, sessions, standing(doc, heights.current));
+  const nextArc = nextToPlan(sessions, doc.story.scenes, planned), arcStart = nowX ?? beginning(doc, sessions, standing(doc, heights.current));
   const heading = <StoryHeading plan={plan} name={doc.story.name} pressures={doc.story.pressures} away={atTop ? { label: "Show every scene", go: showAll } : sagas ? { label: "Sagas", go: goTop, out: true } : undefined} onRename={name => apply(d => renameStory(d, name))} onPressure={p => apply(d => putPressure(d, p))} onEditPressure={(id, at) => setOverlay({ kind: "pressure", id, point: beneath(at) })} />;
   const empty = !part && !scenes.length && !folds.length && !draft && !sketched;
-  const step = gridStep(scale) * scale, hint = tool === "connect" ? "Drag from one scene to another. Esc to finish." : "";
+  const step = gridStep(scale) * scale, hint = tool === "connect" ? "Drag from one scene to another. Esc to finish." : picking ? picking.says : "";
+  const begins = nextUp.starts && !play && boxes.has(nextUp.starts) && byId.has(nextUp.starts) ? captionAt(nextUp.starts, conditionsOn(nextUp.starts).length) : null;
   const onShelf = shelfItems(doc, entities), past = doc.layout.folds.some(f => f.session !== undefined);
   const sessionsFolded = folds.filter(f => f.fold.session !== undefined).map(f => boxOf(f.fold.id)), firstFold = sessionsFolded.reduce<Box | undefined>((a, b) => !a || b.x < a.x ? b : a, undefined);
   const unfoldAt = firstFold && live === IDLE ? { x: firstFold.x, y: firstFold.y + firstFold.height + 22 / scale } : undefined;
@@ -1333,7 +1404,7 @@ export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSa
         {now && nowX !== undefined && !empty ? <span className={styles.nowLine} data-back={isBack || undefined} aria-hidden="true" style={{ height: Math.max(0, size.height - 300), transform: `translate(${Math.round(nowX * scale + viewport.x)}px, calc(var(--workspace-top) + 108px))` }} /> : null}
         {now && isBack && !empty ? <span className={styles.nowLine} data-was aria-hidden="true" style={{ height: Math.max(0, size.height - 300), transform: `translate(${Math.round(now.x * scale + viewport.x)}px, calc(var(--workspace-top) + 108px))` }} /> : null}
         {!empty && !atTop && !isBack && !sketched && !followed ? <ArcLines stretches={planned} next={!part && (level !== "points" || !planned.length) ? nextArc : undefined} start={arcStart} hasNow={!!now} viewport={viewport} height={size.height}
-          onMove={(session, by) => { const line = planned.find(s => s.session === session); if (line) apply(d => moveArc(d, sessions, session, line.to + by, heights.current), `arc:${session}`); }}
+          onMove={(session, by) => { const line = planned.find(s => s.session === session); if (line) moveEnd(session, line.to + by, `arc:${session}`); }}
           onEdit={(session, at) => setOverlay({ kind: "arc", point: beneath(at), session })} onPlan={() => planNext()} /> : null}
         <div className={styles.world} style={{ transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${scale})` }}>
           <svg className={styles.links} width="1" height="1" aria-hidden="true" style={{ "--unzoom": near } as CSSProperties}>
@@ -1345,10 +1416,10 @@ export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSa
             {trail.slice(1).map((id, i) => { const a = boxOf(trail[i]!), b = boxOf(id), [p, q, r, s] = a.x + a.width <= b.x ? curveBetween(leaving(a), arriving(b)) : stepBetween(a, b); return <path key={id} className={styles.trail} d={`M${p.x} ${p.y}C${q.x} ${q.y} ${r.x} ${r.y} ${s.x} ${s.y}`} />; })}
           </svg>
 
-          <div className={styles.held} style={{ "--unzoom": level === "cards" ? 1 : near, "--canvas-scale": viewport.scale } as CSSProperties}>{level === "points" ? <FarView scenes={scenes} boxes={boxes} colours={colours} meeting={meeting} selection={selection} faded={faded} onRest={rest} />
+          <div className={styles.held} style={{ "--unzoom": level === "cards" ? 1 : near, "--canvas-scale": viewport.scale } as CSSProperties}>{level === "points" ? <FarView scenes={scenes} boxes={boxes} colours={colours} meeting={meeting} selection={selection} faded={faded} played={played} onRest={rest} />
             : seen.map(s => {
               if (s.id === opening.id) return null;
-              const b = boxOf(s.id), scene = shown(s), asking = !!unsettled?.scenes.some(u => u.id === s.id);
+              const b = boxOf(s.id), scene = shown(s), asking = !!unsettled && reviewing === unsettled.session.id && unsettled.scenes.some(u => u.id === s.id);
               if (editing !== s.id && (level === "titles" || !ready.has(s.id))) return <TitleCard key={s.id} scene={scene} x={b.x} mid={b.mid} width={b.width} hands={hands} role={s.kind === "anchor" ? anchorRole(doc.story.links, s.id) : undefined}
                 selected={selection.has(s.id)} dragging={!!live.move?.ids.has(s.id)} faded={faded.has(s.id)} target={live.target === s.id} />;
               return <SceneCard key={s.id} scene={scene} threads={runs.get(s.id)} x={b.x} y={b.y} entities={entities} hands={hands} face={doc.layout.cards} level={level} role={s.kind === "anchor" ? anchorRole(doc.story.links, s.id) : undefined}
@@ -1363,6 +1434,7 @@ export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSa
               </SceneCard>;
             })}</div>
 
+          {begins && !isBack ? <div className={styles.label} style={{ ...label(begins), zIndex: 4 }}><span className={styles.begins}>Session {nextUp.session} starts here</span></div> : null}
           {unfoldAt ? <button type="button" className={`${styles.secondary} ${styles.unfold}`} style={label(unfoldAt)} onClick={() => apply(unfoldPast)}>Unfold past sessions</button> : null}
           {folds.map(f => {
             const b = boxOf(f.fold.id), tint = colours.get(f.thread ?? "") ?? "var(--ink-quiet)", name = f.fold.name, count = said(f.scenes.length), own = f.fold.session === undefined && name !== said(f.fold.members.length);
@@ -1399,13 +1471,13 @@ export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSa
           {offers?.at.map((p, i) => offers.done.includes(i) || draft?.offer === i ? null : <button key={OFFERS[i]} type="button" className={styles.offer} style={{ transform: `translate(${p.x}px, ${p.y}px)`, animationDelay: `${i * 45}ms` }} onClick={() => takeOffer(i)}>{OFFERS[i]}…</button>)}
           {sketched?.scenes.map(s => { const b = sketched.boxes.get(s.id)!; return <div key={s.id} className={styles.sketched} style={{ transform: `translate(${b.x}px, ${b.y}px)` }}><strong>{s.title}</strong>{s.text ? <span>{s.text}</span> : null}</div>; })}
 
-          {firsts.map(({ thread, box, beside, above, faded: quiet }) => naming === thread.id ? (
+          {firsts.map(({ thread, first, box, beside, above, faded: quiet }) => naming === thread.id ? (
             <div key={thread.id} className={styles.label} style={{ ...label(box), zIndex: 9 }}><div className={styles.naming} data-editing>
               <Line initial={thread.name} label="Name this thread" onDone={name => { setNaming(null); if (name.trim() !== thread.name) apply(d => nameThread(d, { ...thread, name: name.trim(), colour: threadOf(d, thread.id)?.colour ?? thread.colour }), `thread:${thread.id}`); }} />
               <div onPointerDown={event => event.preventDefault()}><div className={styles.pill}><ColourRow value={thread.colour} onPick={c => apply(d => nameThread(d, { ...(threadOf(d, thread.id) ?? thread), colour: c }), `thread:${thread.id}`)} onMix={at => setOverlay({ kind: "colour", point: beneath(at), ids: [scenes.find(s => s.thread === thread.id)?.id ?? ""], thread: thread.id })} /></div></div>
             </div></div>
           ) : thread.name ? (
-            <div key={thread.id} className={styles.label} data-faded={quiet || undefined} style={label({ x: box.x, y: (beside ? box.y + box.height / 2 : box.y) - above * 24 / scale })}>
+            <div key={thread.id} className={styles.label} data-faded={quiet || undefined} style={label({ x: box.x, y: (beside ? box.y + box.height / 2 : first ? roofOf(first) : box.y) - above * 24 / scale })}>
               <button type="button" className={styles.threadName} data-far={beside || undefined} style={level === "points" ? { color: colours.get(thread.id) } : undefined} onClick={() => setNaming(thread.id)} onContextMenu={event => { event.preventDefault(); event.stopPropagation(); openMenu({ x: event.clientX, y: event.clientY }, thread.name, [threadActions(thread.id), ...sagaActions(thread.id, { x: event.clientX, y: event.clientY })]); }}>{thread.name}</button>
             </div>
           ) : null)}
@@ -1420,7 +1492,7 @@ export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSa
           {level === "cards" ? lines.map(l => {
             const { link } = l;
             if (writing !== link.id && !link.condition) return null;
-            return <div key={link.id} className={styles.label} data-faded={faded.has(l.a) || faded.has(l.b) || undefined} style={{ ...label(conditionAt(l)), zIndex: writing === link.id ? 9 : onSheet(l) ? 5 : 3 }}>
+            return <div key={link.id} className={styles.label} data-faded={faded.has(l.a) || faded.has(l.b) || undefined} style={{ ...label(conditionAt(l)), "--wide": `${Math.round(Math.max(120, boxOf(l.b).width * scale))}px`, zIndex: writing === link.id ? 9 : onSheet(l) ? 5 : 3 } as CSSProperties}>
               {writing === link.id ? <div className={styles.condition} data-writing data-editing><Line initial={link.condition} label="Only if…" onDone={text => { setWriting(null); if (text.trim() !== (link.condition ?? "")) apply(d => setCondition(d, link.id, text)); }} /></div>
                 : <button type="button" className={styles.condition} onClick={() => setWriting(link.id)}>{link.condition}</button>}
             </div>;
@@ -1446,14 +1518,14 @@ export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSa
           {part ? null : <button type="button" onClick={() => gather(selection)}>Fold</button>}{selection.size === 2 ? <button type="button" onClick={joinPicked}>Join</button> : null}
           <button type="button" onClick={event => setOverlay({ kind: "colour", point: beneath(event.currentTarget), ids: [...selection], thread: byId.get([...selection][0]!)?.thread ?? newId() })}>Colour</button>
           <button type="button" aria-haspopup="menu" onClick={event => arrangeMenu(beneath(event.currentTarget))}>Arrange</button>
-          <button type="button" onClick={() => shelve(selection)}>Move to Shelf</button><button type="button" onClick={remove}>Remove</button>
+          <button type="button" onClick={() => shelve(selection)}>Move to Shelf</button><button type="button" aria-haspopup="dialog" onClick={event => remove(beneath(event.currentTarget))}>Delete</button>
         </div></div>)(worldToScreen(viewport, { x: groupBounds.x + groupBounds.width / 2, y: groupBounds.y })) : null}
         {pickedLine && live === IDLE && !writing && !naming && !draft && level === "cards" ? (p => <div className={styles.bar} data-editing style={{ transform: `translate(${p.x}px, ${p.y + 16}px) translateX(-50%)` }}><div className={styles.pill} role="toolbar" aria-label="Line">
           <button type="button" onClick={() => setWriting(pickedLine.link.id)}>{pickedLine.link.condition ? "Change condition" : "Only if…"}</button>
           {(menu => menu.length ? <button type="button" aria-haspopup="menu" onClick={event => openMenu(beneath(event.currentTarget), "Line", menu)}>{menu[0]!.actions.find(a => a.checked)?.label}</button> : null)(standingMenu(pickedLine.link))}
           <button type="button" onClick={() => nameLine(pickedLine.link.to)}>{threadOf(doc, byId.get(pickedLine.link.to)?.thread)?.name ? "Rename thread" : "Name this thread"}</button>
           {(thread => thread && thread !== alone ? <button type="button" onClick={() => openThread(thread)}>Open thread</button> : null)(byId.get(pickedLine.link.to)?.thread ?? byId.get(pickedLine.link.from)?.thread)}
-          <button type="button" onClick={remove}>Remove</button>
+          <button type="button" onClick={() => remove()}>Remove</button>
         </div></div>)(worldToScreen(viewport, middleOf(pickedLine))) : null}
       </div>
 
@@ -1461,11 +1533,11 @@ export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSa
         <SceneRoom key={room.id} doc={doc} scene={room} entities={entities} sessions={sessions} preparing={preparing} boards={boards} outName={alone && threadOf(doc, alone)?.name || within?.name || doc.story.name}
           space={space} grid={grid} onGrid={setGrid} keys={roomKeys} say={say} apply={apply} menu={openMenu} onBack={comeOut} onGo={goInside} onEnter={onEnterEntity ? id => enterBoard(id, room.id) : undefined}
           onLink={(at, beatId) => setOverlay({ kind: "find", point: at instanceof HTMLElement ? beneath(at) : at, sceneId: room.id, beatId })} onPick={(who, at, beatId) => openWho(room.id, beatId, who, at)} onMore={(who, at, beatId) => entityMenu(room.id, beatId, who, at)} onPicture={at => setOverlay({ kind: "picture", point: at instanceof HTMLElement ? beneath(at) : at, sceneId: room.id })}
-          onLift={beatId => { const id = newId(); apply(d => liftOut(d, room.id, beatId, id, placeBeside(d, room.id, "after", heights.current))); }} onLead={(beatId, point) => leadMenu(room.id, beatId, point)} onReuse={(beatId, point) => reuseBeatMenu(room.id, beatId, point)} onPrepare={onPrepare && !room.sheet ? () => void prepare(room.id) : undefined} live={room.sheet ? undefined : play} />
+          onLift={beatId => { const id = newId(); apply(d => liftOut(d, room.id, beatId, id, placeBeside(d, room.id, "after", heights.current))); }} onLead={(beatId, point) => leadMenu(room.id, beatId, point)} onReuse={(beatId, point) => reuseBeatMenu(room.id, beatId, point)} coming={nextUp} onPrepare={startable(room.id) ? spot => void prepare(room.id, spot) : undefined} live={room.sheet ? undefined : play} />
       </>) : atTop ? (<>
         <StoryTop doc={doc} entities={entities} ties={ties} space={space} grid={grid} onGrid={setGrid} keys={roomKeys} apply={apply} say={say} menu={openMenu} onSaga={openSaga} onThread={openThread} onEverything={showAll} threadMenu={waitingMenu}
           onNameSaga={(id, point) => setOverlay({ kind: "saga", point, id })} onNewSaga={(threads, point) => setOverlay({ kind: "saga", point, id: newId(), threads })} onNewThread={(point, saga) => setOverlay({ kind: "thread", point, id: newId(), fresh: { saga } })} />
-        {unsettled ? <SettleFirst session={unsettled.session} onGo={() => { showAll(); setViewport(askView()); }} onLater={() => setLater(true)} /> : null}
+        {unsettled ? <SettleFirst session={unsettled.session} onGo={() => { setReviewing(unsettled.session.id); showAll(); setViewport(askView()); }} onLater={() => setLater(true)} /> : null}
         {heading}
       </>) : (
         <>
@@ -1476,14 +1548,15 @@ export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSa
           : heading}
           {!sketched && !isBack ? <div className={threadStyles.side}>
           {!alone && waiting.length ? <OpenThreads ref={threadList} threads={waiting} from={id => tiedTo(id, entities, ties)} open={threadsOpen} onToggle={() => setThreadsOpen(!threadsOpen)} onOpen={openThread} onBegin={beginThread} onTake={(id, event) => take({ kind: "thread", id }, event)} onMenu={waitingMenu} /> : null}
-          <SetAside items={asideOn(doc, partThreads).map(a => asideScene(a, entities))} onRestore={restorePlan} onReuse={reuseMenu} onThrow={id => { apply(d => throwAwayAside(d, id)); say("Deleted. Ctrl+Z to undo."); }} />
+          <SetAside items={asideOn(doc, partThreads).filter(a => !a.deleted).map(a => asideScene(a, entities))} onRestore={restorePlan} onReuse={reuseMenu} onThrow={id => { apply(d => deleteAside(d, id)); say("Deleted. Ctrl+Z to undo."); }} />
+          <SetAside label="Deleted" items={asideOn(doc, partThreads).filter(a => a.deleted).map(a => asideScene({ id: a.id, scene: a.scene }, entities))} onRestore={restorePlan} onThrow={id => { apply(d => throwAwayAside(d, id)); say("Deleted for good. Ctrl+Z to undo."); }} />
           </div> : null}
           {nearing && travelling === "zoom" ? <CrossingCue way="in" name={nearing.name} amount={nearing.amount} /> : null}
           {around && letting !== null ? <CrossingCue way="out" name={around.name} amount={letting} /> : null}
           {followed ? <Following entity={followed} here={trail.length} all={[...scenes, ...points].filter(s => s.kind !== "idea" && s.kind !== "gap").length} onOpen={onOpenEntity ? () => onOpenEntity(followed.id) : undefined} onClose={() => setFollowing(null)} onTake={event => take({ kind: "carry", entity: followed }, event)} /> : null}
-          {unsettled && outcome && !followed && !isBack && !sketched && !built ? <AfterSession session={unsettled.session} scenes={unsettled.scenes} answers={outcome.given} begun={Object.keys(answers).length > 0} missed={outcome.rows} aside={outcome.aside}
+          {unsettled && outcome && !followed && !isBack && !sketched && !built ? reviewing !== unsettled.session.id ? <SettleFirst session={unsettled.session} onGo={() => { setReviewing(unsettled.session.id); navigate(askView()); }} onLater={() => setLater(true)} /> : <AfterSession session={unsettled.session} scenes={unsettled.scenes} answers={outcome.given} begun={Object.keys(answers).length > 0} missed={outcome.rows} aside={outcome.aside}
             onAside={(row, to) => setDropping(was => { const next = new Set(was); if (to) next.add(row.key); else next.delete(row.key); return next; })} onLater={() => { setLater(true); setAnswers({}); setDropping(NONE); }}
-            onAll={() => { setAnswers(Object.fromEntries(unsettled.scenes.filter(s => s.kind !== "choice" && s.state !== "possible" && !unsettled.unplayed.scenes.some(u => u.id === s.id)).map(s => [s.id, { how: "planned" as const }]))); navigate(askView()); }}
+            onAll={() => { setAnswers(Object.fromEntries(unsettled.scenes.filter(s => s.kind !== "choice" && s.state !== "possible" && !outcome.missed.has(s.id)).map(s => [s.id, { how: "planned" as const }]))); navigate(askView()); }}
             onInk={() => { const { given, rows, aside } = outcome, n = unsettled.session.number, gone = rows.filter(r => aside.has(r.key)); apply(d => { const settled = answered(unsettled.scenes.reduce((to, s) => { const a = given[s.id]; return !a || a.how === "not yet" ? to : a.how === "way" ? takeWay(settleScene(to, s.id, unsettled.session.number), s.id, a.way!) : settleScene(to, s.id, unsettled.session.number, a.words); }, d), n); return gone.reduce((to, r) => r.beat ? setAsideBeats(to, r.scene, [r.beat], n) : setAside(to, [r.scene], n), settled); }); setAnswers({}); setDropping(NONE); setEditing(null); say(`Session settled.${gone.length ? ` ${gone.length} set aside.` : ""} Ctrl+Z to undo.`); }} /> : null}
           <Shelf ref={shelf} items={onShelf} open={shelfOpen} ready={live.shelf} arriving={live.shelf ? [...selection].flatMap(id => byId.get(id)?.title ?? []) : undefined} onToggle={() => setShelfOpen(!shelfOpen)} verb={item => item.is === "card" ? "Link to a scene" : "Add to Story"} onMenu={shelfMenu}
             onTake={(id, event) => { const card = byId.has(id) ? undefined : entities.get(id); take(card ? { kind: "carry", entity: card, kept: true } : { kind: "unshelve", id }, event); }}
@@ -1492,6 +1565,12 @@ export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSa
             actions={onAsk && onShelf.some(i => i.is === "idea" && !i.image) ? <button type="button" className={`${styles.secondary} ${styles.workIn}`} title="Draft scenes with the Librarian" onClick={() => workIn(onShelf.filter(i => i.is === "idea" && !i.image).map(i => i.id))}>Make scenes</button> : undefined} />
           {isBack ? <div className={styles.past} role="status">{looking ? `After Session ${looking}` : "Before the first session"}<button type="button" className={styles.primary} onClick={() => setBack(null)}>Return to Present</button></div> : null}
           {sketched && sketch ? <div className={styles.past} role="status">{`${said(sketched.scenes.length)} suggested`}<span className={styles.choices}>{sketch.onChange ? <button type="button" className={styles.plain} onClick={sketch.onChange}>Change the plan</button> : null}<button type="button" className={styles.plain} disabled={sketch.busy} onClick={sketch.onDrop}>Discard</button><button type="button" className={styles.primary} disabled={sketch.busy} onClick={sketch.onBuild}>{sketch.busy ? "Building…" : "Add to story"}</button></span></div> : null}
+          {asks && !sketched && !isBack && !followed && !built && !picking ? <div className={styles.past} role="group" aria-label={`Update Session ${asks.session}`}>
+            <span role="status">{[...(asks.add.length ? [`Add ${titled(asks.add)} to Session ${asks.session}`] : []), ...(asks.out.length ? [asks.add.length ? `take out ${titled(asks.out)}` : `Take ${titled(asks.out)} out of Session ${asks.session}`] : [])].join(" and ")}?</span><span className={styles.choices}><button type="button" className={styles.plain} disabled={preparing} onClick={() => setStood(null)}>Keep as is</button><button type="button" className={styles.primary} disabled={preparing} onClick={() => void refill(asks)}>Update session</button></span>
+          </div> : null}
+          {sole && !asks && startable(sole) && !picking && !sketched && !isBack && !followed && !built && !editing && !draft && live === IDLE && !(unsettled && outcome) && nextUp.starts !== sole ? <div className={styles.past} data-start>
+            <span>{byId.get(sole)?.title || "This scene"}</span><span className={styles.choices}>{nextUp.scenes.has(sole) ? null : <button type="button" className={styles.plain} disabled={preparing} onClick={() => void prepare(sole)}>Add to Session {nextUp.session}</button>}<button type="button" className={styles.primary} disabled={preparing} onClick={() => void prepare(sole, { first: true })}>Start Session {nextUp.session} here</button></span>
+          </div> : null}
           {built && !sketched && !isBack && !followed && (built.changed || built.ids.some(id => byId.has(id))) ? <div className={styles.past} role="status">{built.changed ? "Changed the story." : `Added ${said(built.ids.length)}.`}<span className={styles.choices}><button type="button" className={styles.plain} disabled={built.busy} onClick={built.onUndo}>{built.busy ? "Undoing…" : built.ids.length > 1 && !built.changed ? `Undo all ${built.ids.length}` : "Undo"}</button>{built.onAgain ? <button type="button" className={styles.plain} disabled={built.busy} onClick={built.onAgain}>Try another way</button> : null}<button type="button" className={styles.primary} disabled={built.busy} onClick={built.onKeep}>Keep</button></span></div> : null}
           <div className={styles.dock} data-tool-area><CanvasToolCluster activeTool={tool} openMenu={overlay?.kind === "create" ? "create" : null} onToolPress={onTool} connectAvailable={scenes.length > 1} /></div>
           <div className={styles.corner}>
@@ -1519,6 +1598,9 @@ export function StoryCanvas({ open, world, focus, thread: opensOn, saga: opensSa
               onSettle={async (desk, chosen) => { if (await story.settle({ id: made.id, desk, ties: chosen.map(({ from, to, kind }) => ({ from, to, kind })) }, desk ? `${made.name} is on the Desk.` : `${made.name} is connected.`)) setOverlay(was => was === overlay ? null : was); }} />; }
             case "part": { const { sceneId, beatId, entityId } = overlay, links = beatId ? scene?.beats.find(b => b.id === beatId)?.entities : scene?.entities; return <Ask triggerRef={anchor} label={`Why ${entities.get(entityId)?.name ?? "they"} matters here`} initial={links?.find(e => e.entityId === entityId)?.part} placeholder="Backstory, clue, rival…" onClose={closeOverlay} onSave={part => apply(d => linkEntity(d, sceneId, { entityId, part: part || undefined }, beatId))} />; }
             case "lead": { const { sceneId, beatId } = overlay; return <Ask triggerRef={anchor} label="New scene" placeholder="Name" onClose={closeOverlay} onSave={title => { if (title.trim()) leadToNew(sceneId, beatId, title.trim()); }} />; }
+            case "delete": { const { ids } = overlay, kept = ids.every(id => keptWhenDeleted(doc, byId.get(id))), some = !kept && ids.some(id => keptWhenDeleted(doc, byId.get(id))), one = ids.length === 1 ? byId.get(ids[0]!)?.title.trim() : null, ready = kept && ids.length === 1 ? preparedFor(sessions, ids[0]!)?.number : undefined;
+              return <Confirm triggerRef={anchor} title={ids.length > 1 ? `Delete ${said(ids.length)}?` : one ? `Delete “${one}”?` : "Delete this scene?"} act="Delete" onClose={closeOverlay} onConfirm={() => { setOverlay(null); deleteNow(ids); }}>
+                {kept ? `You can restore ${ids.length > 1 ? "them" : "it"} from Deleted.${ready ? ` It’s also in Session ${ready}.` : ""}` : some ? "Plans can be restored from Deleted. The rest can’t." : "You won’t find it under Deleted. Ctrl+Z brings it back until you leave."}</Confirm>; }
             case "pressure": { const p = doc.story.pressures.find(x => x.id === overlay.id); return p ? <PressureEditor triggerRef={anchor} pressure={p} onClose={restore => { closeOverlay(restore); if (!current().story.pressures.find(x => x.id === p.id)?.name.trim()) apply(d => removePressure(d, p.id)); }} onChange={next => apply(d => putPressure(d, next), `pressure:${p.id}`)} onRemove={() => { setOverlay(null); apply(d => removePressure(d, p.id)); }} /> : null; }
             case "arc": { const stretch = planned.find(s => s.session === overlay.session); return stretch ? <ArcEditor key={stretch.session} triggerRef={anchor} stretch={stretch} titles={stretch.scenes.map(id => byId.get(id)?.title || "Untitled")} busy={preparing}
               ready={!!stretch.started && stretch.scenes.length > 0 && stretch.scenes.every(id => stretch.started!.scenes.includes(id))} onClose={closeOverlay} onSave={words => apply(d => describeArc(d, stretch.session, words))}

@@ -7,7 +7,6 @@ import {Transcripts} from "@/components/desk/transcripts";
 import { LocalRecordings } from "@/components/desk/local-recordings";
 import { createSessionAction } from "@/app/actions";
 import { Button } from "@/components/ui/control";
-import { Glyph } from "@/components/ui/glyph";
 import type { Review, ReviewEntry } from "@/lib/narrative/session-review";
 import type { Capture, SessionSummary, Workspace } from "@/lib/world/model";
 import type { settleEvents } from "@/app/settlement/actions";
@@ -18,19 +17,17 @@ import { overWire, useAfterPlay, type AfterPlayPort } from "./use-after-play";
 import { NextPaths, WorldUpdates } from "./world-updates";
 import { missedRows, NotPlayed, type MissedRow } from "@/components/story/aside";
 import type { Unplayed } from "@/lib/story/aside";
-import { Rolled } from "@/components/desk/rolled";
+import { captureRows, inOrder, stamp, type LogRow } from "@/lib/narrative/session-log";
+import { SessionLog } from "./session-log";
 import styles from "./settlement.module.css";
 
+const NO_TIMES: readonly LogRow[] = [];
 const NOTHING_READ: AfterPlay = { state: "none", parts: { total: 0, done: 0, failed: 0 }, recap: "", beats: [], changes: [], paths: [], quotes: {}, transcripts: [], unread: 0, able: false };
 
 /** The review moved on elsewhere on this page. What the GM is still writing here stays as they left it. */
 function catchUp(was: readonly ReviewEntry[], mine: readonly ReviewEntry[], now: readonly ReviewEntry[]): ReviewEntry[] {
   const before = new Map(was.map(e => [e.id, e])), edited = new Map(mine.filter(e => before.has(e.id) && JSON.stringify(before.get(e.id)) !== JSON.stringify(e)).map(e => [e.id, e])), here = new Set(now.map(e => e.id));
   return [...now.map(e => edited.get(e.id) ?? e), ...mine.filter(e => !here.has(e.id) && !before.has(e.id))];
-}
-
-function PlayNote({ capture: c }: { capture: Capture }) {
-  return <li data-kind={c.kind}><time>{Math.floor(c.elapsedMs / 60000)} min</time><span>{c.kind === "mark" ? <Glyph name="pin" size={13} /> : null}{c.kind === "roll" ? <Rolled body={c.body} /> : c.body}</span></li>;
 }
 
 /** Each answer is kept as it is given. Until then a plan stays a plan. */
@@ -53,7 +50,7 @@ function Unreached({ missed, aside: gone, choose }: { missed: Unplayed; aside: U
   </section>;
 }
 
-export function SessionReview({ carryOn = false, beats=[],decisions=[],inked={},reviewBeat,unplayed,setUnplayed,passages=[], subjects = [], workspace, session, captures, initial, revision, save, afterPlay = NOTHING_READ, port, initialRecap = "", history = [] }: {
+export function SessionReview({ carryOn = false, times = NO_TIMES, beats=[],decisions=[],inked={},reviewBeat,unplayed,setUnplayed,passages=[], subjects = [], workspace, session, captures, initial, revision, save, afterPlay = NOTHING_READ, port, initialRecap = "", history = [] }: {
   /** A campaign is being played, and what follows this session has not been written. */
   carryOn?: boolean;
   /** What the Librarian made of the session, and how to ask for more. */
@@ -67,7 +64,7 @@ export function SessionReview({ carryOn = false, beats=[],decisions=[],inked={},
   unplayed?: Readonly<{ missed: Unplayed; aside: Unplayed }>; setUnplayed?: typeof import("@/app/settlement/actions").setUnplayed;
   passages?:{id:string;label:string;current:boolean}[];
   subjects?: {id: string; name: string}[];
-  workspace: Workspace; session: SessionSummary; captures: readonly Capture[];
+  workspace: Workspace; session: SessionSummary; captures: readonly Capture[]; /** When it began and ended, when recording ran, and where the table went. */ times?: readonly LogRow[];
   history?: Review[]; initial: ReviewEntry[]; revision: number; save: typeof settleEvents; initialRecap?: string;
 }) {
   const router = useRouter();
@@ -105,7 +102,7 @@ export function SessionReview({ carryOn = false, beats=[],decisions=[],inked={},
     setDraft(rows => rows.map(row => row.id === id ? { ...row, ...change } : row));
     setError("");
   };
-  const evidence=[...captures.map(c=>({id:String(c.id),current:true,label:Math.floor(c.elapsedMs/60000)+"m · "+c.kind+" · "+c.body})),...passages];
+  const evidence=[...captures.map(c=>({id:String(c.id),current:true,label:stamp(c.elapsedMs)+" · "+c.body})),...passages];
   const accounts=versions.flatMap(v=>v.entries.filter(e=>e.decision==="accepted").map(e=>({
     id:"review:"+v.revision+":"+e.id,label:"GM account · revision "+v.revision+" · "+e.title,current:v.revision===saved.revision
   })));
@@ -146,6 +143,7 @@ export function SessionReview({ carryOn = false, beats=[],decisions=[],inked={},
       router.push("/session/" + sessionId);
     } catch { setError("It may not have been created. Check Sessions first."); setBusy(false); }
   }
+  const log = inOrder([...times, ...captureRows([...captures].reverse())]);
   const body = <div className={styles.carriageBody}>
     <section><h3>{session.title}</h3>
       {(line => line ? <p className={styles.meta}>{line}</p> : null)([[accepted.length + played.length, "in the story"], [pending, "to decide"], [draft.filter(e=>e.decision==="unknown").length, "undecided"], [draft.filter(e=>e.decision==="declined").length, "left out"]].filter(([n]) => n).map(([n, word]) => `${n} ${word}`).join(" · "))}
@@ -162,9 +160,8 @@ export function SessionReview({ carryOn = false, beats=[],decisions=[],inked={},
     </details>}
     <Transcripts sessionId={session.sessionId}/>
     <LocalRecordings sessionId={session.sessionId} />
-    <section><h3>Notes from play</h3>
-      {!captures.length && <p className={styles.told}>No notes</p>}
-      {captures.length > 0 && <ol className={styles.log}>{[...captures].reverse().map(c => <PlayNote key={c.id} capture={c} />)}</ol>}
+    <section><h3>Session log</h3>
+      {log.length ? <SessionLog rows={log} /> : <p className={styles.told}>Nothing captured</p>}
     </section>
   </div>;
   const actions = <div className={styles.settleBlock}>

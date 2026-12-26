@@ -50,6 +50,10 @@ A Thread is the exception: it has no Board. Going inside a named Thread opens th
 
 A Scene is a board too, reached from the Story canvas or from the board of anyone or anything in it. Its Beats run left to right along lines that can branch and meet again. A Beat can lead to another Scene, whose card stands at the edge. The Scenes on either side can be moved like anything else on the board. People, places and pictures stand wherever the GM puts them, and those positions are layout: they never change the story. Choosing several, zooming, panning, dragging and going in or out work as they do on every board.
 
+A Scene made from a board asks for its Thread and the Scene it follows, and shows where that puts it. A planned Scene can be deleted from a board or the Story canvas. It asks first, and the Scene waits under Deleted on the canvas until it is restored or deleted for good. A Scene recorded at Settlement can't be deleted from here.
+
+Pressing a card once opens Focus. Pressing it twice opens its Board, when it has one, and Focus then offers Open board.
+
 The board of a place, person or thing lists the Scenes it is in, with their Thread and whether they were played. Choosing one opens that Scene with this board as the way back. A Scene begun from the list has the board's subject in it from the start.
 
 Single selection allows normal Board composition movement.

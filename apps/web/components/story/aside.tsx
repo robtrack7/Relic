@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { Confirm } from "@/components/ui/confirm";
 import { type Beat, type Entity, type Scene } from "@/lib/story/model";
 import type { Unplayed } from "@/lib/story/aside";
 import type { Point } from "@/lib/desk/viewport";
@@ -39,13 +40,13 @@ export const asideBeat = ({ id, beat, session }: { id: string; beat: Beat; sessi
   ({ id, title: beat.title, note: skipped(session), text: beat.text, who: namesOf(beat.entities, entities) });
 
 /** Plans the story moved past, gathered off the path. Shut until the GM wants them. */
-export function SetAside({ items, onRestore, onReuse, onThrow }: {
-  items: readonly AsideItem[]; onRestore: (id: string) => void; onReuse: (id: string, at: Point) => void; onThrow: (id: string) => void;
+export function SetAside({ items, label = "Set aside", onRestore, onReuse, onThrow }: {
+  items: readonly AsideItem[]; label?: string; onRestore: (id: string) => void; /** Deleted scenes only come back or go. */ onReuse?: (id: string, at: Point) => void; onThrow: (id: string) => void;
 }) {
-  const [open, setOpen] = useState(false), [reading, setReading] = useState<string | null>(null);
+  const [open, setOpen] = useState(false), [reading, setReading] = useState<string | null>(null), [asking, setAsking] = useState<AsideItem | null>(null), asked = useRef<HTMLButtonElement | null>(null);
   if (!items.length) return null;
-  return <section className={threads.open} data-shut={!open || undefined} aria-label="Set aside">
-    <button type="button" className={threads.head} aria-expanded={open} onClick={() => setOpen(!open)}><span>Set aside</span><em>{items.length}</em><Chevron /></button>
+  return <section className={threads.open} data-shut={!open || undefined} aria-label={label}>
+    <button type="button" className={threads.head} aria-expanded={open} onClick={() => setOpen(!open)}><span>{label}</span><em>{items.length}</em><Chevron /></button>
     {open ? <ul className={styles.list}>{items.map(item => { const on = reading === item.id; return <li key={item.id} data-open={on || undefined}>
       <button type="button" className={styles.item} aria-expanded={on} onClick={() => setReading(on ? null : item.id)}><strong>{item.title}</strong>{item.note ? <small>{item.note}</small> : null}</button>
       {on ? <div className={styles.whole}>
@@ -53,11 +54,13 @@ export function SetAside({ items, onRestore, onReuse, onThrow }: {
         {item.beats?.length ? <ol>{item.beats.map((b, i) => <li key={i}>{b}</li>)}</ol> : null}
         {item.who?.length ? <small>With {item.who.join(", ")}</small> : null}
         <div>
-          <button type="button" className={story.primary} onClick={() => onRestore(item.id)}>Restore plan</button>
-          <button type="button" className={story.secondary} aria-haspopup="menu" onClick={event => onReuse(item.id, beneath(event.currentTarget))}>Reuse…</button>
-          <button type="button" className={story.plain} onClick={() => onThrow(item.id)}>Delete</button>
+          <button type="button" className={story.primary} onClick={() => onRestore(item.id)}>{onReuse ? "Restore plan" : "Restore"}</button>
+          {onReuse ? <><button type="button" className={story.secondary} aria-haspopup="menu" onClick={event => onReuse(item.id, beneath(event.currentTarget))}>Reuse…</button>
+            <button type="button" className={story.plain} onClick={() => onThrow(item.id)}>Delete</button></>
+          : <button type="button" className={story.plain} aria-haspopup="dialog" onClick={event => { asked.current = event.currentTarget; setAsking(item); }}>Delete for good</button>}
         </div>
       </div> : null}
     </li>; })}</ul> : null}
+    {asking ? <Confirm triggerRef={asked} title={`Delete “${asking.title}” for good?`} act="Delete for good" onClose={() => setAsking(null)} onConfirm={() => { setAsking(null); onThrow(asking.id); }}>It won’t be kept here any more.</Confirm> : null}
   </section>;
 }

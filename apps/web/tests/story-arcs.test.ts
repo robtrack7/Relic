@@ -20,6 +20,9 @@ describe("sessions planned on the canvas", () => {
     expect(held(one)).toEqual([[2, "abc"]]);
     expect(held(two)).toEqual([[2, "abc"], [3, "def"]]);
   });
+  it("plans past the session being played now", () => {
+    expect(held(planSession(story(), [...played, { id: "s2", number: 2, title: "Two", state: "in_play", scenes: ["a"] }]))).toEqual([[3, "abc"]]);
+  });
   it("covers what is already prepared for a session, and a line put down by hand", () => {
     expect(held(planSession(story(), [...played, { id: "s2", number: 2, title: "Two", state: "planned", scenes: ["a", "d"] }]))).toEqual([[2, "abcd"]]);
     expect(held(planSession(story(), played, {}, 750))).toEqual([[2, "a"]]);
