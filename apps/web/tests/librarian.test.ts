@@ -730,7 +730,7 @@ describe("what the Librarian costs", () => {
 it("withholds write tools unless the GM grants this request edit access", async () => {
   const desk = await repo.openDesk(WORLD);
   const provider = new ScriptedLibrarian([{use:"capture", input:{text:"Unauthorized note"}},{say:"Draft only."}]);
-  const stream = await runTurn({repository:repo,provider,vantage:nothing(desk.compositionId),ask:"What is here?"});
+  const stream = await runTurn({repository:repo,provider,vantage:nothing(desk.compositionId),ask:"Pin a place"});
   for await (const event of stream!) expect(event.type).not.toBe("acted");
   expect(provider.heard).toEqual(["no tool called capture"]);
   expect((await repo.openDesk(WORLD)).cards).toHaveLength(0);

@@ -49,12 +49,21 @@
 .beatDetail,.nextBeat { min-width:0; }
 .beatDetail p,.nextBeat p { margin:2px 0 8px; max-height:14em; overflow:auto; overflow-wrap:anywhere; font:400 16px/1.48 var(--font-editorial); }
 .nextBeat p { color:var(--ink-quiet); }
+/* The ways on from here, each one a step to take. */
+.ways { display: grid; gap: 6px; }
+.ways button { display: flex; align-items: flex-start; gap: 8px; width: 100%; min-height: 40px; padding: 9px 12px; border: 1px solid var(--rule-strong); border-radius: var(--radius-control); background: var(--card-raised); box-shadow: none; color: var(--ink); font: 600 16px/1.25 var(--font-editorial); text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.ways button:hover { border-color: var(--workflow-ink); }
+.ways button:focus-visible { outline: 2px solid var(--workflow-accent); outline-offset: 2px; }
+.ways button > svg { flex: none; margin-top: 3px; }
+.ways small { display: block; margin-top: 2px; color: var(--ink-quiet); font: 400 12px/1.4 var(--font-ui); }
+.ways .wayBack { width: auto; min-height: 32px; justify-self: start; padding: 4px 8px; margin-inline-start: -8px; border-color: transparent; background: none; color: var(--ink-quiet); font: 500 12px/1.4 var(--font-ui); }
+.ways .wayBack:hover { color: var(--ink); border-color: transparent; background: var(--state-hover, rgb(28 24 21 / 8%)); }
 .runningOrder,.sceneChoices { margin:0; padding:0; list-style:none; overflow:auto; max-height:220px; }
 .runningOrder button { display:grid; width:100%; text-align:left; gap:3px; font:400 13px/1.45 var(--font-ui); border:0; border-radius:8px; padding:8px; color:var(--ink); background:none; cursor:pointer; }
 .runningOrder button,.sceneChoices button { overflow-wrap:anywhere; }
 .runningOrder button:hover,.runningOrder button[aria-current] { background:var(--state-hover, rgb(28 24 21 / 8%)); }
 .runningOrder span { font-weight:600; color:var(--workflow-ink); }
-.diceTray { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; padding:12px 16px 2px; max-height:48vh; overflow:auto; }
+.diceTray { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; padding:12px 16px 2px; max-height:48vh; overflow:auto; overflow-anchor:none; }
 .dieButtons,.faces { display:flex; align-items:center; flex-wrap:wrap; gap:5px; }
 .dieButtons { display:grid; grid-template-columns:repeat(7,minmax(0,36px)); }
 .dieButtons .dieButton span { width:100%; height:auto; aspect-ratio:1; font-size:11px; }
@@ -65,9 +74,14 @@
 .dieButton[data-sides="4"] span,.faces span[data-sides="4"] { clip-path:polygon(50% 0,100% 94%,0 94%); box-sizing:border-box; padding-top:9px; }
 .dieButton[data-sides="8"] span,.faces span[data-sides="8"] { clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%); }
 .dieButton:is([data-sides="10"],[data-sides="12"],[data-sides="20"]) span,.faces span:is([data-sides="10"],[data-sides="12"],[data-sides="20"]) { clip-path:polygon(50% 0,96% 24%,96% 76%,50% 100%,4% 76%,4% 24%); }
+/* Two rows, whatever is rolled. The rest scroll in place. */
+.faces { align-content: flex-start; height: 77px; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; scrollbar-gutter: stable; }
+.faces:focus-visible { outline: 2px solid var(--workflow-accent); outline-offset: 2px; }
+.rollActions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.rollActions > * { min-width: 0; height: 100%; }
 .faces span[data-critical] { background:linear-gradient(140deg,#b88418,#714c06); }
 .faces span[data-kept=false] { opacity:.6; text-decoration:line-through; }
-.diceExpression { font:500 14px var(--font-ui); overflow-wrap:anywhere; }
+.diceExpression { overflow:hidden; font:500 14px/1.4 var(--font-ui); text-overflow:ellipsis; white-space:nowrap; }
 .modifier span { margin-right:auto; }
 .modifier strong { min-width:28px; text-align:center; }
 @media (prefers-reduced-motion:no-preference) {
@@ -154,6 +168,7 @@ button.capture:hover { background: var(--state-hover, rgb(28 24 21 / 8%)); }
 .panel, .linePanel { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 0; }
 .panel .linePanel { padding: 0; }
 .panel p { margin: 0; color: var(--ink); font: 400 13px/1.45 var(--font-ui); }
+.panel .backOut { padding-top: 10px; border-top: 1px solid var(--rule); color: var(--ink-quiet); }
 .panelActions { display: flex; flex-wrap: wrap; gap: 8px; }
 .panelActions > * { flex: 1; min-width: 0; }
 .input {
@@ -161,10 +176,13 @@ button.capture:hover { background: var(--state-hover, rgb(28 24 21 / 8%)); }
   background: var(--chrome-surface); color: var(--ink); font: 400 13px/1.45 var(--font-ui);
 }
 .input:focus-visible { outline: 2px solid var(--workflow-accent); outline-offset: 1px; }
-.rolled { color: var(--ink) !important; font: 600 15px/1.3 var(--font-ui) !important; font-variant-numeric: tabular-nums; }
+.rolled { display: flex; height: 22px; align-items: baseline; margin: 0; color: var(--ink); font: 500 14px/22px var(--font-ui); font-variant-numeric: tabular-nums; white-space: pre; }
+.rolled > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rolled strong { flex: none; font-weight: 700; font-size: 22px; }
+.rolled[data-error] { overflow: hidden; color: var(--destructive); font-size: 13px; text-overflow: ellipsis; }
 .rollError { color: var(--destructive) !important; font-size: 12px !important; }
-.undoBar { display: flex; flex: none; align-items: center; gap: 10px; padding: 14px 16px 16px; border-top: 1px solid var(--rule); color: var(--ink); font: 500 13px/1.4 var(--font-ui); }
-.undoBar span { flex: 1; min-width: 0; }
+.undoBar { display: flex; flex-wrap: wrap; flex: none; align-items: center; gap: 10px; padding: 14px 16px 16px; border-top: 1px solid var(--rule); color: var(--ink); font: 500 13px/1.4 var(--font-ui); }
+.undoBar > span { flex: 1 0 100%; min-width: 0; }
 
 /* Focus, centred in Stage (Figma 65:742): 420 wide, card-raised, chrome lift. */
 .focus {
@@ -207,3 +225,4 @@ button.trackValue { cursor: pointer; }
 }
 .dice:hover { color: var(--workflow-ink); }
 .defences { margin: 0; color: var(--ink-quiet); font: 400 11px/1.45 var(--font-ui); }
+.sheetLink { display: inline-block; padding: 10px 0 2px; color: var(--workflow-ink); font: 400 12px/1.45 var(--font-ui); }

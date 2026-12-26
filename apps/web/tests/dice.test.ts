@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DiceError, roll, rollReceipt } from "@/lib/mechanics/dice";
+import { DiceError, readReceipt, roll, rollReceipt } from "@/lib/mechanics/dice";
 
 /** A fixed sequence of die faces for an n-sided die: face f maps to (f - 0.5) / n. */
 const faces = (sides: number, ...values: number[]) => {
@@ -53,5 +53,17 @@ describe("dice engine (STG-008)", () => {
     expect(() => roll("banana")).toThrow(DiceError);
     expect(() => roll("1000d6")).toThrow(DiceError);
     expect(() => roll("3d6kh4")).toThrow(DiceError);
+  });
+});
+
+describe("a kept roll, read back", () => {
+  it("gives the result, and how it came about in plain sums", () => {
+    expect(readReceipt("d10 + d12 + 4 = 20 · d1=8 · d2=8 · Tray +4")).toEqual({ result: "20", how: "d10 (8) + d12 (8) + 4" });
+    expect(readReceipt(rollReceipt(roll("d20 + 4 adv", faces(20, 6, 15), "Sheet")))).toEqual({ result: "19", how: "2d20 (15, not 6) + 4" });
+    expect(readReceipt(rollReceipt(roll("3d10 >= 7", faces(10, 7, 1, 10))))).toEqual({ result: "2 successes", how: "3d10 (7, 1, 10) ≥ 7" });
+  });
+  it("leaves alone what it can’t read", () => {
+    expect(readReceipt("d20 = 13")).toEqual({ result: "13", how: "d20" });
+    expect(readReceipt("A natural twenty")).toEqual({ result: "A natural twenty", how: null });
   });
 });

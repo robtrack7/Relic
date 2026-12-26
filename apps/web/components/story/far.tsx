@@ -1,37 +1,26 @@
 "use client";
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { Point, Rect, Size, Viewport } from "@/lib/desk/viewport";
-import { paint, type Scene, type StoryDoc } from "@/lib/story/model";
+import { stateWord, paint, type Scene, type StoryDoc } from "@/lib/story/model";
 import { linkThread } from "@/lib/story/actions";
 import type { Box } from "@/lib/story/view";
 import { curveBetween } from "./links";
 import styles from "./story.module.css";
 
-const STATE = { happened: "Happened", planned: "Planned", possible: "Possible" };
 
 /** How far a turning point's name reaches across the story when seen from far out. */
 const NAME = 900;
-/** How much clear room a scene needs, on screen, for its beats to be drawn at full size. */
+/** How much clear room a scene needs, on screen, for its name. Its beats need a little over half of it. */
 const ROOM = 56;
-/**
- * A scene's beats as a small constellation that sets out from it and curls
- * round: above or below, to either side, loosely or tightly. One shape each,
- * so a long campaign costs no more than its scenes.
- */
-const TRAILS = Array.from({ length: 16 }, (_, look) => Array.from({ length: 8 }, (_, beats) => {
-  const down = look & 1 ? -1 : 1, across = look & 2 ? -1 : 1, loose = look & 4 ? 1 : 0, lean = look & 8 ? 1 : 0;
-  let x = 0, y = 0, heading = (loose ? 118 : 84) - lean * 22, d = "";
-  for (let i = 0; i < beats; i++) {
-    const step = i ? 8.6 + ((i + lean) % 3) * 1.5 : 10.5, a = (heading * Math.PI) / 180, nx = x + Math.cos(a) * step, ny = y + Math.sin(a) * step, r = 1.6;
-    const at = (px: number, py: number) => `${(px * across).toFixed(2)} ${(py * down).toFixed(2)}`, from = i ? r : 0;
-    d += `M${at(x + Math.cos(a) * from, y + Math.sin(a) * from)}L${at(nx - Math.cos(a) * r, ny - Math.sin(a) * r)}M${at(nx - r, ny)}a${r} ${r} 0 1 0 ${2 * r * across} 0a${r} ${r} 0 1 0 ${-2 * r * across} 0`;
-    x = nx; y = ny; heading -= (loose ? 44 : 36) + ((i + lean) % 2 ? 14 : -8);
-  }
-  return d;
-}));
-const lookOf = (id: string) => { let h = 7; for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0; return (h ^ (h >>> 9)) & 15; };
+/** Beats shown one by one. A scene with more says so with a full ring. */
+const MOST = 12;
+/** Part of the ring around a scene: one stroke for each beat, clockwise from the top. */
+const stroke = (i: number, of: number, r: number) => {
+  const turn = 360 / of, gap = Math.min(26, turn * 0.34), at = (deg: number) => { const a = ((deg - 90) * Math.PI) / 180; return `${(Math.cos(a) * r).toFixed(2)} ${(Math.sin(a) * r).toFixed(2)}`; };
+  return `M${at(i * turn + gap / 2)}A${r} ${r} 0 ${turn - gap > 180 ? 1 : 0} 1 ${at((i + 1) * turn - gap / 2)}`;
+};
 
-/** How large each scene's beats may be drawn, so that they never reach the scenes around it. */
+/** How near the next scene is, for each one. What is drawn around a scene waits until there is room for it. */
 function roomFor(boxes: ReadonlyMap<string, Box>): Map<string, number> {
   const all = [...boxes];
   return new Map(all.map(([id, b]) => {
@@ -44,19 +33,18 @@ function roomFor(boxes: ReadonlyMap<string, Box>): Map<string, number> {
 /**
  * The campaign from a distance. Each scene is a point on its thread's line:
  * filled when it happened, a ring when planned, dotted when only possible, and
- * larger where threads meet, with its name when there is room for it. Its beats trail from it, drawing in as scenes crowd
- * together. Each is drawn once at its
- * size on screen, and `--unzoom` on what holds it keeps it that size.
+ * larger where threads meet, with its name when there is room for it. Around it runs a ring with one stroke for each beat,
+ * heavier for those that were played. Each is drawn once at its size on screen, and `--unzoom` on what holds it keeps it that size.
  */
-export const FarView = memo(function FarView({ scenes, boxes, colours, meeting, selection, faded, onRest }: {
+export const FarView = memo(function FarView({ scenes, boxes, colours, meeting, selection, faded, played, onRest }: {
   scenes: readonly Scene[]; boxes: ReadonlyMap<string, Box>; colours: ReadonlyMap<string, string>;
-  meeting: ReadonlySet<string>; selection: ReadonlySet<string>; faded: ReadonlySet<string>; onRest: (id: string | null) => void;
+  meeting: ReadonlySet<string>; selection: ReadonlySet<string>; faded: ReadonlySet<string>; /** Every scene and beat a session reached. */ played: ReadonlySet<string>; onRest: (id: string | null) => void;
 }) {
   const room = useMemo(() => roomFor(boxes), [boxes]);
   /** The scenes come first and their beats a frame later, so arriving here never holds up the zoom. */
   const [settled, setSettled] = useState(false);
   useEffect(() => { const frame = requestAnimationFrame(() => setSettled(true)); return () => cancelAnimationFrame(frame); }, []);
-  /** Where a thread's name stands to the left, so the beats there curl away from it. */
+  /** Where a thread's name stands to the left, so the scene does not repeat its own there. */
   const leading = useMemo(() => { const first = new Map<string, string>(); for (const s of scenes) { const at = boxes.get(s.id), so = boxes.get(first.get(s.thread ?? "") ?? ""); if (s.thread && at && (!so || at.x < so.x)) first.set(s.thread, s.id); } return new Set(first.values()); }, [boxes, scenes]);
   /** Turning points close behind one another on one line would write their names over the next, so those take turns below and above it. */
   const aside = useMemo(() => {
@@ -72,18 +60,19 @@ export const FarView = memo(function FarView({ scenes, boxes, colours, meeting, 
       {scenes.map(s => {
         const at = boxes.get(s.id);
         if (!at) return null;
-        const r = meeting.has(s.id) ? 6.5 : 4.5, beats = Math.min(7, s.beats.length), named = meeting.has(s.id) && !leading.has(s.id) && s.kind !== "anchor" && !!s.title, side = aside.get(s.id), look = named || side === "below" ? lookOf(s.id) | 1 : side === "above" ? lookOf(s.id) & 14 : leading.has(s.id) ? lookOf(s.id) & 9 : lookOf(s.id);
+        const r = meeting.has(s.id) ? 6.5 : 4.5, beats = Math.min(MOST, s.beats.length), named = meeting.has(s.id) && !leading.has(s.id) && s.kind !== "anchor" && !!s.title, side = aside.get(s.id), told = s.beats.some(b => played.has(b.id));
+        const been = (i: number) => told ? played.has(s.beats[i]!.id) : s.state === "happened", around = (yes: boolean) => s.beats.slice(0, beats).map((_, i) => been(i) === yes ? stroke(i, beats, r + 5) : "").join("");
         return (
           <g key={s.id} data-scene={s.id} data-state={s.state} data-selected={selection.has(s.id) || undefined} data-faded={faded.has(s.id) || undefined} transform={`translate(${at.x} ${at.y})`} style={{ color: colours.get(s.thread ?? "") ?? "var(--ink-quiet)" }}
-            role="button" tabIndex={0} aria-label={`${s.title}. ${STATE[s.state]}`} aria-pressed={selection.has(s.id)}
+            role="button" tabIndex={0} aria-label={`${s.title}. ${stateWord(s)}`} aria-pressed={selection.has(s.id)}
             onPointerEnter={() => onRest(s.id)} onPointerLeave={() => onRest(null)} onFocus={event => { if (event.currentTarget.matches(":focus-visible")) onRest(s.id); }} onBlur={() => onRest(null)}>
-            {beats && settled ? <path className={styles.beatTrail} d={TRAILS[look]![beats]} style={{ "--room": Math.min(99, room.get(s.id) ?? 99).toFixed(2) } as CSSProperties} /> : null}
+            {beats && settled ? <g className={styles.beatRing} style={{ "--room": Math.min(99, room.get(s.id) ?? 99).toFixed(2) } as CSSProperties}><path d={around(false)} /><path data-played d={around(true)} /></g> : null}
             <g className={styles.spot}>
-            <circle className={styles.hit} r={13} />
-            {selection.has(s.id) ? <circle className={styles.ring} r={r + 4} /> : null}
+            <circle className={styles.hit} r={15} />
+            {selection.has(s.id) ? <circle className={styles.ring} r={r + (beats ? 9 : 4)} /> : null}
             {s.kind === "choice" ? <path className={styles.mark} d={`M0 ${-r * 1.2}L${r * 1.2} 0L0 ${r * 1.2}L${-r * 1.2} 0Z`} /> : <circle className={styles.mark} r={r} strokeDasharray={s.state === "possible" ? `0 ${3.2}` : undefined} />}
-            {s.kind === "anchor" ? <text x={side ? 0 : 12} y={side === "above" ? -14 : side ? 26 : 5} fontSize={16} textAnchor={side ? "middle" : undefined}>{s.title.length > 34 ? `${s.title.slice(0, 32)}…` : s.title}</text> : null}
-            {named ? <text className={styles.crossing} y={23} fontSize={14} textAnchor="middle" style={{ "--room": Math.min(99, room.get(s.id) ?? 99).toFixed(2) } as CSSProperties}>{s.title.length > 26 ? `${s.title.slice(0, 24)}…` : s.title}</text> : null}
+            {s.kind === "anchor" ? <text x={side ? 0 : 17} y={side === "above" ? -17 : side ? 28 : 5} fontSize={16} textAnchor={side ? "middle" : undefined}>{s.title.length > 34 ? `${s.title.slice(0, 32)}…` : s.title}</text> : null}
+            {named ? <text className={styles.crossing} y={28} fontSize={14} textAnchor="middle" style={{ "--room": Math.min(99, room.get(s.id) ?? 99).toFixed(2) } as CSSProperties}>{s.title.length > 26 ? `${s.title.slice(0, 24)}…` : s.title}</text> : null}
             </g>
           </g>
         );
@@ -103,14 +92,14 @@ const W = 284, H = 82, PAD = 12;
 
 /** The story's own lines and scenes, which stay put while the frame travels over them. */
 const MapStory = memo(function MapStory({ doc, spots, X, Y }: { doc: StoryDoc; spots: ReadonlyMap<string, Point>; X: (x: number) => number; Y: (y: number) => number }) {
-  const tints = linkTints(doc), colour = new Map(doc.story.threads.map(t => [t.id, paint(t.colour)]));
+  const tints = linkTints(doc), states = new Map(doc.story.scenes.map(s => [s.id, s.state])), colour = new Map(doc.story.threads.map(t => [t.id, paint(t.colour)]));
   return <>
     <g fill="none" strokeWidth="1.2">
       {doc.story.links.map(l => {
         const a = spots.get(l.from), b = spots.get(l.to);
         if (!a || !b) return null;
         const [p, q, r, s] = curveBetween({ x: X(a.x), y: Y(a.y) }, { x: X(b.x), y: Y(b.y) }), pull = Math.abs(s.x - p.x) / 2;
-        return <path key={l.id} d={`M${p.x} ${p.y}C${p.x + pull} ${q.y} ${s.x - pull} ${r.y} ${s.x} ${s.y}`} stroke={tints.get(l.id) ?? "var(--ink-faint)"} />;
+        return <path key={l.id} d={`M${p.x} ${p.y}C${p.x + pull} ${q.y} ${s.x - pull} ${r.y} ${s.x} ${s.y}`} stroke={tints.get(l.id) ?? "var(--ink-faint)"} strokeWidth={l.standing === "essential" || states.get(l.from) === "happened" && states.get(l.to) === "happened" ? 2 : undefined} />;
       })}
     </g>
     {spots.size < 400 ? doc.story.scenes.map(s => { const p = spots.get(s.id); return p ? <circle key={s.id} cx={X(p.x)} cy={Y(p.y)} r="1.6" fill={colour.get(s.thread ?? "") ?? "var(--ink-quiet)"} /> : null; }) : null}

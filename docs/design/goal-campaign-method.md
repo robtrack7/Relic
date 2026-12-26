@@ -202,3 +202,19 @@ History is saved as pencil events, tied to where it left its mark and gathered i
   - After Undo, asking again forgot the chapter's card, and sent a card to Review that nobody had touched.
 - **Still weak:** a "bit scary" request can come out as intrigue, and records and ledgers turn up more than they should.
 - 863 app tests and 233 Storybook tests pass.
+
+### 8. The interview and the story brief (done)
+- **Why:** the worst result is being given something you didn't want, with no way to steer it. Relic now finds out what the GM wants before it makes anything.
+- **Where it lives:** `lib/librarian/campaign/`: `brief` (the checklist of what a story needs, and who each line came from), `interview` (what is asked next), `sparks` (what was brought) and `step` (one question to the model, answered by one tool). The brief is one column on `campaigns`, so there is no second place to keep in step.
+- **Who does what:** Relic keeps the checklist and the count. Luna words the questions and writes the lines. The model chosen for building gets the finished brief, not the chat.
+- **Sparks:** words, pictures, maps and notes, selected or on the Desk. From a test map Luna read all five place names, the road between them and a warning in the water, then asked what could join them to a portrait and two half-sentences.
+- **Cost, on Luna:** 1 to 3 cents and five to fifteen seconds a round. Looking at pictures adds a few seconds, once.
+- **Found by using it:**
+  - Luna said the GM had asked to "just build it" when nobody had. Skipping the questions now takes the GM's own words.
+  - Asked to pass on what the GM had said earlier, it passed on Relic's own dealt inspiration, and that was marked "You said". Relic now copies the GM's messages itself.
+  - "Her sister was the last payment" was dropped, and a correction pointing that out was ignored. Relic now looks for every sentence the GM wrote, and asks again for what is missing.
+  - Told what was missing, the model sometimes simply stopped. Every step is now asked afresh, once.
+  - A scene with no request in it became a single card. It now begins a story.
+- **Built from it, on Luna:** a portrait, a map and two half-sentences became 17 connected cards and a first session, in about four minutes and 8 cents with five rounds of talking. The sister, the brooch and every named place were in the plan. A map Relic painted itself worked as a start too.
+- **Not done:** building waits for the story to be approved, but not for the plan. Nothing yet checks the finished campaign against the brief line by line.
+- 905 app tests and 234 Storybook tests pass.

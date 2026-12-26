@@ -132,7 +132,7 @@ it.skipIf(MEMORY_REPOSITORY)("reviews a second session with a duplicate title wi
   expect((await prepare.run(original)).reviewTitles).toBe(true);
   const [step]=await recentSteps(world);
   expect(step!.source_labels[0]).toBe("Stardust");
-  const revised={...original,title:"The gate",intent:"Convince the clerk",reminders:["Bring ink"],
+  const revised={...original,title:"The gate",intent:"Convince the clerk",reminders:["Add to boardk"],
     scenes:[{...original.scenes[0]!,beats:[{body:"A sealed letter",subjects:[1]}]}]};
   const apply=()=>applyStep(world,owner,step!.id,undefined,undefined,revised);
   revised.scenes[0]!.beats[0]!.subjects=[2];

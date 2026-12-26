@@ -20,11 +20,11 @@ const isWhole = (s: Scene) => s.beats.length > 0 || s.entities.length > 0 || !!s
 export async function changeShelf(sql: Sql, world: WorldId, events: WorldEvents, change: ShelfChange): Promise<ShelfAnswer> {
   try {
     return await sql.begin(async tx => {
-      if (!(await tx`select id from worlds where id=${world} for update`).length) throw new Problem("This world is no longer here.");
+      if (!(await tx`select id from worlds where id=${world} for update`).length) throw new Problem("This world is gone.");
       const read = () => readStory(tx as unknown as Sql, world, "", events), open = await read();
       const { doc, placed } = await changed(tx, world, open.doc, change);
       const patch = diff(open.doc, doc, open.revisions, open.canvasRevision);
-      if (patch && !("saved" in await saveStoryIn(tx, world, patch))) throw new Problem("The shelf changed in the meantime. Try again.");
+      if (patch && !("saved" in await saveStoryIn(tx, world, patch))) throw new Problem("The Shelf changed. Try again.");
       return { items: itemsOf(await read()), ...(placed ? { placed } : {}) };
     });
   } catch (error) {
@@ -37,23 +37,24 @@ async function changed(tx: TransactionSql, world: WorldId, doc: StoryDoc, change
   if (change.do === "jot") return { doc: toShelf(addPiece(doc, { id: change.id, kind: "idea", title: change.title, state: "possible", ...(change.image ? { image: change.image } : {}) }, { x: 0, y: 0 }), new Set([change.id])) };
   if (change.do === "aside") {
     const found = await tx<{ id: string; kind: string | null }[]>`select o.id,(select kind from representations where object_id=o.id and lifecycle='active' order by seq limit 1) as kind
-      from world_objects o where o.world_id=${world} and o.lifecycle='active' and o.id=any(${[...change.ids]}::uuid[])`;
-    if (found.length !== new Set(change.ids).size) throw new Problem("One of those is no longer in the world.");
-    if (found.some(o => o.kind === "thread")) throw new Problem("A thread runs through the whole story, so it can’t be set aside.");
+      from world_objects o where o.world_id=${world} and o.lifecycle='active' and o.id=any(${[...change.ids]}::uuid[])
+      order by array_position(${[...change.ids]}::uuid[],o.id)`;
+    if (found.length !== new Set(change.ids).size) throw new Problem("One of those cards is gone.");
+    if (found.some(o => o.kind === "thread")) throw new Problem("Threads can’t go on the Shelf.");
     // An event with no place in time is on the shelf already.
-    if (found.some(o => o.kind === "event" && !doc.layout.shelf.includes(o.id))) throw new Problem("That event has its place in the story, so it can’t be set aside.");
+    if (found.some(o => o.kind === "event" && !doc.layout.shelf.includes(o.id))) throw new Problem("Events in the story can’t go on the Shelf.");
     return { doc: keepAside(doc, found.filter(o => o.kind !== "event").map(o => o.id)) };
   }
   if (doc.layout.kept?.includes(change.id)) return { doc: takeUp(doc, change.id), placed: change.id };
   const scene = doc.layout.shelf.includes(change.id) ? doc.story.scenes.find(s => s.id === change.id) : undefined;
-  if (!scene) throw new Problem("That is no longer on the shelf.");
-  if (scene.record) { if (change.do === "take") return { doc, placed: scene.id }; throw new Problem("That event stays on the shelf until it has a place in the story."); }
+  if (!scene) throw new Problem("That’s no longer on the Shelf.");
+  if (scene.record) { if (change.do === "take") return { doc, placed: scene.id }; throw new Problem("Add that event to the story first."); }
   const without = removeScenes(doc, new Set([scene.id]));
   if (change.do === "drop") return { doc: without };
-  if (isWhole(scene)) throw new Problem("That is a whole scene. Its place is on the Story canvas.");
+  if (isWhole(scene)) throw new Problem("Scenes go in Story.");
   // A note card shows its words, so its title is the first of them.
   const placed = randomUUID();
-  if (!await makeNewcomerIn(tx, world, { id: placed, name: scene.title.slice(0, 120), kind: "clue", line: scene.text ? `${scene.title}\n${scene.text}` : scene.title.length > 120 ? scene.title : undefined })) throw new Problem("That idea couldn’t become a card. Try again.");
+  if (!await makeNewcomerIn(tx, world, { id: placed, name: scene.title.slice(0, 120), kind: "clue", line: scene.text ? `${scene.title}\n${scene.text}` : scene.title.length > 120 ? scene.title : undefined })) throw new Problem("Couldn’t make a card. Try again.");
   if (scene.image) await tx`update representations set fields=coalesce(fields,'{}'::jsonb)||${tx.json({ image: scene.image })} where object_id=${placed}`;
   return { doc: without, placed };
 }

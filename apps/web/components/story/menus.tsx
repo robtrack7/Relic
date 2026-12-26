@@ -41,7 +41,7 @@ export function CreateMenu({ open, triggerRef, colour, onClose, onMake, onColour
 
 const KINDS: readonly { kind: EntityKind; name: string }[] = [{ kind: "person", name: "Person" }, { kind: "place", name: "Place" }, { kind: "faction", name: "Faction" }, { kind: "thing", name: "Thing" }, { kind: "clue", name: "Clue" }];
 
-/** Find someone or something in the world, or make them now with a line about them. */
+/** Search cards in the world, or make them now with a line about them. */
 export function EntityFinder({ triggerRef, entities, here, title, onClose, onPick, onCreate }: {
   triggerRef: Anchor; entities: ReadonlyMap<string, Entity>;
   /** Already linked, so not offered again. */
@@ -50,14 +50,16 @@ export function EntityFinder({ triggerRef, entities, here, title, onClose, onPic
 }) {
   const [query, setQuery] = useState("");
   const [making, setMaking] = useState<EntityKind | null>(null);
+  /** Narrows what is found to one kind. */
+  const [only, setOnly] = useState<EntityKind | null>(null);
   const [line, setLine] = useState("");
   const [at, setAt] = useState(0);
-  const lineField = useRef<HTMLInputElement>(null);
+  const lineField = useRef<HTMLInputElement>(null), search = useRef<HTMLInputElement>(null);
   const said = query.trim();
   const found = useMemo(() => {
     const words = said.toLowerCase(), rank = (e: Entity) => { const n = e.name.toLowerCase(); return n.startsWith(words) ? 0 : n.split(/\s+/).some(w => w.startsWith(words)) ? 1 : n.includes(words) ? 2 : 9; };
-    return [...entities.values()].filter(e => !here.has(e.id)).map(e => ({ e, r: rank(e) })).filter(x => x.r < 9).sort((a, b) => a.r - b.r || a.e.name.localeCompare(b.e.name)).slice(0, 6).map(x => x.e);
-  }, [entities, here, said]);
+    return [...entities.values()].filter(e => !here.has(e.id) && (!only || e.kind === only)).map(e => ({ e, r: rank(e) })).filter(x => x.r < 9).sort((a, b) => a.r - b.r || a.e.name.localeCompare(b.e.name)).slice(0, 6).map(x => x.e);
+  }, [entities, here, only, said]);
   const taken = [...entities.values()].find(e => e.name.toLowerCase() === said.toLowerCase());
   const make = () => { if (making && said && !taken) onCreate(said, making, line.trim() || undefined); };
 
@@ -66,8 +68,8 @@ export function EntityFinder({ triggerRef, entities, here, title, onClose, onPic
       <form className={styles.form} onSubmit={event => { event.preventDefault(); make(); }} onKeyDown={event => { if (event.key !== "Escape") event.stopPropagation(); }}>
         <Kinds chosen={making} onChoose={setMaking} />
         <label>Name<input autoFocus={!said} value={query} maxLength={120} autoComplete="off" placeholder={NAMED[making]} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !line) { event.preventDefault(); lineField.current?.focus(); } }} /></label>
-        <label>In one line (optional)<input ref={lineField} autoFocus={!!said} value={line} maxLength={300} autoComplete="off" onChange={event => setLine(event.target.value)} /></label>
-        {taken ? <p className={styles.taken} role="status">{here.has(taken.id) ? `${taken.name} is already here.` : `${taken.name} is already in this world.`}</p> : null}
+        <label>One line (optional)<input ref={lineField} autoFocus={!!said} value={line} maxLength={300} autoComplete="off" onChange={event => setLine(event.target.value)} /></label>
+        {taken ? <p className={styles.taken} role="status">{here.has(taken.id) ? `${taken.name} is already here.` : `${taken.name} already exists.`}</p> : null}
         <div className={styles.answers}>
           <button type="button" onClick={() => setMaking(null)}>Back</button>
           {taken && !here.has(taken.id) ? <button type="button" data-primary onClick={() => onPick(taken)}>Use {taken.name}</button> : <button type="submit" data-primary disabled={!said || !!taken}>Create</button>}
@@ -77,34 +79,34 @@ export function EntityFinder({ triggerRef, entities, here, title, onClose, onPic
   );
   return (
     <FloatingSurface open onClose={onClose} triggerRef={triggerRef} label={title} placement="bottom" align="center" role="dialog" width={300}>
-      <input className={styles.find} role="combobox" aria-expanded aria-controls="story-finder" aria-activedescendant={found.length ? `story-finder-${at}` : undefined} aria-label={title} placeholder="Find someone or something" value={query} maxLength={120} autoComplete="off"
+      <input ref={search} className={styles.find} role="combobox" aria-expanded aria-controls="story-finder" aria-activedescendant={found.length ? `story-finder-${at}` : undefined} aria-label={title} placeholder="Search cards" value={query} maxLength={120} autoComplete="off"
         onChange={event => { setQuery(event.target.value); setAt(0); }}
         onKeyDown={event => {
           if (event.key === "Escape" || event.key === "Tab") return;
           event.stopPropagation();
           if ((event.key === "ArrowDown" || event.key === "ArrowUp") && found.length) { event.preventDefault(); setAt((at + (event.key === "ArrowDown" ? 1 : -1) + found.length) % found.length); }
-          else if (event.key === "Enter") { event.preventDefault(); const hit = found[at]; if (hit) onPick(hit); else if (said && !taken) setMaking("person"); }
+          else if (event.key === "Enter") { event.preventDefault(); const hit = found[at]; if (hit) onPick(hit); else if (said && !taken) setMaking(only ?? "person"); }
         }} />
+      <div className={styles.kinds} data-filter role="group" aria-label="Show only">
+        {KINDS.map(k => <button key={k.kind} type="button" aria-pressed={only === k.kind} aria-label={k.name} onClick={() => { setOnly(only === k.kind ? null : k.kind); setAt(0); search.current?.focus(); }}><KindGlyph kind={k.kind} /><span>{k.name}</span></button>)}
+      </div>
       <div id="story-finder" role="listbox" aria-label="Found" className={styles.found}>
         {found.map((e, i) => (
           <button key={e.id} id={`story-finder-${i}`} type="button" role="option" aria-selected={i === at} tabIndex={-1} onPointerEnter={() => setAt(i)} onClick={() => onPick(e)}>
             <span className={styles.mark}>{e.image ? <Picture src={e.image} width={56} /> : <KindGlyph kind={e.kind} />}</span><span>{e.name}</span>
           </button>
         ))}
-        {!found.length ? <p>{taken ? "Already here." : said ? `Nobody called “${said}” yet.` : "Nothing else in this world yet."}</p> : null}
+        {!found.length ? <p>{taken && here.has(taken.id) ? "Already here." : said ? `No ${only ? `${KIND_NAMES[only].toLowerCase()} ` : ""}matches for “${said}”` : only ? `No ${only === "person" ? "people" : `${KIND_NAMES[only].toLowerCase()}s`} yet` : "No cards yet"}</p> : null}
       </div>
       <div className={styles.fresh}>
-        <p id="story-finder-new">{said && !taken ? <>New: “{said}”</> : "New"}</p>
-        <div className={styles.kinds} role="group" aria-labelledby="story-finder-new">
-          {KINDS.map(k => <button key={k.kind} type="button" aria-label={`New ${k.name.toLowerCase()}`} onClick={() => { if (taken) setQuery(""); setMaking(k.kind); }}><KindGlyph kind={k.kind} /><span>{k.name}</span></button>)}
-        </div>
+        <button type="button" onClick={() => { if (taken) setQuery(""); setMaking(only ?? "person"); }}><span aria-hidden="true">+</span>New {only ? KIND_NAMES[only].toLowerCase() : "card"}{said && !taken ? <> “{said}”</> : null}</button>
       </div>
     </FloatingSurface>
   );
 }
 
 const KIND_NAMES = Object.fromEntries(KINDS.map(k => [k.kind, k.name])) as Record<EntityKind, string>;
-const NAMED: Record<EntityKind, string> = { person: "Who are they?", place: "Where is it?", faction: "What are they called?", thing: "What is it?", clue: "What was found?" };
+const NAMED: Record<EntityKind, string> = { person: "Name", place: "Where is it?", faction: "Name", thing: "Name", clue: "Name" };
 const Kinds = ({ chosen, onChoose }: { chosen: EntityKind; onChoose: (kind: EntityKind) => void }) => <div className={styles.kinds} role="radiogroup" aria-label="Kind">
   {KINDS.map(k => <button key={k.kind} type="button" role="radio" aria-checked={chosen === k.kind} onClick={() => onChoose(k.kind)}><KindGlyph kind={k.kind} /><span>{k.name}</span></button>)}
 </div>;
@@ -122,15 +124,16 @@ export function Newcomer({ triggerRef, made, ties, entities, onClose, onSettle }
   return (
     <FloatingSurface open onClose={onClose} triggerRef={triggerRef} label={`${made.name} is in the Library`} placement="bottom" align="center" role="dialog" width={320}>
       <form className={styles.form} onKeyDown={event => { if (event.key !== "Escape") event.stopPropagation(); }} onSubmit={async event => { event.preventDefault(); setBusy(true); await onSettle(desk, kept); setBusy(false); }}>
-        <p className={styles.made}><span className={styles.mark}><KindGlyph kind={made.kind} /></span><span><strong>{made.name}</strong><small>Saved to the Library and this scene.</small></span></p>
-        <div className={styles.ticks}>
-          <label><input type="checkbox" checked={desk} onChange={event => setDesk(event.target.checked)} /><span>Put on the Desk</span></label>
-          {ties.length ? <p>Connect</p> : null}
+        <p className={styles.made}><span className={styles.mark}><KindGlyph kind={made.kind} /></span><span><strong>{made.name}</strong><small>Saved</small></span></p>
+        {/* With nothing to connect, the button is the whole question. */}
+        {ties.length ? <div className={styles.ticks}>
+          <label><input type="checkbox" checked={desk} onChange={event => setDesk(event.target.checked)} /><span>Add to Desk</span></label>
+          <p>Connect</p>
           {ties.map(t => <label key={t.id}><input type="checkbox" checked={chosen.has(t.id)} onChange={() => setChosen(was => { const next = new Set(was); if (!next.delete(t.id)) next.add(t.id); return next; })} /><span>{name(t.from)} <em>{t.says}</em> {name(t.to)}</span></label>)}
-        </div>
+        </div> : null}
         <div className={styles.answers}>
           <button type="button" onClick={() => onClose(true)}>Not now</button>
-          <button type="submit" data-primary autoFocus disabled={busy || (!desk && !kept.length)}>{busy ? "Saving…" : desk ? "Put on the Desk" : "Connect"}</button>
+          <button type="submit" data-primary autoFocus disabled={busy || (!desk && !kept.length)}>{busy ? "Saving…" : !ties.length ? "Add to Desk" : desk ? "Add" : "Connect"}</button>
         </div>
       </form>
     </FloatingSurface>
@@ -144,8 +147,8 @@ export function PressureEditor({ triggerRef, pressure, onClose, onChange, onRemo
   return (
     <FloatingSurface open onClose={onClose} triggerRef={triggerRef} label="Pressure" placement="bottom" align="start" role="dialog" width={290}>
       <div className={styles.form} onKeyDown={event => { if (event.key !== "Escape") event.stopPropagation(); if (event.key === "Enter") { event.preventDefault(); onClose(true); } }}>
-        <label>What is building<input value={pressure.name} maxLength={120} onChange={event => keep({ name: event.target.value })} /></label>
-        <label>If nobody stops it<input value={pressure.next} maxLength={300} placeholder="What happens next" onChange={event => keep({ next: event.target.value })} /></label>
+        <label>Name<input value={pressure.name} maxLength={120} onChange={event => keep({ name: event.target.value })} /></label>
+        <label>If it fills<input value={pressure.next} maxLength={300} placeholder="What happens next" onChange={event => keep({ next: event.target.value })} /></label>
         <div className={styles.steps}><span>Steps</span>
           <button type="button" aria-label="Fewer steps" disabled={pressure.steps <= 1} onClick={() => steps(pressure.steps - 1)}>−</button><output>{pressure.steps}</output>
           <button type="button" aria-label="More steps" disabled={pressure.steps >= 10} onClick={() => steps(pressure.steps + 1)}>+</button>

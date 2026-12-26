@@ -3,7 +3,7 @@ import {sameOrigin} from "@/lib/world/request-origin";
 import {cookies} from "next/headers";
 import {db} from "@/lib/world/db";
 import {currentWorld,OWNER_COOKIE} from "@/lib/world/store";
-import {ownerDigest} from "@/lib/world/world-access";
+import {ownerOf} from "@/lib/world/world-access";
 import {audioCharge,BudgetError,reconcile,reserve,settings} from "@/lib/librarian/budget";
 import {wav} from "@/lib/stage/microphone";
 
@@ -11,10 +11,8 @@ const uuid=/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const error=(message:string,status=400)=>Response.json({message},{status});
 async function access(req:Request){
   if(req.method!=="GET"&&!sameOrigin(req))return;
-  const owner=ownerDigest((await cookies()).get(OWNER_COOKIE)?.value);
-  if(!owner)return;
   const world=await currentWorld();
-  if((await db()`select 1 from world_access where world_id=${world} and owner_digest=${owner}`).length)return world;
+  if(await ownerOf(db(),(await cookies()).get(OWNER_COOKIE)?.value,world))return world;
 }
 
 export async function GET(req:Request){

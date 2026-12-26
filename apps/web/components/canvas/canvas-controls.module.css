@@ -20,9 +20,13 @@
   color: var(--ink); font-family: var(--font-ui);
 }
 .orientation { grid-area: lead; justify-self: start; }
-.contextSlot { grid-area: lead; justify-self: end; max-width: calc(100% - 132px); }
+/* From the Relic mark to search, so what is pinned to either end stays put whatever is named between. */
+.contextSlot { grid-area: lead; margin-left: 96px; }
 .searchSlot { grid-area: search; }
 .globalActions { grid-area: actions; }
+/* Always beside search, level on its left edge, so changing between views leaves it where it was. */
+.besideSlot { grid-area: actions; justify-self: start; min-width: 0; max-width: calc(100% - 108px); pointer-events: none; }
+.besideSlot > * { pointer-events: auto; }
 .orientation, .globalActions { display: flex; align-items: center; gap: 10px; min-width: 0; pointer-events: none; }
 .globalActions { justify-content: flex-end; }
 .globalActions > button { width: 44px; height: 44px; flex: none; border: 1px solid var(--chrome-rule); border-radius: var(--radius-pill); background: var(--chrome-surface); box-shadow: var(--lift); }
@@ -55,6 +59,8 @@
 .settingsHeading small, .settingsForm label small, .helpPanel p { color: var(--ink-quiet); font-size: 11px; line-height: 1.45; }
 .settingsForm label { display: grid; gap: 6px; font-size: 12px; font-weight: 600; }
 .settingsForm select { min-height: 38px; padding: 0 10px; border: 1px solid var(--chrome-rule); border-radius: var(--radius-inset); background: var(--paper); color: var(--ink); font: 13px var(--font-ui); }
+.settingsRange { display: flex; align-items: center; gap: 10px; }
+.settingsRange input { flex: 1; min-width: 0; min-height: 28px; accent-color: var(--workflow-accent); }
 .settingsCheck { display: flex !important; grid-template-columns: auto 1fr; align-items: start; gap: 10px !important; font-weight: 400 !important; }
 .settingsChoice { display: grid; gap: 10px; margin: 0; padding: 0; border: 0; }
 .settingsChoice legend { padding: 0 0 8px; font-size: 12px; font-weight: 600; }
@@ -168,7 +174,7 @@
 }
 @container (max-width: 760px) {
   .topFrame { --search-width: minmax(140px, 220px); gap: 10px; left: 18px; right: 18px; }
-  .contextSlot { min-width: 64px; max-width: calc(100% - 92px); }
+  .contextSlot { min-width: 64px; margin-left: 80px; }
   .globalActions { gap: 4px; }
   .relicButton { font-size: 23px !important; }
   .contextControl { padding: 4px; max-width: 115px; }
@@ -181,7 +187,8 @@
    centred row beneath, so search never leaves the middle. */
 @container (max-width: 640px) {
   .topFrame:has(.contextSlot) { grid-template-rows: auto auto; row-gap: 4px; }
-  .topFrame:has(.contextSlot) .contextSlot { display: flex; grid-area: auto; grid-column: 1 / -1; grid-row: 2; justify-self: center; min-width: 0; max-width: min(100%, 34ch); }
+  .topFrame:has(.contextSlot) .contextSlot { display: flex; grid-area: auto; grid-column: 1 / -1; grid-row: 2; justify-self: center; min-width: 0; margin-left: 0; max-width: min(100%, 44ch); }
+  .topFrame .besideSlot { grid-area: auto; grid-column: 1 / -1; grid-row: 3; justify-self: center; max-width: 100%; }
 }
 @container (max-width: 520px) {
   .topFrame { --search-width: 44px; }

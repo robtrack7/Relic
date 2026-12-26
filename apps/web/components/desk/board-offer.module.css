@@ -1,0 +1,10 @@
+.offer {
+  position: absolute; z-index: 30; top: var(--workspace-top, 76px); left: clamp(var(--workspace-left-inset, 0px) + 170px, 50%, 100% - var(--workspace-right-inset, 0px) - 170px);
+  display: inline-flex; align-items: center; box-sizing: border-box; height: 44px; padding: 4px; border: 1px solid var(--rule); border-radius: var(--radius-pill);
+  background: var(--chrome-surface); box-shadow: var(--chrome-lift, var(--lift-raised)); transform: translateX(-50%); white-space: nowrap;
+}
+.offer > button, .all { display: inline-flex; align-items: center; gap: 8px; box-sizing: border-box; height: 34px; min-height: 0; padding: 0 12px; border: 0; border-radius: var(--radius-pill); background: none; box-shadow: none; color: var(--ink); font: 500 13px/1 var(--font-ui); cursor: pointer; }
+.offer > button:hover { background: var(--state-hover, rgb(28 24 21 / 8%)); }
+.offer > button:focus-visible, .all:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.offer > button + button { width: 34px; justify-content: center; padding: 0; color: var(--ink-quiet); }
+.all { justify-content: center; height: 40px; margin-bottom: 8px; background: var(--ink); color: var(--card-raised); }

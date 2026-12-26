@@ -11,6 +11,8 @@
  * touch the object it points at.
  */
 
+import type { Sheet } from "@/lib/prep/sheet";
+import type { Where } from "@/lib/prep/where";
 import type { MechanicsProfile } from "./entity-document";
 
 declare const brand: unique symbol;
@@ -234,6 +236,32 @@ export type Template = Readonly<{
 /** Sheet values, keyed by `FieldDef.key`. Absent means unset, never zero. */
 export type FieldValues = Readonly<Record<string, string | number>>;
 
+/**
+ * What the GM has put on a fragment before saying what it is: a name, a role,
+ * a picture and a face. The same shape as a representation, so it can become one.
+ */
+export type FragmentSheet = Readonly<{ version: number; label: string | null; fields: FieldValues }>;
+const BLANK_SHEET: FragmentSheet = { version: 1, label: null, fields: {} };
+
+/** The name and fields a card goes by: its type's, or its own while it has none. */
+export function cardSheet(card: Readonly<{ representation: Representation | null; sheet?: FragmentSheet }>): FragmentSheet {
+  return card.representation ?? card.sheet ?? BLANK_SHEET;
+}
+
+/** A picture's name, unless it is only what a camera, a phone or a download called the file. */
+export function pictureName(text: string): string {
+  const name = text.trim(), packed = name.replace(/[\s_.()-]+/g, "");
+  const machine = /^[\da-f]{16,}$/i.test(packed) || (/^\S{20,}$/.test(name) && /\d/.test(name) && !/[_-]/.test(name))
+    || /^(?:img|dsc[nf]?|pxl|image|picture|photo|screenshot|untitled|download|unnamed|whatsappimage|gemini_?generated_?image|chatgptimage)?(?:\d|at|am|pm)*$/i.test(packed);
+  return machine ? "" : name;
+}
+
+/** What the capture says first. A picture says what it is of, not its Markdown. */
+export function captureLine(body: string | null): string {
+  const text = (body ?? "").trim(), picture = /^!\[([^\]]*)\]\([^\s)]+\)\s*/.exec(text);
+  return text.slice(picture?.[0].length ?? 0).split("\n")[0]?.trim() || pictureName(picture?.[1] ?? "") || (picture ? "Picture" : "");
+}
+
 export type Representation = Readonly<{
   id: RepresentationId;
   objectId: WorldObjectId;
@@ -392,7 +420,18 @@ export type Layout = Readonly<{
 }>;
 
 export type CardTint = "paper" | "sand" | "sage" | "slate" | "rose";
-export type CardPresentation = Readonly<{ tint: CardTint | null; semanticEdges?: readonly RelationshipId[] }>;
+/** Reading a card open on its Board (DSK-021): whether it is, and the size it was given there, apart from the small card's. */
+export type CardReading = Readonly<{ open: boolean; width?: number; height?: number }>;
+export const READING_WIDTH = 460;
+const READING = { width: [260, 1200], height: [160, 1200] } as const;
+/** Anything readable. Unknown or damaged values are left out rather than guessed at. */
+export function cardReading(value: unknown): CardReading | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const raw = value as { open?: unknown; width?: unknown; height?: unknown };
+  const side = (key: "width" | "height") => typeof raw[key] === "number" && Number.isFinite(raw[key]) ? { [key]: Math.round(Math.min(READING[key][1], Math.max(READING[key][0], raw[key]))) } : {};
+  return { open: raw.open === true, ...side("width"), ...side("height") };
+}
+export type CardPresentation = Readonly<{ tint: CardTint | null; reading?: CardReading; semanticEdges?: readonly RelationshipId[] }>;
 
 export type Card = Readonly<{
   id: CardId;
@@ -450,6 +489,8 @@ export type DeskCard = Readonly<{
    * Null is the ordinary state of a captured thought and not a lesser one.
    */
   representation: Representation | null;
+  /** Its own name and picture while it has no type. Absent until something is written there. */
+  sheet?: FragmentSheet;
   /** Narrative assertions about the object, at the current story position. */
   claims: readonly Claim[];
   /**
@@ -463,12 +504,12 @@ export type DeskCard = Readonly<{
 }>;
 
 /** What a card shows as its name, falling back through what it actually has. */
-export function cardTitle(card: DeskCard): string {
-  const label = card.representation?.label?.trim();
+export function cardTitle(card: Pick<DeskCard, "representation" | "sheet" | "body">): string {
+  const label = cardSheet(card).label?.trim();
   if (label) return label;
   const image = /^!\[([^\]]*)\]\([^\s)]+\)\s*/.exec(card.body.trim());
   const firstLine = card.body.trim().replace(/^!\[[^\]]*\]\([^\s)]+\)\s*/, "").split("\n")[0]?.trim() ?? "";
-  return firstLine || image?.[1] || "";
+  return firstLine || pictureName(image?.[1] ?? "");
 }
 
 /**
@@ -481,7 +522,7 @@ export function cardRef(card: DeskCard): ObjectRef {
   const title = cardTitle(card);
   return {
     objectId: card.objectId,
-    label: title === "" ? "Unnamed" : title,
+    label: title || (/^!\[/.test(card.body.trim()) ? "Picture" : "Unnamed"),
     kind: card.representation?.kind ?? null
   };
 }
@@ -496,7 +537,12 @@ export type DeskView = Readonly<{
   spatial?: SpatialState;
   /** What this Board's cards look like unless a card has chosen for itself. */
   cardFace?: BoardFace;
+  /** Every pin in this world. A pin belongs to its picture, so it shows wherever that picture does. */
+  pins?: readonly PicturePin[];
 }>;
+
+/** Where something is on a picture, as a fraction of it. It says nothing about the world. */
+export type PicturePin = Readonly<{ id: string; pictureId: WorldObjectId; target: ObjectRef; x: number; y: number }>;
 
 export const BOARD_FACES = ["editorial", "written", "full-art", "compact"] as const;
 export type BoardFace = (typeof BOARD_FACES)[number];
@@ -525,6 +571,8 @@ export type CompositionSummary = Readonly<{
   kind: CompositionKind;
   name: string;
   cardCount: number;
+  /** What this board is the inside of, when it is something's own board. */
+  focus?: Readonly<{ objectId: WorldObjectId; kind: RepresentationKind | null }>;
 }>;
 
 /** Every composition of one world, for the switcher. */
@@ -540,6 +588,8 @@ export type Workspace = Readonly<{
    * that arrived without knowing what tonight was for.
    */
   sessions: readonly SessionSummary[];
+  /** This world's card papers. Missing until the GM chooses. */
+  colours?: import("./world-colours").WorldColours | null;
 }>;
 
 /**
@@ -570,6 +620,8 @@ export type Session = Readonly<{
   startedAt: string | null;
   /** When play ended. Inside the undo window this can still be taken back. */
   endedAt: string | null;
+  /** When the GM explicitly confirmed the end and entered Settlement. */
+  settlementConfirmedAt?: string | null;
   version: number;
   createdAt: string;
 }>;
@@ -612,6 +664,10 @@ export type Beat = Readonly<{
   sourceTitle?:string;
   /** Read-only comparison with the current plan. Never replaces the played snapshot. */
   sourceChange?:{revision:number;title:string}|null;
+  /** The beat of the story's scene it was copied from. */
+  storyBeat?: string;
+  /** When the table first got to it. The session's own record, never a claim about the world. */
+  reachedAt?: string;
   id: BeatId;
   sessionId: SessionId;
   /** The scene it belongs to; null for a beat not yet placed in one. */
@@ -661,10 +717,14 @@ export type ChecklistItem = Readonly<{
  * `beats` is the whole running order — scene by scene, then the unplaced.
  */
 export type Prep = Readonly<{
-  plans?: { id: string; title: string; revision:number; refs: ObjectRef[] }[];
+  /** The scenes of the story it can be made from, and where it could begin. */
+  story?: import("@/lib/story/start").Ahead;
   /** What the GM marked out for this session on the Story canvas. */
   planned?: { name?: string; aim?: string; scenes: readonly string[] };
-  previous?: { sessionId: string; number: number; recap: string; events: string[] };
+  /** Where the story stands before this session. Only while it is being prepared. */
+  where?: Where;
+  /** The page it is run from, once there is one. */
+  sheet?: Sheet | null;
   session: Session;
   scenes: readonly Scene[];
   beats: readonly Beat[];

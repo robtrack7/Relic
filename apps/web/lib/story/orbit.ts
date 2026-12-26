@@ -6,7 +6,7 @@ export type Side = "top" | "right" | "bottom" | "left";
 /** Offsets are from the centre of the card. */
 export type Seat = Readonly<{ x: number; y: number; side: Side; /** Out of sight behind the card, where each one starts and ends. */ hidden: Point }>;
 /** `members` is set when several of one kind share a seat. */
-export type Orbiter = Readonly<{ id: string; name: string; kind: EntityKind; image?: string; part?: string; members?: readonly string[] }>;
+export type Orbiter = Readonly<{ id: string; name: string; kind: EntityKind; image?: string; part?: string; members?: readonly string[]; /** Letters or a count, where there is no picture. */ mark?: string; glyph?: "event" | "thread" | "source" | "fragment" }>;
 
 export const MAX_SINGLE = 7;
 

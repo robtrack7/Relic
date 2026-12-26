@@ -316,10 +316,10 @@ describe.skipIf(MEMORY_REPOSITORY)("after play", () => {
 
   it("says so when the reading fails, and tries again", async () => {
     const p = await played();
-    expect(await beginReading(p.sql, p.world, p.session)).toEqual({ problem: expect.stringContaining("nothing to read") });
+    expect(await beginReading(p.sql, p.world, p.session)).toEqual({ problem: expect.stringContaining("Nothing to read") });
     await addTranscript(p.sql, p.world, p.session, TALK, "");
     expect(await review(p, new Told(["not json at all"]))).toMatchObject({ state: "failed", message: expect.stringContaining("Try again") });
-    expect(await review(p, new Told([PART(), "no"]))).toMatchObject({ state: "ready", message: expect.stringContaining("paths"), paths: [] });
+    expect(await review(p, new Told([PART(), "no"]))).toMatchObject({ state: "ready", message: expect.stringContaining("recap"), paths: [] });
     expect((await review(p, new Told([REST]))).paths).toHaveLength(2);
   });
 

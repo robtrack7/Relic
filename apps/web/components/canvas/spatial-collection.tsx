@@ -59,17 +59,17 @@ export function SpatialCollection({ collection, bounds, cards, selected, dropTar
       else if (event.key.toLowerCase() === "e") { event.preventDefault(); event.stopPropagation(); onToggle(); }
     }}>
       <Glyph name="canvas" size={16} className={styles.mark}/>
-      {renaming ? <form onSubmit={event => { event.preventDefault(); onRename(draft); setRenaming(false); }}><input autoFocus aria-label="Collection title" value={draft} maxLength={120} onChange={event => setDraft(event.target.value)} onBlur={() => { if (!cancelRename.current) onRename(draft); cancelRename.current = false; setRenaming(false); }} onKeyDown={event => { event.stopPropagation(); if (event.key === "Escape") { event.preventDefault(); cancelRename.current = true; setRenaming(false); } }}/></form> : <button type="button" data-collection-handle className={styles.title} aria-description="Drag to move the collection. Double-click to rename." onClick={onSelect} onDoubleClick={() => { setDraft(collection.title); setRenaming(true); }}>{collection.title}</button>}
+      {renaming ? <form onSubmit={event => { event.preventDefault(); onRename(draft); setRenaming(false); }}><input autoFocus aria-label="Group name" value={draft} maxLength={120} onChange={event => setDraft(event.target.value)} onBlur={() => { if (!cancelRename.current) onRename(draft); cancelRename.current = false; setRenaming(false); }} onKeyDown={event => { event.stopPropagation(); if (event.key === "Escape") { event.preventDefault(); cancelRename.current = true; setRenaming(false); } }}/></form> : <button type="button" data-collection-handle className={styles.title} aria-description="Drag to move, double-click to rename" onClick={onSelect} onDoubleClick={() => { setDraft(collection.title); setRenaming(true); }}>{collection.title}</button>}
       <span className={styles.count} aria-label={`${members.length} ${members.length === 1 ? "card" : "cards"}`}>{members.length}</span>
       <button type="button" className={styles.toggle} aria-expanded={!collection.collapsed} aria-label={`${collection.collapsed ? "Expand" : "Stack"} ${collection.title}`} title={`${collection.collapsed ? "Expand" : "Stack"} (E)`} onClick={onToggle}>{collection.collapsed ? <CanvasGlyph name="canvas"/> : <Glyph name="collapse" size={16}/>}</button>
       <button type="button" ref={browseTrigger} className={styles.browseButton} aria-expanded={browsing} aria-haspopup="menu" aria-label={`Browse ${collection.title}`} onClick={() => setBrowsing(current => !current)}><CanvasGlyph name="more"/></button>
     </header>
     <FloatingSurface open={browsing} label={`Browse ${collection.title}`} triggerRef={browseTrigger} onClose={restore => { setBrowsing(false); if (restore) browseTrigger.current?.focus(); }}>
       <span>Bring a card to the front</span>
-      {[...members].reverse().map(card => <button type="button" role="menuitem" key={card.cardId} onClick={() => { onBrowse(card.cardId); setBrowsing(false); }}><span>{cardTitle(card) || "Untitled fragment"}</span><small>{card.representation?.kind ?? "fragment"}</small></button>)}
-      {onArrange ? <button className={`${styles.browserAction} ${styles.browserActionStart}`} type="button" role="menuitem" onClick={() => { onArrange(); setBrowsing(false); }}>Arrange cards</button> : null}
+      {[...members].reverse().map(card => <button type="button" role="menuitem" key={card.cardId} onClick={() => { onBrowse(card.cardId); setBrowsing(false); }}><span>{cardTitle(card) || "Untitled"}</span><small>{card.representation?.kind ?? "fragment"}</small></button>)}
+      {onArrange ? <button className={`${styles.browserAction} ${styles.browserActionStart}`} type="button" role="menuitem" onClick={() => { onArrange(); setBrowsing(false); }}>Arrange</button> : null}
       <button className={`${styles.browserAction} ${!onArrange ? styles.browserActionStart : ""}`} type="button" role="menuitem" onClick={() => { setDraft(collection.title); setRenaming(true); setBrowsing(false); }}>Rename</button>
-      <button className={styles.browserAction} type="button" role="menuitem" onClick={() => { onDissolve(); setBrowsing(false); }}>Ungroup cards</button>
+      <button className={styles.browserAction} type="button" role="menuitem" onClick={() => { onDissolve(); setBrowsing(false); }}>Ungroup</button>
     </FloatingSurface>
   </section>;
 }

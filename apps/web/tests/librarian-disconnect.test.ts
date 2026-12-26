@@ -4,7 +4,7 @@ import {PATCH,POST} from "@/app/api/librarian/route";
 
 const stubs=vi.hoisted(()=>({cancel:vi.fn(async()=>true),turn:vi.fn()}));
 vi.mock("next/headers",()=>({cookies:async()=>({get:()=>({value:"test"})})}));
-vi.mock("@/lib/world/world-access",()=>({ownerDigest:()=>"owner"}));
+vi.mock("@/lib/world/world-access",()=>({ownerOf:async()=>"owner"}));
 vi.mock("@/lib/world/store",()=>({currentWorld:async()=>"world",deskRepository:()=>({}),OWNER_COOKIE:"test"}));
 vi.mock("@/lib/world/db",()=>({db:()=>({})}));
 vi.mock("@/lib/narrative/review-store",()=>({readReviews:async()=>[]}));

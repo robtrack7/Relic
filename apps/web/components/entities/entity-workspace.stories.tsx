@@ -32,7 +32,7 @@ function DeskBackdrop({ entity, onOpenFocus, onSelectSibling }: { entity: Entity
       <button onClick={onOpenFocus} style={{ background: "var(--control-surface)", border: "1px solid var(--chrome-rule)", borderRadius: 999, color: "var(--workflow-ink)", cursor: "pointer", font: "600 12px/1 var(--font-ui)", padding: "12px 17px" }} type="button">Open {entity.representation?.label ?? "fragment"} Focus</button>
     </header>
     <div style={{ display: "grid", gap: 18, gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", maxWidth: 900 }}>
-      <button onClick={onOpenFocus} style={{ background: "var(--control-surface)", border: "1px solid var(--workflow-amber)", borderRadius: 18, color: "inherit", cursor: "pointer", minHeight: 280, padding: 22, textAlign: "left" }} type="button"><span style={{ color: "var(--workflow-ink)", font: "600 11px/1 var(--font-ui)", letterSpacing: ".1em", textTransform: "uppercase" }}>Selected entity</span><strong style={{ display: "block", font: "600 2rem/1 var(--font-editorial)", marginTop: 80 }}>{entity.representation?.label ?? "Untitled fragment"}</strong><span style={{ display: "block", font: "15px/1.5 var(--font-editorial)", marginTop: 12 }}>A small card gives the Desk an identity. Focus keeps the depth nearby.</span></button>
+      <button onClick={onOpenFocus} style={{ background: "var(--control-surface)", border: "1px solid var(--workflow-amber)", borderRadius: 18, color: "inherit", cursor: "pointer", minHeight: 280, padding: 22, textAlign: "left" }} type="button"><span style={{ color: "var(--workflow-ink)", font: "600 11px/1 var(--font-ui)", letterSpacing: ".1em", textTransform: "uppercase" }}>Selected entity</span><strong style={{ display: "block", font: "600 2rem/1 var(--font-editorial)", marginTop: 80 }}>{entity.representation?.label ?? "Untitled"}</strong><span style={{ display: "block", font: "15px/1.5 var(--font-editorial)", marginTop: 12 }}>A small card gives the Desk an identity. Focus keeps the depth nearby.</span></button>
       {siblingCards.map((card, index) => <button key={card.label} onClick={() => onSelectSibling(ENTITY_FIXTURES[index + 2]!)} style={{ alignSelf: index === 1 ? "end" : "start", background: "var(--context-surface)", border: "1px solid var(--chrome-rule)", borderRadius: 18, color: "inherit", cursor: "pointer", minHeight: 210, padding: 20, textAlign: "left" }} type="button"><span style={{ color: "var(--workflow-ink)", font: "600 10px/1 var(--font-ui)", letterSpacing: ".1em", textTransform: "uppercase" }}>{card.kind}</span><strong style={{ display: "block", font: "600 1.5rem/1.05 var(--font-editorial)", marginTop: 46 }}>{card.label}</strong><span style={{ display: "block", font: "13px/1.5 var(--font-ui)", marginTop: 10 }}>Arrange on the Desk · single click selects</span></button>)}
     </div>
   </section>;
@@ -76,9 +76,9 @@ export const CardsFocusBuilderJourney: Story = {
   play: async ({ canvasElement }) => {
     const scene = within(canvasElement);
     await expect(scene.getByRole("tab", { name: "Overview" })).toBeVisible();
-    await userEvent.click(scene.getByRole("button", { name: "Open in Builder" }));
+    await userEvent.click(scene.getByRole("button", { name: "Edit card" }));
     await expect(scene.getByRole("region", { name: /Character Builder/ })).toBeVisible();
-    await userEvent.click(scene.getByRole("button", { name: "Close Builder" }));
+    await userEvent.click(within(scene.getByRole("region", { name: /Character Builder/ })).getByRole("button", { name: "Close card" }));
     await expect(scene.getByRole("tab", { name: "Overview" })).toBeVisible();
   },
 };

@@ -1,4 +1,4 @@
-import type { BoardFace, DeskCard, RepresentationKind } from "./model";
+import { cardSheet, pictureName, type BoardFace, type DeskCard, type RepresentationKind } from "./model";
 
 export type ObjectFamily = RepresentationKind | "fragment";
 export type Disclosure = "marker" | "card" | "expanded";
@@ -11,20 +11,21 @@ export function objectFamily(card: Pick<DeskCard, "representation">): ObjectFami
 }
 
 /** Authored presentation data uses the existing validated representation write. */
-export function objectField(card: Pick<DeskCard, "representation">, key: string): string {
-  const value = card.representation?.fields[key];
+export function objectField(card: Pick<DeskCard, "representation" | "sheet">, key: string): string {
+  const value = cardSheet(card).fields[key];
   return value === undefined ? "" : String(value);
 }
 
 /** A presentation preference lives with the representation and survives every placement. */
-export function cardFacePreference(card: Pick<DeskCard, "representation">): CardFacePreference {
+export function cardFacePreference(card: Pick<DeskCard, "representation" | "sheet">): CardFacePreference {
   const value = objectField(card, "composition");
   return CARD_FACE_PREFERENCES.includes(value as CardFacePreference) ? value as CardFacePreference : "editorial";
 }
 
-/** The face a card wears here: its own choice, or the Board's. Notes have one face. */
-export function wornFace(card: Pick<DeskCard, "representation">, board: BoardFace): CardFacePreference {
-  return !card.representation ? "editorial" : objectField(card, "composition") ? cardFacePreference(card) : board;
+/** The face a card wears here: its own choice, or the Board's. A picture that was dropped here stays a picture, whatever is written about it. */
+export function wornFace(card: Pick<DeskCard, "representation" | "sheet" | "body">, board: BoardFace): CardFacePreference {
+  if (objectField(card, "composition")) return cardFacePreference(card);
+  return card.representation ? board : /^!\[/.test(card.body) && objectMedia(card) ? "full-art" : "editorial";
 }
 
 export function safeMediaUrl(value: string): string | undefined {
@@ -42,13 +43,13 @@ export function safeMediaUrl(value: string): string | undefined {
  * (portraits) place that point deliberately; others use it as object-position.
  * Characters default to a face-friendly upper-third point.
  */
-export function objectMedia(card: Pick<DeskCard, "representation" | "body">) {
+export function objectMedia(card: Pick<DeskCard, "representation" | "sheet" | "body">) {
   // Unclassified captures can carry an ordinary Markdown image without a typed sheet.
   const captureImage = /^!\[([^\]]*)\]\(([^\s)]+)\)\s*/.exec(card.body);
   const src = safeMediaUrl(objectField(card, "image") || captureImage?.[2] || "");
   return src ? {
     src,
-    alt: objectField(card, "imageAlt") || captureImage?.[1] || `Artwork for ${card.representation?.label || "this object"}`,
+    alt: objectField(card, "imageAlt") || pictureName(captureImage?.[1] ?? "") || (cardSheet(card).label ? `Artwork for ${cardSheet(card).label}` : "Picture"),
     position: objectField(card, "imagePosition") || (card.representation?.kind === "character" ? "50% 28%" : "50% 35%")
   } : undefined;
 }

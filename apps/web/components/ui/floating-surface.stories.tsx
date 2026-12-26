@@ -21,7 +21,7 @@ function MenuStudy() {
       <span>The Drowned Coast</span>
       <button type="button" role="menuitem" onClick={() => setOpen(false)}>Fit content</button>
       <button type="button" role="menuitem" aria-disabled="true">Rename Board</button>
-      <button type="button" role="menuitem" onClick={() => setOpen(false)}>Return to Desk</button>
+      <button type="button" role="menuitem" onClick={() => setOpen(false)}>Open Desk</button>
     </FloatingSurface>
   </div>;
 }
@@ -51,7 +51,7 @@ export const KeyboardAndEdgePlacement: Story = {
     await userEvent.click(trigger);
     await expect(scene.getByRole("menuitem", { name: "Fit content" })).toHaveFocus();
     await userEvent.keyboard("{End}");
-    await expect(scene.getByRole("menuitem", { name: "Return to Desk" })).toHaveFocus();
+    await expect(scene.getByRole("menuitem", { name: "Open Desk" })).toHaveFocus();
     await userEvent.keyboard("{Escape}");
     await expect(trigger).toHaveFocus();
     await expect(scene.queryByRole("menu")).not.toBeInTheDocument();

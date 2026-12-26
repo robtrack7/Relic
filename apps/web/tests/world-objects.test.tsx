@@ -69,6 +69,22 @@ describe("World Object disclosure and temporal presentation", () => {
     expect(safeMediaUrl("javascript:alert(1)")).toBeUndefined();
     expect(safeMediaUrl("//untrusted.example/image.png")).toBeUndefined();
   });
+  it("keeps an image fragment image-first through far, card and deliberate expanded disclosure", () => {
+    const picture = { ...LOOSE_FRAGMENT, body: "![The old spire](/desk/blackwater-harbour.webp)\nThe path appears at low tide." };
+    const { container, unmount } = render(<WorldObjectCard card={picture} disclosure="marker"/>);
+    const far = container.querySelector('[data-recognition="far"]')!;
+    expect(far.querySelector('img[data-shared="media"]')).toBeTruthy();
+    expect(far.querySelector('[data-card-title]')?.textContent).toContain("The path appears at low tide");
+    unmount();
+
+    const cardView = render(<WorldObjectCard card={picture} disclosure="card"/>);
+    expect(cardView.container.querySelector('[data-recognition="small"][data-composition="full-art"] img[data-shared="media"]')).toBeTruthy();
+    cardView.unmount();
+
+    render(<WorldObjectCard card={picture} disclosure="expanded"/>);
+    expect(screen.getByText("The path appears at low tide.")).toBeTruthy();
+    expect(screen.getByRole("img")).toBeTruthy();
+  });
 });
 
 describe("family faces", () => {
@@ -102,7 +118,9 @@ describe("family faces", () => {
       const { container, unmount } = render(<WorldObjectCard card={card} disclosure="marker"/>);
       const far = container.querySelector('[data-recognition="far"]')!;
       expect(far.querySelector("[data-card-title]")?.textContent).toBeTruthy();
-      expect(far.querySelector("svg")).toBeTruthy();
+      // A Fragment without a name is a page of writing, not a name with a mark beside it.
+      if (far.querySelector("p[data-card-title]")) expect(far.getAttribute("data-family")).toBe("fragment");
+      else expect(far.querySelector("svg")).toBeTruthy();
       unmount();
     }
   });
@@ -115,6 +133,10 @@ describe("family faces", () => {
     render(<WorldObjectCard card={BELL_THREAD} disclosure="expanded"/>);
     expect(screen.getByText("The bell sounds again beneath the spire.")).toBeTruthy();
     expect(screen.queryByText("A fourth vessel may have answered the bell.")).toBeNull();
+  });
+  it("keeps the authored paragraph readable in the deliberate expanded view", () => {
+    render(<WorldObjectCard card={MARA} disclosure="expanded"/>);
+    expect(screen.getByText(MARA.body)).toBeTruthy();
   });
 });
 
@@ -204,7 +226,7 @@ describe("acknowledged manual writes", () => {
 });
 
 describe("Canvas integration", () => {
-  it("expands a placement without a domain write, preserves selection, and closes Focus to its origin", async () => {
+  it("expands a placement as a Board choice, never a domain write, preserves selection, and closes Focus to its origin", async () => {
     const { container } = render(<DeskSurface workspace={OBJECT_WORKSPACE} initial={OBJECT_DESK}/>);
     const mara = screen.getByRole("article", { name: "character: Mara Veyra" });
     const plane = mara.parentElement!;
@@ -213,11 +235,13 @@ describe("Canvas integration", () => {
     expect(mara.getAttribute("data-disclosure")).toBe("expanded");
     expect(mara.getAttribute("data-selected")).toBe("true");
     expect(plane.style.transform).toBe(transform);
-    expect(actions.moveCardsAction).not.toHaveBeenCalled();
-    await userEvent.click(within(mara).getByRole("button", { name: "Open Focus" }));
+    // That it is open is the Board's to keep. Nothing about the object, or where the card sits, is written.
+    expect(actions.moveCardsAction).toHaveBeenCalledTimes(1);
+    expect(actions.moveCardsAction).toHaveBeenCalledWith(expect.objectContaining({ bringToFront: false, moves: [expect.objectContaining({ x: -510, y: -220, reading: { open: true } })] }));
+    await userEvent.click(within(mara).getByRole("button", { name: "Open card" }));
     const focus = screen.getByRole("complementary", { name: "Character Focus" });
     expect(focus.getAttribute("data-entity-focus")).toBe("true");
-    await userEvent.click(screen.getByRole("button", { name: "Close Focus" }));
+    await userEvent.click(screen.getByRole("button", { name: "Close card" }));
     await waitFor(() => expect(screen.queryByRole("complementary", { name: "Character Focus" })).toBeNull());
     expect(plane.style.transform).toBe(transform);
     expect(mara.getAttribute("data-selected")).toBe("true");
@@ -229,9 +253,9 @@ describe("Focus inspection and recovery", () => {
   it("restores a failed notes draft and section through Back/Forward and truncates a branched trail", async () => {
     entityActions.saveEntityDocumentAction.mockResolvedValue({ state: "failed", message: "Offline" });
     render(<DeskSurface workspace={OBJECT_WORKSPACE} initial={OBJECT_DESK}/>);
-    await userEvent.click(within(screen.getByRole("article", { name: "character: Mara Veyra" })).getByRole("button", { name: "Open Focus" }));
+    await userEvent.click(within(screen.getByRole("article", { name: "character: Mara Veyra" })).getByRole("button", { name: "Open card" }));
     let panel = within(screen.getByRole("complementary", { name: "Character Focus" }));
-    expect(panel.queryByRole("button", { name: "Back in Focus" })).toBeNull();
+    expect(panel.queryByRole("button", { name: "Previous card" })).toBeNull();
     await userEvent.click(panel.getByRole("tab", { name: "Notes" }));
     await userEvent.click(panel.getByRole("button", { name: "Edit gm notes" }));
     const input = panel.getByRole("textbox", { name: "GM notes" });
@@ -239,16 +263,16 @@ describe("Focus inspection and recovery", () => {
     fireEvent.input(input);
     await waitFor(() => expect(entityActions.saveEntityDocumentAction).toHaveBeenCalled());
     expect(panel.getByRole("alert").textContent).toMatch(/draft|offline/i);
-    await userEvent.click(within(screen.getByRole("article", { name: "place: Watcher’s Spire" })).getByRole("button", { name: "Open Focus" }));
-    await userEvent.click(screen.getByRole("button", { name: "Back in Focus" }));
+    await userEvent.click(within(screen.getByRole("article", { name: "place: Watcher’s Spire" })).getByRole("button", { name: "Open card" }));
+    await userEvent.click(screen.getByRole("button", { name: "Previous card" }));
     panel = within(screen.getByRole("complementary", { name: "Character Focus" }));
     expect(panel.getByRole("textbox", { name: "GM notes" }).textContent).toContain("Keep the unopened letter secret.");
-    expect(panel.getByRole("button", { name: "Forward in Focus" }).hasAttribute("disabled")).toBe(false);
-    await userEvent.click(panel.getByRole("button", { name: "Forward in Focus" }));
+    expect(panel.getByRole("button", { name: "Next card" }).hasAttribute("disabled")).toBe(false);
+    await userEvent.click(panel.getByRole("button", { name: "Next card" }));
     expect(screen.getByRole("complementary", { name: "Place Focus" })).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "Back in Focus" }));
-    await userEvent.click(within(screen.getByRole("article", { name: "source: Tide ledger, folio 9" })).getByRole("button", { name: "Open Focus" }));
-    const forward = screen.queryByRole("button", { name: "Forward in Focus" });
+    await userEvent.click(screen.getByRole("button", { name: "Previous card" }));
+    await userEvent.click(within(screen.getByRole("article", { name: "source: Tide ledger, folio 9" })).getByRole("button", { name: "Open card" }));
+    const forward = screen.queryByRole("button", { name: "Next card" });
     expect(!forward || forward.hasAttribute("disabled")).toBe(true);
   }, 15000);
 

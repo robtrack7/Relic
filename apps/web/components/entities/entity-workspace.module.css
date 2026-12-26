@@ -9,8 +9,6 @@
 .focus > .focusHeader { background: var(--card-raised); gap: 8px; padding: 5px 10px 5px 16px; }
 .focus > .focusHeader .headerIdentity > button:first-child { margin-left: -8px; }
 .focus > .focusHeader .headerControls { flex: none; flex-wrap: nowrap; }
-.maturity { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; font-size: 11px; }
-.maturity::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .headerControls, .rowActions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .iconButton { display: inline-grid; flex: none; width: 36px; height: 36px; place-items: center; padding: 0; border: 0; border-radius: var(--radius-control); color: var(--ink-quiet); background: transparent; cursor: pointer; }
 .iconButton:hover, .iconButton:focus-visible, .iconButton[aria-pressed="true"] { color: var(--ink); background: var(--chrome-hover); }
@@ -73,7 +71,7 @@
 .blockHeading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 4px; min-height: 30px; }
 .blockHeading h2 { margin: 0; font: 500 20px/1.2 var(--font-editorial); }
 .revealAction { min-height: 32px; padding: 4px 6px; border: 0; border-radius: var(--radius-control); color: var(--ink-quiet); background: transparent; cursor: pointer; font: 500 11px/1.4 var(--font-ui); opacity: 0; transition: opacity 100ms ease; }
-.writingBlock:hover .revealAction, .writingBlock:focus-within .revealAction, .mediaBlock:hover .revealAction, .mediaBlock:focus-within .revealAction { opacity: 1; }
+.writingBlock:hover .revealAction, .writingBlock:focus-within .revealAction, .mediaBlock .revealAction { opacity: 1; }
 .revealAction:hover { color: var(--workflow-ink); background: var(--chrome-hover); }
 .writePrompt { margin: 0; color: var(--ink-quiet); font: italic 19px/1.65 var(--font-editorial); }
 /* Focus Overview: reference before reading. One label column and one value voice for state, details and vitals. */
@@ -225,13 +223,15 @@
 .entityDetails label > span { color: var(--ink-quiet); }
 .entityDetails input, .entityDetails textarea { min-width: 0; width: 100%; min-height: 32px; padding: 4px 0; border: 0; border-bottom: 1px solid transparent; background: transparent; color: var(--ink); font: 400 14px/1.6 var(--font-ui); }
 .entityDetails input:focus, .entityDetails textarea:focus { outline: none; border-color: var(--workflow-ink); }
-.classification { margin: 0 0 32px; color: var(--workflow-ink); font: 500 13px/1.4 var(--font-ui); }
-.classification summary { cursor: pointer; min-height: 32px; }
+.classification { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 32px; color: var(--ink-quiet); font: 400 13px/1.4 var(--font-ui); }
+.classification label { display: flex; align-items: center; gap: 10px; }
+.classification select { min-height: 36px; padding: 6px 10px; border: 1px solid var(--chrome-rule); border-radius: var(--radius-control); color: var(--ink); background: var(--card-raised); font: inherit; }
+.classification button { min-height: 36px; padding: 6px 12px; border: 1px solid var(--chrome-rule); border-radius: var(--radius-control); color: var(--ink); background: var(--card-raised); font: 500 13px/1.4 var(--font-ui); cursor: pointer; }
+.classification p { flex: 1 1 220px; margin: 0; }
 /* Pencil / Ink: a two-position switch beside the family name. */
 .inkToggle { display: inline-flex; margin-left: 8px; padding: 2px; border: 1px solid var(--chrome-rule); border-radius: var(--radius-pill); background: var(--carriage-context); }
-.inkToggle button { min-height: 24px; padding: 0 10px; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--ink-quiet); font: 500 11px/1 var(--font-ui); cursor: pointer; transition: background-color 120ms var(--ease-standard), color 120ms var(--ease-standard); }
+.inkToggle button { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 10px; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--ink-quiet); font: 500 11px/1 var(--font-ui); cursor: pointer; transition: background-color 120ms var(--ease-standard), color 120ms var(--ease-standard); }
 .inkToggle button:hover:not(:disabled) { color: var(--ink); }
 .inkToggle button[aria-checked="true"] { background: var(--card-raised); color: var(--ink); font-weight: 600; }
-.inkToggle button[aria-checked="true"][data-maturity="ink"] { background: var(--ink); color: var(--card-raised); }
 .inkToggle button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .inkToggle button:disabled { cursor: progress; }

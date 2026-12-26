@@ -560,8 +560,8 @@ export function RichContentEditor({
       <FormatButton active={editor.isActive("blockquote")} label="Quote" shortcut="Ctrl+Shift+B" onClick={() => editor.chain().focus().toggleBlockquote().run()}>{manuscript ? <QuoteIcon/> : "“"}</FormatButton>
       <FormatButton active={editor.isActive("link") || linkOpen} label="Link" shortcut="Ctrl+K" onClick={openLink}>{manuscript ? <LinkIcon/> : "↗"}</FormatButton>
       {manuscript
-        ? <FormatButton label="Insert reference" shortcut="@" onClick={referenceSearch}><span className={styles.mentionGlyph}>@</span></FormatButton>
-        : <><span className={styles.formatSpacer} /><button className={styles.referenceTrigger} onMouseDown={(event) => event.preventDefault()} onClick={referenceSearch} type="button">+ Insert reference</button></>}
+        ? <FormatButton label="Link a card" shortcut="@" onClick={referenceSearch}><span className={styles.mentionGlyph}>@</span></FormatButton>
+        : <><span className={styles.formatSpacer} /><button className={styles.referenceTrigger} onMouseDown={(event) => event.preventDefault()} onClick={referenceSearch} type="button">+ Link a card</button></>}
       {manuscript && onAsk && selectionAnchor ? <button type="button" className={styles.askButton} aria-label="Ask about selection" onMouseDown={(event) => event.preventDefault()} onClick={() => { const { from, to } = editor.state.selection; const passage = editor.state.doc.textBetween(from, to, " ").trim(); if (passage) onAsk(passage); }}><CarriageIcon kind="librarian"/><span>Ask about selection</span></button> : null}
     </div>
   );
@@ -617,7 +617,7 @@ export function RichContentEditor({
           <div className={styles.referenceResults} id={`${listId}-references`} role="listbox" aria-label="Matching cards">
             {referenceLoading && <span className={styles.popoverHint}>Searching…</span>}
             {!referenceLoading && !onSearchReferences && <span className={styles.popoverHint}>Cards can’t be linked from here.</span>}
-            {!referenceLoading && onSearchReferences && referenceResults.length === 0 && <span className={styles.popoverHint}>Nothing by that name.</span>}
+            {!referenceLoading && onSearchReferences && referenceResults.length === 0 && <span className={styles.popoverHint}>No matches</span>}
             {!referenceLoading && referenceResults.map((reference, index) => (
               <button aria-selected={index === referenceActive} className={styles.referenceResult} id={`${listId}-reference-${index}`} key={reference.objectId} onClick={() => insertReference(reference)} onMouseDown={(event) => event.preventDefault()} role="option" tabIndex={-1} type="button">
                 <span>{reference.label}</span><small>{reference.kind ?? "Card"}</small>
@@ -643,7 +643,7 @@ export function RichContentEditor({
         </div>
       ) : null}
       <EditorContent editor={editor} />
-      {!manuscript && focused && <span className={styles.editorHint}>Esc to leave editing</span>}
+      {!manuscript && focused && <span className={styles.editorHint}>Esc to finish</span>}
     </div>
   );
 }

@@ -87,6 +87,8 @@ Records a Session made new can be put on the Desk in one step, beside what they 
 
 While a campaign is being played, the reading also proposes how its private plan follows: clues found, moves made or rethought by its powers, a chapter that is over, and a later chapter reshaped because it can no longer happen as written. These stand apart from Story Changes. Each is accepted, set aside or reverted by itself, and none becomes an Event.
 
+Plans the Session never reached are listed as **Not played**: scenes prepared for it or passed on the way, and beats left out of scenes that were played. Each stays planned unless the GM sets it aside. Neither answer records anything as having happened. The list needs the Session to have been followed on Stage; without that, nothing is assumed missed. Behaviour is in [[CHR-004 — Chronicle Workspace State]].
+
 ## Relationships
 
 - [[REV-001 — Post-Session Processing Pipeline]]

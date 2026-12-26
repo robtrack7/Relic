@@ -1,4 +1,5 @@
 import type { DeskRepository } from "@/lib/world/repository";
+import { asCompositionId } from "@/lib/world/model";
 
 import { buildBrief, catalogue, searchTool } from "./context";
 import {aheadBrief,storyContext} from "./story";
@@ -11,10 +12,13 @@ import {noteTool,notesFor,voiceTool} from "./notes";
 import {meter} from "./budget";
 import {alreadyNamed,hand,reading,sayHand} from "./invention/invention";
 import {notYet} from "./campaign/next";
-import {campaignTools,carriesOn,nextTool,plainAct,runCampaign,asksNext,saysNext,sayOpen,type Act,type Work} from "./campaign/run";
+import {saysStory,campaignTools,carriesOn,nextTool,plainAct,runCampaign,asksNext,saysNext,sayOpen,type Act,type Work} from "./campaign/run";
+import {answersWhat, answersWhere, wished,getsReady,readyTool,runReady,saysReady,type ReadyAct} from "./ready";
+import type {Answer} from "./campaign/brief";
 import {campaignBrief,campaignOf,openCampaign,runningCampaign} from "./campaign/store";
 import {saysJustDoIt} from "./sketch";
 import {db} from "@/lib/world/db";
+import {partyOf,sayParty} from "@/lib/prep/where";
 import { handTools } from "./hands";
 import { ART, PLAYBOOKS, WORK } from "./playbooks";
 import { offered, screenOf, takesJobs } from "./registry";
@@ -55,8 +59,11 @@ export async function runTurn({
   settledEvents = [],
   pace,
   resume,
-  chat
+  chat,
+  answers
 }: {
+  /** Taps on the question cards, sent with the words that say the same. */
+  answers?: readonly Answer[];
   /** The chat this is said in. Without one, the conversation is the whole world's. */
   chat?: string;
   pace?: Pace;
@@ -75,7 +82,7 @@ export async function runTurn({
 
   // A chat is its recent words and a summary of the older ones. Nothing said in another chat comes with it.
   const before = chat ? await remembered(view.worldId, chat) : null;
-  const [workspace, history, notes, known, campaign, plan, running] = await Promise.all([
+  const [workspace, history, notes, known, campaign, plan, running, party] = await Promise.all([
 
     repository.openWorld(view.worldId),
     repository.librarianHistory(view.worldId, 40, chat && before ? { chat, after: before.after } : undefined),
@@ -83,7 +90,8 @@ export async function runTurn({
     task ? alreadyNamed(db(), task.world) : null,
     task ? resume ? carriesOn(resume.job) ? runningCampaign(db(), task.world) : campaignOf(db(), task.world, { task: task.id }) : openCampaign(db(), task.world, chat) : null,
     task ? campaignBrief(db(), task.world) : "",
-    task ? runningCampaign(db(), task.world) : null
+    task ? runningCampaign(db(), task.world) : null,
+    task ? partyOf(db(), task.world) : []
   ]);
 
   /*
@@ -115,7 +123,7 @@ export async function runTurn({
     (story?"\n"+story.brief:task?await aheadBrief(db(),task.world):"") +
     (settledEvents.length ? "\nSettled events in story order (recent selection, GM only)\n" +
       JSON.stringify(settledEvents.slice(-24).map(e => ({ ...e, title: e.title.slice(0, 500) }))) : "") +
-    plan + (before?.told ?? "");
+    plan + (party.length ? "\n" + sayParty(party) : "") + (before?.told ?? "");
 
   const screen = screenOf(vantage, prep);
   const all = task ? offered(screen, [
@@ -143,13 +151,16 @@ export async function runTurn({
   // A campaign is made by Relic, step by step. The Librarian only hears that one is wanted, and which idea was chosen.
   const makes = Boolean(task && takesJobs(screen));
   const inPlay = running?.stage === "running";
-  let act = makes && !resume ? plainAct(campaign, ask, saysJustDoIt(ask)) ?? (inPlay && saysNext(ask) ? { do: "next" } : inPlay && asksNext(ask) && !await notYet(db(), view.worldId, running!) ? { do: "next", steer: ask } : null) : null as Act | null;
-  const talk = makes && !resume ? campaignTools(campaign, { ask, spoken: history.some(m => m.speaker === "gm") || Boolean(before?.told) }, chosen => { act = chosen; }).concat(inPlay ? [nextTool(chosen => { act = chosen; })] : []) : [];
+  const preparing = screen === "prepare" ? prep : null;
+  const asked = history.findLastIndex(m => m.speaker === "librarian");
+  let ready: ReadyAct | null = makes && !resume ? saysReady(ask) ?? answersWhat(history[asked]?.body, ask, wished(history.slice(0, asked + 1))) ?? answersWhere(history[asked]?.body, ask, wished(history.slice(0, asked + 1))) : null;
+  let act = makes && !resume && !ready ? plainAct(campaign, ask, saysJustDoIt(ask), answers) ?? (inPlay && saysNext(ask) ? { do: "next" } : inPlay && asksNext(ask) && !await notYet(db(), view.worldId, running!) ? { do: "next", steer: ask } : null) : null as Act | null;
+  const talk = makes && !resume ? campaignTools(campaign, { ask, before: history.filter(m => m.speaker === "gm" && m.body.trim() !== ask.trim()).map(m => m.body.trim()) }, chosen => { act = chosen; }).concat(inPlay ? [nextTool(chosen => { act = chosen; })] : [], [readyTool(chosen => { ready = chosen; })]) : [];
   const turn={worldId:view.worldId,soul,brief:(deals?.(0)??brief)+(makes?sayOpen(campaign):""),history,ask,...(pace?{pace}:{})};
   const metered={...turn,...(task?{meter:meter(db(),view.worldId,"assistant",task.id),signal:task.signal}:{})};
   const campaigning=(): Work => {
     const reads=deals&&readBy(true),own=taskTools({repository,compositionId:view.compositionId,catalogue:sources,here:vantage.here,prep},{...task!,mode:task!.mode==="collaborative"?"auto":task!.mode}),offers=[searchTool(repository,view.worldId,sources.cite),...offered(screen,own)];
-    return {provider,turn:metered,world:view.worldId,composition:view.compositionId,task:task!,chat,campaign,running,tools:reads?reads(offers):offers,own,sources,known:known!,notes,brief,settled:said,goal:resume?.goal??ask,job:resume?.job,dealt:deals,reads:reads||undefined};
+    return {provider,turn:metered,world:view.worldId,composition:view.compositionId,task:task!,chat,campaign,running,cards:view.cards,selected:[...vantage.selectedCardIds,...(vantage.focusCardId?[vantage.focusCardId]:[])],tools:reads?reads(offers):offers,own,sources,known:known!,notes,brief,openPrep:async id=>repository.openPrep(asCompositionId(id)),settled:said,goal:resume?.goal??ask,job:resume?.job,dealt:deals,reads:reads||undefined};
   };
   const usual=task&&!resume&&saysUndo(ask)
     // Relic can do this itself, exactly, so no model is asked.
@@ -163,9 +174,16 @@ export async function runTurn({
       }})
       :taskResponse(provider,metered,[...tools,...talk])
     :provider.converse(turn,allowEdits?tools:tools.filter(tool=>!tool.writes));
-  const conversation=resume&&campaign?runCampaign(campaigning(),{do:"resume"}):(async function*(){
-    if(!act)for await(const event of usual){if(act)break;yield event;}
-    if(act)yield* runCampaign(campaigning(),act);
+  const conversation=resume&&getsReady(resume.job)?runReady(campaigning(),null,preparing):resume&&campaign?runCampaign(campaigning(),{do:"resume"}):(async function*(){
+    // A map or picture to build on has to be there before a story can start from it.
+    let painting=false;
+    if(!act&&!ready)for await(const event of usual){
+      if(act||ready)break;
+      if(event.type==="acted"&&event.effect.kind==="art")painting=true;
+      yield event.type==="done"&&painting&&makes&&saysStory(ask)?{...event,body:`${event.body}\n\nOnce you like what you see, say “build a story on this” and we’ll work it out together.`}:event;
+    }
+    if(ready)yield* runReady(campaigning(),ready,preparing);
+    else if(act)yield* runCampaign(campaigning(),act);
   })();
 
   return (async function* stream(): AsyncIterable<WireEvent> {

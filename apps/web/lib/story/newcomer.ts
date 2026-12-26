@@ -49,5 +49,5 @@ export async function settleNewcomer(sql: Sql, world: WorldId, { id, desk, ties 
     }
     if (desk && !await putOnDesk(tx, world, [id])) throw new Refused();
     return left.join(" ") || null;
-  }).catch(error => { if (error instanceof Refused) return "Something changed in the meantime, so nothing was connected. Try again."; throw error; });
+  }).catch(error => { if (error instanceof Refused) return "Couldn’t connect them. Try again."; throw error; });
 }

@@ -16,6 +16,6 @@ export async function mechanicTemplates(world:string,command?:TemplateCommand):P
       return {data:await readTemplates(sql,world)};
     });
   }catch(error){
-    return {error:error instanceof TemplateError?error.message:"Could not load or save these templates. Check your connection and try again."};
+    return {error:error instanceof TemplateError?error.message:"Couldn’t load or save templates. Try again."};
   }
 }

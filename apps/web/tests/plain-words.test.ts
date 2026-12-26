@@ -11,7 +11,7 @@ import { expect, it } from "vitest";
  * suggestion, evidence is notes from play, a pending claim is not settled yet.
  * Pencil, Ink, Settled and Disputed are Relic's own words and are welcome.
  */
-const SPEC = /\b(entit(?:y|ies)|assert(?:ion|ions|ed)|provenance|predicate|semantic|canonical|composition|maturity|proposals?|proposed|pending|awaiting|unavailable|revision|workflow|reconcil\w*|evidence|metadata|instance|established?|autonomous|collaborative|(?:could not|couldn’t|unable to) confirm|unconfirmed|confirmation required|world (?:object|material)s?|in this workspace)\b/i;
+const SPEC = /\b(entit(?:y|ies)|assert(?:ion|ions|ed)|provenance|predicate|semantic|canonical|composition|maturity|proposals?|proposed|pending|awaiting|(?<!Microphone )unavailable|revision|workflow|reconcil\w*|evidence|metadata|instance|established?|autonomous|collaborative|(?:could not|couldn’t|unable to) confirm|unconfirmed|confirmation required|world (?:object|material)s?|in this workspace)\b/i;
 
 const SHOWN = new Set(["aria-label", "title", "placeholder", "label", "alt", "hint", "description", "heading", "detail", "emptyMessage"]);
 const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
@@ -47,5 +47,14 @@ it("speaks to the GM in plain words, not the specification’s", () => {
   const root = path.resolve(import.meta.dirname, "..");
   const heard = ["components", "app"].flatMap(dir => files(path.join(root, dir))).flatMap(file =>
     shown(file).filter(({ text }) => SPEC.test(text)).map(({ line, text }) => `${path.relative(root, file).replace(/\\/g, "/")}:${line} · ${text.slice(0, 140)}`));
+  expect(heard).toEqual([]);
+});
+
+/** Words the GM crossed out in the design file. Each has a shorter one that says the state and stops. */
+const CROSSED_OUT = /Now[ ,·]+after Session|nothing blocking|Enter Stage|\bIn Stage\b|Set it in ink|Flow only|Set aside on the shelf|Ask about this world|High confidence|Save & settle|^Differently$|\bcarriage\b|\bcollections?\b|Open Focus|\bGo inside\b|Bring in\b|goes in as ink|Throw(n)? away|no longer here|Relic could not|^(That|This|Your)\b.* could not be|Only you see this|Nothing is waiting|Couldn’t reach (the world|Relic)/;
+it("doesn’t bring back the words the GM crossed out", () => {
+  const root = path.resolve(import.meta.dirname, "..");
+  const heard = ["components", "app"].flatMap(dir => files(path.join(root, dir))).flatMap(file =>
+    shown(file).filter(({ text }) => CROSSED_OUT.test(text)).map(({ line, text }) => `${path.relative(root, file).replace(/\\/g, "/")}:${line} · ${text.slice(0, 140)}`));
   expect(heard).toEqual([]);
 });

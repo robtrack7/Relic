@@ -29,7 +29,7 @@ After [[SGA-002 — World & Mechanics Setup]], open [[DSK-001 — Desk Surface]]
 
 Keep the Canvas visibly usable. A restrained prompt can say:
 
-**Your Saga begins here.**
+**Your campaign begins here.**
 
 `Use the Canvas tools to build freely, bring material you already have, or work with the Librarian.`
 

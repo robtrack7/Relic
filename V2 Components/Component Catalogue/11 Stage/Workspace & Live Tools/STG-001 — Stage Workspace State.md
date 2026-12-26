@@ -81,3 +81,12 @@ Desktop/web is the primary and complete V2 implementation target. Design Stage f
 ## Handoff
 
 Build **STG-001 — Stage Workspace State** as the live state of the same Session workspace established by Prepare.
+
+## Implementation note (2026-12-24)
+
+- A live Session opens on the board of the Scene the table is in, with the Stage Carriage beside it. Scene and Desk are a switch away. A Session whose current Scene did not come from the story opens on the Desk.
+- The switch waits while a recording runs, because changing surface would stop it.
+
+## Implementation note (2026-12-25)
+
+- A captured roll shows its result. How it was worked out appears on hover, keyboard focus or tap, in room kept for it, so nothing moves.

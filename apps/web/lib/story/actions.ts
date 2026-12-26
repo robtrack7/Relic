@@ -1,6 +1,7 @@
 /** Everything that can be done to a story. Each returns a new document, or a plain reason why not. */
 import type { Point, Rect } from "@/lib/desk/viewport";
-import { CARD_HEIGHT, CARD_WIDTH, GAP_WORDS, holds, linkId, type Beat, type EntityLink, type Fold, type Link, type PieceKind, type Pressure, type Saga, type Scene, type SceneState, type Story, type StoryDoc, type Thread } from "./model";
+import { isDrawn, withBeat, withoutBeat, type BeatPlace } from "./beats";
+import { CARD_HEIGHT, CARD_WIDTH, GAP_WORDS, holds, isOn, linkId, linkState, threadsOf, type Beat, type CardSize, type EntityLink, type Fold, type Link, type LinkStanding, type PieceKind, type Pressure, type Saga, type Scene, type SceneState, type Story, type StoryDoc, type Thread } from "./model";
 
 export type Outcome = { doc: StoryDoc; refused?: undefined } | { doc?: undefined; refused: string };
 export type Heights = Readonly<Record<string, number>>;
@@ -66,7 +67,7 @@ export function removeScenes(doc: StoryDoc, ids: ReadonlySet<string>): StoryDoc 
   if (!going.size) return doc;
   return {
     story: { ...doc.story, scenes: doc.story.scenes.filter(s => !going.has(s.id)), links: doc.story.links.filter(l => !going.has(l.from) && !going.has(l.to)) },
-    layout: { ...doc.layout, at: Object.fromEntries(Object.entries(doc.layout.at).filter(([id]) => !going.has(id))), shelf: doc.layout.shelf.filter(id => !going.has(id)), folds: prune(doc.layout.folds, going) }
+    layout: { ...doc.layout, at: Object.fromEntries(Object.entries(doc.layout.at).filter(([id]) => !going.has(id))), shelf: doc.layout.shelf.filter(id => !going.has(id)), folds: prune(doc.layout.folds, going), ...(doc.layout.sizes ? { sizes: Object.fromEntries(Object.entries(doc.layout.sizes).filter(([id]) => !going.has(id))) } : {}) }
   };
 }
 
@@ -84,12 +85,12 @@ export function downstream(links: readonly Link[], start: string): Set<string> {
 }
 
 /** A new line also carries its thread on to a scene that had none, and gives a loose idea its place. */
-export function connect(doc: StoryDoc, from: string, to: string, extra: Pick<Link, "way" | "condition"> = {}): Outcome {
+export function connect(doc: StoryDoc, from: string, to: string, extra: Pick<Link, "way" | "beats" | "condition" | "standing"> = {}): Outcome {
   const { links } = doc.story, a = sceneOf(doc, from), b = sceneOf(doc, to);
   if (from === to) return { refused: "A scene can’t follow itself." };
-  if (!a || !b) return { refused: "That scene is no longer here." };
+  if (!a || !b) return { refused: "That scene is gone." };
   if (links.some(l => l.from === from && l.to === to)) return { doc };
-  if (downstream(links, to).has(from)) return { refused: "That would make the story loop back on itself." };
+  if (downstream(links, to).has(from)) return { refused: "That would make a loop." };
   const thread = a.thread ?? b.thread;
   const join = (scene: Scene): Scene => scene.id !== from && scene.id !== to || (scene.thread && scene.kind !== "idea") || (!thread && scene.kind !== "idea") ? scene
     : { ...scene, thread: scene.thread ?? thread, kind: scene.kind === "idea" ? "scene" : scene.kind };
@@ -101,11 +102,20 @@ export const disconnect = (doc: StoryDoc, id: string): StoryDoc => withStory(doc
 /** Move one end of a line to another scene. The line stays as it was when the new place is refused. */
 export function reconnect(doc: StoryDoc, id: string, end: "from" | "to", sceneId: string): Outcome {
   const link = doc.story.links.find(l => l.id === id);
-  if (!link) return { refused: "That line is no longer here." };
+  if (!link) return { refused: "That line is gone." };
   if (link[end] === sceneId) return { doc };
   const next = { ...link, [end]: sceneId };
-  return connect(disconnect(doc, id), next.from, next.to, { condition: link.condition, ...(end === "to" ? { way: link.way } : {}) });
+  return connect(disconnect(doc, id), next.from, next.to, { condition: link.condition, standing: link.standing, ...(end === "to" ? { way: link.way, ...(link.beats ? { beats: link.beats } : {}) } : {}) });
 }
+
+/** Choosing what the line would be anyway takes the GM's word off it, so it goes on following its scenes. */
+export const setStanding = (doc: StoryDoc, id: string, standing: LinkStanding): StoryDoc => withStory(doc, {
+  links: doc.story.links.map(l => {
+    if (l.id !== id) return l;
+    const from = sceneOf(doc, l.from), to = sceneOf(doc, l.to), plain = from && to && linkState(from.state, to.state) === standing;
+    return { ...l, standing: plain ? undefined : standing };
+  })
+});
 
 export const setCondition = (doc: StoryDoc, id: string, condition: string): StoryDoc => withStory(doc, {
   links: doc.story.links.map(l => l.id === id ? { ...l, condition: condition.trim() || undefined } : l)
@@ -114,10 +124,10 @@ export const setCondition = (doc: StoryDoc, id: string, condition: string): Stor
 /** Slot a scene into a line, and make room after it if the gap is too tight. */
 export function insertOnLink(doc: StoryDoc, id: string, sceneId: string): Outcome {
   const link = doc.story.links.find(l => l.id === id);
-  if (!link) return { refused: "That line is no longer here." };
-  const first = connect(disconnect(doc, id), link.from, sceneId, { way: link.way, condition: link.condition });
+  if (!link) return { refused: "That line is gone." };
+  const first = connect(disconnect(doc, id), link.from, sceneId, { way: link.way, ...(link.beats ? { beats: link.beats } : {}), condition: link.condition, standing: link.standing });
   if (!first.doc) return first;
-  const second = connect(first.doc, sceneId, link.to);
+  const second = connect(first.doc, sceneId, link.to, { standing: link.standing });
   if (!second.doc) return second;
   // Settle clear of the scene before it, then push what follows along if the gap is too small.
   const before = placeOf(second.doc, link.from), here = placeOf(second.doc, sceneId);
@@ -134,7 +144,7 @@ export function fillGap(doc: StoryDoc, gapId: string, sceneId: string): Outcome 
   const at = placeOf(doc, gapId), lines = doc.story.links.filter(l => l.from === gapId || l.to === gapId);
   let next = removeScenes(doc, new Set([gapId]));
   for (const l of lines) {
-    const joined = connect(next, l.from === gapId ? sceneId : l.from, l.to === gapId ? sceneId : l.to, { way: l.way, condition: l.condition });
+    const joined = connect(next, l.from === gapId ? sceneId : l.from, l.to === gapId ? sceneId : l.to, { way: l.way, ...(l.to === gapId && l.beats ? { beats: l.beats } : {}), condition: l.condition, standing: l.standing });
     if (!joined.doc) return joined;
     next = joined.doc;
   }
@@ -160,6 +170,8 @@ export const threadOf = (doc: StoryDoc, id: string | undefined) => id ? doc.stor
 export function linkThread(story: Pick<Story, "scenes" | "links">, link: Link, byId: ReadonlyMap<string, Scene>): string | undefined {
   const from = byId.get(link.from)?.thread, to = byId.get(link.to)?.thread;
   if (from === to || !to) return from;
+  const back = threadsOf(byId.get(link.from)), shared = threadsOf(byId.get(link.to)).find(t => back.includes(t));
+  if (shared) return shared;
   if (!from) return to;
   return story.links.filter(l => l.to === link.to).length > 1 ? from : to;
 }
@@ -195,33 +207,34 @@ export function nameThread(doc: StoryDoc, thread: Thread): StoryDoc {
 
 export function setThread(doc: StoryDoc, ids: Iterable<string>, thread: Thread | undefined): StoryDoc {
   let next = thread && !threadOf(doc, thread.id) ? nameThread(doc, thread) : doc;
-  for (const id of ids) next = changeScene(next, id, s => s.thread === thread?.id ? s : { ...s, thread: thread?.id });
+  for (const id of ids) next = changeScene(next, id, s => s.thread === thread?.id ? s : onThreads(s, thread ? [thread.id, ...(s.also ?? [])] : []));
   return next;
 }
+const onThreads = ({ thread: _, also: __, ...scene }: Scene, ids: readonly string[]): Scene => { const [thread, ...also] = [...new Set(ids)]; return { ...scene, ...(thread ? { thread } : {}), ...(also.length ? { also } : {}) }; };
+/** Another thread runs through these scenes as well. A scene that was only on a line with no name moves to this one. */
+export const joinToThread = (doc: StoryDoc, ids: Iterable<string>, thread: string): StoryDoc => [...ids].reduce((next, id) => changeScene(next, id, s => isOn(s, thread) ? s : onThreads(s, [...threadsOf(s).filter(t => threadOf(next, t)?.name.trim()), thread])), doc);
+/** One thread lets go of these scenes. Whatever other threads they are on keep them. */
+export const takeOffThread = (doc: StoryDoc, ids: Iterable<string>, thread: string): StoryDoc => [...ids].reduce((next, id) => changeScene(next, id, s => isOn(s, thread) ? onThreads(s, threadsOf(s).filter(t => t !== thread)) : s), doc);
 
-export const onThread = (doc: StoryDoc, id: string): Set<string> => new Set(doc.story.scenes.filter(s => s.thread === id).map(s => s.id));
+export const onThread = (doc: StoryDoc, id: string): Set<string> => new Set(doc.story.scenes.filter(s => isOn(s, id)).map(s => s.id));
 
 /* Beats and who is in them */
 
-export function addBeat(doc: StoryDoc, sceneId: string, beat: Beat, after?: string): StoryDoc {
-  return rewrite(doc, sceneId, scene => {
-    const beats = [...scene.beats];
-    const at = after ? beats.findIndex(b => b.id === after) + 1 : beats.length;
-    beats.splice(at || beats.length, 0, beat);
-    return { ...touch(scene), beats };
-  });
-}
+export const addBeat = (doc: StoryDoc, sceneId: string, beat: Beat, where?: string | BeatPlace): StoryDoc =>
+  rewrite(doc, sceneId, scene => ({ ...touch(scene), beats: withBeat(scene.beats, beat, beat.from ? { from: beat.from } : typeof where === "string" ? { after: where } : where) }));
 export const editBeat = (doc: StoryDoc, sceneId: string, beatId: string, change: Partial<Pick<Beat, "title" | "text">>): StoryDoc =>
   rewrite(doc, sceneId, scene => ({ ...touch(scene), beats: scene.beats.map(b => b.id === beatId ? { ...b, ...change } : b) }));
-/** What hung from a beat hangs from whatever came before it. */
+/** What followed a beat follows whatever came before it. */
 export const removeBeat = (doc: StoryDoc, sceneId: string, beatId: string): StoryDoc => rewrite(doc, sceneId, scene => {
   const beat = scene.beats.find(b => b.id === beatId);
   if (!beat) return scene;
-  return { ...touch(scene), beats: scene.beats.filter(b => b !== beat).map(b => b.from === beatId ? { ...b, from: beat.from } : b) };
+  return { ...touch(scene), beats: isDrawn(scene.beats) ? withoutBeat(scene.beats, beatId) : scene.beats.filter(b => b !== beat).map(b => b.from === beatId ? { ...b, from: beat.from } : b) };
 });
+
+/** Changes the order beats follow in. Once the GM has drawn lines between them, those say what follows what instead. */
 export const moveBeat = (doc: StoryDoc, sceneId: string, beatId: string, to: number): StoryDoc => rewrite(doc, sceneId, scene => {
   const beat = scene.beats.find(b => b.id === beatId);
-  if (!beat || scene.beats.indexOf(beat) === to) return scene;
+  if (!beat || isDrawn(scene.beats) || scene.beats.indexOf(beat) === to) return scene;
   const beats = scene.beats.filter(b => b !== beat);
   beats.splice(Math.max(0, Math.min(beats.length, to)), 0, beat);
   return { ...touch(scene), beats };
@@ -230,7 +243,7 @@ export const moveBeat = (doc: StoryDoc, sceneId: string, beatId: string, to: num
 /** A beat that outgrew its scene becomes one of its own, following on from it. */
 export function liftOut(doc: StoryDoc, sceneId: string, beatId: string, newId: string, at: Point): Outcome {
   const scene = sceneOf(doc, sceneId), beat = scene?.beats.find(b => b.id === beatId);
-  if (!scene || !beat) return { refused: "That beat is no longer here." };
+  if (!scene || !beat) return { refused: "That beat is gone." };
   const lifted = addPiece(removeBeat(doc, sceneId, beatId), { id: newId, title: beat.title, text: beat.text ?? "", state: scene.state === "happened" ? "planned" : scene.state, thread: scene.thread, entities: beat.entities ?? [], sheet: scene.sheet }, at);
   return connect(lifted, sceneId, newId);
 }
@@ -306,7 +319,7 @@ export function pathThrough(doc: StoryDoc, id: string): Set<string> {
 
 /* Where things sit */
 
-const prune = (folds: readonly Fold[], going: ReadonlySet<string>) => folds.map(f => ({ ...f, members: f.members.filter(id => !going.has(id)) })).filter(holds);
+export const prune = (folds: readonly Fold[], going: ReadonlySet<string>) => folds.map(f => ({ ...f, members: f.members.filter(id => !going.has(id)) })).filter(holds);
 
 export const foldScenes = (doc: StoryDoc, fold: Fold): StoryDoc => withLayout(doc, { folds: [...prune(doc.layout.folds, new Set(fold.members)), fold] });
 /** Scenes put into a stack go after the last one in it, so the stack stays where it is. One still called by its size keeps count. */
@@ -346,7 +359,19 @@ export const takeUp = (doc: StoryDoc, id: string): StoryDoc => {
 };
 export const setCards = (doc: StoryDoc, cards: StoryDoc["layout"]["cards"]): StoryDoc => withLayout(doc, { cards });
 
-export const sceneRect = (doc: StoryDoc, id: string, heights: Heights = {}): Rect => ({ ...placeOf(doc, id), width: CARD_WIDTH, height: heights[id] ?? CARD_HEIGHT });
+export const sceneRect = (doc: StoryDoc, id: string, heights: Heights = {}): Rect => {
+  const size = doc.layout.sizes?.[id];
+  return { ...placeOf(doc, id), width: size?.width ?? CARD_WIDTH, height: size?.height ?? heights[id] ?? CARD_HEIGHT };
+};
+
+const MIN_CARD_WIDTH = 140, MAX_CARD_WIDTH = 900, MIN_CARD_HEIGHT = 72, MAX_CARD_HEIGHT = 900;
+export const resizeScene = (doc: StoryDoc, id: string, width: number, height: number): StoryDoc => {
+  if (!sceneOf(doc, id)) return doc;
+  const size: CardSize = { width: Math.round(Math.min(MAX_CARD_WIDTH, Math.max(MIN_CARD_WIDTH, width))), height: Math.round(Math.min(MAX_CARD_HEIGHT, Math.max(MIN_CARD_HEIGHT, height))) };
+  const previous = doc.layout.sizes?.[id];
+  if (previous?.width === size.width && previous?.height === size.height) return doc;
+  return withLayout(doc, { sizes: { ...doc.layout.sizes, [id]: size } });
+};
 
 /** The next clear space after (or before) a scene, stepping down past whatever is already there. */
 export function placeBeside(doc: StoryDoc, sceneId: string, side: "after" | "before", heights: Heights = {}, own = CARD_HEIGHT): Point {
@@ -366,6 +391,6 @@ export const PIECES: readonly { kind: PieceKind | "pressure"; name: string; hint
   { kind: "scene", name: "Scene", hint: "Something that happens" },
   { kind: "anchor", name: "Anchor", hint: "A start, an ending, a turning point" },
   { kind: "choice", name: "Choice", hint: "Where the players decide" },
-  { kind: "gap", name: "Gap", hint: "Something belongs here, not known yet" },
+  { kind: "gap", name: "Gap", hint: "Unknown for now" },
   { kind: "pressure", name: "Pressure", hint: "Builds if nobody acts" }
 ];

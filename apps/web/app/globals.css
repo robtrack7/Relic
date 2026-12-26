@@ -177,6 +177,7 @@
   --thread-slate: #5f6678;
   --thread-ink: var(--ink);
   --thread-keep: 100%;
+  --tint-keep: 100%;
 }
 /* Lamplit: the low-light world for dim rooms (P8, option A). Warm umber
    surfaces and parchment ink held near 11:1 so text does not halate; amber
@@ -233,6 +234,7 @@
   --thread-purple: #bd95c6;
   --thread-slate: #a3aabb;
   --thread-keep: 62%;
+  --tint-keep: 18%;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-relic-light="daylight"]) {
@@ -286,6 +288,7 @@
     --thread-purple: #bd95c6;
     --thread-slate: #a3aabb;
     --thread-keep: 62%;
+  --tint-keep: 18%;
   }
 }
 /* Native controls without authored styling take the Lamplit chrome, not the

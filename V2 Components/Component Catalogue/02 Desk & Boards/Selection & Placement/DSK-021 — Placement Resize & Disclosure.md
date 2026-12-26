@@ -30,7 +30,7 @@ Within one representation, layout adapts fluidly inside allowed bounds.
 
 The Interactive Desk starts new captures and Library insertions from the same 260×160 placement preference; content can require a taller footprint. Intentional dimensions and paper tints belong to the Board placement, never the World Object. Pointer resize and arrow keys on the resize control share the same validated write; Shift uses larger increments. The current size range is 180–720 wide and 120–640 high.
 
-Goal 06.1 uses explicit Expand/Collapse (`E`) for deeper disclosure. Family-specific automatic resize thresholds remain a later refinement.
+Goal 06.1 uses explicit Expand/Collapse (`E`) for deeper disclosure. Family-specific automatic resize thresholds remain a later refinement. An expanded card keeps its own size, separate from the size it returns to when collapsed; whether it is open and how large belong to the placement.
 
 When the Placement crosses a defined disclosure threshold and remains there, the object can transition to the sibling representation appropriate to that family.
 

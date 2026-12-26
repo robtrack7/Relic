@@ -33,8 +33,8 @@ export type StageAudioState = Readonly<{
 const EMPTY: StageAudioState = { status: "idle", message: null, transcript: "", audioUrl: null, chunkCount: 0 };
 
 function errorMessage(error: unknown): string {
-  if (error instanceof DOMException && error.name === "NotAllowedError") return "Microphone access was declined. Recording did not start.";
-  return error instanceof Error ? error.message : "Local audio recording could not start.";
+  if (error instanceof DOMException && error.name === "NotAllowedError") return "The microphone is blocked. Recording didn’t start.";
+  return error instanceof Error ? error.message : "Couldn’t start recording.";
 }
 
 /** Local-first MediaRecorder plus on-device SpeechRecognition when the browser can guarantee it. */
@@ -78,18 +78,18 @@ export function useStageAudio({ onError }: { onError?: (message: string) => void
   const startSpeech = useCallback(async (request: number) => {
     const constructor = (window as SpeechWindow).SpeechRecognition ?? (window as SpeechWindow).webkitSpeechRecognition;
     if (!constructor?.available) {
-      setState(current => ({ ...current, message: "This browser can’t transcribe on its own. The recording stays on this device." }));
+      setState(current => ({ ...current, message: "This browser can’t transcribe. Still recording on this device." }));
       return;
     }
     const availability = await constructor.available({ langs: ["en-US"], processLocally: true });
     if (commandActive() || pendingStart.current !== request || recorder.current?.state !== "recording") return;
     if (availability !== true && availability !== "available") {
-      setState(current => ({ ...current, message: "This browser has no installed on-device speech pack. Audio remains local." }));
+      setState(current => ({ ...current, message: "This browser can’t transcribe. Still recording on this device." }));
       return;
     }
     const recognition = new constructor();
     if (!("processLocally" in recognition)) {
-      setState(current => ({ ...current, message: "This browser cannot guarantee local transcription. Audio remains local." }));
+      setState(current => ({ ...current, message: "This browser can’t transcribe. Still recording on this device." }));
       return;
     }
     recognition.continuous = true;
@@ -110,7 +110,7 @@ export function useStageAudio({ onError }: { onError?: (message: string) => void
       }
     };
     recognition.onerror = event => {
-      setState(current => ({ ...current, message: `Transcription stopped: ${event.error || "browser error"}. Audio remains local.` }));
+      setState(current => ({ ...current, message: `Transcription stopped: ${event.error || "browser error"}. The recording stays on this device.` }));
     };
     speech.current = recognition;
     try { recognition.start(); } catch { speech.current = null; }
@@ -129,7 +129,7 @@ export function useStageAudio({ onError }: { onError?: (message: string) => void
     finalTranscript.current = "";
     key.current = localAudioKey(sessionId, recordingId);
     try {
-      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") throw new Error("This browser cannot record audio locally.");
+      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") throw new Error("This browser can’t record audio.");
       setCloudMessage("");setPaused(false);
       const mic=await microphone("session",()=>fail("Microphone disconnected."));
       const nextStream=mic.stream;
@@ -156,11 +156,11 @@ export function useStageAudio({ onError }: { onError?: (message: string) => void
           await manifest(localKey,()=>{},true);
           finish=await pcm(nextStream,60,(blob,offset)=>{
             saved=saved.then(()=>saveClip(localKey,blob,offset)).then(schedule).catch(()=>{
-              broken=true;control.abort();setCloudMessage("A clip could not be stored. Check free space. The recording goes on.");
+              broken=true;control.abort();setCloudMessage("Couldn’t save a clip. Check free space. Still recording.");
             });
           });
           status("OpenAI · waiting for first minute");
-        }catch{broken=true;setCloudMessage("OpenAI could not be reached. Still recording on this device.")}
+        }catch{broken=true;setCloudMessage("Couldn’t reach OpenAI. Still recording on this device.")}
       }
       if(pendingStart.current!==request){control.abort();await finish?.();mic.release();return false}
       function command(event:Event){
@@ -240,7 +240,7 @@ export function useStageAudio({ onError }: { onError?: (message: string) => void
     if (key.current) {
       try { await clearLocalAudioChunks(key.current); }
       catch {
-        setState(current => ({...current, message:"Local audio could not be deleted. Retry Discard before leaving."}));
+        setState(current => ({...current, message:"Couldn’t delete the recording. Try Discard again."}));
         return false;
       }
     }

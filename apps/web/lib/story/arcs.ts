@@ -2,6 +2,7 @@
 import type { Rect } from "@/lib/desk/viewport";
 import { GAP_X, type Heights, sceneRect } from "./actions";
 import { CARD_WIDTH, type Arc, type Scene, type StoryDoc, type StorySession } from "./model";
+import { canPrepare } from "./start";
 import { nowLine } from "./view";
 
 /** From one line to the next, and the scenes standing between them. */
@@ -46,9 +47,28 @@ export function stretches(doc: StoryDoc, sessions: readonly StorySession[], plac
   });
 }
 
+/** What moving a line would change in the sessions already being prepared: only scenes that crossed it, and only where the session doesn't already agree. */
+export type Redrawn = Readonly<{ session: number; add: readonly string[]; out: readonly string[] }>;
+export function redrawn(doc: StoryDoc, was: readonly Stretch[], now: readonly Stretch[]): Redrawn[] {
+  const can = new Set(doc.story.scenes.filter(s => canPrepare(doc, s) && s.kind !== "anchor").map(s => s.id));
+  return now.flatMap(({ session, scenes, started }) => {
+    const before = was.find(w => w.session === session)?.scenes;
+    if (!before || started?.state !== "planned" && started?.state !== "ready") return [];
+    const add = scenes.filter(id => can.has(id) && !before.includes(id) && !started.scenes.includes(id)), out = before.filter(id => !scenes.includes(id) && started.scenes.includes(id));
+    return add.length || out.length ? [{ session, add, out }] : [];
+  });
+}
+
+/** The session the next line is for. One being played now is past planning. */
+export function nextToPlan(sessions: readonly StorySession[], scenes: readonly Scene[], known: readonly Stretch[]): number {
+  let session = (known.at(-1)?.session ?? firstAhead(sessions, scenes) - 1) + 1;
+  while (sessions.some(s => s.number === session && s.state === "in_play")) session++;
+  return session;
+}
+
 /** Mark out one more session after the last: past what is already prepared for it, or the next few steps of the story. */
 export function planSession(doc: StoryDoc, sessions: readonly StorySession[], heights: Heights = {}, at?: number): StoryDoc {
-  const places = standing(doc, heights), known = stretches(doc, sessions, places), from = known.at(-1)?.to ?? beginning(doc, sessions, places), session = (known.at(-1)?.session ?? firstAhead(sessions, doc.story.scenes) - 1) + 1;
+  const places = standing(doc, heights), known = stretches(doc, sessions, places), from = known.at(-1)?.to ?? beginning(doc, sessions, places), session = nextToPlan(sessions, doc.story.scenes, known);
   const old = (doc.layout.arcs ?? []).filter(a => known.some(k => k.session === a.session));
   if (at !== undefined && at > from + ROOM) return withArcs(doc, [...old, { session, x: Math.round(at) }]);
   const next = doc.story.scenes.filter(s => ahead(s) && places.has(s.id) && middle(places.get(s.id)!) > from), prepared = new Set(sessions.find(s => s.number === session)?.scenes);

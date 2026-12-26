@@ -104,7 +104,7 @@ describe("the next session",()=>{
     expect(["Prepare the next session","write my next chapter.","Plan next session please"].every(saysNext)).toBe(true);
     expect(["Prepare the next session with a feast","What is the next session?"].some(saysNext)).toBe(false);
     expect(["Prepare the next session with a feast","plan what comes next. they want to go after him","Ok, write what happens next","can you prep our next session?"].filter(a=>!asksNext(a))).toEqual([]);
-    expect(["What happens next?","who comes next in the initiative","make the next guard a coward","Plan a feast","what should I write next"].filter(asksNext)).toEqual([]);
+    expect(["What’s next??","who comes next in the initiative","make the next guard a coward","Plan a feast","what should I write next"].filter(asksNext)).toEqual([]);
   });
 });
 

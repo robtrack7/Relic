@@ -28,7 +28,7 @@ export function SectionToken({ collection, rect, top, scale, selected, dropTarge
     return () => seen.disconnect();
   }, []);
   return <div className={styles.token} data-section-token={collection.id} data-selected={selected || undefined} data-drop-target={dropTarget || undefined} role="button" tabIndex={0}
-    aria-description="Press Enter to go in" title="Double-click to go in"
+    aria-description="Enter opens this board" title="Open board (double-click)"
     style={{ left: rect.x, top: rect.y, width: TOKEN_WIDTH, height: rect.height * scale, transform: `scale(${1 / scale})` }}
     onPointerDown={onMoveStart} onContextMenu={onContextMenu}
     onPointerEnter={() => onLight(true)} onPointerLeave={() => onLight(false)} onFocus={() => onLight(true)} onBlur={() => onLight(false)}

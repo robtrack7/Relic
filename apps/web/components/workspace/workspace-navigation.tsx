@@ -14,7 +14,7 @@ import styles from "./workspace-navigation.module.css";
 export type WorkspaceDestination = "narrative" | "desk" | "boards" | "library" | "sessions";
 
 export const WORKSPACE_DESTINATIONS: readonly { id: WorkspaceDestination; label: string }[] = [
-  { id: "narrative", label: "Narrative" },
+  { id: "narrative", label: "Story" },
   { id: "desk", label: "Desk" },
   { id: "boards", label: "Boards" },
   { id: "library", label: "Library" },

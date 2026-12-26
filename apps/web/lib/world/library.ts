@@ -88,9 +88,9 @@ function fact(view: WorldCardView): string | null {
     case "place": return view.description;
     case "faction": return view.quote ?? (view.faces ? `${view.faces.faces.length + view.faces.more} ${view.faces.faces.length + view.faces.more === 1 ? "member" : "members"}` : null);
     case "artifact": return view.holder ? `Held by ${view.holder}` : view.quote;
-    case "source": return view.confidence ?? view.description;
+    case "source": return view.description ?? view.extent;
     case "event": return view.where ?? view.description;
-    case "thread": return view.question ?? (view.progress ? `${view.progress.established} of ${view.progress.total} beats established` : null);
+    case "thread": return view.question ?? (view.progress ? `${view.progress.established} of ${view.progress.total} beats` : null);
     default: return view.context;
   }
 }

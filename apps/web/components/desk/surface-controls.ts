@@ -24,6 +24,8 @@ export type SurfaceControls = Readonly<{
   reveal(cardId: CardId): void;
   /** Bring several cards into view together, clear of any open panel. The view may step back, never closer. */
   show(cardIds: readonly CardId[], onlyIfHidden?: boolean): void;
+  /** The whole board in view. */
+  whole?(): void;
   /** Where a point on the screen is on the canvas. Only a canvas has an answer. */
   at?(event: { clientX: number; clientY: number }): Point | undefined;
 }>;

@@ -78,7 +78,7 @@ export const isOpen = (c: StoryChange) => c.status === "pending" || c.status ===
 /** One line of a change, in the GM's words. */
 export function sayMutation(m: Mutation): { label: string; text: string } {
   switch (m.do) {
-    case "event": return { label: "Story", text: m.thread ? `Becomes an event on ${m.thread.name}` : "Becomes an event" };
+    case "event": return { label: "Story", text: m.thread ? `Event in ${m.thread.name}` : "Event" };
     case "new": return { label: { character: "New person", place: "New place", faction: "New faction", artifact: "New thing" }[m.kind], text: m.summary ? `${m.name}. ${m.summary}` : m.name };
     case "tie": return { label: "Begins", text: `${m.from.name} ${sayKind(m.kind)} ${m.to.name}` };
     case "end": return { label: "Ends", text: `${m.from} ${sayKind(m.kind)} ${m.to}` };

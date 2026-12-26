@@ -10,6 +10,7 @@ import {
   removeContextEntryAction,
   removeSceneAction,
   reorderBeatsAction,
+  reorderScenesAction,
   setBeatAction,
   setChecklistItemAction,
   setContextEntryAction,
@@ -48,6 +49,9 @@ import {
   type Session,
   type WorldObjectId
 } from "@/lib/world/model";
+import { playAction } from "@/app/narrative/shelf";
+import { bringSceneAction, keepSceneAction, newSceneAction, readPrepAction, type Brought, type SceneSpot } from "@/app/prepare/actions";
+import { sceneBehind, type Here } from "@/lib/story/route";
 import { orderBeats, type SessionMove } from "@/lib/world/session";
 
 /**
@@ -69,6 +73,8 @@ export function usePrep(initial: Prep) {
 
   /** The last state the server confirmed. Where a refused write reverts to. */
   const confirmed = useRef<Prep>(initial);
+  /** Writes on their way. A fresh reading waits for them. */
+  const writing = useRef(0);
   const sessionSaves = useRef<Promise<void>>(Promise.resolve());
   const sessionRevision = useRef(0);
   const current = useRef(prep);
@@ -97,6 +103,7 @@ export function usePrep(initial: Prep) {
     failure: string
   ): Promise<T | null> => {
     setPrep(optimistic);
+    writing.current++;
     try {
       const result = await request();
       if (result.state !== "ok") {
@@ -110,10 +117,14 @@ export function usePrep(initial: Prep) {
     } catch {
       revert(failure);
       return null;
-    }
+    } finally { writing.current--; }
   }, [revert]);
 
+  /** The running order as the server has it now, beside what is still being written here. */
+  const takeIn = (was: Prep, { prep: fresh }: { prep: Prep }): Prep => ({ ...was, scenes: fresh.scenes, beats: fresh.beats, context: fresh.context, story: fresh.story, planned: fresh.planned });
+
   const withBeats = (was: Prep, beats: readonly Beat[]): Prep => ({ ...was, beats: orderBeats(was.scenes, beats) });
+  const withScenes = (was: Prep, scenes: readonly Prep["scenes"][number][]): Prep => { const placed = scenes.map((s, i) => ({ ...s, position: i + 1 })); return { ...was, scenes: placed, beats: orderBeats(placed, was.beats) }; };
   const putBeat = (was: Prep, beat: Beat): Prep =>
     withBeats(was, was.beats.some(b => b.id === beat.id) ? was.beats.map(b => (b.id === beat.id ? beat : b)) : [...was.beats, beat]);
 
@@ -151,10 +162,10 @@ export function usePrep(initial: Prep) {
           if (revision === sessionRevision.current) setPrep(was => ({ ...was, session: result.data }));
           setProblem(null);
         } else if (revision === sessionRevision.current) {
-          revert(result.state === "refused" ? "This session was changed somewhere else." : "Relic could not save that.");
+          revert(result.state === "refused" ? "This session was changed somewhere else." : "Couldn’t save that.");
         }
       } catch {
-        if (revision === sessionRevision.current) revert("Relic could not save that.");
+        if (revision === sessionRevision.current) revert("Couldn’t save that.");
       }
     };
     const queued = sessionSaves.current.then(save);
@@ -164,18 +175,52 @@ export function usePrep(initial: Prep) {
 
   // Scenes ----------------------------------------------------------------
 
-  const addScene = useCallback((title: string): SceneId => {
-    const sceneId = asSceneId(crypto.randomUUID());
-    const sessionId = current.current.session.id;
-    const position = current.current.scenes.length + 1;
-    void change(
-      was => ({ ...was, scenes: [...was.scenes, { id: sceneId, sessionId, title, purpose: null, place: null, position, version: 1 }] }),
-      () => setSceneAction({ sessionId, sceneId, title }),
-      (was, scene) => ({ ...was, scenes: was.scenes.map(item => (item.id === scene.id ? scene : item)) }),
-      "Relic could not add that scene."
+  /** Shows a scene where it is going, asks for it, and answers which of the session's scenes it became. */
+  const put = useCallback(async (title: string, spot: SceneSpot, here: SceneId | undefined, request: (sessionId: string) => Promise<Brought>): Promise<SceneId | null> => {
+    const sessionId = current.current.session.id, waiting = here ?? asSceneId(crypto.randomUUID());
+    const done = await change<{ prep: Prep; scene?: string }>(
+      was => {
+        if (here && !spot.first && spot.before === undefined) return was;
+        const scene = was.scenes.find(s => s.id === here) ?? { id: waiting, sessionId, title, purpose: null, place: null, position: 0, version: 0 }, rest = was.scenes.filter(s => s.id !== waiting);
+        const at = spot.first ? 0 : spot.before ? rest.findIndex(s => s.id === spot.before) : -1;
+        return withScenes(was, at < 0 ? [...rest, scene] : [...rest.slice(0, at), scene, ...rest.slice(at)]);
+      },
+      async () => { const answer = await request(sessionId); return "problem" in answer ? { state: "refused", reason: answer.problem.replace(/\.$/, "") } : { state: "ok", data: answer }; },
+      takeIn,
+      "Couldn’t add that scene."
     );
-    return sceneId;
+    return done?.scene ? asSceneId(done.scene) : null;
   }, [change]);
+
+  /** A scene of the story, with its beats. One that is here already moves instead. */
+  const bringScene = useCallback((scene: { id: string; title: string }, spot: SceneSpot = {}, first?: () => Promise<unknown>) =>
+    put(scene.title, spot, current.current.beats.find(b => b.storySource && sceneBehind(b) === scene.id)?.sceneId ?? undefined, async sessionId => { await first?.(); return bringSceneAction(sessionId, scene.id, spot); }), [put]);
+  /** A scene the story doesn't have yet. It joins the story too. */
+  const newScene = useCallback((title: string, spot: SceneSpot = {}, first?: () => Promise<unknown>) => put(title, spot, undefined, async sessionId => { await first?.(); return newSceneAction(sessionId, title, spot); }), [put]);
+  /** A scene only this session has joins the story, or becomes the one of that name already there. */
+  const keepScene = useCallback((sceneId: SceneId) => put("", {}, sceneId, sessionId => keepSceneAction(sessionId, sceneId)), [put]);
+
+  const orderScenes = useCallback((sceneIds: readonly SceneId[]) => {
+    const { session, scenes } = current.current, place = new Map(sceneIds.map((id, i) => [id, i]));
+    if (sceneIds.length !== scenes.length || scenes.every(s => place.has(s.id)) === false || scenes.every((s, i) => place.get(s.id) === i)) return;
+    const sorted = (was: Prep) => withScenes(was, [...was.scenes].sort((a, b) => (place.get(a.id) ?? Infinity) - (place.get(b.id) ?? Infinity)));
+    void change(sorted, () => reorderScenesAction({ sessionId: session.id, sceneIds }), sorted, "Couldn’t move that scene.");
+  }, [change]);
+  /** Puts one scene in front of another, or last. */
+  const moveScene = useCallback((sceneId: SceneId, before: string | null) => {
+    const rest = current.current.scenes.map(s => s.id).filter(id => id !== sceneId), at = before ? rest.findIndex(id => id === before) : -1;
+    if (before !== sceneId) orderScenes(at < 0 ? [...rest, sceneId] : [...rest.slice(0, at), sceneId, ...rest.slice(at)]);
+  }, [orderScenes]);
+
+  /** Reads the session again after the story changed. Nothing being written is lost: it waits until that is done. */
+  const reread = useCallback(async () => {
+    if (writing.current) return false;
+    const answer = await readPrepAction(current.current.session.id).catch(() => null);
+    if (!answer || "problem" in answer || writing.current) return false;
+    confirmed.current = takeIn(confirmed.current, answer);
+    setPrep(was => takeIn(was, answer));
+    return true;
+  }, []);
 
   const renameScene = useCallback((sceneId: SceneId, title: string) => {
     const scene = current.current.scenes.find(item => item.id === sceneId);
@@ -184,7 +229,18 @@ export function usePrep(initial: Prep) {
       was => ({ ...was, scenes: was.scenes.map(item => (item.id === sceneId ? { ...item, title: title.trim() } : item)) }),
       () => setSceneAction({ sessionId: scene.sessionId, sceneId, title, purpose: scene.purpose, placeId: scene.place?.objectId ?? null }),
       (was, saved) => ({ ...was, scenes: was.scenes.map(item => (item.id === saved.id ? saved : item)) }),
-      "Relic could not rename that scene."
+      "Couldn’t rename that scene."
+    );
+  }, [change]);
+
+  const placeScene = useCallback((sceneId: SceneId, place: ObjectRef) => {
+    const scene = current.current.scenes.find(item => item.id === sceneId);
+    if (!scene) return;
+    void change(
+      was => ({ ...was, scenes: was.scenes.map(item => (item.id === sceneId ? { ...item, place } : item)) }),
+      () => setSceneAction({ sessionId: scene.sessionId, sceneId, title: scene.title, purpose: scene.purpose, placeId: place.objectId }),
+      (was, saved) => ({ ...was, scenes: was.scenes.map(item => (item.id === saved.id ? saved : item)) }),
+      "Couldn’t set that place."
     );
   }, [change]);
 
@@ -194,7 +250,7 @@ export function usePrep(initial: Prep) {
       was => ({ ...was, scenes: was.scenes.filter(item => item.id !== sceneId), beats: was.beats.filter(beat => beat.sceneId !== sceneId) }),
       () => removeSceneAction({ sceneId }),
       was => ({ ...was, scenes: was.scenes.filter(item => item.id !== sceneId), beats: was.beats.filter(beat => beat.sceneId !== sceneId) }),
-      "Relic could not remove that scene."
+      "Couldn’t remove that scene."
     );
   }, [change]);
 
@@ -209,7 +265,7 @@ export function usePrep(initial: Prep) {
       ...(sceneId === undefined ? {} : { sceneId })
     }),
     putBeat,
-    "Relic could not save that beat."
+    "Couldn’t save that beat."
   ), [change]);
 
   const add = useCallback((body: string, refs: readonly ObjectRef[] = [], sceneId: SceneId | null = null,source?:{id:string;revision:number}): BeatId => {
@@ -245,7 +301,7 @@ export function usePrep(initial: Prep) {
       was => ({ ...was, beats: was.beats.filter(beat => beat.id !== beatId) }),
       () => removeBeatAction({ beatId }),
       was => ({ ...was, beats: was.beats.filter(beat => beat.id !== beatId) }),
-      "Relic could not remove that beat."
+      "Couldn’t remove that beat."
     );
   }, [change]);
 
@@ -266,7 +322,7 @@ export function usePrep(initial: Prep) {
       prep => withBeats(prep, prep.beats.map(item => (position.has(item.id) ? { ...item, position: position.get(item.id)! } : item))),
       () => reorderBeatsAction({ sessionId: was.session.id, sceneId: beat.sceneId, beatIds: order.map(item => item.id) }),
       withBeats,
-      "Relic could not reorder those."
+      "Couldn’t reorder those."
     );
   }, [change]);
 
@@ -282,7 +338,7 @@ export function usePrep(initial: Prep) {
         prep => ({ ...prep, context: [...prep.context, { id: entryId, sessionId: was.session.id, target: { kind: "object", object }, relevance: null, position: prep.context.length + 1 }] }),
         () => setContextEntryAction({ sessionId: was.session.id, entryId, target: { kind: "object", objectId: object.objectId }, relevance: null }),
         (prep, entry) => ({ ...prep, context: prep.context.some(item => item.id === entry.id) ? prep.context.map(item => (item.id === entry.id ? entry : item)) : [...prep.context, entry] }),
-        "Relic could not bring that into the session."
+        "Couldn’t add that to the session."
       );
     }
   }, [change]);
@@ -295,7 +351,7 @@ export function usePrep(initial: Prep) {
       prep => prep,
       () => setContextEntryAction({ sessionId: was.session.id, entryId, target: { kind: "section", compositionId, sectionId }, relevance: null }),
       (prep, entry) => ({ ...prep, context: prep.context.some(item => item.id === entry.id) ? prep.context.map(item => (item.id === entry.id ? entry : item)) : [...prep.context, entry] }),
-      "Relic could not bring that Section into the session."
+      "Couldn’t add that section."
     );
   }, [change]);
 
@@ -305,7 +361,7 @@ export function usePrep(initial: Prep) {
       prep => ({ ...prep, context: prep.context.filter(entry => entry.id !== entryId) }),
       () => removeContextEntryAction({ entryId }),
       prep => ({ ...prep, context: prep.context.filter(entry => entry.id !== entryId) }),
-      "Relic could not take that out of the session."
+      "Couldn’t remove that from the session."
     );
   }, [change]);
 
@@ -318,7 +374,7 @@ export function usePrep(initial: Prep) {
       prep => ({ ...prep, checklist: [...prep.checklist, { id: itemId, sessionId: was.session.id, body, done: false, inStage: false, position: prep.checklist.length + 1, version: 1 }] }),
       () => setChecklistItemAction({ sessionId: was.session.id, itemId, body, done: false }),
       (prep, item) => ({ ...prep, checklist: prep.checklist.map(entry => (entry.id === item.id ? item : entry)) }),
-      "Relic could not add that to the checklist."
+      "Couldn’t add that to the checklist."
     );
   }, [change]);
 
@@ -329,7 +385,7 @@ export function usePrep(initial: Prep) {
       prep => ({ ...prep, checklist: prep.checklist.map(entry => (entry.id === itemId ? { ...entry, done: !item.done } : entry)) }),
       () => setChecklistItemAction({ sessionId: item.sessionId, itemId, body: item.body, done: !item.done, inStage: item.inStage }),
       (prep, saved) => ({ ...prep, checklist: prep.checklist.map(entry => (entry.id === saved.id ? saved : entry)) }),
-      "Relic could not update the checklist."
+      "Couldn’t update the checklist."
     );
   }, [change]);
 
@@ -338,13 +394,13 @@ export function usePrep(initial: Prep) {
       prep => ({ ...prep, checklist: prep.checklist.filter(entry => entry.id !== itemId) }),
       () => removeChecklistItemAction({ itemId }),
       prep => ({ ...prep, checklist: prep.checklist.filter(entry => entry.id !== itemId) }),
-      "Relic could not remove that item."
+      "Couldn’t remove that item."
     );
   }, [change]);
 
   // Lifecycle -------------------------------------------------------------
 
-  /** Mark ready, go back to planning, or enter Stage. Waits for the store: a move is not optimistic. */
+  /** Mark ready, go back to planning, enter Stage, or back out of it. Waits for the store: a move is not optimistic. */
   const move = useCallback(async (to: SessionMove): Promise<Session | null> => {
     const session = current.current.session;
     return change(
@@ -353,9 +409,10 @@ export function usePrep(initial: Prep) {
       (prep, saved) => {
         // The store opens play on the first prepared scene. Show the same.
         const first = to === "start" && !prep.stage.sceneId && !prep.stage.beatId ? prep.scenes[0] : undefined;
+        if (to === "unstart") return { ...prep, session: saved, beats: prep.beats.map(beat => ({ ...beat, reachedAt: undefined })), stage: { ...prep.stage, sceneId: null, beatId: null } };
         return { ...prep, session: saved, ...(first ? { stage: { ...prep.stage, sceneId: first.id, beatId: prep.beats.find(beat => beat.sceneId === first.id)?.id ?? null } } : {}) };
       },
-      to === "start" ? "Relic could not start the session." : "Relic could not change the session."
+      to === "start" ? "Couldn’t start the session." : to === "unstart" ? "Couldn’t go back to Prepare." : "Couldn’t change the session."
     );
   }, [change]);
 
@@ -363,14 +420,43 @@ export function usePrep(initial: Prep) {
 
   const withStage = (was: Prep, stage: Partial<Prep["stage"]>): Prep => ({ ...was, stage: { ...was.stage, ...stage } });
 
+  /** The first time the table gets to a beat is kept. */
+  const reach = (was: Prep, beatId: BeatId | null): Prep => ({ ...was, beats: was.beats.map(b => b.id === beatId && !b.reachedAt ? { ...b, reachedAt: new Date().toISOString() } : b) });
+
+  /**
+   * Goes to a scene of the story, or a beat of it, wherever it stands in the running order. What isn't in the session yet
+   * joins it. `first` is anything that has to be saved before the server reads the story.
+   */
+  const plays = useRef(0);
+  const play = useCallback(async (here: Here, { unplayed, first }: { unplayed?: boolean; first?: () => Promise<unknown> } = {}): Promise<boolean> => {
+    const sessionId = current.current.session.id, turn = ++plays.current;
+    const saved = await change<Prep>(
+      was => {
+        const sceneId = was.beats.find(b => sceneBehind(b) === here.scene)?.sceneId, beat = was.beats.find(b => b.sceneId === sceneId && (here.beat ? b.storyBeat === here.beat : !!b.storySource));
+        if (!sceneId || !beat) return was;
+        return unplayed ? { ...was, beats: was.beats.map(b => b.id === beat.id ? { ...b, reachedAt: undefined } : b) } : withStage(reach(was, beat.id), { sceneId, beatId: beat.id });
+      },
+      async () => {
+        await first?.();
+        const answer = await playAction({ sessionId, scene: here.scene, ...(here.beat ? { beat: here.beat } : {}), ...(unplayed ? { unplayed } : {}) });
+        return "prep" in answer ? { state: "ok", data: answer.prep } : { state: "refused", reason: answer.problem.replace(/\.$/, "") };
+      },
+      // Someone already further on isn't pulled back by an earlier answer.
+      (was, fresh) => ({ ...was, scenes: fresh.scenes, beats: turn === plays.current ? fresh.beats : was.beats, context: fresh.context, stage: turn === plays.current ? { ...was.stage, sceneId: fresh.stage.sceneId, beatId: fresh.stage.beatId } : was.stage }),
+      "Couldn’t go there."
+    );
+    return !!saved;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [change]);
+
   /** Where the table is (STG-004). Attention state: shown at once, written behind. */
   const setPosition = useCallback((sceneId: SceneId | null, beatId: BeatId | null) => {
     const sessionId = current.current.session.id;
     void change(
-      was => withStage(was, { sceneId, beatId }),
+      was => withStage(reach(was, beatId), { sceneId, beatId }),
       () => setStagePositionAction({ sessionId, sceneId, beatId }),
       (was, saved) => withStage(was, saved),
-      "Relic could not move the session on."
+      "Couldn’t move the session on."
     );
   }, [change]);
 
@@ -389,7 +475,7 @@ export function usePrep(initial: Prep) {
   const nextTurnInFlow = useCallback(() => encounterChange(
     encounter => ({ ...encounter, ...nextTurn(encounter), version: encounter.version + 1 }),
     encounter => advanceEncounterAction({ encounterId: encounter.id, observedVersion: encounter.version }),
-    "Relic could not move to the next turn."
+    "Couldn’t move to the next turn."
   ), [encounterChange]);
 
   /** Hit points edited by hand. Nothing applies damage. */
@@ -400,20 +486,20 @@ export function usePrep(initial: Prep) {
     encounterChange(
       encounter => ({ ...encounter, participants: encounter.participants.map(item => (item.id === participantId ? { ...item, hp } : item)) }),
       () => setParticipantAction({ participantId, hp }),
-      "Relic could not change those hit points."
+      "Couldn’t change those hit points."
     );
   }, [encounterChange]);
 
   const setInitiative = useCallback((participantId: ParticipantId, initiative: number | null) => encounterChange(
     encounter => ({ ...encounter, participants: flowOrder(encounter.participants.map(item => (item.id === participantId ? { ...item, initiative } : item))) }),
     () => setParticipantAction({ participantId, initiative }),
-    "Relic could not change that initiative."
+    "Couldn’t change that initiative."
   ), [encounterChange]);
 
   const setTracking = useCallback((tracking: TrackingLevel) => encounterChange(
     encounter => ({ ...encounter, tracking }),
     encounter => setEncounterTrackingAction({ encounterId: encounter.id, tracking }),
-    "Relic could not change what is tracked."
+    "Couldn’t change what is tracked."
   ), [encounterChange]);
 
   /** Starts an encounter with these objects, unrolled; the GM sets initiative as it is rolled. */
@@ -427,7 +513,7 @@ export function usePrep(initial: Prep) {
         participants: objects.map(ref => ({ participantId: crypto.randomUUID(), subject: { kind: "object", objectId: ref.objectId }, initiative: null, hp: null }))
       }),
       (prep, encounter) => withStage(prep, { encounter }),
-      "Relic could not start the encounter."
+      "Couldn’t start the encounter."
     );
   }, [change]);
 
@@ -438,7 +524,7 @@ export function usePrep(initial: Prep) {
       was => withStage(was, { encounter: null }),
       () => endEncounterAction({ encounterId: encounter.id }),
       was => withStage(was, { encounter: null }),
-      "Relic could not end the encounter."
+      "Couldn’t end the encounter."
     );
   }, [change]);
 
@@ -453,7 +539,7 @@ export function usePrep(initial: Prep) {
         sceneId: was.stage.sceneId
       }),
       (prep, saved) => withStage(prep, { captures: [saved, ...prep.stage.captures.filter(item => item.id !== saved.id)] }),
-      kind === "mark" ? "Relic could not mark that moment." : kind === "roll" ? "Relic could not keep that roll." : "Relic could not capture that."
+      kind === "mark" ? "Couldn’t mark that moment." : kind === "roll" ? "Couldn’t save that roll." : "Couldn’t capture that."
     );
   }, [change]);
 
@@ -464,7 +550,7 @@ export function usePrep(initial: Prep) {
       prep => prep,
       () => startRecordingAction({ sessionId, recordingId: crypto.randomUUID(), consent }),
       (prep, recording) => withStage(prep, { recording, consentAt: prep.stage.consentAt ?? recording.startedAt }),
-      "Relic could not start recording."
+      "Couldn’t start recording."
     );
   }, [change]);
 
@@ -474,7 +560,7 @@ export function usePrep(initial: Prep) {
       was => withStage(was, { recording: null }),
       () => stopRecordingAction({ sessionId }),
       was => withStage(was, { recording: null }),
-      "Relic could not stop recording."
+      "Couldn’t stop recording."
     );
   }, [change]);
 
@@ -482,6 +568,7 @@ export function usePrep(initial: Prep) {
     ...prep,
     prep,
     setPosition,
+    play,
     nextTurn: nextTurnInFlow,
     setHp,
     setInitiative,
@@ -495,8 +582,14 @@ export function usePrep(initial: Prep) {
     dismissProblem: useCallback(() => setProblem(null), []),
     absorb,
     describe,
-    addScene,
+    bringScene,
+    newScene,
+    keepScene,
+    orderScenes,
+    moveScene,
+    reread,
     renameScene,
+    placeScene,
     removeScene,
     add,
     reword,

@@ -70,13 +70,13 @@ describe("profile control", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: /Settings/ }));
     expect(onSettings).toHaveBeenCalled();
     expect(screen.getByRole("dialog", { name: "Settings" })).toBeDefined();
-    const select = screen.getByLabelText("Motion preference");
+    const select = screen.getByLabelText("Motion");
     fireEvent.change(select, { target: { value: "reduced" } });
     expect(document.documentElement.dataset.relicMotion).toBe("reduced");
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     fireEvent.click(trigger);
-    fireEvent.click(screen.getByRole("menuitem", { name: /Help/ }));
-    expect(screen.getByRole("dialog", { name: "Help and support" }).textContent).toContain("Keyboard guide");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Keyboard shortcuts" }));
+    expect(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeDefined();
   });
 });
 
@@ -122,7 +122,7 @@ describe("selection toolbar placement", () => {
   it("tucks a tray under its card: card width, overlapping its top 14px (D39)", () => {
     render(
       <CanvasSelectionToolbar attach size="compact" scale={0.5} bounds={{ x: 200, y: 200, width: 130, height: 84 }} viewportSize={{ width: 1440, height: 900 }}>
-        <button type="button">Open Focus</button>
+        <button type="button">Open card</button>
       </CanvasSelectionToolbar>
     );
     const toolbar = screen.getByRole("toolbar", { name: "Selection actions" });
@@ -136,7 +136,7 @@ describe("selection toolbar placement", () => {
   it("becomes a centred pill beneath a card too small to carry a tray", () => {
     render(
       <CanvasSelectionToolbar attach bounds={{ x: 200, y: 200, width: 90, height: 60 }} viewportSize={{ width: 1440, height: 900 }}>
-        <button type="button">Open Focus</button>
+        <button type="button">Open card</button>
       </CanvasSelectionToolbar>
     );
     const toolbar = screen.getByRole("toolbar", { name: "Selection actions" });
@@ -163,7 +163,7 @@ describe("Canvas chrome", () => {
     expect(connect.getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(screen.getByRole("button", { name: "Compose" }));
     expect(screen.queryAllByRole("menuitem")).toHaveLength(0);
-    expect(screen.getByText(/Select a few cards first/)).toBeTruthy();
+    expect(screen.getByText(/Select cards to group them/)).toBeTruthy();
     expect(onToolAction).not.toHaveBeenCalled();
   });
 

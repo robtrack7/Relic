@@ -239,10 +239,10 @@ export function WorkspaceShell({ children, chrome, canvasChrome, navigation, ove
     const isLogicalOpen = side === "left" ? leftOpen : rightOpen;
     const isFocusSuppressed = side === "right" && !librarianVisible;
     return <div ref={side === "left" ? leftNode : rightNode} className={styles.dock} hidden={!isVisible} inert={!isLogicalOpen || isFocusSuppressed} aria-hidden={isFocusSuppressed || undefined} data-carriage-region={side} data-mode={mode} data-panel-suppressed={isFocusSuppressed || undefined} data-layer={`${side}-dock`} style={{ "--dock-width": `${width}px`, ...(side === "right" && librarianLaneShift && mode === "overlay" ? { right: librarianLaneShift } : null) } as CSSProperties}>
-      {carriage.render ? carriage.render(props) : <CarriageShell {...props} id={`carriage-${carriage.id}`} variant={carriage.variant} ariaLabel={`${carriage.label} carriage`}
+      {carriage.render ? carriage.render(props) : <CarriageShell {...props} id={`carriage-${carriage.id}`} variant={carriage.variant} ariaLabel={`${carriage.label} panel`}
         header={<CarriageHeader side={side} title={carriage.title} eyebrow={carriage.eyebrow} status={carriage.status} statusTone={carriage.statusTone} icon={carriage.icon} variant={carriage.variant} onCollapse={props.onCollapse} />}
         context={carriage.context} actions={carriage.actions}
-        footer={carriage.footer === false ? undefined : <CarriageFooter>{carriage.footer ?? <span>{carriage.label === "Stage" ? "Session workspace" : "Context stays with your work"}</span>}</CarriageFooter>}>
+        footer={carriage.footer === false ? undefined : <CarriageFooter>{carriage.footer ?? null}</CarriageFooter>}>
         {carriage.content}
       </CarriageShell>}
     </div>;
@@ -322,26 +322,26 @@ export function WorkspaceShell({ children, chrome, canvasChrome, navigation, ove
     {focusPanel ? <div ref={focusNode} className={styles.focusDock} hidden={!focusPresent} inert={!focusOpen || !focusVisible} aria-hidden={focusOpen && !focusVisible || undefined} data-focus-panel-region data-focus-visible={focusVisible || undefined} data-focus-suppressed={focusOpen && !focusVisible || undefined} data-focus-mode={focusMode} style={{ "--focus-right-offset": `${focusRightOffset}px` } as CSSProperties}>
       {focusPanel}
     </div> : null}
-    {split ? <><h1 className={styles.screenReaderOnly}>Workspace</h1><p className={styles.splitHint}>Close either side to get back to the canvas</p></> : null}
+    {split ? <><h1 className={styles.screenReaderOnly}>Workspace</h1><p className={styles.splitHint}>Close a side panel</p></> : null}
     {chrome ? <div className={styles.globalChrome}>{renderLayer(chrome)}</div> : null}
     {navigation ? <div className={styles.navigation}>{renderLayer(navigation)}</div> : null}
-    <div className={styles.launchers} role="group" aria-label="Workspace carriages" data-focus-visible={focusVisible || focusPresent || undefined}>
+    <div className={styles.launchers} role="group" aria-label="Side panels" data-focus-visible={focusVisible || focusPresent || undefined}>
         {leftCarriage && geometry.left === "closed" && !leftPresent ? <CarriageLauncher label={leftCarriage.label} side="left" variant={leftCarriage.variant ?? "prepare"} controls={`carriage-${leftCarriage.id}`} compact={builderActive} onOpen={() => open("left")} /> : null}
         {rightCarriage && rightLauncherVisible && !builderActive ? <CarriageLauncher label={rightCarriage.label} side="right" variant={rightCarriage.variant ?? "librarian"} controls={`carriage-${rightCarriage.id}`} onOpen={() => { setActiveRightPanel("librarian"); open("right"); }} /> : null}
     </div>
     {builderLane ? <div className={styles.builderLane} role="group" aria-label="Right workspace panel" style={{ "--builder-lane-right": `${builderLaneRight}px` } as CSSProperties}>
-      {laneLibrarian === "open" && rightCarriage ? <button type="button" className={styles.laneMark} data-carriage-toggle="right" aria-label={`Open ${rightCarriage.label} carriage`} aria-expanded={false} aria-controls={`carriage-${rightCarriage.id}`} title={rightCarriage.label}
+      {laneLibrarian === "open" && rightCarriage ? <button type="button" className={styles.laneMark} data-carriage-toggle="right" aria-label={`Open ${rightCarriage.label} panel`} aria-expanded={false} aria-controls={`carriage-${rightCarriage.id}`} title={rightCarriage.label}
         onClick={() => { setActiveRightPanel("librarian"); open("right"); }}><CarriageIcon kind={rightCarriage.variant ?? "librarian"} /></button> : null}
       {laneLibrarian === "toggle" && rightCarriage ? <button type="button" className={styles.laneMark} aria-label={rightCarriage.label} aria-pressed={librarianVisible} title={librarianVisible ? `Hide ${rightCarriage.label}` : `Show ${rightCarriage.label}`}
         onClick={toggleLibrarianPreview}><CarriageIcon kind={rightCarriage.variant ?? "librarian"} /></button> : null}
-      {laneFocus ? <button type="button" className={styles.laneMark} aria-label="Focus preview" aria-pressed={focusVisible} title={focusVisible ? "Hide Focus preview" : "Show Focus preview"}
+      {laneFocus ? <button type="button" className={styles.laneMark} aria-label="Card preview" aria-pressed={focusVisible} title={focusVisible ? "Hide card" : "Show card"}
         onClick={toggleFocusPreview}><CarriageIcon kind="neutral" /></button> : null}
     </div> : null}
     {!builderActive && focusPanel && focusOpen && visibleLibrarian && !canPairFocus ? <div className={styles.panelSwitch} style={{ "--switch-right": `${librarianVisible ? actualRight + 32 : focusWidth + 32}px` } as CSSProperties} role="group" aria-label="Right workspace panel">
       <button type="button" aria-pressed={focusVisible} onClick={() => requestFocus(true)}>Focus</button>
       <button type="button" aria-pressed={!focusVisible} onClick={() => { setActiveRightPanel("librarian"); setFocusPreviewRequested(false); setLibrarianPreviewRequested(true); }}>Librarian</button>
     </div> : null}
-    {split ? <div className={styles.splitDivider} role="separator" tabIndex={0} aria-label="Resize carriage workspace" aria-orientation="vertical"
+    {split ? <div className={styles.splitDivider} role="separator" tabIndex={0} aria-label="Resize panels" aria-orientation="vertical"
       aria-valuemin={Math.round(splitMinimum / (splitAvailable || 1) * 100)} aria-valuemax={Math.round(splitMaximum / (splitAvailable || 1) * 100)} aria-valuenow={Math.round(splitLeft / (splitAvailable || 1) * 100)}
       aria-valuetext={`${Math.round(splitLeft)} pixels for ${leftCarriage?.label}, ${Math.round(actualRight)} pixels for ${rightCarriage?.label}`}
       onPointerDown={event => { if (event.button !== 0) return; event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); splitGesture.current = { pointerId: event.pointerId, startX: event.clientX, startWidth: splitLeft }; setResizing(true); }}

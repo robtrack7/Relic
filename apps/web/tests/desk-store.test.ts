@@ -16,6 +16,7 @@ import {
 import type { RepresentationKind } from "@/lib/world/model";
 import type { DeskRepository } from "@/lib/world/repository";
 import { closeDb } from "@/lib/world/db";
+import { THEMES } from "@/lib/world/world-colours";
 import { must, testRepository } from "./support";
 
 const deskActions = vi.hoisted(() => ({
@@ -89,6 +90,17 @@ describe("a Board's default card face", () => {
     expect((await repo.openComposition(compositionId))!.cardFace).toBe("compact");
     expect((await repo.openDesk(WORLD)).cardFace).toBe("editorial");
     expect(desk.cardFace).toBe("editorial");
+  });
+});
+
+describe("a world's card papers", () => {
+  it("are shared by its Boards, kept, and never reach another world", async () => {
+    const other = asWorldId(randomUUID());
+    await repo.openWorld(WORLD); await repo.openWorld(other);
+    expect((await repo.openWorld(WORLD)).colours ?? null).toBeNull();
+    await repo.setColours({ worldId: WORLD, colours: THEMES[1]!.colours });
+    expect((await repo.openWorld(WORLD)).colours).toEqual(THEMES[1]!.colours);
+    expect((await repo.openWorld(other)).colours ?? null).toBeNull();
   });
 });
 
@@ -324,7 +336,7 @@ describe("one intent, one change set", () => {
     );
   });
 
-  it("reports a write against a card that is not on this composition", async () => {
+  it("reports a write against a card that is not on this board", async () => {
     const desk = await repo.openDesk(WORLD);
     const result = await repo.editCardBody({
       compositionId: desk.compositionId,

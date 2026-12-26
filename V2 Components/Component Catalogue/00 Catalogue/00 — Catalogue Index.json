@@ -554,6 +554,25 @@
     "path": "02 Desk & Boards/Boards/BRD-011 — Board Preview Renderer.md"
   },
   {
+    "id": "BRD-012",
+    "title": "Picture Pins",
+    "status": "prototype",
+    "kind": "component",
+    "authority": "current",
+    "system": "SYS-02",
+    "family": "boards",
+    "storybook": "component",
+    "depends_on": [
+      "BRD-006",
+      "BRD-009",
+      "DS-CAN"
+    ],
+    "platforms": [
+      "web"
+    ],
+    "path": "02 Desk & Boards/Boards/BRD-012 — Picture Pins.md"
+  },
+  {
     "id": "DSK-001",
     "title": "Desk Surface",
     "status": "active",

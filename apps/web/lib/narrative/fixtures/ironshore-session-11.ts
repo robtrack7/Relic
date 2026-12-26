@@ -63,7 +63,7 @@ export const SESSION_11_CHANGES: ChangeSet = {
     { kind: "thread-state", id: "w-threads", review: "reviewed",
       threads: [{ threadId: "T2", from: "active", to: "resolved" }, { threadId: "T3", from: "active", to: "escalating" }],
       title: "Mara’s Debt: Active → Resolved.   The Sable Fleet: Active → Escalating.", detail: "Thread state · both remain in the world’s history" },
-    { kind: "proposal", id: "w-oathbreaker", review: "pending", author: "librarian", actions: ["Accept", "Not now"],
+    { kind: "proposal", id: "w-oathbreaker", review: "pending", author: "librarian", actions: ["Include", "Defer"],
       title: "Kael Durin is known in Greyhaven as an oathbreaker.", detail: "Proposed by the Librarian from the transcript · not yet in the world" }
   ],
   weave: [

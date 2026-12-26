@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Glyph } from "@/components/ui/glyph";
 import { prefersReducedMotion } from "@/lib/motion/shared-element";
 import type { EntityKind } from "@/lib/story/model";
 import { fanSeats, orbitSeats, springEasing, type Orbiter, type Seat } from "@/lib/story/orbit";
@@ -37,7 +38,7 @@ const easeAside = (seat: Seat, pointed: Seat | undefined) => {
  * under the pointer and making room are separate movements on the layers inside
  * it, so neither can interrupt the journey.
  */
-export function Orbit({ label, entities, card, phase, tuning = ORBIT_TUNING, arrangement = "orbit", takeFocus = false, owner, onEnter, onLeave, onClose, onPick, onMore, onAdd }: {
+export function Orbit({ label, entities, card, phase, tuning = ORBIT_TUNING, arrangement = "orbit", takeFocus = false, owner, held = false, onEnter, onLeave, onClose, onPick, onMore, onAdd }: {
   label: string;
   entities: readonly Orbiter[];
   card: { width: number; height: number };
@@ -48,6 +49,8 @@ export function Orbit({ label, entities, card, phase, tuning = ORBIT_TUNING, arr
   takeFocus?: boolean;
   /** The beat these belong to, when it is a beat's fan rather than a scene's orbit. */
   owner?: string;
+  /** The menu of one of them is open: that one stays grown, and nothing here lets go. */
+  held?: boolean;
   onEnter: () => void;
   onLeave: () => void;
   onClose: (restoreFocus: boolean) => void;
@@ -89,7 +92,7 @@ export function Orbit({ label, entities, card, phase, tuning = ORBIT_TUNING, arr
         if (step) { event.preventDefault(); event.stopPropagation(); focusBy(step); }
         else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(true); }
       }}
-      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setPointed(null); }}>
+      onBlur={event => { if (!held && !event.currentTarget.contains(event.relatedTarget)) setPointed(null); }}>
       {/* One sheet of paper over everything else, so a busy canvas costs no more to quieten than an empty one. */}
       <div className={styles.veil} aria-hidden="true" />
       {/* Keeps the way from the card to an entity unbroken. */}
@@ -101,14 +104,14 @@ export function Orbit({ label, entities, card, phase, tuning = ORBIT_TUNING, arr
         const on = pointed === i;
         return (
           <div key={entity.id} className={styles.star} style={common(seat, i)} data-side={seat.side} data-on={on || undefined} data-receded={(pointed !== null && !on) || undefined}
-            onPointerEnter={() => open && setPointed(i)} onPointerLeave={() => setPointed(now => now === i ? null : now)} onFocus={() => setPointed(i)}
+            onPointerEnter={() => open && !held && setPointed(i)} onPointerLeave={() => { if (!held) setPointed(now => now === i ? null : now); }} onFocus={() => setPointed(i)}
             onContextMenu={onMore ? event => { event.preventDefault(); event.stopPropagation(); onMore(entity, event.currentTarget); } : undefined}>
             <div className={styles.seat}>
               <button type="button" className={styles.who} data-star data-entity={entity.members ? undefined : entity.id} data-beat-owner={owner}
                 tabIndex={open ? 0 : -1} aria-label={entity.part ? `${entity.name}. ${entity.part}` : entity.name}
                 onClick={event => { setPointed(i); onPick?.(entity, event.currentTarget); }}>
                 <span className={styles.disc} data-person={entity.kind === "person" || undefined}>
-                  {entity.image ? <Picture src={entity.image} width={64} /> : <KindGlyph kind={entity.kind} />}
+                  {entity.image ? <Picture src={entity.image} width={64} /> : entity.mark ? <b className={styles.mark}>{entity.mark}</b> : entity.glyph ? <Glyph name={entity.glyph} size={28} /> : <KindGlyph kind={entity.kind} />}
                 </span>
                 <span className={styles.words} aria-hidden="true">
                   <span className={styles.name}>{entity.name}</span>{" "}
@@ -124,7 +127,7 @@ export function Orbit({ label, entities, card, phase, tuning = ORBIT_TUNING, arr
         );
       })}
       {onAdd && seats[count - 1] ? (
-        <button type="button" data-star className={`${styles.star} ${styles.add}`} style={common(seats[count - 1] as Seat, count - 1)} tabIndex={open ? 0 : -1} aria-label="Link someone or something"
+        <button type="button" data-star className={`${styles.star} ${styles.add}`} style={common(seats[count - 1] as Seat, count - 1)} tabIndex={open ? 0 : -1} aria-label="Link a card"
           onPointerDown={event => event.stopPropagation()} onClick={event => onAdd(event.currentTarget)} onFocus={() => setPointed(null)}>
           <span className={styles.seat}><span className={styles.disc}><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true"><path d="M10 5v10M5 10h10" /></svg></span></span>
         </button>

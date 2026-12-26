@@ -14,7 +14,7 @@ const ITEMS: readonly ShelfItem[] = [
 const Room = ({ width, items: start = ITEMS, ready, notice, onPlace = () => {}, onMenu = () => {} }: { width: number; items?: readonly ShelfItem[]; ready?: boolean; notice?: string; onPlace?: (id: string) => void; onMenu?: (id: string) => void }) => {
   const [items, setItems] = useState(start), [open, setOpen] = useState(true);
   return <div style={{ position: "relative", width, height: 320, background: "var(--paper)", "--workspace-edge": "20px", containerType: "inline-size" } as React.CSSProperties}>
-    <Shelf items={items} open={open} ready={ready} arriving={ready ? ["Jory Fenn"] : undefined} notice={notice} above={<small>23 cards</small>} verb={() => "Put on the board"} onToggle={() => setOpen(!open)} onTake={() => {}} onPlace={onPlace} onMenu={onMenu} onPicture={() => {}}
+    <Shelf items={items} open={open} ready={ready} arriving={ready ? ["Jory Fenn"] : undefined} notice={notice} above={<small>23 cards</small>} verb={() => "Place on board"} onToggle={() => setOpen(!open)} onTake={() => {}} onPlace={onPlace} onMenu={onMenu} onPicture={() => {}}
       onJot={title => setItems(now => [...now, { id: title, title, is: "idea" }])} />
   </div>;
 };
@@ -29,8 +29,8 @@ export const Open: Story = {
     // The pill keeps its place in the bottom row, and the strip opens above it from edge to edge.
     await expect(pill.height).toBe(52);
     await waitFor(() => expect([settled().width, Math.round(pill.top - settled().bottom)]).toEqual([1240, 12]));
-    await userEvent.type(shelf.getByRole("textbox", { name: "Jot an idea" }), "Rain on market day{Enter}");
-    const chip = shelf.getByRole("button", { name: "Rain on market day. Put on the board" });
+    await userEvent.type(shelf.getByRole("textbox", { name: "Write an idea…" }), "Rain on market day{Enter}");
+    const chip = shelf.getByRole("button", { name: "Rain on market day. Place on board" });
     // What was just jotted scrolls into view, and stays inside the strip.
     await expect(chip.getBoundingClientRect().right).toBeLessThanOrEqual(strip.right);
     chip.focus();

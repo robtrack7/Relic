@@ -8,12 +8,13 @@ import { db } from "@/lib/world/db";
 import {settings} from "@/lib/librarian/budget";
 import { readReviews } from "@/lib/narrative/review-store";
 import {cookies} from "next/headers";
-import {ownerDigest} from "@/lib/world/world-access";
+import {ownerOf} from "@/lib/world/world-access";
 import {closeJob,currentJob,resumeJob} from "@/lib/librarian/job";
 import {running} from "@/lib/librarian/running";
 import {openChat,readChat} from "@/lib/librarian/chats";
 import {readSuggestions} from "@/lib/librarian/notes";
-import {openCampaign,pitchView} from "@/lib/librarian/campaign/store";
+import {readAnswers} from "@/lib/librarian/campaign/brief";
+import {editStory,openCampaign,pitchView,storyView} from "@/lib/librarian/campaign/store";
 import {resolveSagaName,applyStep,beginTask,cancelTask,recentSteps,undoTask} from "@/lib/librarian/tasks";
 import { currentWorld, deskRepository, OWNER_COOKIE } from "@/lib/world/store";
 
@@ -61,7 +62,7 @@ export async function GET(request: Request) {
 
   const repository = deskRepository();
   const view = await repository.openComposition(asCompositionId(compositionId));
-  if (!view) return bad("That board is no longer here.", 404);
+  if (!view) return bad("That board is gone.", 404);
   // Asked every few seconds while a job runs that this page is not the one streaming.
   if (new URL(request.url).searchParams.has("job")) return Response.json({ job: await currentJob(view.worldId, view.compositionId), cards: view.cards });
 
@@ -95,6 +96,7 @@ export async function GET(request: Request) {
     chat,
     suggestions,
     campaign: pitchView(campaign),
+    asking: storyView(campaign),
     steps:await recentSteps(view.worldId),
     job:await currentJob(view.worldId,view.compositionId),
     acceptInk:(await settings(db(),view.worldId))?.acceptInk!==false,
@@ -110,7 +112,7 @@ function sameOrigin(request:Request){
 export async function PATCH(request:Request){
   if(!sameOrigin(request)) return bad("Invalid origin.",403);
   const world=await currentWorld();
-  const owner=ownerDigest((await cookies()).get(OWNER_COOKIE)?.value);
+  const owner=await ownerOf(db(),(await cookies()).get(OWNER_COOKIE)?.value,world);
   const payload=await request.json().catch(()=>null);
   if(!owner||!identifier(payload?.id))return bad("Invalid operation.");
   if(payload.action==="cancel"){
@@ -120,6 +122,10 @@ export async function PATCH(request:Request){
     // The conversation is read again next, so let the work finish its last sentence first.
     if(work)await Promise.race([work.ended,new Promise(resolve=>setTimeout(resolve,3000))]);
     return Response.json({cancelled});
+  }
+  if(payload.action==="story"){
+    const asking=await editStory(db(),world,payload.id,payload);
+    return asking?Response.json({asking}):bad("That story is no longer open.",409);
   }
   if(payload.action==="close-job")return Response.json({closed:await closeJob(world,owner,payload.id)});
   if(payload.action==="undo")return Response.json(await undoTask(world,owner,payload.id));
@@ -157,6 +163,8 @@ export async function POST(request: Request) {
     mode:"auto"|"autonomous"|"collaborative";
     taskId:string;
     chatId:string;
+    /** Taps on the question cards. */
+    answers:unknown;
     /** Carry on with the unfinished job named by taskId. Nothing new is asked. */
     resume:boolean;
     model:string;
@@ -165,7 +173,7 @@ export async function POST(request: Request) {
 
   const ask = input.resume === true ? "Continue" : typeof input.ask === "string" ? input.ask.trim() : "";
   if (!ask) return bad("Nothing was asked.");
-  if (ask.length > ASK_LIMIT) return bad("That is too long to ask at once.");
+  if (ask.length > ASK_LIMIT) return bad("That’s too long. Shorten it.");
   if (!identifier(input.compositionId)) return bad("No board was named.");
   // Optional: the Session being prepared on this Desk. Absent and null mean the
   // same thing; anything else that is not a uuid is a malformed request.
@@ -187,11 +195,11 @@ export async function POST(request: Request) {
   };
 
   const world=await currentWorld();
-  const owner=ownerDigest((await cookies()).get(OWNER_COOKIE)?.value);
-  if(!owner) return bad("The Librarian works only in a world of your own.",403);
+  const owner=await ownerOf(db(),(await cookies()).get(OWNER_COOKIE)?.value,world);
+  if(!owner) return bad("The Librarian needs a world of your own.",403);
   if(!["auto","autonomous","collaborative"].includes(input.mode??"auto")||!identifier(input.taskId)) return bad("Invalid request mode or ID.");
   const resume=input.resume===true?await resumeJob(world,owner,input.taskId,vantage.compositionId):null;
-  if(input.resume===true&&!resume)return bad("There is nothing left to continue.",409);
+  if(input.resume===true&&!resume)return bad("Nothing left to continue.",409);
   const chat=(identifier(input.chatId)?await readChat(world,input.chatId):null)??await openChat(world);
   const stop=new AbortController();
   const task={world,owner,id:input.taskId,mode:resume?.mode??input.mode??"auto",signal:stop.signal};
@@ -199,20 +207,20 @@ export async function POST(request: Request) {
   let job=Boolean(resume),gone=false;
   const leave=()=>{gone=true;if(!job)stop.abort();};
   request.signal.addEventListener("abort",leave);
-  if(!resume&&!await beginTask(task,vantage.compositionId,ask))return bad("That was already sent. Look in Review to see how it went.",409);
+  if(!resume&&!await beginTask(task,vantage.compositionId,ask))return bad("Already sent. Check Review.",409);
   const conversation = await (async()=>{
     const reviews = await readReviews(db(), world);
     const settledEvents = reviews.flatMap(r => r.entries.filter(e => e.decision === "accepted")
       .map(e => ({ session: r.number, order: e.order, title: e.title }))).sort((a,b) => a.order - b.order);
     const provider = librarian();
-    return runTurn({ settledEvents, task, repository: deskRepository(), provider, vantage, ask, resume, chat: chat.id, pace: chosenPace(provider.name, input.model, input.effort) });
+    return runTurn({ settledEvents, task, repository: deskRepository(), provider, vantage, ask, resume, chat: chat.id, ...(Array.isArray(input.answers) ? { answers: readAnswers(input.answers) } : {}), pace: chosenPace(provider.name, input.model, input.effort) });
   })().catch(async error=>{
     await cancelTask(world,owner,task.id);
     throw error;
   });
   if (!conversation || stop.signal.aborted) {
     await cancelTask(world,owner,task.id);
-    return bad("That chat could not be opened.", conversation ? 409 : 404);
+    return bad("Couldn’t open that chat.", conversation ? 409 : 404);
   }
 
   const encoder = new TextEncoder();
@@ -233,7 +241,7 @@ export async function POST(request: Request) {
         try {
           for await (const event of conversation) send(event);
         } catch {
-          send({ type: "failed", message: "The conversation was interrupted." });
+          send({ type: "failed", message: "Interrupted. Try again." });
         } finally {
           running.delete(task.id);
           ended();

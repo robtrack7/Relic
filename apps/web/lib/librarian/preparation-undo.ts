@@ -36,8 +36,10 @@ export async function preparationReceipt(tx:TransactionSql,world:WorldId,effect:
   remember("Placements",await tx`select id,composition_id,object_id,x,y,width,height,lifecycle,
     case when presentation->'semanticEdges'='[]'::jsonb then presentation-'semanticEdges' else presentation end as presentation from composition_items where composition_id=any(${compositions}::uuid[]) or object_id=any(${objects}::uuid[]) order by id for update`);
   remember("Scenes",await tx`select * from session_scenes where session_id=${sessionId} or place_id=any(${objects}::uuid[]) order by id for update`);
-  remember("Beats",await tx`select * from session_beats where session_id=${sessionId} or story_source=any(${story}::text[])
-    or split_part(story_source,'/',1)=any(${objects}::text[]) order by id for update`);
+  remember("Beats",(await tx`select * from session_beats where session_id=${sessionId} or story_source=any(${story}::text[])
+    or split_part(story_source,'/',1)=any(${objects}::text[]) order by id for update`)
+    // Receipts from before a beat knew where it came from still match. Having been played does not.
+    .map(({story_beat:_,story_words:__,reached_at,...beat})=>reached_at?{...beat,reached_at}:beat));
   remember("Participants",await tx`select r.* from session_beat_refs r join session_beats b on r.beat_id=b.id
     where b.session_id=${sessionId} or r.object_id=any(${objects}::uuid[]) order by r.beat_id,r.object_id for update of r`);
   remember("Context",await tx`select * from session_context where session_id=${sessionId} or object_id=any(${objects}::uuid[]) or composition_id=any(${compositions}::uuid[]) order by id for update`);

@@ -52,6 +52,9 @@ Library includes:
 - Events
 - Fragments
 
+**Scenes**
+- The Story's scenes, with their beats inside them. Read from the Story, never copied into the world's objects.
+
 **Sources**
 - PDFs
 - transcripts

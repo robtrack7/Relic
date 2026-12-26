@@ -90,3 +90,8 @@ Implement **STG-003 — Stage Canvas View** as a live attention layer over the f
 ## Implementation note (2026-11-21)
 
 - Stage softens cards outside the current scene, the encounter and the prepared context; no pill is shown. No Follow Encounter yet.
+
+## Implementation note (2026-12-24)
+
+- On a Scene's own board the current Beat is marked Now, the ways on from it offer Play, Beats the table reached keep a solid line between them, and Beats play went past step back without disappearing.
+- The board follows play to another Scene only when the GM is looking at the Scene being played. Otherwise it offers the way back.

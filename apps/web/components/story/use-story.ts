@@ -27,6 +27,7 @@ export function useStory(open: OpenStory, world?: StoryWorld) {
   const [history, setHistory] = useState<History<StoryDoc>>(() => startHistory(open.doc));
   const [entities, setEntities] = useState<readonly Entity[]>(open.entities);
   const [sessions, setSessions] = useState<readonly StorySession[]>(open.sessions);
+  const [ties, setTies] = useState(open.ties);
   const [notice, setNotice] = useState<string | null>(null);
   const live = useRef(history);
   const saved = useRef(open);
@@ -45,7 +46,7 @@ export function useStory(open: OpenStory, world?: StoryWorld) {
     saved.current = fresh;
     const known = new Set(fresh.entities.map(e => e.id));
     setEntities([...fresh.entities, ...[...making.current.values()].filter(e => !known.has(e.id))]);
-    setSessions(fresh.sessions);
+    setSessions(fresh.sessions); setTies(fresh.ties);
     if (JSON.stringify(next) !== JSON.stringify(live.current.present)) put(step ? commit(live.current, next) : { ...live.current, present: next });
   }, [put]);
 
@@ -62,7 +63,7 @@ export function useStory(open: OpenStory, world?: StoryWorld) {
           setNotice(n => n === OFFLINE ? null : n);
           return;
         }
-        if ("refused" in result) { refusedAt.current = now; setNotice(`${result.refused} The last change isn’t saved. Ctrl+Z takes it back.`); return; }
+        if ("refused" in result) { refusedAt.current = now; setNotice(`${result.refused} That change isn’t saved. Ctrl+Z to undo it.`); return; }
         take(await server.current.read(), false);
       }
     }).catch(() => { setNotice(OFFLINE); timer.current = setTimeout(() => void flush(), RETRY_MS); });
@@ -105,7 +106,7 @@ export function useStory(open: OpenStory, world?: StoryWorld) {
     making.current.set(made.id, made);
     setEntities(now => [...now, made]);
     line.current = line.current.then(async () => {
-      if (server.current && !await server.current.create(made.id, name, kind, about)) setNotice(`${name} couldn’t be added to the world. Try again.`);
+      if (server.current && !await server.current.create(made.id, name, kind, about)) setNotice(`Couldn’t add ${name}. Try again.`);
       making.current.delete(made.id);
     }).catch(() => setNotice(OFFLINE));
     return made;
@@ -114,7 +115,7 @@ export function useStory(open: OpenStory, world?: StoryWorld) {
   const present = useCallback(async (id: string) => { if (making.current.has(id)) await line.current; }, []);
   const settle = useCallback(async (newcomer: Settling, done: string) => {
     await present(newcomer.id);
-    try { const told = await server.current?.settle?.(newcomer); setNotice(told ?? done); return true; } catch { setNotice("Couldn’t reach the world, so nothing was connected. Try again."); return false; }
+    try { const told = await server.current?.settle?.(newcomer); setNotice(told ?? done); return true; } catch { setNotice("Couldn’t connect them. Try again."); return false; }
   }, [present]);
 
   useEffect(() => {
@@ -124,7 +125,7 @@ export function useStory(open: OpenStory, world?: StoryWorld) {
   }, [notice]);
 
   return {
-    doc: history.present, entities: useMemo(() => new Map(entities.map(e => [e.id, e])), [entities]), sessions,
+    doc: history.present, entities: useMemo(() => new Map(entities.map(e => [e.id, e])), [entities]), sessions, ties,
     apply, create, present, settle, flush, refresh, notice, say: setNotice,
     current: useCallback(() => live.current.present, []),
     undo: useCallback(() => put(undo(live.current)), [put]),
@@ -132,4 +133,4 @@ export function useStory(open: OpenStory, world?: StoryWorld) {
   };
 }
 
-const OFFLINE = "Couldn’t reach the world. Your changes are kept here and will be saved as soon as it answers.";
+const OFFLINE = "Offline. Your changes will save when you reconnect.";

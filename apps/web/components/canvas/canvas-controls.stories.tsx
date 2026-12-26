@@ -72,7 +72,7 @@ export const CreationMenus: Story = {
     await userEvent.keyboard("{Escape}");
     await expect(create).toHaveFocus();
     await userEvent.click(scene.getByRole("button", { name: "Compose" }));
-    await expect(scene.getByRole("menu", { name: "Compose menu" })).toHaveTextContent("Select a few cards first");
+    await expect(scene.getByRole("menu", { name: "Compose menu" })).toHaveTextContent("Select cards to group them");
     await userEvent.keyboard("{Escape}");
   }
 };

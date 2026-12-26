@@ -2,7 +2,7 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Beat, Entity } from "@/lib/story/model";
 import { gather } from "@/lib/story/orbit";
-import { beatDots } from "@/lib/story/view";
+import { beatDots, beatStep } from "@/lib/story/view";
 import type { Growing, Hands } from "./hands";
 import { Orbit, ORBIT_TUNING } from "./orbit";
 import styles from "./beats.module.css";
@@ -14,12 +14,16 @@ const FAN = { width: 22, height: 22 };
  * A scene's beats, as connected dots beneath its card. Resting on a dot opens it
  * where it stands: the dot becomes its title and the ones after it move along.
  */
-export const Beats = memo(function Beats({ sceneId, beats, entities, hands, growing, above, quiet, calm, locked }: {
+export const Beats = memo(function Beats({ sceneId, beats, entities, hands, growing, above, width, quiet, held, calm, locked }: {
   sceneId: string; beats: readonly Beat[]; entities: ReadonlyMap<string, Entity>; hands: Hands;
   growing?: Growing | null;
   above?: boolean;
+  /** How wide the card is. The dots close up rather than run past it. */
+  width: number;
   /** Something else has the GM's attention. */
   quiet?: boolean;
+  /** The beat whose fan has a menu open. */
+  held?: string;
   calm?: boolean;
   /** A settled record's beats are history. */
   locked?: boolean;
@@ -30,12 +34,13 @@ export const Beats = memo(function Beats({ sceneId, beats, entities, hands, grow
   const pill = useRef<HTMLDivElement>(null);
   const shown = editing ?? (quiet ? null : open);
 
-  const dots = useMemo(() => {
-    if (!growing) return beatDots(beats);
+  const [step, dots] = useMemo(() => {
+    const spread = (all: readonly Beat[]) => { const x = beatStep(all, width - 72, 20); return [x, beatDots(all, { x, y: 12 })] as const; };
+    if (!growing) return spread(beats);
     const list = [...beats], blank: Beat = { id: "new", title: "", ...(growing.from ? { from: growing.from } : {}) };
     list.splice(growing.after ? list.findIndex(b => b.id === growing.after) + 1 : list.length, 0, blank);
-    return beatDots(list);
-  }, [beats, growing]);
+    return spread(list);
+  }, [beats, growing, width]);
   const wide = growing ? "new" : shown;
   const opened = dots.find(d => d.beat.id === wide);
 
@@ -52,7 +57,7 @@ export const Beats = memo(function Beats({ sceneId, beats, entities, hands, grow
   const beat = beats.find(b => b.id === shown);
   const linked = useMemo(() => (beat?.entities ?? []).flatMap(l => { const e = entities.get(l.entityId); return e ? [{ ...e, part: l.part }] : []; }), [beat, entities]);
   const orbiters = useMemo(() => gather(linked, 5), [linked]);
-  const { phase, enter, leave, open: fan, close } = useDwell({ wait: calm ? NEVER_MS : ORBIT_TUNING.wait, disabled: quiet || !!editing || !!(locked && beat && !orbiters.length) });
+  const { phase, enter, leave, open: fan, close } = useDwell({ wait: calm ? NEVER_MS : ORBIT_TUNING.wait, held: !!held, disabled: quiet || !!editing || !!(locked && beat && !orbiters.length) });
   const fanned = phase === "open" || phase === "pressed" || phase === "closing";
 
   if (!beats.length && !growing) return locked ? null : (
@@ -80,15 +85,15 @@ export const Beats = memo(function Beats({ sceneId, beats, entities, hands, grow
       })}
       {dots.map(d => d.from ? (
         <svg key={d.beat.id} className={styles.branch} width="1" height="1" aria-hidden="true" style={{ translate: `${d.x + push(d.x)}px ${d.y}px` }}>
-          <path d={d.from.y === d.y ? "M-20 0H0" : `M-20 ${d.from.y - d.y}C-11 ${d.from.y - d.y} -13 0 0 0`} />
+          <path d={d.from.y === d.y ? `M${-step} 0H0` : `M${-step} ${d.from.y - d.y}C${-step * .55} ${d.from.y - d.y} ${-step * .65} 0 0 0`} />
         </svg>
       ) : null)}
       {dots.map((d, i) => {
         const { id, title } = d.beat, wideHere = wide === id;
         return (
           <div key={id} className={styles.spot} data-open={wideHere || undefined} style={{ translate: `${d.x + push(d.x)}px ${d.y}px` }}>
-            {wideHere && fanned ? <div className={styles.fan}><Orbit label={`In ${title}`} arrangement="fan" card={FAN} phase={phase} entities={orbiters} owner={id} onEnter={enter} onLeave={() => { leave(); }}
-              onClose={() => { close(); setOpen(null); }} onPick={(entity, at) => hands.pick(sceneId, id, entity, at)} onMore={(entity, at) => hands.more(sceneId, id, entity, at)} onAdd={locked ? undefined : at => hands.link(sceneId, id, at)} /></div> : null}
+            {wideHere && fanned ? <div className={styles.fan}><Orbit label={`In ${title}`} arrangement="fan" card={FAN} phase={phase} entities={orbiters} owner={id} held={held === id} onEnter={enter} onLeave={() => { leave(); }}
+              onClose={() => { if (held) return; close(); setOpen(null); }} onPick={(entity, at) => hands.pick(sceneId, id, entity, at)} onMore={(entity, at) => hands.more(sceneId, id, entity, at)} onAdd={locked ? undefined : at => hands.link(sceneId, id, at)} /></div> : null}
             {id === "new" || editing === id ? (
               <div ref={pill} className={styles.pill} data-editing>
                 <i aria-hidden="true" />
@@ -97,7 +102,7 @@ export const Beats = memo(function Beats({ sceneId, beats, entities, hands, grow
               </div>
             ) : (
               <button type="button" className={styles.dot} data-first={i === 0 || undefined} data-beat={locked ? undefined : id} aria-label={title} aria-expanded={wideHere}
-                onPointerEnter={() => { if (quiet) return; if (open !== id && fanned) return; setOpen(id); enter(); }} onPointerLeave={leave}
+                onPointerEnter={() => { if (quiet || held) return; if (open !== id && fanned) return; setOpen(id); enter(); }} onPointerLeave={leave}
                 onFocus={event => { if (event.currentTarget.matches(":focus-visible")) setOpen(id); }} onBlur={() => { if (!fanned) setOpen(null); }}
                 onClick={() => { if (!locked) { close(); setEditing(id); } }}
                 onContextMenu={event => { if (locked) return; event.preventDefault(); event.stopPropagation(); close(); hands.beatMenu(sceneId, id, { x: event.clientX, y: event.clientY }); }}
@@ -116,7 +121,7 @@ export const Beats = memo(function Beats({ sceneId, beats, entities, hands, grow
           </div>
         );
       })}
-      {more ? <button type="button" className={styles.more} data-more aria-label="Add another beat" title="What else happens here?"
+      {more ? <button type="button" className={styles.more} data-more aria-label="Add another beat" title="What else happens?"
         style={{ translate: `${last.x + push(last.x) + 22}px ${last.y}px` }}
         onPointerDown={event => event.stopPropagation()} onClick={() => hands.growing({ sceneId })}>
         <svg width="9" height="9" viewBox="0 0 9 9" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" aria-hidden="true"><path d="M4.5 1.5v6M1.5 4.5h6" /></svg>
@@ -126,10 +131,10 @@ export const Beats = memo(function Beats({ sceneId, beats, entities, hands, grow
 });
 
 /** One line of writing that grows with its words. Enter keeps it, Tab keeps it and goes on, Escape lets it go. */
-export function Line({ initial = "", label, className, onDone }: { initial?: string; label: string; className?: string; onDone: (text: string, more: boolean) => void }) {
+export function Line({ initial = "", label, className, stays, onDone }: { initial?: string; label: string; className?: string; /** It is always there to write in, so leaving it empty finishes nothing. */ stays?: boolean; onDone: (text: string, more: boolean) => void }) {
   const [text, setText] = useState(initial);
   const done = useRef(false);
-  const finish = (value: string, more = false) => { if (!done.current) { done.current = true; onDone(value, more); } };
+  const finish = (value: string, more = false) => { if (!done.current && !(stays && !value.trim())) { done.current = true; onDone(value, more); } };
   return (
     <span className={`${styles.grow} ${className ?? ""}`} data-value={text || label} data-editing>
       <input value={text} placeholder={label} aria-label={label} maxLength={300} size={1} autoFocus onFocus={event => event.currentTarget.select()}
@@ -138,7 +143,7 @@ export function Line({ initial = "", label, className, onDone }: { initial?: str
           event.stopPropagation();
           if (event.nativeEvent.isComposing) return;
           if (event.key === "Enter" || (event.key === "Tab" && !event.shiftKey && text.trim())) { event.preventDefault(); finish(text, event.key === "Tab"); }
-          else if (event.key === "Escape") { event.preventDefault(); finish(initial); }
+          else if (event.key === "Escape") { event.preventDefault(); if (stays) { setText(""); event.currentTarget.blur(); } else finish(initial); }
         }} />
     </span>
   );

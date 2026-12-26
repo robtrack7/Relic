@@ -51,7 +51,7 @@ describe("tie projection (D43)", () => {
     expect(ties.find(tie => tie.far === "c-spire")?.tier).toBe("selected");
     const left = ties.find(tie => tie.far === "c-aldren")!;
     expect(left).toMatchObject({ tier: "revealed", predicate: relationshipPhrase("keeps", "in") });
-    expect(left.labelText).toBe(`${left.predicate} · Show on Board`);
+    expect(left.labelText).toBe(`${left.predicate} · Show on board`);
   });
 
   it("draws an ended relationship only while its history is read", () => {

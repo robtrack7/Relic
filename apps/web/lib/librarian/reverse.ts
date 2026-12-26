@@ -5,8 +5,14 @@
  * stays and nothing is undone.
  */
 import {createHash} from "node:crypto";
-import type {TransactionSql} from "postgres";
+import {isDeepStrictEqual} from "node:util";
+import type {Sql,TransactionSql} from "postgres";
 import type {WorldId} from "@/lib/world/model";
+import {readSheetValue,type Sheet} from "@/lib/prep/sheet";
+import {addPiece,removeScenes} from "@/lib/story/actions";
+import {diff} from "@/lib/story/canvas";
+import type {Link,Scene} from "@/lib/story/model";
+import {readStory,saveStoryIn} from "@/lib/story/store";
 import type {Plan} from "./campaign/plan";
 import {savePlanIn} from "./campaign/store";
 
@@ -22,7 +28,14 @@ export type Reversal=
   | Readonly<{kind:"planned";campaign:string;/** What saving it left the plan at. */revision:number;before:Plan}>
   | Readonly<{kind:"noted";capture:string;object:string}>
   | Readonly<{kind:"prepared";session:string;started:boolean;scenes:readonly string[];hash:string;/** Context entries that came with the scenes. */brought?:readonly string[];
-    /** Beats added to scenes that were there before, reminders, and the brief when there was none. */beats?:readonly string[];noted?:readonly string[];brief?:string}>;
+    /** Beats added to scenes that were there before, reminders, and the brief when there was none. */beats?:readonly string[];noted?:readonly string[];brief?:string;
+    /** Scenes that were given a place or a purpose they lacked, and scenes and beats that made way for better ones. */filled?:readonly Readonly<{id:string;place?:string;purpose?:string}>[];aside?:readonly string[];cleared?:readonly string[];
+    /** The running order before, when it was changed. */order?:readonly string[];
+    /** Scenes that joined the story because the session needed them, and ones of the Librarian's own that left it for something better. */told?:readonly string[];gone?:readonly Gone[];
+    /** The run sheet, before and after. */sheet?:Readonly<{before:Sheet|null;after:Sheet}>}>;
+
+/** A scene of the story as it was, for putting back. */
+export type Gone=Readonly<{scene:Scene;at:Readonly<{x:number;y:number}>;links:readonly Link[]}>;
 
 const COUNTERS=new Set(["version","cardVersion","bodyVersion","revision","updated_at","updatedAt"]);
 /**
@@ -43,11 +56,23 @@ export type Moved={cards:Map<string,number>;pictures:Map<string,number>;plans?:M
 export async function preparedHash(tx:TransactionSql,scenes:readonly string[],beats:readonly string[]=[]){
   const rows=[
     await tx`select id,title,purpose,place_id,lifecycle from session_scenes where id=any(${scenes as string[]}::uuid[]) order by id`,
-    await tx`select id,scene_id,body,version,lifecycle from session_beats where scene_id=any(${scenes as string[]}::uuid[]) or id=any(${beats as string[]}::uuid[]) order by id`,
+    await tx`select id,scene_id,body,version,lifecycle from session_beats where scene_id=any(${scenes as string[]}::uuid[]) and lifecycle='active' or id=any(${beats as string[]}::uuid[]) order by id`,
     await tx`select r.beat_id,r.object_id from session_beat_refs r join session_beats b on b.id=r.beat_id
-      where b.scene_id=any(${scenes as string[]}::uuid[]) or b.id=any(${beats as string[]}::uuid[]) order by r.beat_id,r.object_id`
+      where b.scene_id=any(${scenes as string[]}::uuid[]) and b.lifecycle='active' or b.id=any(${beats as string[]}::uuid[]) order by r.beat_id,r.object_id`
   ];
   return createHash("sha256").update(JSON.stringify(rows)).digest("hex");
+}
+
+/** Takes the scenes the Librarian added off the story again, and puts back those it had taken away. One the GM has made their own stays. */
+async function untell(tx:TransactionSql,world:WorldId,told:readonly string[],gone:readonly Gone[]){
+  const {doc,revisions,canvasRevision}=await readStory(tx as unknown as Sql,world,""),theirs=doc.story.scenes.find(s=>told.includes(s.id)&&(s.maker!=="librarian"||s.state==="happened"));
+  if(theirs)throw new Kept(`You have changed “${theirs.title}” in the story since. It was preserved.`);
+  let next=removeScenes(doc,new Set(told));
+  for(const {scene,at} of gone)if(!next.story.scenes.some(s=>s.id===scene.id))next=addPiece(next,scene,at);
+  const here=new Set(next.story.scenes.map(s=>s.id)),links=gone.flatMap(g=>g.links).filter((l,i,all)=>here.has(l.from)&&here.has(l.to)&&!next.story.links.some(x=>x.id===l.id)&&all.findIndex(x=>x.id===l.id)===i);
+  next={...next,story:{...next.story,links:[...next.story.links,...links]}};
+  const patch=diff(doc,next,revisions,canvasRevision),saved=patch&&await saveStoryIn(tx,world,patch,"librarian");
+  if(saved&&!("saved" in saved))throw new Kept("The story changed after this. It was preserved.");
 }
 
 /**
@@ -128,6 +153,21 @@ export async function reverse(tx:TransactionSql,world:WorldId,step:Reversal,move
     if(step.noted?.length)await tx`delete from session_checklist where session_id=${step.session} and id=any(${step.noted as string[]}::uuid[]) and version=1`;
     if(step.brief)await tx`update sessions set intent=null,version=version+1 where id=${step.session} and intent=${step.brief}`;
     if(step.brought?.length)await tx`delete from session_context where session_id=${step.session} and id=any(${step.brought as string[]}::uuid[])`;
+    // What the GM has put in since stays.
+    for(const s of step.filled??[]){
+      if(s.place)await tx`update session_scenes set place_id=null,version=version+1 where id=${s.id} and place_id=${s.place}`;
+      if(s.purpose)await tx`update session_scenes set purpose=null,version=version+1 where id=${s.id} and purpose=${s.purpose}`;
+    }
+    if(step.aside?.length){
+      await tx`update session_scenes set lifecycle='active',version=version+1 where session_id=${step.session} and id=any(${step.aside as string[]}::uuid[]) and lifecycle='archived'`;
+      await tx`update session_beats set lifecycle='active',version=version+1 where session_id=${step.session} and id=any(${(step.cleared??[]) as string[]}::uuid[]) and lifecycle='archived'`;
+    }
+    if(step.order?.length)await tx`update session_scenes p set position=o.n,version=p.version+1 from unnest(${step.order as string[]}::uuid[]) with ordinality o(id,n) where p.id=o.id and p.session_id=${step.session} and p.position<>o.n`;
+    if(step.told?.length||step.gone?.length)await untell(tx,world,step.told??[],step.gone??[]);
+    if(step.sheet){
+      const [now]=await tx<{sheet:unknown}[]>`select run_sheet as sheet from sessions where id=${step.session}`;
+      if(isDeepStrictEqual(readSheetValue(now?.sheet),readSheetValue(step.sheet.after)))await tx`update sessions set run_sheet=${step.sheet.before?tx.json(step.sheet.before as never):null} where id=${step.session}`;
+    }
     if(!step.started)return;
     // The session exists only because of this request. Anything else in it now is the GM's, so it stays.
     const [used]=await tx`select 1 from session_scenes where session_id=${step.session} and lifecycle='active'

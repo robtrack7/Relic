@@ -1845,18 +1845,6 @@
 
 /* Maturity, in the mono of provenance and system metadata — never colour on its
    own, and never the same mark a claim uses for truth. */
-.entryMaturity {
-  font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--ink-faint);
-}
-
-.entryMaturity[data-maturity="ink"] {
-  color: var(--ink-quiet);
-}
-
 .entryArchived {
   padding: 0 5px;
   border: 1px dashed var(--rule-strong);
@@ -2658,7 +2646,7 @@
 .liveShell .identity { gap: 14px; font-family: var(--font-ui); }
 .liveShell .wordmark { flex: none; font-family: var(--font-editorial); font-weight: 600; font-size: 27px; letter-spacing: -.025em; white-space: nowrap; }
 .wordmark small { font: 500 11px var(--font-ui); letter-spacing: .1em; }
-.liveShell .worldBar { min-width: 0; flex-wrap: wrap; gap: 2px 6px; }
+.liveShell .worldBar { min-width: 0; gap: 2px 6px; }
 .liveShell .worldName { display: none; }
 .liveShell .worldBar > .trailMark { display: none; }
 .liveShell .compositionButton { min-height: 44px; max-width: 100%; padding: 4px 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
@@ -2674,6 +2662,11 @@
 .librarianStream { display: flex; flex-direction: column; gap: 24px; padding: 20px 18px; }
 .carriageVantage { margin: 0; font: 12px/1.6 var(--font-ui); color: var(--ink-quiet); }
 .librarianStream .carriageNote { font: 13px/1.7 var(--font-ui); color: var(--ink-quiet); }
+.beginnings { display: grid; gap: 14px; }
+.beginnings ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.beginnings button { width: 100%; min-height: 48px; padding: 11px 14px; border: 1px solid var(--chrome-rule); border-radius: var(--radius-inset); background: var(--card-raised); box-shadow: none; color: var(--ink); font: 500 14px/1.45 var(--font-ui); text-align: left; text-wrap: pretty; overflow-wrap: anywhere; cursor: pointer; transition: border-color 140ms ease, background-color 140ms ease; }
+.beginnings button:hover { border-color: var(--rule-strong); background: var(--chrome-hover); }
+.beginnings button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .librarianStream .saidGm { padding: 12px 14px; border-radius: var(--radius-inset); background: var(--chrome-hover); }
 .librarianStream .saidBody { font-size: 14px; }
 .librarianStream .saidLibrarian .saidBody { font-family: var(--font-ui); font-size: 14px; line-height: 1.75; }
@@ -2752,6 +2745,11 @@
 .workspaceStatus .problem button { flex: none; min-height: 44px; padding: 7px 10px; border: 1px solid var(--destructive); border-radius: var(--radius-control); background: var(--card-raised); color: var(--destructive); font: 500 12px/1.4 var(--font-ui); }
 .semanticEdges { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; color: var(--workflow-ink); }
 .semanticEdges [role="button"] { pointer-events: auto; }
+.wire { position: absolute; z-index: 100000; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; fill: var(--orange); stroke: var(--orange); }
+.wire circle { stroke: none; }
+.addingPictures { position: absolute; z-index: 40; bottom: 88px; left: 50%; display: flex; align-items: center; gap: 12px; max-width: min(460px, calc(100% - 32px)); box-sizing: border-box; padding: 9px 14px; translate: -50% 0; border: 1px solid var(--chrome-rule); border-radius: var(--radius-control); background: var(--chrome-surface); color: var(--ink); font: 13px/1.5 var(--font-ui); }
+.addingPictures button { flex: none; padding: 4px 8px; border: 0; background: transparent; box-shadow: none; color: var(--ink); font: 500 13px var(--font-ui); cursor: pointer; }
+.addingPictures button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .spatialAnnouncement { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .connectionEditor > .relationshipSuggestions { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 6px; margin-top: 10px; }
 .relationshipSuggestions button { padding: 5px 8px; border: 1px solid var(--chrome-rule); border-radius: 6px; background: var(--chrome-surface); color: var(--ink-quiet); font: 12px/1.4 var(--font-ui); cursor: pointer; }
@@ -2769,15 +2767,11 @@
 :global([data-builder]) .workspaceStatus:has(.problem) { z-index: 43; }
 @media (prefers-reduced-motion: reduce) { .surfaceProjection { transition: none; } }
 
-/* Prep lens (Figma 64:361): tonight's context in front, the rest softened.
-   On the same centre line as search above it and the tools below, and level with
-   the panels. It steps aside only when an open panel would cover it. */
+/* Prep lens (Figma 64:361): tonight's context in front, the rest softened. It has its own place beside search. */
 .prepLens {
-  position: absolute; z-index: 30; top: var(--workspace-top, 76px); box-sizing: border-box; height: 44px;
-  left: clamp(var(--workspace-left-inset, 0px) + 190px, 50%, 100% - var(--workspace-right-inset, 0px) - 190px);
-  display: inline-flex; align-items: center; gap: 10px; padding: 4px;
+  box-sizing: border-box; max-width: 100%; height: 44px; display: inline-flex; align-items: center; gap: 6px; padding: 4px;
   border: 1px solid var(--rule); border-radius: var(--radius-pill); background: var(--chrome-surface);
-  box-shadow: var(--chrome-lift, var(--lift-raised)); color: var(--ink); transform: translateX(-50%); white-space: nowrap;
+  box-shadow: var(--chrome-lift, var(--lift-raised)); color: var(--ink); white-space: nowrap;
 }
 .prepLens nav { display: flex; gap: 2px; }
 .prepLens :is(a, button) {
@@ -2788,10 +2782,9 @@
 .prepLens a[aria-current] { background: var(--workflow-ink); color: var(--on-workflow); }
 .prepLens button[aria-pressed="true"] { color: var(--workflow-ink); }
 .prepLens :is(a, button):focus-visible { outline: 2px solid var(--workflow-accent); outline-offset: 1px; }
-.prepLensLabel { padding: 0 2px; font: 500 13px/1.4 var(--font-ui); }
-.prepLens nav:only-child, .prepLens .prepLensLabel:last-child { margin-right: 12px; }
-/* The session is named at the top of the screen, so its name goes first when there is little room. */
-@media (max-width: 1180px) { .prepLens .prepLensLabel:not(:last-child) { display: none; } }
+.prepLens nav { flex: none; }
+.prepLens button { min-width: 0; }
+.prepLens button > span:last-child { overflow: hidden; text-overflow: ellipsis; }
 
 /* Focus, centred in Stage (Figma 65:742): over the Canvas between the
    carriages, below the top bar. Empty space passes clicks to the Canvas. */
@@ -2851,3 +2844,25 @@
 .answers button[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: var(--paper); }
 .answers button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .answered { margin: 0 0 8px; font: 400 13px/20px var(--font-ui); color: var(--ink-quiet); }
+
+/* The way back out of a board, in the order the GM went in. */
+.trail { display: flex; min-width: 0; align-items: center; gap: 6px; color: var(--ink-quiet); font: 500 13px/1.3 var(--font-ui); }
+.trail > span { display: inline-flex; min-width: 0; align-items: center; gap: 6px; }
+.trail a { display: inline-block; max-width: 110px; overflow: hidden; padding: 13px 0; color: inherit; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.trail a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.trail a:focus-visible { border-radius: 4px; outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.trail b { font-weight: 400; }
+/* Going inside: the board comes up from the thing that was opened. */
+.arriving:not(:has([data-arriving])) { animation: arriving 320ms cubic-bezier(.16, 1, .3, 1); }
+@keyframes arriving { from { opacity: 0; transform: scale(.965); } }
+@media (prefers-reduced-motion: reduce) { .arriving { animation: none; } }
+:global(:root[data-relic-motion="reduced"]) .arriving { animation: none; }
+.pinNotice { position: absolute; z-index: 40; top: calc(var(--workspace-top, 76px) + 4px); left: 50%; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; transform: translateX(-50%); border-radius: var(--radius-pill); background: var(--ink); color: var(--card-raised); box-shadow: var(--lift); font: 500 13px/1.4 var(--font-ui); white-space: nowrap; }
+.pinNotice button { min-height: 32px; padding: 0 12px; border: 0; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--card-raised) 18%, transparent); box-shadow: none; color: inherit; font: inherit; cursor: pointer; }
+/* Zooming on into a card leaves the rest of the board behind; zooming out lets go of all of it. */
+.world[data-approach="in"] :is(article:not([data-approached]), .semanticEdges) { opacity: calc(1 - .8 * var(--approach)); }
+.world[data-approach="out"] { opacity: calc(1 - .45 * var(--approach)); }
+.world[data-gone] { opacity: 0; transition: opacity 340ms ease-in; }
+.world[data-arriving] { animation: arrive 380ms ease-out; }
+@keyframes arrive { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .world[data-gone] { transition-duration: 120ms; } .world[data-arriving] { animation-duration: 120ms; } }

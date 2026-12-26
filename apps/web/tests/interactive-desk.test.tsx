@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { OBJECT_DESK, OBJECT_WORKSPACE } from "@/components/world-objects/object-fixtures";
+import { hitCollection } from "@/lib/desk/collections";
 
 const actions = vi.hoisted(() => ({
   captureCardAction: vi.fn(), changeCollectionAction: vi.fn(), editCardBodyAction: vi.fn(), editRepresentationAction: vi.fn(),
@@ -44,6 +45,14 @@ function renderDesk(initial = OBJECT_DESK) {
 }
 
 describe("Goal 06.1 interactive Desk", () => {
+  it("keeps alignment active over a sibling and recognizes a different drop target", () => {
+    const [held, sibling, visitor] = OBJECT_DESK.cards;
+    const section = { id: "research", title: "Research", collapsed: false, cardIds: [held!.cardId, sibling!.cardId] };
+    const point = sibling!.layout;
+    expect(hitCollection(point, [section], OBJECT_DESK.cards, new Set([held!.cardId]))).toBeUndefined();
+    expect(hitCollection(point, [section], OBJECT_DESK.cards, new Set([visitor!.cardId]))).toBe(section);
+  });
+
   it("moves only the member dragged after the collection itself was selected", async () => {
     const initial = {
       ...OBJECT_DESK,
@@ -59,6 +68,7 @@ describe("Goal 06.1 interactive Desk", () => {
     await waitFor(() => expect(actions.moveCollectionCardsAction).toHaveBeenCalled());
     const last = actions.moveCollectionCardsAction.mock.calls.at(-1)?.[0] as { moves?: readonly { cardId: string }[] };
     expect(last.moves).toHaveLength(1);
+    expect(last).toMatchObject({ preserveMembership: true });
     expect(last.moves?.[0]?.cardId).toBe(OBJECT_DESK.cards[0]!.cardId);
   });
 
@@ -76,6 +86,12 @@ describe("Goal 06.1 interactive Desk", () => {
     fireEvent.pointerUp(canvas, { pointerId: 1 });
     fireEvent.keyDown(card, { key: "F10", shiftKey: true });
     expect(screen.getByRole("menu", { name: "Card actions" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Paper tint…" })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Appearance…" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Paper tint…" }));
+    expect(screen.getAllByRole("menuitemradio").map(item => item.textContent)).toEqual(["Paper", "Sand", "Sage", "Slate", "Rose"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Back" }));
+    expect(screen.getByRole("menuitem", { name: "Card size…" })).toBeTruthy();
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     expect(screen.queryByRole("menu", { name: "Card actions" })).toBeNull();
   });
@@ -102,10 +118,10 @@ describe("Goal 06.1 interactive Desk", () => {
     const world = [...canvas.querySelectorAll<HTMLElement>("[style]")].find(node => node.style.transform.includes("scale("));
     expect(world).toBeTruthy();
     const before = world?.style.transform;
-    await user.click(within(screen.getByRole("article", { name: "character: Mara Veyra" })).getByRole("button", { name: "Open Focus" }));
+    await user.click(within(screen.getByRole("article", { name: "character: Mara Veyra" })).getByRole("button", { name: "Open card" }));
     const focus = screen.getByRole("complementary", { name: /Character Focus/i });
     expect(focus.getAttribute("data-entity-focus")).toBe("true");
-    await user.click(screen.getByRole("button", { name: "Close Focus" }));
+    await user.click(screen.getByRole("button", { name: "Close card" }));
     expect(world?.style.transform).toBe(before);
   });
 });

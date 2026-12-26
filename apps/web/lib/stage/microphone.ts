@@ -54,7 +54,7 @@ export async function pcm(stream:MediaStream, seconds:number, emit:(blob:Blob,of
       await Promise.race([
         Promise.all([context.resume(),context.audioWorklet.addModule("/relic-pcm.js")]),
         new Promise<never>((_,reject)=>{
-          timer=setTimeout(()=>reject(new Error("Recording could not start.")),5000);
+          timer=setTimeout(()=>reject(new Error("Couldn’t start recording.")),5000);
         })
       ]);
     }finally{clearTimeout(timer)}
@@ -76,7 +76,7 @@ export async function pcm(stream:MediaStream, seconds:number, emit:(blob:Blob,of
     input.connect(node).connect(context.destination);
     return async()=>{
       input.disconnect();node.port.postMessage("finish");
-      try{await Promise.race([done,new Promise<never>((_,reject)=>setTimeout(()=>reject(new Error("Recording was interrupted.")),2000))])}
+      try{await Promise.race([done,new Promise<never>((_,reject)=>setTimeout(()=>reject(new Error("Recording stopped.")),2000))])}
       finally{node.port.close();node.disconnect();await context.close()}
     };
   }catch(error){await context.close();throw error}

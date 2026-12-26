@@ -22,7 +22,7 @@ async function save(world: WorldId, change: (doc: StoryDoc) => StoryDoc) {
 }
 
 describe.skipIf(MEMORY_REPOSITORY)("one shelf for every view", () => {
-  it("shows an idea jotted on a board on the Story canvas, and the other way round", async () => {
+  it("shows an idea jotted on a board in Story, and the other way round", async () => {
     const world = await fresh(), here = id(), there = id();
     expect(await changeShelf(db(), world, NONE, { do: "jot", id: here, title: "A door nobody built" })).toMatchObject({ items: [{ id: here, title: "A door nobody built", is: "idea" }] });
     expect((await readStory(db(), world, "")).doc.layout.shelf).toEqual([here]);
@@ -43,7 +43,7 @@ describe.skipIf(MEMORY_REPOSITORY)("one shelf for every view", () => {
   it("won't flatten a whole scene into a note", async () => {
     const world = await fresh(), scene = id();
     await save(world, doc => toShelf(addPiece(doc, { id: scene, title: "The toll gate", beats: [{ id: "one", title: "They ask for a name" }] }, { x: 0, y: 0 }), new Set([scene])));
-    expect(await changeShelf(db(), world, NONE, { do: "take", id: scene })).toEqual({ problem: "That is a whole scene. Its place is on the Story canvas." });
+    expect(await changeShelf(db(), world, NONE, { do: "take", id: scene })).toEqual({ problem: "Scenes go in Story." });
     expect((await readShelf(db(), world, NONE)).map(i => i.id)).toEqual([scene]);
   });
 

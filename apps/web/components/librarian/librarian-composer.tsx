@@ -52,7 +52,7 @@ export const LibrarianComposer = forwardRef<HTMLTextAreaElement, LibrarianCompos
       status = "idle",
       inputRef,
       scope,
-      placeholder = "Ask about this world…",
+      placeholder = "Ask, find or draft…",
       ariaLabel = "Ask the Librarian",
       accessory,
       meta,
@@ -123,7 +123,7 @@ export const LibrarianComposer = forwardRef<HTMLTextAreaElement, LibrarianCompos
           ? "The Librarian is reading"
           : unavailable
             // The carriage says once why it cannot answer; here, only what happens to the draft.
-            ? "Your draft is kept"
+            ? "Offline"
             : "Ready to send";
 
     return (
@@ -154,7 +154,7 @@ export const LibrarianComposer = forwardRef<HTMLTextAreaElement, LibrarianCompos
             type="submit"
             className={styles.send}
             label="Send message"
-            title={unavailable ? "Sending resumes when the Librarian reconnects" : "Send · Enter  —  New line · Shift Enter"}
+            title={unavailable ? "The Librarian is offline" : "Send · Enter  —  New line · Shift Enter"}
             variant="primary"
             disabled={!canSubmit}
             loading={status === "submitting"}

@@ -1,5 +1,6 @@
 "use client";
 
+import { cardSize, isBackdrop } from "./picture-size";
 import { useCallback, useMemo, useRef, useState } from "react";
 
 import {
@@ -29,6 +30,8 @@ import {
   asCardId,
   asWorldObjectId,
   cardRef,
+  cardReading,
+  type CardReading,
   type CardTint,
   DEFAULT_CARD_HEIGHT,
   DEFAULT_CARD_WIDTH,
@@ -78,10 +81,6 @@ export type SyncState =
   | { kind: "problem"; message: string };
 
 const BODY_DEBOUNCE_MS = 400;
-export const MIN_CARD_WIDTH = 180;
-export const MAX_CARD_WIDTH = 720;
-export const MIN_CARD_HEIGHT = 120;
-export const MAX_CARD_HEIGHT = 640;
 
 type Versions = { cardVersion: number; bodyVersion: number };
 
@@ -122,7 +121,7 @@ export function useDesk(initial: DeskView) {
     const frames = new Map(entry.cards.map(frame => [frame.cardId, frame]));
     const merged = cardsRef.current.map(card => {
       const frame = frames.get(card.cardId);
-      return frame ? { ...card, layout: frame.layout, z: frame.z, presentation: { ...(card.presentation ?? { tint: null }), tint: frame.presentation?.tint ?? null } } : card;
+      return frame ? { ...card, layout: frame.layout, z: frame.z, presentation: { ...(card.presentation ?? { tint: null }), tint: frame.presentation?.tint ?? null, ...(frame.presentation?.reading || card.presentation?.reading ? { reading: { ...frame.presentation?.reading, open: card.presentation?.reading?.open ?? false } } : {}) } } : card;
     });
     cardsRef.current = merged;
     spatialRef.current = entry.spatial;
@@ -179,7 +178,7 @@ export function useDesk(initial: DeskView) {
       try { await work(); }
       catch (error) {
         console.error("[relic] desk write threw", error);
-        activeFailure.current = "The Desk could not be saved. Your changes are still here.";
+        activeFailure.current = "Couldn’t save. Your changes are still here.";
       } finally {
         if (activeFailure.current) failures.current.set(key, { message: activeFailure.current, retry: retryable && retryAllowed.current ? work : undefined });
         else failures.current.delete(key);
@@ -233,13 +232,13 @@ export function useDesk(initial: DeskView) {
             kind: "problem",
             message:
               result.current.length > 0
-                ? "This Desk changed elsewhere. Showing the saved version."
+                ? "Changed elsewhere. Showing the saved version."
                 : "That changed while you were editing it. Open it again to see where it stands."
           });
           return;
         case "missing":
           retryAllowed.current = false;
-          setSync({ kind: "problem", message: "That card is no longer on this Desk." });
+          setSync({ kind: "problem", message: "That card is gone." });
           return;
         // Relic declined, and said why. Shown as it was given: a refusal is a
         // statement about the world's rules, not a malfunction to apologise for.
@@ -276,14 +275,14 @@ export function useDesk(initial: DeskView) {
 
   /** Capture: one new World Object, one Fragment, one card placing it. */
   const capture = useCallback(
-    (x: number, y: number, body = "", kind?: RepresentationKind): CardId => {
+    (x: number, y: number, body = "", kind?: RepresentationKind, size?: { width: number; height: number }): CardId => {
       const cardId = asCardId(crypto.randomUUID());
       const objectId = asWorldObjectId(crypto.randomUUID());
       // Every new placement starts from the same calm editorial footprint.
       // Family projections may still express hierarchy after deliberate
       // disclosure or a Board-specific resize.
-      const width = DEFAULT_CARD_WIDTH;
-      const height = DEFAULT_CARD_HEIGHT;
+      const width = size?.width ?? DEFAULT_CARD_WIDTH;
+      const height = size?.height ?? DEFAULT_CARD_HEIGHT;
       const layout = {
         x: Math.round(x - width / 2),
         y: Math.round(y - height / 2),
@@ -465,11 +464,10 @@ export function useDesk(initial: DeskView) {
   }, []);
 
   /** Board presentation resize. The object and its relationships are untouched. */
-  const resizeCard = useCallback((cardId: CardId, width: number, height: number) => {
+  const resizeCard = useCallback((cardId: CardId, width: number, height: number, picture = false) => {
     const current = cardsRef.current.find(card => card.cardId === cardId);
     if (!current || !Number.isFinite(width) || !Number.isFinite(height)) return false;
-    const nextWidth = Math.round(Math.max(MIN_CARD_WIDTH, Math.min(MAX_CARD_WIDTH, width)));
-    const nextHeight = Math.round(Math.max(MIN_CARD_HEIGHT, Math.min(MAX_CARD_HEIGHT, height)));
+    const { width: nextWidth, height: nextHeight } = cardSize(width, height, picture);
     if (nextWidth === current.layout.width && nextHeight === current.layout.height) return true;
     pushHistory();
     const nextCards = cardsRef.current.map(card => card.cardId === cardId
@@ -486,6 +484,26 @@ export function useDesk(initial: DeskView) {
         if (savedCard) { remember(cardId, { cardVersion: savedCard.cardVersion }); patch(cardId, { cardVersion: savedCard.cardVersion }); }
       });
     }, `resize:${cardId}`, true);
+    return true;
+  }, [absorb, compositionId, enqueue, patch, pushHistory, remember]);
+
+  /** Reading a card open here, or the size it is read at. Opening one is not an arrangement, so only its size can be undone. */
+  const setReading = useCallback((cardId: CardId, next: CardReading) => {
+    const current = cardsRef.current.find(card => card.cardId === cardId), reading = cardReading({ ...current?.presentation?.reading, ...next });
+    if (!current || !reading) return false;
+    if (next.width !== undefined || next.height !== undefined) pushHistory();
+    const nextCards = cardsRef.current.map(card => card.cardId === cardId ? { ...card, presentation: { ...(card.presentation ?? { tint: null }), reading } } : card);
+    cardsRef.current = nextCards;
+    setCards(nextCards);
+    void enqueue(async () => {
+      const latest = cardsRef.current.find(card => card.cardId === cardId);
+      if (!latest) return;
+      const result = await moveCardsAction({ compositionId, bringToFront: false, moves: [{ cardId: cardId as string, x: latest.layout.x, y: latest.layout.y, reading: latest.presentation?.reading, observedCardVersion: versions.current.get(cardId)?.cardVersion ?? current.cardVersion }] });
+      absorb(result, saved => {
+        const savedCard = saved.find(card => card.cardId === cardId);
+        if (savedCard) { remember(cardId, { cardVersion: savedCard.cardVersion }); patch(cardId, { cardVersion: savedCard.cardVersion }); }
+      });
+    }, `reading:${cardId}`, true);
     return true;
   }, [absorb, compositionId, enqueue, patch, pushHistory, remember]);
 
@@ -614,7 +632,7 @@ export function useDesk(initial: DeskView) {
         if (spatialRef.current.collections.some(group => group.cardIds.every(id => moving.has(id)))) {
           const result = await moveCollectionCardsAction({ compositionId, moves, observedSpatialVersion: savedSpatial.current.version, preserveMembership: true, destinationId: null });
           absorb(result, saved => { savedSpatial.current = saved.spatial; rebaseSpatial(); accept(saved.cards); });
-        } else absorb(await moveCardsAction({ compositionId, moves, bringToFront: true }), accept);
+        } else absorb(await moveCardsAction({ compositionId, moves, bringToFront: !cardsRef.current.some(card => moving.has(card.cardId) && isBackdrop(card)) }), accept);
       }, `move:${[...ids].sort().join(",")}`, true);
       historyReady.current = true;
     },
@@ -683,8 +701,8 @@ export function useDesk(initial: DeskView) {
           kind: "problem",
           message:
             result.state === "missing"
-              ? "That board is no longer part of this world."
-              : "Those cards could not be added to the board."
+              ? "That board no longer exists."
+              : "Couldn’t add those cards."
         });
       }, `reference:${target}`);
     },
@@ -971,7 +989,7 @@ export function useDesk(initial: DeskView) {
       if (!subject) return Promise.resolve(false);
       const selectedClaims = intent.claims ?? [];
       if (selectedClaims.some(wanted => !subject.claims.some(claim => claim.id === wanted.claimId))) {
-        setSync({ kind: "problem", message: "One of those facts changed. Look again before you settle it." });
+        setSync({ kind: "problem", message: "One of those facts changed. Check it again." });
         return Promise.resolve(false);
       }
       const claims = selectedClaims.map((wanted) => {
@@ -1072,7 +1090,7 @@ export function useDesk(initial: DeskView) {
       // A failed read is not an empty world. Throw so Finder and Library can
       // distinguish an unavailable index from a truthful no-match result and
       // offer recovery without hiding the failure behind a blank list.
-      throw new Error(result.state === "failed" ? result.message : "Search could not load.");
+      throw new Error(result.state === "failed" ? result.message : "Couldn’t search.");
     },
     [compositionId, worldId]
   );
@@ -1081,7 +1099,7 @@ export function useDesk(initial: DeskView) {
   const browse = useCallback(async (input: LibraryQuery): Promise<readonly LibraryEntry[]> => {
     const result = await browseLibraryAction({ worldId, compositionId, ...input });
     if (result.state === "ok") return result.data;
-    throw new Error(result.state === "failed" ? result.message : "The Library could not load.");
+    throw new Error(result.state === "failed" ? result.message : "Couldn’t load the Library.");
   }, [compositionId, worldId]);
 
   const countWorld = useCallback(async (include: "active" | "archived" | "all"): Promise<WorldCounts | null> => {
@@ -1100,7 +1118,7 @@ export function useDesk(initial: DeskView) {
 
   const inspectObject = useCallback(async (objectId: WorldObjectId): Promise<DeskView> => {
     const result = await inspectObjectAction({ worldId, objectId });
-    if (result.state !== "ok") throw new Error(result.state === "failed" ? result.message : "This object could not load.");
+    if (result.state !== "ok") throw new Error(result.state === "failed" ? result.message : "Couldn’t load this card.");
     return result.data;
   }, [worldId]);
 
@@ -1195,9 +1213,9 @@ export function useDesk(initial: DeskView) {
     const moves = current.flatMap(card => {
       const target = targetById.get(card.cardId);
       if (!target) return [];
-      const tint = target.presentation?.tint ?? null;
-      if (card.layout.x === target.layout.x && card.layout.y === target.layout.y && card.layout.width === target.layout.width && card.layout.height === target.layout.height && card.z === target.z && (card.presentation?.tint ?? null) === tint) return [];
-      return [{ cardId: card.cardId as string, x: target.layout.x, y: target.layout.y, width: target.layout.width, height: target.layout.height, tint, z: target.z, observedCardVersion: versions.current.get(card.cardId)?.cardVersion ?? card.cardVersion }];
+      const tint = target.presentation?.tint ?? null, read = target.presentation?.reading;
+      if (card.layout.x === target.layout.x && card.layout.y === target.layout.y && card.layout.width === target.layout.width && card.layout.height === target.layout.height && card.z === target.z && (card.presentation?.tint ?? null) === tint && card.presentation?.reading?.width === read?.width && card.presentation?.reading?.height === read?.height) return [];
+      return [{ cardId: card.cardId as string, x: target.layout.x, y: target.layout.y, width: target.layout.width, height: target.layout.height, tint, ...(read || card.presentation?.reading ? { reading: { ...read, open: card.presentation?.reading?.open ?? false } } : {}), z: target.z, observedCardVersion: versions.current.get(card.cardId)?.cardVersion ?? card.cardVersion }];
     });
     const result = await restoreCompositionAction({ compositionId, observedSpatialVersion: savedSpatial.current.version, moves, spatial: entry.spatial });
     if (result.state !== "ok") { absorb(result, () => undefined); return null; }
@@ -1207,6 +1225,19 @@ export function useDesk(initial: DeskView) {
     for (const card of result.data.cards) { remember(card.cardId, { cardVersion: card.cardVersion }); }
     return { cards: entry.cards, spatial: spatialRef.current };
   }, [absorb, compositionId, remember]);
+
+  /** Under everything else here, so other cards can stand on it. */
+  const sendToBack = useCallback(async (ids: readonly CardId[]) => {
+    await queue.current;
+    const under = new Set<string>(ids), low = Math.min(0, ...cardsRef.current.map(card => card.z)) - ids.length;
+    const order = cardsRef.current.filter(card => under.has(card.cardId)).sort((a, b) => a.z - b.z).map(card => card.cardId);
+    if (!order.length) return false;
+    pushHistory();
+    const persisted = await persistHistoryEntry({ cards: cardsRef.current.map(snapshotPlacement).map(frame => under.has(frame.cardId) ? { ...frame, z: low + order.indexOf(frame.cardId) } : frame), spatial: spatialRef.current });
+    if (persisted) restoreHistory(persisted);
+    historyReady.current = true;
+    return Boolean(persisted);
+  }, [persistHistoryEntry, pushHistory, restoreHistory]);
 
   const undo = useCallback(async () => {
     if (historyBusy.current) return false;
@@ -1311,6 +1342,8 @@ export function useDesk(initial: DeskView) {
     nudge,
     cancelMove,
     resizeCard,
+    setReading,
+    sendToBack,
     setCardTint,
     arrangeCards,
     shiftCards,

@@ -53,9 +53,9 @@ describe("Ironshore's Sessions", () => {
     expect(contextObjects(prep)).toHaveLength(9);
   });
 
-  it("checklist: two done, two open, nothing blocking", () => {
+  it("checklist: two done, two open", () => {
     expect(prep.checklist.map(item => item.done)).toEqual([true, true, false, false]);
-    expect(readinessLine(readiness(prep))).toBe("2 open items, nothing blocking");
+    expect(readinessLine(readiness(prep))).toBe("2 open items");
     expect(readiness(prep).warnings).toEqual([]);
   });
 });

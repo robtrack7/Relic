@@ -61,3 +61,7 @@ Reads object-level maturity only and never infers claim truth from it.
 ## Handoff
 
 Build **OBJ-007 — Object Maturity Treatment** as the shared subtle Pencil/Ink language while keeping maturity distinct from truth, provenance, visibility, and authorship.
+
+## Implementation note (2026-12-25)
+
+- Ink is a solid dot and Pencil a dashed ring (`components/ui/maturity-mark.tsx`). The word is written only on controls that choose between them. Elsewhere the mark stands alone and is named for the pointer and screen readers.

@@ -11,16 +11,16 @@ import { addTranscript, removeTranscript } from "@/lib/narrative/transcript-stor
 import { db } from "@/lib/world/db";
 import { sameOrigin } from "@/lib/world/request-origin";
 import { currentWorld, OWNER_COOKIE } from "@/lib/world/store";
-import { ownerDigest } from "@/lib/world/world-access";
+import { ownerOf } from "@/lib/world/world-access";
 
 const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 const isId = (v: unknown): v is string => typeof v === "string" && UUID.test(v);
 const no = (message: string, status = 400) => Response.json({ message }, { status });
 
 async function open(session: unknown) {
-  const owner = ownerDigest((await cookies()).get(OWNER_COOKIE)?.value);
-  if (!owner || !isId(session)) return null;
-  const world = await currentWorld();
+  if (!isId(session)) return null;
+  const world = await currentWorld(), owner = await ownerOf(db(), (await cookies()).get(OWNER_COOKIE)?.value, world);
+  if (!owner) return null;
   return (await db()`select 1 from world_access a join sessions s on s.world_id=a.world_id where a.world_id=${world} and a.owner_digest=${owner} and s.id=${session} and s.state='played'`).length ? { world, session } : null;
 }
 const seen = async (at: NonNullable<Awaited<ReturnType<typeof open>>>, extra: object = {}) =>
@@ -33,7 +33,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   if (!sameOrigin(request)) return no("Invalid origin.", 403);
-  if (Number(request.headers.get("content-length")) > MAX_TRANSCRIPT * 5) return no("That transcript is too long to add at once. Split it into parts and add each one.", 413);
+  if (Number(request.headers.get("content-length")) > MAX_TRANSCRIPT * 5) return no("That transcript is too long. Split it and add each part.", 413);
   const input = await request.json().catch(() => null) as Record<string, unknown> | null, at = await open(input?.session);
   if (!input || !at) return no("That session isn’t open here.", 404);
   const sql = db(), { world, session } = at, id = isId(input.id) ? input.id : "", version = Number(input.version);
@@ -44,7 +44,7 @@ export async function POST(request: Request) {
     case "remove": result = await removeTranscript(sql, world, session, id); break;
     case "read": {
       const provider = librarian();
-      if (!provider.ready) return no("Set up a model provider first. You can still write down what happened yourself.", 409);
+      if (!provider.ready) return no("Set up an AI provider first.", 409);
       result = await beginReading(sql, world, session, input.again === true);
       if ("run" in result) {
         const run = result.run as string;

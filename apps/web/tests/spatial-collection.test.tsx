@@ -50,7 +50,7 @@ describe("SpatialCollection", () => {
   it("cancels an external rename request without committing on Escape blur", () => {
     const onRename = vi.fn();
     const { rerender } = renderCollection({ onRename, renameRequested: 1 });
-    const input = screen.getByRole("textbox", { name: "Collection title" });
+    const input = screen.getByRole("textbox", { name: "Group name" });
     fireEvent.change(input, { target: { value: "Changed" } });
     fireEvent.keyDown(input, { key: "Escape" });
     fireEvent.blur(input);

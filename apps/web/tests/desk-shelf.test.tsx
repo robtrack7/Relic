@@ -16,7 +16,7 @@ function desk(answer: ShelfAnswer, items: readonly ShelfItem[] = [IDEA]) {
   render(<Board />);
   return { store, server, onLanded, aside: () => act(() => aside([asCardId("card")])) };
 }
-const chip = async () => { if (!screen.queryByRole("region", { name: "Shelf" })) fireEvent.click(screen.getByRole("button", { name: /^Shelf/ })); return screen.findByRole("button", { name: /Put on the board$/ }); };
+const chip = async () => { if (!screen.queryByRole("region", { name: "Shelf" })) fireEvent.click(screen.getByRole("button", { name: /^Shelf/ })); return screen.findByRole("button", { name: /Place on board$/ }); };
 
 describe("the shelf on a board", () => {
   it("lands what is dropped exactly where it was let go", async () => {
@@ -39,9 +39,9 @@ describe("the shelf on a board", () => {
     await waitFor(() => expect(store.remove).toHaveBeenCalledWith(["card"]));
   });
   it("leaves the card alone and says why when it can't be set aside", async () => {
-    const { store, aside } = desk({ problem: "A thread runs through the whole story, so it can’t be set aside." }, []);
+    const { store, aside } = desk({ problem: "Threads can’t go on the Shelf." }, []);
     aside();
-    expect((await screen.findByRole("status")).textContent).toContain("A thread runs through");
+    expect((await screen.findByRole("status")).textContent).toContain("Threads can’t go on the Shelf");
     expect(store.remove).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByText("Ines Tarrow")).toBeNull());
   });

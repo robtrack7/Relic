@@ -50,7 +50,7 @@ describe("reading a written transcript", () => {
   });
 
   it("says plainly when there is nothing to read", () => {
-    expect(readTranscript("  \n\n")).toEqual({ problem: "No words were found in that transcript." });
+    expect(readTranscript("  \n\n")).toEqual({ problem: "That transcript has no words." });
     expect(readTranscript("x".repeat(1_000_001))).toHaveProperty("problem");
   });
 });

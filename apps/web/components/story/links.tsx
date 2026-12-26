@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { cubicAt } from "@/lib/desk/tie-layout";
 import type { Point } from "@/lib/desk/viewport";
-import type { SceneState } from "@/lib/story/model";
+import type { lineState } from "@/lib/story/model";
 import styles from "./story.module.css";
 
 export type Curve = readonly [Point, Point, Point, Point];
@@ -21,9 +21,9 @@ export function along(curve: Curve, at: Point): number {
   return best / 32;
 }
 
-/** Thin by design. Solid happened, dashed is planned, dotted is possible. Colour is only the thread. */
+/** One thick solid line for what was played and for what the story depends on. Dashed is planned, dotted is possible. Colour is only the thread. */
 export const LinkLine = memo(function LinkLine({ id, x1, y1, x2, y2, state, colour, selected, inviting, held, faded, still }: {
-  id?: string; x1: number; y1: number; x2: number; y2: number; state: SceneState; colour?: string; selected?: boolean;
+  id?: string; x1: number; y1: number; x2: number; y2: number; state: ReturnType<typeof lineState>; colour?: string; selected?: boolean;
   /** A card is about to slot in here. */
   inviting?: boolean;
   /** In the GM's hand, or waiting for the scene being written. */

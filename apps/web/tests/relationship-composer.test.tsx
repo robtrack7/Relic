@@ -11,7 +11,7 @@ afterEach(cleanup);
 describe("RelationshipComposer", () => {
   it("renames a predicate using the claim version and story observed at open", async () => {
     const claimId = asClaimId("composer-observed-claim");
-    const story = { order: 600, precision: "relative" as const, label: "After the harbour fire" };
+    const story = { order: 600, precision: "relative" as const, label: "After Session 3" };
     const targetLabel = WATCHERS_SPIRE.representation!.label ?? "Watcher’s Spire";
     const claim = fixtureClaim(MARA, "knows", targetLabel, {
       id: claimId,
@@ -69,7 +69,7 @@ describe("RelationshipComposer", () => {
     const user = userEvent.setup();
     const predicate = screen.getByRole("combobox", { name: "Relationship" });
     await user.click(screen.getByRole("button", { name: "Add relationship" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("draft is still here");
+    expect((await screen.findByRole("alert")).textContent).toContain("Couldn’t save that");
     expect((predicate as HTMLInputElement).value).toBe("protects");
   });
 });

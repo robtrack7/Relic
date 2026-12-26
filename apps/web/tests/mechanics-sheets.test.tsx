@@ -21,7 +21,7 @@ describe("every starting sheet", () => {
     expect(template.profile.fields.filter(field => /\(0/.test(field.label))).toEqual([]);
     const { container } = render(<MechanicsStatBlock profile={template.profile} depth="builder" foldEmpty onChange={() => undefined}/>);
     expect(container.querySelector("select[aria-label$=training]")).toBeNull();
-    expect(screen.getByRole("button", { name: /^Fill in \d+ empty lines$/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Show \d+ empty$/ })).toBeTruthy();
     cleanup();
     render(<MechanicsStatBlock profile={template.profile} depth="card"/>);
     expect(screen.queryByText(/training/i)).toBeNull();
@@ -32,7 +32,7 @@ describe("a sheet in Focus", () => {
   it("opens its empty lines on request and offers training as words", async () => {
     const user = userEvent.setup(), onChange = vi.fn();
     render(<MechanicsStatBlock profile={sheet("pf2e-remaster-pc")} depth="builder" foldEmpty onChange={onChange}/>);
-    await user.click(screen.getByRole("button", { name: /^Fill in/ }));
+    await user.click(screen.getByRole("button", { name: /^Show \d+ empty/ }));
     await user.selectOptions(screen.getByRole("combobox", { name: "Fortitude training" }), "Expert");
     expect(onChange.mock.lastCall![0].fields.find((field: { id: string }) => field.id === "fortitudeRank").value).toBe(4);
   });

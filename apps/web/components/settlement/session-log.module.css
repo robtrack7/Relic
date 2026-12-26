@@ -1,0 +1,18 @@
+.log { display: grid; margin: 0; padding: 0; list-style: none; }
+.log li { border-top: 1px solid var(--rule); color: var(--ink); font: 400 13px/19px var(--font-ui); }
+.log li:first-child { border-top: 0; }
+.log :is(summary, .row) { display: flex; align-items: baseline; gap: 8px; padding-block: 7px; }
+.log .row { padding-left: 20px; }
+.log summary::before { top: 9px; }
+.log summary:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.log time { flex: none; color: var(--ink-quiet); font-size: 12px; font-variant-numeric: tabular-nums; }
+.log b { flex: none; font-weight: 600; }
+.log span { flex: 1; min-width: 0; overflow: hidden; color: var(--ink-quiet); text-overflow: ellipsis; white-space: nowrap; }
+.log span[data-result] { color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+.log details > div { padding: 0 0 10px 20px; }
+/* Its first line has said how it begins. Open, the whole of it is below. */
+.log details[open] summary span:not([data-result]) { visibility: hidden; }
+.log p { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.log p[data-how] { color: var(--ink-quiet); font-variant-numeric: tabular-nums; }
+.log li:is([data-kind="start"], [data-kind="end"], [data-kind="recording"], [data-kind="stopped"], [data-kind="scene"], [data-kind="beat"], [data-kind="encounter"]) b { color: var(--ink-quiet); font-weight: 500; }
+.log li[data-kind="scene"] span { color: var(--ink); font-weight: 600; }

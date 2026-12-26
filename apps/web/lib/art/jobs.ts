@@ -6,7 +6,8 @@ import {textBlocks} from "@/lib/world/entity-composition";
 import {richPlainText,type EntitySnapshot} from "@/lib/world/entity-document";
 import {artFields,type Asset} from "./media";
 import {storeImage} from "./store";
-import {frameFor,isFrame,picturePrompt,styleOf} from "./template";
+import {hasUploads,readLook,settledStyle,styleFor} from "./match";
+import {frameFor,isFrame,picturePrompt} from "./template";
 
 type Job={id:string;object_id:string;description:string;version:number;priority:boolean;framing:string|null;asked:boolean;approved:boolean;replaces:Record<string,string>|null};
 /** `cost` is what it came to, in microdollars, when the service says. */
@@ -68,7 +69,7 @@ async function follow(tx:Sql,world:WorldId,id:string){
     where j.id=${id} and j.world_id=${world} and j.next is not null order by r.seq limit 1 on conflict do nothing`;
 }
 
-export async function processArt(sql:Sql,world:WorldId,provider:Provider=generate){
+export async function processArt(sql:Sql,world:WorldId,provider:Provider=generate,read:typeof readLook=provider===generate?readLook:async()=>undefined){
   if(!configured())return false;
   const config=await settings(sql,world);
   if(!config||config.art==="off")return false;
@@ -97,9 +98,10 @@ export async function processArt(sql:Sql,world:WorldId,provider:Provider=generat
     let asset=reuse;
     if(!asset){
       const amount=Number(process.env.RELIC_ART_MICRODOLLARS_PER_IMAGE);
+      const style=await settledStyle(sql,world,styleFor(config.picture,await hasUploads(sql,world)),job.id,read);
       const charge=await reserve(sql,{id:job.id,world,task:job.id,capability:"art",model,amount,rates:{perImage:amount}});
       // With no brief of its own, a picture is painted from what the record says about itself. The caption stays short.
-      const prompt=picturePrompt(styleOf(config.picture),{name:rep.label.slice(0,200),frame:isFrame(job.framing)?job.framing:frameFor(rep.kind,rep.mechanics?.variant),show:brief,about:ownWords(entity)});
+      const prompt=picturePrompt(style,{name:rep.label.slice(0,200),frame:isFrame(job.framing)?job.framing:frameFor(rep.kind,rep.mechanics?.variant),show:brief,about:ownWords(entity)});
       const painted=await provider(prompt),{bytes,cost}=Buffer.isBuffer(painted)?{bytes:painted,cost:undefined}:painted;
       await reconcile(sql,charge,cost??amount);
       asset=await storeImage(sql,world,bytes,description,"generated",prompt);

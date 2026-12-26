@@ -39,13 +39,13 @@ export function ObjectPicker({ store, subject, label, value, onChange, kinds }: 
   const choose = (ref: ObjectRef) => { setQuery(ref.label); onChange(ref); setOpen(false); };
   return <div ref={root} className={styles.picker} onBlur={event => { if (!root.current?.contains(event.relatedTarget)) setOpen(false); }}>
     <label htmlFor={id}>{label}</label>
-    <input id={id} role="combobox" aria-autocomplete="list" aria-expanded={open && matches.length > 0} aria-controls={`${id}-results`} aria-activedescendant={open && matches[active] ? `${id}-option-${active}` : undefined} value={query} placeholder="Find someone or something" onFocus={() => setOpen(true)} onChange={event => { setQuery(event.target.value); if (value) onChange(null); setOpen(true); }} onKeyDown={event => {
+    <input id={id} role="combobox" aria-autocomplete="list" aria-expanded={open && matches.length > 0} aria-controls={`${id}-results`} aria-activedescendant={open && matches[active] ? `${id}-option-${active}` : undefined} value={query} placeholder="Search cards" onFocus={() => setOpen(true)} onChange={event => { setQuery(event.target.value); if (value) onChange(null); setOpen(true); }} onKeyDown={event => {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); event.stopPropagation(); setOpen(true); setActive(current => Math.max(0, Math.min(matches.length - 1, current + (event.key === "ArrowDown" ? 1 : -1)))); }
       if (event.key === "Enter" && open && matches[active]) { event.preventDefault(); event.stopPropagation(); choose(matches[active]); }
       if (event.key === "Escape" && open) { event.preventDefault(); event.stopPropagation(); setOpen(false); }
     }}/>
     {open && matches.length ? <div id={`${id}-results`} className={styles.pickerResults} role="listbox" aria-label={label}>{matches.map((ref, index) => <button type="button" role="option" id={`${id}-option-${index}`} aria-selected={active === index} key={ref.objectId} onMouseDown={event => event.preventDefault()} onClick={() => choose(ref)}><span>{ref.label}</span><small>{FAMILY_LABELS[ref.kind ?? "fragment"]}</small></button>)}</div> : null}
     {value ? <small className={styles.pickerSelected}>Linked</small> : null}
-    {problem ? <small role="status">Search didn’t work. Try the name again.</small> : null}
+    {problem ? <small role="status">Couldn’t search. Try again.</small> : null}
   </div>;
 }

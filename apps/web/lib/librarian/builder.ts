@@ -21,7 +21,7 @@ export const characterFields = {
   subject:{type:"integer",minimum:1,description:"Existing citation. Omit only for creation."},
   name:{...string,description:"For someone new. Leave out when subject is given."},
   narrative:string, goals:string, roleplay:string, notes:string,
-  template:{...string,maxLength:120,description:"One of "+MECHANICS_TEMPLATES.map(t=>t.id).join(", ")+", or the name of a template the GM built. For training, give untrained, trained, expert, master or legendary."},
+  template:{...string,maxLength:120,description:"One of "+MECHANICS_TEMPLATES.map(t=>t.id).join(", ")+", or the name of a template the GM built. Use the one for the game their notes say they play. For training, give untrained, trained, expert, master or legendary."},
   fields:rows({label:string,value:{type:["string","number"]}}),
   resources:rows({label:string,current:{type:"integer"},max:{type:"integer"}}),
   features:rows({name:string,description:string}),

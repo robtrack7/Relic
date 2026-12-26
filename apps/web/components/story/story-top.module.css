@@ -1,0 +1,47 @@
+/* The story from above. Each card opens onto a board of its own, so it has the edge of another sheet behind it, as doors do inside a scene. */
+.top { position: absolute; inset: 0; z-index: 4; overflow: hidden; outline: none; background-color: var(--paper); touch-action: none; user-select: none; padding: calc(var(--workspace-top) + var(--story-lead, 0px) + max(84px, var(--story-heading, 0px) + 40px)) calc(var(--story-right, 0px) + 40px) 100px calc(var(--workspace-left-inset, 0px) + 104px); animation: arrive 340ms var(--ease-standard); transition: padding 240ms var(--ease-standard); }
+.top[data-tool="hand"], .top[data-tool="hand"] * { cursor: grab; }
+.top[data-panning], .top[data-panning] * { cursor: grabbing; }
+@keyframes arrive { from { opacity: 0; scale: .965; } }
+.floor { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+
+:is(.saga, .thread) { position: absolute; left: 0; top: 0; box-sizing: border-box; border: 1px solid var(--rule-strong); border-radius: 16px; background: var(--canvas-surface); box-shadow: 6px 6px 0 -1px var(--paper), 6px 6px 0 0 var(--rule-strong); color: var(--ink); cursor: grab; touch-action: none; transition: border-color 120ms ease-out; }
+:is(.saga, .thread):hover { border-color: var(--ink-quiet); }
+:is(.saga, .thread)[data-selected] { border-color: var(--ink); outline: 1px solid var(--ink); }
+:is(.saga, .thread)[data-lifted] { z-index: 6; cursor: grabbing; }
+:is(.saga, .thread) > small { display: block; color: var(--ink-quiet); font: 400 13px/18px var(--font-ui); }
+.enter { position: absolute; left: 18px; top: -14px; display: grid; place-items: center; width: 28px; height: 28px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: var(--ink); box-shadow: none; color: var(--paper); }
+.enter:hover { scale: 1.1; background: var(--ink); }
+.enter:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+.saga { padding: 26px 22px 18px; }
+.saga[data-target] { border-color: var(--orange); outline: 1px solid var(--orange); }
+.saga h2 { margin: 0; color: var(--ink); font: 600 30px/34px var(--font-editorial); letter-spacing: -.01em; overflow-wrap: anywhere; text-wrap: balance; }
+.saga ul { margin: 14px 0 0; padding: 0; list-style: none; }
+.saga li button { display: block; width: calc(100% + 16px); min-height: 48px; margin: 0 -8px; padding: 4px 8px 6px; border: 0; border-radius: 10px; background: none; box-shadow: none; text-align: left; cursor: inherit; touch-action: none; }
+.saga li button > span { display: block; overflow: hidden; font: italic 500 17px/20px var(--font-editorial); text-overflow: ellipsis; white-space: nowrap; }
+.saga li button:hover { background: var(--chrome-hover); }
+.saga li button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* Faint until the pointer is on it. */
+.run { display: block; margin-top: 2px; opacity: .62; transition: opacity 120ms ease-out; }
+:is(li button, .thread):is(:hover, :focus-visible) .run { opacity: 1; }
+.run path { stroke: currentColor; stroke-width: 2; stroke-linecap: round; fill: none; }
+.run path[data-state="planned"] { stroke-width: 1.5; stroke-dasharray: 5 4; }
+.run path[data-state="possible"] { stroke-width: 1.5; stroke-dasharray: 0 5; }
+.run circle { fill: currentColor; stroke: currentColor; stroke-width: 1.5; }
+.run circle:is([data-state="planned"], [data-state="possible"]) { fill: var(--canvas-surface); }
+.run circle[data-state="possible"] { stroke-dasharray: 2 2; }
+.cast { display: flex; align-items: center; margin-top: 12px; padding-left: 6px; }
+.cast > span { display: grid; place-items: center; width: 32px; height: 32px; margin-left: -6px; overflow: hidden; border: 2px solid var(--canvas-surface); border-radius: 50%; background: var(--chrome-hover); color: var(--ink-quiet); }
+.cast img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 12%; }
+.cast svg { width: 17px; height: 17px; }
+.cast em { margin-left: 6px; color: var(--ink-quiet); font: 400 13px/18px var(--font-ui); }
+
+.thread { padding: 22px 18px 14px; border-radius: 13px; }
+.thread h3 { margin: 0; overflow: hidden; font: italic 500 19px/24px var(--font-editorial); text-overflow: ellipsis; white-space: nowrap; }
+.thread .run { margin: 6px 0 4px; }
+.thread[data-rest] { border-style: dashed; box-shadow: none; background: var(--paper); }
+.thread[data-rest] h3 { color: var(--ink); }
+.thread[data-near] { opacity: .7; }
+@media (prefers-reduced-motion: reduce) { .top { animation: none; } :is(.saga, .thread), .run { transition: none; } }
+:global(:root[data-relic-motion="reduced"]) .top { animation: none; }

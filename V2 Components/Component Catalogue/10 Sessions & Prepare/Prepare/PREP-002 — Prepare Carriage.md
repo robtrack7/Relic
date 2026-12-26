@@ -61,7 +61,13 @@ Wide: docked. Medium: narrower dock with progressive disclosure. Narrow: overlay
 
 Build **PREP-002 — Prepare Carriage** as the structured left-dock Session planning surface that can transform naturally into Stage Carriage.
 
+## Where a Session starts (2026-12-25)
+
+- Prepare shows the Scene the Session starts at, and the last one played. When the story has more than one way on, it asks. The start is the Session's first Scene, never a separate setting.
+- The GM can change it from Prepare, from any Scene still ahead on the Story canvas ("Start Session N here"), or by asking the Librarian. The other Scenes stay, after it. A Scene the story puts earlier can be taken out or kept.
+- "Planned for this session" and "Elsewhere in the story" are closed until opened. They list only planned Scenes on the canvas.
+
 ## Implementation note (2026-11-21)
 
-- Built as Figma 64:69: Session brief, Scenes & beats (first scene open), In context (faces + Section chips), Checklist, Readiness footer with Mark ready and Enter Stage. When the Session goes live the same left dock becomes the Stage carriage.
+- Built as Figma 64:69: Session brief, Scenes & beats (first scene open), In context (faces + Section chips), Checklist, Readiness footer with Mark ready and Start session (Return to Stage while live). When the Session goes live the same left dock becomes the Stage carriage.
 - Code: `apps/web/components/desk/prepare-carriage.tsx`, `apps/web/components/desk/use-prep.ts`.

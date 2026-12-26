@@ -28,6 +28,9 @@ const OFFERED:Readonly<Record<string,readonly ModelChoice[]>>={
 /** The one place to restrict the picker later: to an account, a plan or a flag. */
 export function pickerAllowed(){return process.env.NODE_ENV!=="production";}
 
+/** The quickest model there is, for short back-and-forth that a bigger one would only make slower. */
+export const quickest=(provider:string|undefined):string|undefined=>provider?OFFERED[provider]?.[0]?.id:undefined;
+
 export function modelChoices(provider:string|undefined):readonly ModelChoice[]{
   return pickerAllowed()&&provider?OFFERED[provider]??[]:[];
 }

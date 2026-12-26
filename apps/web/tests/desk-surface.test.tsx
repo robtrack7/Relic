@@ -23,7 +23,8 @@ const createSessionAction = vi.fn();
 const searchWorldAction = vi.fn();
 const browseLibraryAction = vi.fn();
 const setClaimAction = vi.fn();
-const push = vi.fn();
+const push = vi.fn(), refresh = vi.fn();
+const router = { push, replace: vi.fn(), refresh };
 
 vi.mock("@/app/actions", () => ({
   captureCardAction: (input: unknown) => captureCardAction(input),
@@ -40,7 +41,7 @@ vi.mock("@/app/actions", () => ({
 }));
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push, replace: vi.fn(), refresh: vi.fn() })
+  useRouter: () => router
 }));
 
 const { DeskSurface } = await import("@/components/desk/desk-surface");
@@ -182,7 +183,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 async function captureNewCard(user: ReturnType<typeof userEvent.setup>) {
-  const stackCapture = screen.queryByRole("button", { name: "Capture a fragment" });
+  const stackCapture = screen.queryByRole("button", { name: "Write a fragment" });
   if (stackCapture) { await user.click(stackCapture); return; }
   // The world's first Desk (SGA-003) offers Create in its starting actions.
   const firstDesk = document.querySelector<HTMLElement>("[data-first-desk] button[data-primary]");
@@ -193,7 +194,7 @@ async function captureNewCard(user: ReturnType<typeof userEvent.setup>) {
 
 async function startConnection(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByLabelText("Source object"));
-  await user.click(screen.getByRole("button", { name: "Connect this card" }));
+  await user.click(screen.getByRole("button", { name: "Connect card" }));
   await user.click(screen.getByLabelText("Target object"));
   return screen.findByRole("group", { name: "New relationship" });
 }
@@ -251,9 +252,9 @@ describe("workspace navigation", () => {
     const library = rail.getByRole("button", { name: "Library" });
     await user.click(screen.getByRole("button", { name: /Search this world/ }));
     await user.type(screen.getByRole("combobox", { name: "Search this world" }), "ironshore");
-    await user.click(screen.getByRole("button", { name: "Open the Library" }));
+    await user.click(screen.getByRole("button", { name: "Open Library" }));
 
-    const librarySearch = await screen.findByRole("textbox", { name: "Filter the library" }) as HTMLInputElement;
+    const librarySearch = await screen.findByRole("textbox", { name: "Search the Library" }) as HTMLInputElement;
     expect(librarySearch.value).toBe("ironshore");
     await waitFor(() => expect(browseLibraryAction).toHaveBeenLastCalledWith(expect.objectContaining({ query: "ironshore" })));
     // The rail's Desk is the way back, and Escape is the short one.
@@ -269,7 +270,7 @@ describe("capture and edit", () => {
   it("captures from the empty-state action through the existing durable capture path", async () => {
     const user = userEvent.setup();
     renderDesk();
-    expect(screen.getByRole("heading", { name: "Your Saga begins here." })).toBeDefined();
+    expect(screen.getByRole("heading", { name: "A blank Desk" })).toBeDefined();
     await user.click(document.querySelector<HTMLElement>("[data-first-desk] button[data-primary]")!);
     expect(await screen.findByRole("textbox", { name: "Card text" })).toBeDefined();
     await waitFor(() => expect(captureCardAction).toHaveBeenCalledTimes(1));
@@ -293,11 +294,26 @@ describe("capture and edit", () => {
     expect(moveCardsAction).not.toHaveBeenCalled();
   });
 
+  it("lets go of the page as it first arrived once something new is saved, so Back never shows the Desk without it", async () => {
+    refresh.mockClear();
+    const user = userEvent.setup();
+    const { unmount } = renderDesk();
+    await new Promise(resolve => setTimeout(resolve, 1400));
+    expect(refresh).not.toHaveBeenCalled();
+    await captureNewCard(user);
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    // Leaving straight after a change does not wait for the pause.
+    await user.type(await screen.findByRole("textbox", { name: "Card text" }), "A bell");
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    unmount();
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
   it("captures a card, opens it for writing, and persists the text", async () => {
     const user = userEvent.setup();
     renderDesk();
 
-    expect(within(screen.getByRole("application", { name: "Desk canvas" })).getByRole("heading", { name: "Your Saga begins here." })).toBeDefined();
+    expect(within(screen.getByRole("application", { name: "Desk canvas" })).getByRole("heading", { name: "A blank Desk" })).toBeDefined();
 
     await captureNewCard(user);
 
@@ -339,7 +355,7 @@ describe("capture and edit", () => {
     card.focus();
     await user.keyboard("{Enter}");
     const focus = await screen.findByRole("complementary", { name: "Fragment Focus" });
-    await user.click(within(focus).getByRole("button", { name: "Open in Builder" }));
+    await user.click(within(focus).getByRole("button", { name: "Edit card" }));
     expect(await screen.findByRole("region", { name: "Fragment Builder" })).toBeDefined();
     expect(screen.queryByRole("textbox", { name: "Card text" })).toBeNull();
     expect(editCardBodyAction).not.toHaveBeenCalled();
@@ -423,7 +439,7 @@ describe("semantic connections", () => {
     const field = within(form).getByRole("combobox", { name: "Relationship" }) as HTMLInputElement;
     await user.type(field, "protects");
     await user.click(within(form).getByRole("button", { name: "Add relationship" }));
-    await waitFor(() => expect(within(form).getByRole("alert").textContent).toMatch(/relationship changed/i));
+    await waitFor(() => expect(within(form).getByRole("alert").textContent).toMatch(/Changed elsewhere/));
     expect(field.value).toBe("protects");
     expect(field.disabled).toBe(false);
   });
@@ -504,9 +520,9 @@ describe("boards", () => {
     renderDesk();
 
     await user.click(within(screen.getByRole("navigation", { name: "Workspace navigation" })).getByRole("button", { name: "Sessions" }));
-    await user.click(screen.getByRole("button", { name: "+ Prepare a session" }));
+    await user.click(screen.getByRole("button", { name: "+ New session" }));
     await user.type(screen.getByRole("textbox", { name: "Session name" }), "The Ironshore Incident");
-    await user.click(within(screen.getByRole("textbox", { name: "Session name" }).closest("form")!).getByRole("button", { name: "Start" }));
+    await user.click(within(screen.getByRole("textbox", { name: "Session name" }).closest("form")!).getByRole("button", { name: "Create" }));
 
     await waitFor(() => expect(createSessionAction).toHaveBeenCalledWith(expect.objectContaining({
       worldId: EMPTY_DESK.worldId,
@@ -568,15 +584,15 @@ describe("reporting failure", () => {
       await user.type(screen.getByRole("textbox", { name: "Card text" }), "The western quay");
       await user.keyboard("{Control>}{Enter}{/Control}");
       const cardId = captureCardAction.mock.calls[0]![0].cardId;
-      await user.click(screen.getByRole("button", { name: "Open Librarian carriage" }));
+      await user.click(screen.getByRole("button", { name: "Open Librarian panel" }));
       const composer = screen.getByRole("textbox", { name: "Ask the Librarian" });
       await waitFor(() => expect((composer as HTMLTextAreaElement).disabled).toBe(false));
       await user.type(composer, "Keep this question");
-      await user.click(screen.getByRole("button", { name: "Collapse Librarian carriage" }));
-      await user.click(screen.getByRole("button", { name: "Open Librarian carriage" }));
+      await user.click(screen.getByRole("button", { name: "Close Librarian panel" }));
+      await user.click(screen.getByRole("button", { name: "Open Librarian panel" }));
       expect((screen.getByRole("textbox", { name: "Ask the Librarian" }) as HTMLTextAreaElement).value).toBe("Keep this question");
       await user.click(screen.getByRole("button", { name: "Send message" }));
-      await user.click(screen.getByRole("button", { name: "Collapse Librarian carriage" }));
+      await user.click(screen.getByRole("button", { name: "Close Librarian panel" }));
       await act(async () => { wire.enqueue(new TextEncoder().encode(JSON.stringify({ type: "acted", effect: { kind: "attend", cardIds: [cardId] }, note: "Look at the quay" }) + "\n")); });
       expect(screen.queryByRole("complementary", { name: "Give this a kind" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
@@ -587,14 +603,14 @@ describe("reporting failure", () => {
   it("says so, and keeps the work, when a write fails", async () => {
     captureCardAction.mockResolvedValue({
       state: "failed",
-      message: "The Desk could not be saved."
+      message: "Couldn’t save. Try again."
     });
 
     const user = userEvent.setup();
     renderDesk();
     await captureNewCard(user);
 
-    expect(await screen.findByText(/could not be saved/i)).toBeDefined();
+    expect(await screen.findByText(/Couldn’t save/i)).toBeDefined();
     expect(screen.getByText(/^1 card/)).toBeDefined();
   });
 });
@@ -606,12 +622,12 @@ describe("search and retrieval", () => {
     renderDesk();
 
     await user.click(screen.getByRole("button", { name: /Search this world/ }));
-    expect((await screen.findByRole("alert")).textContent).toContain("Search could not load");
+    expect((await screen.findByRole("alert")).textContent).toContain("Couldn’t search");
     expect(screen.queryByText(/Nothing in this world yet/i)).toBeNull();
     expect(screen.getByRole("button", { name: "Try again" })).toBeDefined();
   });
 
-  it("reaches past this composition", async () => {
+  it("reaches past this board", async () => {
     const maraId = "11111111-1111-4000-8000-0000000000aa";
     searchWorldAction.mockResolvedValue({
       state: "ok",
@@ -699,7 +715,7 @@ describe("search and retrieval", () => {
     // Inspecting preserves world identity and does not place it. Bringing it
     // in is the separate, explicit retrieval intent.
     expect(referenceObjectsAction).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "Bring in" }));
+    await user.click(screen.getByRole("button", { name: "Add to board" }));
 
     await waitFor(() =>
       expect(referenceObjectsAction).toHaveBeenCalledWith(

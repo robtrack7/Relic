@@ -13,7 +13,7 @@ export const Start: Story = {};
 export const CustomizeACopy: Story = {
   play: async ({ canvasElement }) => {
     const ui = within(canvasElement);
-    await userEvent.click(ui.getByRole("button", { name: "Customize a copy of D&D 5e 2014 · Adversary" }));
+    await userEvent.click(ui.getByRole("button", { name: "Copy of D&D 5e 2014 · Adversary" }));
     await expect(ui.getByLabelText("Name")).toHaveValue("D&D 5e 2014 · Adversary copy");
     await expect(within(ui.getByRole("region", { name: "Layout" })).getByRole("button", { name: /^Abilities/ })).toBeVisible();
   }

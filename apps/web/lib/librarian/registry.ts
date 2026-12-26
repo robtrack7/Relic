@@ -23,12 +23,13 @@ import {artTools} from "./art";
 import {sagaTool} from "./saga";
 import {shapeTool} from "./story-shape";
 import {boardTool} from "./board";
-import {storyPrepTool} from "./story-prep";
+import {startAtTool,storyPrepTool} from "./story-prep";
 import {stageTools} from "./stage";
 import {placeTool} from "./place";
 import {connectTool} from "./ties";
 import {layStoryTool,planTool} from "./campaign/lay";
 import {turnTool} from "./campaign/next";
+import {fillTool} from "@/lib/prep/fill";
 import type {LibrarianTool,Vantage} from "./model";
 import {preparedHash} from "./reverse";
 
@@ -36,7 +37,8 @@ export type Screen="desk"|"prepare"|"stage"|"story"|"settlement";
 
 /** Which screen the GM is on, read from where they are standing and the evening they named. */
 export function screenOf(vantage:Pick<Vantage,"story">,prep:Prep|null):Screen{
-  if(vantage.story?.view==="story")return "story";
+  // A session is played from its scene's own board, with the same tools as on the Desk.
+  if(vantage.story?.view==="story")return prep?.session.state==="in_play"?"stage":"story";
   if(vantage.story?.view==="settlement")return "settlement";
   if(prep?.session.state==="in_play")return "stage";
   return prep?"prepare":"desk";
@@ -64,6 +66,7 @@ export function allTools(hands:Hands,world:WorldId,sql:Sql,shared?:SharedReceipt
     builderTool(hands,world,sql,shared),
     preparationTool(hands,world,[],sql),
     storyPrepTool(hands,world,sql),
+    startAtTool(hands,world,sql),
     launchTool(hands,world),
     placeTool(hands,world,sql),
     connectTool(hands,world),
@@ -71,6 +74,7 @@ export function allTools(hands:Hands,world:WorldId,sql:Sql,shared?:SharedReceipt
     layStoryTool(world,sql),
     planTool(world,sql),
     turnTool(world,sql),
+    fillTool(hands,world,sql),
     ...artTools(hands,world,sql),
     sagaTool(hands,world,sql,shared),
     ...stageTools(hands,world)
@@ -80,10 +84,10 @@ export function allTools(hands:Hands,world:WorldId,sql:Sql,shared?:SharedReceipt
 const pictures=["find_artwork","attach_artwork","make_artwork"];
 const making=["capture","build_character","build_place","connect",...pictures];
 const OFFERED:Record<Screen,readonly string[]>={
-  desk:["place","arrange","clear","attend","deepen","assert","rewrite","make_board","change_plan","prepare_session","start_session","compose_story",...making],
-  prepare:["place","arrange","clear","attend","deepen","assert","rewrite","plan","make_board","change_plan","prepare_session","start_session",...making],
+  desk:["place","arrange","clear","attend","deepen","assert","rewrite","make_board","change_plan","prepare_session","prepare_from_story","start_next_session_at","start_session","compose_story",...making],
+  prepare:["place","arrange","clear","attend","deepen","assert","rewrite","plan","make_board","change_plan","prepare_session","prepare_from_story","start_next_session_at","start_session",...making],
   stage:["attend","place","note_play","capture","build_character","roll_dice","cue","next_scene","encounter",...pictures],
-  story:["sketch_story","build_sketch","shape_story","compose_story","prepare_from_story","change_plan","build_character","build_place","connect",...pictures],
+  story:["sketch_story","build_sketch","shape_story","compose_story","prepare_from_story","start_next_session_at","change_plan","build_character","build_place","connect",...pictures],
   settlement:["compose_story","find_artwork"]
 };
 

@@ -45,6 +45,7 @@
 .disc img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 35%; }
 .disc[data-person] img { object-position: 50% 12%; }
 .disc svg { width: 32px; height: 32px; }
+.mark { color: var(--ink); font: 500 23px/1 var(--font-editorial); letter-spacing: .03em; }
 .star[data-on] .disc { scale: 1; border-color: var(--ink); }
 .who:active { cursor: grabbing; }
 :is(.who, .add):focus-visible .disc { outline: 2px solid var(--focus-ring); outline-offset: 2px; }

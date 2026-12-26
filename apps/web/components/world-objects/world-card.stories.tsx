@@ -34,7 +34,7 @@ export const EveryFamily: Story = {
     await expect(scene.getByText("Held by Captain Ysolde Marr")).toBeVisible();
     await expect(scene.getByText("cited by 2 threads")).toBeVisible();
     await expect(scene.getByText("moved in Session 11")).toBeVisible();
-    await expect(scene.getByLabelText("5 of 8 beats settled")).toBeVisible();
+    await expect(scene.getByLabelText("5 of 8")).toBeVisible();
   }
 };
 

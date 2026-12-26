@@ -1,0 +1,40 @@
+/* A page to read from across a table: one column, large enough at arm's length, and plain on paper. */
+.page { box-sizing: border-box; height: 100dvh; overflow-y: auto; padding: 0 calc(24px + var(--workspace-focus-inset, 0px)) 96px 24px; background: var(--chrome-surface); color: var(--ink); font: 400 16px/1.6 var(--font-reading); overflow-wrap: anywhere; }
+.bar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px; margin-bottom: 32px; padding: 12px 0; border-bottom: 1px solid var(--rule); background: var(--chrome-surface); }
+.bar a { color: var(--workflow-ink); font: 500 13px/1.4 var(--font-ui); }
+.bar span { flex: 1; }
+.page h1 { margin: 0; font: 600 34px/1.2 var(--font-editorial); }
+.page h2 { display: flex; align-items: baseline; gap: 12px; margin: 0 0 6px; font: 600 22px/1.3 var(--font-editorial); }
+.page h2 span { color: var(--ink-quiet); font-size: 18px; font-variant-numeric: tabular-nums lining-nums; }
+.page h3 { margin: 0 0 4px; font: 600 14px/1.4 var(--font-ui); }
+.page p { margin: 0 0 10px; }
+.page section { margin-top: 36px; }
+.page ul { margin: 0; padding-left: 20px; }
+.page li + li { margin-top: 8px; }
+.eyebrow { color: var(--ink-quiet); font: 500 13px/1.4 var(--font-ui); }
+.aim { margin-top: 8px !important; font-size: 18px; }
+.quiet { color: var(--ink-quiet); font: 400 14px/1.5 var(--font-ui); }
+.aloud { display: flex; flex-direction: column; gap: 16px; padding: 20px 22px; border: 1px solid var(--rule-strong); border-radius: var(--radius-card, 10px); }
+.aloud textarea { font: 400 17px/1.6 var(--font-reading) !important; }
+.clues { margin-top: 14px; padding: 12px 16px; border-radius: var(--radius-control); background: var(--state-hover, rgb(28 24 21 / 8%)); }
+.lines { white-space: pre-wrap; }
+.page dl { display: grid; gap: 12px; margin: 0; }
+.page dt { font-weight: 600; }
+.page dd { margin: 0; }
+.blocks { display: grid; gap: 24px; }
+.blocks article { min-width: 0; break-inside: avoid; }
+.problem { padding: 8px 10px; border: 1px solid var(--rule-strong); border-radius: var(--radius-control); font: 400 13px/1.45 var(--font-ui); }
+/* The column gives way when something is open beside it. */
+.page > * { box-sizing: border-box; max-width: 720px; margin-inline: auto; }
+.page > p { margin-inline: auto; }
+.spoken h2 { display: flex; align-items: center; gap: 4px; }
+.spoken h2 button { width: 28px; min-width: 28px; height: 28px; min-height: 28px; padding: 0; border: 0; border-radius: 50%; background: none; box-shadow: none; color: var(--ink-quiet); }
+.spoken h2 button:hover { background: var(--chrome-hover); color: var(--ink); }
+.spoken p { margin: 0; font-size: 17px; cursor: text; }
+@media print {
+  .shell, .shell :global([data-layer="central-workspace"]), .shell > *, .shell :global([data-layer="central-workspace"]) > * { position: static !important; display: block !important; height: auto !important; max-height: none !important; overflow: visible !important; }
+  .shell :global([data-focus-panel-region]), .shell :global([data-contextual-overlay]), .spoken h2 button { display: none !important; }
+  .page { height: auto; overflow: visible; padding: 0; background: none; font-size: 11pt; }
+  .bar, .problem { display: none; }
+  .scene, .aloud { break-inside: avoid; }
+}

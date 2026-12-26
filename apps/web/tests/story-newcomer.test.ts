@@ -25,7 +25,7 @@ describe("offering connections for someone new", () => {
   });
 });
 
-describe.skipIf(MEMORY_REPOSITORY)("someone named on the Story canvas", () => {
+describe.skipIf(MEMORY_REPOSITORY)("someone named in Story", () => {
   const fresh = () => createWorld(db(), randomBytes(32).toString("hex"), "The ford");
   const place = async (world: Awaited<ReturnType<typeof fresh>>, name: string) => { const object = id(); must(await PostgresDeskRepository.open(db()).createEntity({ worldId: world, objectId: asWorldObjectId(object), kind: "place", label: name }), name); return object; };
 

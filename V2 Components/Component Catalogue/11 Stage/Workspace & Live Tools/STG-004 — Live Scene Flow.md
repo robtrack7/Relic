@@ -69,3 +69,9 @@ Build **STG-004 — Live Scene Flow** as the runtime Scene pointer and live edit
 ## Implementation note (2026-11-21)
 
 - Current scene and beat are stored on the Session (`current_scene_id`, `current_beat_id`); the GM changes them from the scene title and the beat segments.
+
+## Implementation note (2026-12-24)
+
+- A Scene from the story is played along its lines: What next lists the Beats and Scenes that follow, with their conditions. Other Scenes keep Previous and Next. Nothing advances by itself.
+- Playing a Scene or Beat that was not prepared brings it into the Session. Wording changed on the board since is taken in, unless the GM reworded the Beat for the Session.
+- A Beat keeps the first time the table reached it (`session_beats.reached_at`). It is a record of play, not completion, and "We didn't play this" takes it back. It writes nothing to the story.

@@ -51,7 +51,7 @@ export function TemplateBuilder({ world, initial }: { world: string; initial: re
       setSaved(result.data);
       return result.data;
     } catch {
-      setNote({ text: "Could not reach Relic. Your changes are still here; try again.", problem: true });
+      setNote({ text: "Couldn’t connect. Your changes are still here.", problem: true });
       return null;
     } finally { setBusy(false); }
   };
@@ -63,25 +63,24 @@ export function TemplateBuilder({ world, initial }: { world: string; initial: re
   };
   const remove = async () => {
     if (!draft || draft.version === null) return;
-    if (await send({ type: "remove", id: draft.id, version: draft.version })) { setDraft(null); setDirty(false); setNote({ text: `Deleted ${draft.name}. Sheets that used it are unchanged.` }); }
+    if (await send({ type: "remove", id: draft.id, version: draft.version })) { setDraft(null); setDirty(false); setNote({ text: `Deleted ${draft.name}.` }); }
     setAsking(null);
   };
 
   if (!draft) return <main className={styles.page}>
-    <header className={styles.top}><a href="/">← Desk</a><h1>Stat block templates</h1>
-      <p>Lay out a stat block once, then use it on any sheet. A sheet keeps its own copy, so editing or deleting a template never changes a character.</p></header>
+    <header className={styles.top}><a href="/">← Desk</a><h1>Stat block templates</h1></header>
     {note ? <p className={styles.note} role={note.problem ? "alert" : "status"} data-problem={note.problem || undefined}>{note.text}</p> : null}
     <section aria-labelledby="own-templates"><h2 id="own-templates">Your templates</h2>
       {saved.length ? <ul className={styles.list}>{saved.map(item => <li key={item.id}>
         <span><strong>{item.name}</strong><small>{[item.profile.system, ROLES.find(([value]) => value === item.profile.variant && value !== "general")?.[1]].filter(Boolean).join(" · ") || "Any system"}</small></span>
         <button type="button" aria-label={`Edit ${item.name}`} onClick={() => open({ ...item, profile: withModules(item.profile, newId) })}>Edit</button>
-      </li>)}</ul> : <p className={styles.quiet}>None yet. Start from one below, or from a blank grid.</p>}
+      </li>)}</ul> : <p className={styles.quiet}>None yet</p>}
     </section>
-    <section aria-labelledby="new-template"><h2 id="new-template">Start a new one</h2>
+    <section aria-labelledby="new-template"><h2 id="new-template">New template</h2>
       <ul className={styles.list}>
-        <li><span><strong>Blank grid</strong><small>Add every field yourself</small></span><button type="button" aria-label="Start from a blank grid" onClick={() => open({ id: newId(), version: null, name: "", profile: BLANK })}>Start</button></li>
+        <li><span><strong>Blank grid</strong></span><button type="button" aria-label="Start from a blank grid" onClick={() => open({ id: newId(), version: null, name: "", profile: BLANK })}>Start</button></li>
         {MECHANICS_TEMPLATES.map(item => <li key={item.id}><span><strong>{item.name}</strong><small>{item.description}</small></span>
-          <button type="button" aria-label={`Customize a copy of ${item.name}`} onClick={() => open({ id: newId(), version: null, name: `${item.name} copy`, profile: withModules(item.profile, newId) }, true)}>Customize a copy</button></li>)}
+          <button type="button" aria-label={`Copy of ${item.name}`} onClick={() => open({ id: newId(), version: null, name: `${item.name} copy`, profile: withModules(item.profile, newId) }, true)}>Copy</button></li>)}
       </ul>
     </section>
   </main>;
@@ -90,16 +89,16 @@ export function TemplateBuilder({ world, initial }: { world: string; initial: re
   return <main className={styles.workspace}>
     <header className={styles.bar}>
       <button type="button" className={styles.back} onClick={() => dirty ? setAsking("leave") : setDraft(null)}>← All templates</button>
-      <label>Name<input value={draft.name} maxLength={120} placeholder="Name this template" autoFocus={!draft.name} onChange={event => change({ name: event.target.value })}/></label>
+      <label>Name<input value={draft.name} maxLength={120} placeholder="Name" autoFocus={!draft.name} onChange={event => change({ name: event.target.value })}/></label>
       <label>System<input value={draft.profile.system} maxLength={120} placeholder="Any system" onChange={event => change({ profile: { ...draft.profile, system: event.target.value } })}/></label>
       <label>For<select value={draft.profile.variant} onChange={event => change({ profile: { ...draft.profile, variant: event.target.value as MechanicsProfile["variant"] } })}>{ROLES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
       <span className={styles.actions}>
         {draft.version !== null ? <button type="button" onClick={() => setAsking("delete")}>Delete</button> : null}
-        <button type="button" className={styles.primary} disabled={busy || !dirty || !draft.name.trim()} title={draft.name.trim() ? undefined : "Name the template to save it"} onClick={() => void save()}>{busy ? "Saving…" : "Save template"}</button>
+        <button type="button" className={styles.primary} disabled={busy || !dirty || !draft.name.trim()} title={draft.name.trim() ? undefined : "Needs a name"} onClick={() => void save()}>{busy ? "Saving…" : "Save template"}</button>
       </span>
     </header>
-    {asking ? <div className={styles.ask} role="alertdialog" aria-label={asking === "leave" ? "Leave without saving?" : "Delete this template?"}>
-      <span>{asking === "leave" ? "This template has changes you haven't saved." : `Delete “${draft.name}”? This can't be undone. Sheets that used it are unchanged.`}</span>
+    {asking ? <div className={styles.ask} role="alertdialog" aria-label={asking === "leave" ? "Discard changes?" : "Delete this template?"}>
+      <span>{asking === "leave" ? "Discard your changes?" : `Delete “${draft.name}”? You can’t undo this. Sheets that use it stay as they are.`}</span>
       <button type="button" autoFocus onClick={() => setAsking(null)}>{asking === "leave" ? "Keep editing" : "Keep it"}</button>
       <button type="button" disabled={busy} onClick={() => { if (asking === "delete") void remove(); else { setDraft(null); setDirty(false); setAsking(null); } }}>{asking === "leave" ? "Discard changes" : "Delete template"}</button>
     </div> : note ? <p className={styles.note} role={note.problem ? "alert" : "status"} data-problem={note.problem || undefined}>{note.text}</p> : null}
@@ -157,7 +156,7 @@ function Editor({ profile, onChange }: { profile: MechanicsProfile; onChange: (n
             <span>{module.label || "Unnamed"}</span><small>{kindLabel(module.kind)}{module.items.length > 1 ? ` · ${module.items.length}` : ""}{module.summary ? " · on card" : ""}</small>
           </button>
         </li>)}
-      </ol> : <div className={styles.emptyGrid} data-over={over !== null || undefined} onDragOver={event => hover(event, 0)} onDrop={event => drop(event, 0)}><p>Choose a field on the left, or drag one here.</p></div>}
+      </ol> : <div className={styles.emptyGrid} data-over={over !== null || undefined} onDragOver={event => hover(event, 0)} onDrop={event => drop(event, 0)}><p>Drag a field here</p></div>}
 
       {selected ? <div className={styles.inspector} role="group" aria-label={`${selected.label || "Unnamed"} settings`}>
         <label>Name<input value={selected.label} maxLength={120} onChange={event => onChange(editModule(profile, selected.id, { label: event.target.value }))}/></label>
@@ -174,7 +173,7 @@ function Editor({ profile, onChange }: { profile: MechanicsProfile; onChange: (n
             <button type="button" aria-label={`Remove ${field.label || "unnamed"}`} disabled={selected.items.length === 1} onClick={() => onChange(removeItem(profile, selected.id, itemId))}><Glyph name="close" size={14}/></button></span> : null; })}
           <button type="button" disabled={selected.kind === "abilities" && selected.items.length >= 8} onClick={() => onChange(addItem(profile, selected.id, newId))}>{selected.kind === "abilities" ? "Add ability" : "Add field"}</button>
         </fieldset> : null}
-      </div> : modules.length ? <p className={styles.quiet}>Choose a section to rename it or change its width. Drag to reorder, or press Alt with an arrow key.</p> : null}
+      </div> : modules.length ? <p className={styles.quiet}>Drag or Alt + arrows to reorder</p> : null}
     </section>
 
     <TemplatePreview profile={profile}/>
@@ -182,7 +181,7 @@ function Editor({ profile, onChange }: { profile: MechanicsProfile; onChange: (n
 }
 
 function SummaryChoice({ checked, full, onChange }: { checked: boolean; full: boolean; onChange: (summary: boolean) => void }) {
-  return <label className={styles.check}><input type="checkbox" checked={checked} disabled={full && !checked} onChange={event => onChange(event.target.checked)}/><span>Show on the card<small>{full && !checked ? `The card already shows ${SUMMARY_LIMIT}. Turn one off first.` : `Up to ${SUMMARY_LIMIT} values`}</small></span></label>;
+  return <label className={styles.check}><input type="checkbox" checked={checked} disabled={full && !checked} onChange={event => onChange(event.target.checked)}/><span>Show on the card<small>{full && !checked ? `${SUMMARY_LIMIT} already shown` : `Up to ${SUMMARY_LIMIT} values`}</small></span></label>;
 }
 
 function TemplatePreview({ profile }: { profile: MechanicsProfile }) {
@@ -191,12 +190,12 @@ function TemplatePreview({ profile }: { profile: MechanicsProfile }) {
   const reference = useMemo(() => encounterReference(sample, null), [sample]);
   const bare = !reference.vitals.length && !reference.hp && !reference.turn.length && !reference.defences;
   return <section className={styles.preview} aria-label="Preview">
-    <h2>Preview <small>with example values</small></h2>
+    <h2>Preview</h2>
     <div className={styles.modes} role="group" aria-label="Preview as">{PREVIEWS.map(([value, label]) => <button key={value} type="button" aria-pressed={mode === value} onClick={() => setMode(value)}>{label}</button>)}</div>
     <div className={styles.sheet} data-mode={mode}>
       <h3>Drowned Bellringer</h3>
       {mode === "encounter"
-        ? bare ? <p className={styles.quiet}>An encounter shows fields named Armor class, Speed, Initiative and Hit points, and an action list named Actions.</p> : <EncounterReferenceSheet reference={reference} hp={reference.hp}/>
+        ? bare ? <p className={styles.quiet}>Shows Armor class, Speed, Initiative, Hit points and Actions.</p> : <EncounterReferenceSheet reference={reference} hp={reference.hp}/>
         : <MechanicsStatBlock profile={sample} depth={mode === "summary" ? "card" : "focus"}/>}
     </div>
   </section>;

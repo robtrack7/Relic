@@ -162,17 +162,15 @@ export function settlementDiff(before: Saga, after: Saga, set: ChangeSet, decisi
 const PRESSURE_VERB: Record<ThreadPressure, string> = { escalating: "escalates", resolved: "resolves", dormant: "falls dormant", active: "is active again" };
 export const pressureVerb = (pressure: ThreadPressure) => PRESSURE_VERB[pressure];
 
-const NUMBER_WORDS = ["None", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
-const word = (count: number) => NUMBER_WORDS[count] ?? String(count);
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
 /** The panel's consequence lines, in reading order. Empty groups are left out. */
 export function describeSettlement(diff: SettlementDiff): { heading: string; body: string }[] {
   const lines: { heading: string; body: string }[] = [];
-  lines.push({ heading: "Now moves", body: `to ${diff.now.to}. Everything before it is settled.` });
+  lines.push({ heading: "Present", body: diff.now.to });
   if (diff.inked.length) lines.push({
     heading: plural(diff.inked.length, "Event"),
-    body: `enter${diff.inked.length === 1 ? "s" : ""} the story’s history.${diff.unplanned ? ` ${word(diff.unplanned)} ${diff.unplanned === 1 ? "was" : "were"} never planned.` : ""}`
+    body: diff.unplanned ? `${diff.unplanned} unplanned` : ""
   });
   if (diff.relationships.length) {
     const count = diff.relationships.length;
@@ -184,7 +182,7 @@ export function describeSettlement(diff: SettlementDiff): { heading: string; bod
   });
   if (diff.setAside.length || diff.toRevise) lines.push({
     heading: [diff.setAside.length ? `${plural(diff.setAside.length, "beat")} set aside` : null, diff.toRevise ? `${diff.toRevise} to revise` : null].filter(Boolean).join(", "),
-    body: `Plans, not history.${diff.setAside.length ? " Set-aside beats stay as ghosts you can restore." : ""}`
+    body: ""
   });
   return lines;
 }

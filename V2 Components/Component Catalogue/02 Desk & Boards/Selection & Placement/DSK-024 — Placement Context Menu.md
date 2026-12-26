@@ -47,6 +47,8 @@ Generic World Object actions may include:
 
 Text-forward, grouped, and conventional enough to scan quickly.
 
+Keep the first page short. Put relationship visibility controls behind a connection count. Group appearance and arrangement commands separately. Moving a member within or beyond an open section keeps its membership and alignment guides. Use Take out of collection or Ctrl+Shift+G to detach.
+
 Actions that alter only Placement should be grouped separately from actions that affect persistent World identity/content.
 
 Context menus for Sections, annotations, Board Links, and decorative edges adapt to those composition-only types.

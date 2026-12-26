@@ -62,7 +62,7 @@
 .cardActions { display: flex; gap: 2px; margin-left: auto; }
 /* Below 100% zoom the overlay counter-scales so every action keeps a 44px
    screen-space target; above 100% it simply grows with the card. */
-.cardActionsOverlay { display: var(--card-actions, block); position: absolute; z-index: 5; top: 6px; right: 6px; opacity: 0; transform: scale(max(1, calc(1 / var(--canvas-scale, 1)))); transform-origin: top right; transition: opacity 140ms ease-out; }
+.cardActionsOverlay { display: var(--card-actions, block); position: absolute; z-index: 5; top: 6px; right: 6px; opacity: 0; transform: scale(calc(1 / var(--canvas-scale, 1))); transform-origin: top right; transition: opacity 140ms ease-out; }
 .cardHost:hover .cardActionsOverlay, .cardHost:focus-within .cardActionsOverlay { opacity: 1; }
 /* The attached tray already offers these; two sets would cover the title row. */
 :global(:is([data-trayed], [data-focused])) .cardActionsOverlay { display: none; }
@@ -80,7 +80,20 @@
 }
 @media (pointer: coarse) { .cardActionsOverlay { opacity: 1; } }
 
+/* Detail on zoom. The card keeps its place and its size on the Board; its face is laid out on a larger sheet and drawn
+   smaller, so the room zooming gives goes to more words. The writing eases from the size it reached at 140% to one
+   that is comfortable to read, and nothing jumps on the way in. */
+.surface[data-close] { --close-text: clamp(1.1, 1.75 - .25 * var(--canvas-scale, 1), 1.4); --close: calc(var(--canvas-scale, 1) / var(--close-text)); }
+.surface[data-close] .faceContent { position: absolute; top: 0; left: 0; box-sizing: border-box; width: calc(100% * var(--close)); height: calc(100% * var(--close)); container-type: inline-size; transform: scale(calc(1 / var(--close))); transform-origin: 0 0; transition: none; }
+.surface[data-close="full"] .faceContent { animation: read 180ms ease-out; }
+.surface[data-close] .cardActionsOverlay { transform: scale(calc(1 / var(--canvas-scale, 1))); }
+@keyframes read { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .surface[data-close] .faceContent { animation-duration: 120ms; } }
+
 /* ── The composed mark for an object without a picture ───────────────────── */
 .monogram { display: grid; place-items: center; background: var(--family-tint); color: var(--family-mark); }
 .monogram span { font: 500 clamp(40px, 22cqi, 104px)/1 var(--font-editorial); letter-spacing: .04em; }
 .monogram span::after { display: block; width: 1.1em; height: 1px; margin: .16em auto 0; background: currentColor; opacity: .45; content: ""; }
+
+/* An open card holds the size it was given, so its writing gives way and the strips beneath keep their place. */
+.surface[data-disclosure="expanded"] .faceContent:has(> [data-sized]) { min-height: 0; }

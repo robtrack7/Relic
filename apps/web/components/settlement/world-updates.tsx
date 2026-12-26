@@ -16,13 +16,12 @@ const listed = (names: readonly string[]) => new Intl.ListFormat("en", { type: "
 export function WorldUpdates({ state: { view, busy, problem, act } }: { state: AfterPlayState }) {
   const open = view.changes.filter(isOpen), ready = open.filter(c => c.status === "pending"), reading = view.state === "reading";
   const kept = view.changes.filter(c => c.status !== "declined"), aside = view.changes.filter(c => c.status === "declined");
-  const story = kept.filter(c => !isPlan(c)), plan = kept.filter(isPlan), undecided = (list: readonly StoryChange[]) => { const n = list.filter(isOpen).length; return n ? `${n} waiting for you` : "All decided"; };
+  const story = kept.filter(c => !isPlan(c)), plan = kept.filter(isPlan), undecided = (list: readonly StoryChange[]) => { const n = list.filter(isOpen).length; return n ? `${n} to review` : "All reviewed"; };
   const something = view.unread > 0 || view.state !== "none", read = (again = false) => void act({ do: "read", again });
   const [adding, setAdding] = useState(!something);
   return <section className={own.updates} aria-label="World updates">
     <header className={styles.changeSetHeader}>
-      <h2>What happened, and what it changes</h2>
-      <p className={styles.told}>Add what was said at the table. The Librarian finds what changed in your world, and you decide what becomes true.</p>
+      <h2>Review session</h2>
     </header>
 
     <div className={own.materials}>
@@ -32,45 +31,44 @@ export function WorldUpdates({ state: { view, busy, problem, act } }: { state: A
     </ul>}
     <AddTranscript first={!something} open={adding} onOpen={setAdding} busy={busy === "add"} disabled={!!busy || reading} able={view.able}
       onAdd={async (text, name, then) => { const added = await act({ do: "add", text, name }); if (added && then) await act({ do: "read", again: true }); if (added) window.dispatchEvent(new Event("relic:transcribed")); return !!added; }} />
-    {view.able && view.state === "ready" && !view.unread && !view.parts.failed && !adding && <Button variant="quiet" disabled={!!busy} onClick={() => read(true)} title="Everything you accepted stays">Read again</Button>}
+    {view.able && view.state === "ready" && !view.unread && !view.parts.failed && !adding && <Button variant="quiet" disabled={!!busy} onClick={() => read(true)} title="Keeps what you included">Read again</Button>}
     </div>
 
     {problem && <p role="alert" className={own.problem}>{problem}</p>}
 
     {something && !adding && !reading && view.able && (view.state === "none" || view.unread > 0) && <div className={own.offer}>
-      <p>{view.state === "none" ? `${count(view.unread, "note and line", "notes and lines")} from this session ${view.unread === 1 ? "is" : "are"} ready to read.` : `${count(view.unread, "note or line", "notes or lines")} came in after the last reading. Reading again keeps everything you accepted.`}</p>
+      <p>{view.state === "none" ? `${count(view.unread, "note", "notes")} from play` : `${count(view.unread, "new note", "new notes")}`}</p>
       <Button variant={view.state === "none" ? "primary" : "secondary"} disabled={!!busy} onClick={() => read(view.state !== "none")}>{view.state === "none" ? "Find what changed" : "Read again"}</Button>
-      <p className={styles.meta}>Sends this session’s notes and transcript, and what your world knows about it, to your model provider.</p>
+      <p className={styles.meta}>Sends your notes, transcript and related cards to your AI provider.</p>
     </div>}
-    {!view.able && <p className={styles.meta}>No model provider is set up, so the Librarian can’t read this session. You can write down what happened below.</p>}
+    {!view.able && <p className={styles.meta}>The Librarian needs an AI provider to read this.</p>}
 
     {reading && <div className={own.reading} role="status">
-      <p>{view.parts.done < view.parts.total ? `Reading part ${Math.min(view.parts.done + 1, view.parts.total)} of ${view.parts.total}` : "Writing the recap, and looking ahead"}</p>
+      <p>{view.parts.done < view.parts.total ? `Reading part ${Math.min(view.parts.done + 1, view.parts.total)} of ${view.parts.total}` : "Writing the recap"}</p>
       <progress max={view.parts.total + 1} value={view.parts.done} aria-label="Parts read" />
-      <p className={styles.meta}>This usually takes a minute or two. You can leave this page and come back.</p>
+      <p className={styles.meta}>Takes a minute or two. You can leave this page.</p>
     </div>}
     {!reading && (view.parts.failed > 0 || view.message) && <div className={own.offer} role="alert">
-      <p>{view.message ?? `${count(view.parts.failed, "part")} of ${view.parts.total} couldn’t be read. Everything found in the rest is here.`}</p>
-      <Button variant="secondary" disabled={!!busy} onClick={() => read()}>{view.state === "failed" && !view.parts.done ? "Try again" : view.parts.failed ? "Read what’s left" : "Try again"}</Button>
+      <p>{view.message ?? `${count(view.parts.failed, "part")} of ${view.parts.total} couldn’t be read.`}</p>
+      <Button variant="secondary" disabled={!!busy} onClick={() => read()}>{view.state === "failed" && !view.parts.done ? "Try again" : view.parts.failed ? "Read the rest" : "Try again"}</Button>
     </div>}
 
-    {view.state === "ready" && !view.changes.length && !view.parts.failed && <p className={styles.told}>The Librarian found nothing in this session that changes your world. Write down anything it missed below.</p>}
+    {view.state === "ready" && !view.changes.length && !view.parts.failed && <p className={styles.told}>No changes found</p>}
     {story.length > 0 && <section className={styles.group} aria-labelledby="story-changes">
       <header className={own.groupHeader}><h3 id="story-changes">Changes</h3><span>{undecided(story)}</span>
-        {ready.length > 1 && !reading && <Button className={own.all} variant="secondary" density="compact" disabled={!!busy} onClick={() => void act({ do: "accept-all" })}>{busy === "accept-all" ? "Saving…" : `Accept all ${ready.length}`}</Button>}
+        {ready.length > 1 && !reading && <Button className={own.all} variant="secondary" density="compact" disabled={!!busy} onClick={() => void act({ do: "accept-all" })}>{busy === "accept-all" ? "Saving…" : `Include all ${ready.length}`}</Button>}
       </header>
       {!!view.offDesk?.length && !reading && <div className={own.fresh}>
-        <p><strong>New in your world:</strong> {inWords(view.offDesk.map(o => o.name))}</p>
-        <Button variant="secondary" density="compact" disabled={!!busy} onClick={() => void act({ do: "desk" })}>{busy === "desk" ? "Adding…" : "Put on the Desk"}</Button>
+        <p><strong>New:</strong> {inWords(view.offDesk.map(o => o.name))}</p>
+        <Button variant="secondary" density="compact" disabled={!!busy} onClick={() => void act({ do: "desk" })}>{busy === "desk" ? "Adding…" : "Add to Desk"}</Button>
       </div>}
       <ul>{story.map(c => <Change key={c.id} change={c} met={metBefore(story, c)} quotes={view.quotes} busy={busy} act={act} />)}</ul>
     </section>}
     {plan.length > 0 && <section className={styles.group} aria-labelledby="plan-changes">
-      <header className={own.groupHeader}><h3 id="plan-changes">Your campaign plan</h3><span>{undecided(plan)}</span></header>
-      <p className={own.behind}>What your players found, and what everyone else does next. Only you see this.</p>
+      <header className={own.groupHeader}><h3 id="plan-changes">Campaign plan</h3><span>{undecided(plan)}</span></header>
       <ul>{plan.map(c => <Change key={c.id} change={c} met={NOBODY} quotes={view.quotes} busy={busy} act={act} />)}</ul>
     </section>}
-    {aside.length > 0 && <details className={own.aside}><summary>{count(aside.length, "change")} set aside</summary>
+    {aside.length > 0 && <details className={own.aside}><summary>{count(aside.length, "change")} deferred</summary>
       <ul>{aside.map(c => <li key={c.id}><span>{c.title}</span><Button variant="quiet" density="compact" disabled={!!busy} onClick={() => void act({ do: "restore", id: c.id, version: c.version })} aria-label={`Put back: ${c.title}`}>Put back</Button></li>)}</ul></details>}
   </section>;
 }
@@ -82,7 +80,7 @@ function AddTranscript({ first, open, onOpen: setOpen, busy, disabled, able, onA
     if (!picked) return;
     setBad("");
     if (!/\.(txt|md|markdown|vtt|srt)$/i.test(picked.name)) { setBad("Choose a .txt, .md, .vtt or .srt file."); return; }
-    try { setText(await picked.text()); setName(picked.name); } catch { setBad("That file couldn’t be read."); }
+    try { setText(await picked.text()); setName(picked.name); } catch { setBad("Couldn’t read that file."); }
   }
   if (!open) return <Button variant="quiet" disabled={disabled} onClick={() => setOpen(true)}>Add a transcript</Button>;
   return <form className={own.add} onSubmit={async e => { e.preventDefault(); if (good && await onAdd(text, name, able)) { setText(""); setName(""); setOpen(false); } }}
@@ -92,14 +90,14 @@ function AddTranscript({ first, open, onOpen: setOpen, busy, disabled, able, onA
       placeholder={"GM: The mill door hangs open.\nAna: I look inside, quietly."} aria-describedby={`${id}-help`} />
     <p id={`${id}-help`} className={styles.meta} role="status">{bad || (found && "problem" in found ? found.problem
       : good ? `${name ? `${name} · ` : ""}${count(good.passages.length, "line")}${good.speakers.length ? ` from ${good.speakers.length > 6 ? count(good.speakers.length, "speaker") : listed(good.speakers)}` : ", with no names"}.`
-        : "Paste it, or drop a file here. Names and times are read when they’re there. No audio is needed.")}</p>
+        : "Paste or drop a file")}</p>
     <div className={own.buttons}>
-      <Button type="submit" variant="primary" disabled={disabled || !good}>{busy ? "Adding…" : able ? "Add & find what changed" : "Add transcript"}</Button>
+      <Button type="submit" variant="primary" disabled={disabled || !good}>{busy ? "Adding…" : able ? "Add and read" : "Add transcript"}</Button>
       <Button variant="secondary" disabled={disabled} onClick={() => file.current?.click()}>Choose a file</Button>
       {!first && <Button variant="quiet" disabled={disabled} onClick={() => { setOpen(false); setText(""); setName(""); setBad(""); }}>Cancel</Button>}
       <input ref={file} type="file" hidden accept=".txt,.md,.markdown,.vtt,.srt,text/plain" aria-label="Transcript file" onChange={e => { void choose(e.target.files?.[0]); e.target.value = ""; }} />
     </div>
-    {able && good && <p className={styles.meta}>Sends this session’s notes and transcript, and what your world knows about it, to your model provider.</p>}
+    {able && good && <p className={styles.meta}>Sends your notes, transcript and related cards to your AI provider.</p>}
   </form>;
 }
 
@@ -123,10 +121,10 @@ function Change({ change: c, met, quotes, busy, act }: { change: StoryChange; me
       <div className={own.actions} role="group" aria-label={`Decide: ${c.title}`}>
         {settled ? <><span className={styles.reviewed}><Glyph name="check" size={14} />{isPlan(c) ? "In the plan" : "In the story"}</span>
           <Button variant="quiet" density="compact" disabled={!!busy} onClick={() => void go("revert")}>{busy === `revert:${c.id}` ? "Undoing…" : "Undo"}</Button></>
-        : <><Button variant="primary" density="compact" disabled={!!busy} onClick={() => void go("accept")}>{busy === `accept:${c.id}` ? "Saving…" : c.status === "attention" ? "Try again" : "Accept"}</Button>
+        : <><Button variant="primary" density="compact" disabled={!!busy} onClick={() => void go("accept")}>{busy === `accept:${c.id}` ? "Saving…" : c.status === "attention" ? "Try again" : "Include"}</Button>
           <Button variant="secondary" density="compact" disabled={!!busy} onClick={() => setEditing(true)}>Edit</Button>
-          <Button variant="quiet" density="compact" disabled={!!busy} onClick={() => void go("decline")}>Set aside</Button>
-          {c.status === "reverted" && <span className={styles.meta}>Undone. {isPlan(c) ? "The plan is as it was." : "Nothing from this is in the story."}</span>}</>}
+          <Button variant="quiet" density="compact" disabled={!!busy} onClick={() => void go("decline")}>Defer</Button>
+          {c.status === "reverted" && <span className={styles.meta}>Undone</span>}</>}
       </div></>}
   </li>;
 }
@@ -137,16 +135,16 @@ function EditChange({ change: c, busy, onSave, onCancel }: { change: StoryChange
   return <form className={own.edit} onSubmit={e => { e.preventDefault(); onSave({ title, keep, text, about }); }}>
     <label htmlFor={id}>What happened</label>
     <textarea id={id} rows={2} autoFocus required maxLength={1200} value={title} onChange={e => setTitle(e.target.value)} />
-    <fieldset><legend>What it changes</legend>
+    <fieldset><legend>Changes</legend>
       {c.mutations.map((m, i) => { const { label, text: says } = sayMutation(m); return <div key={i} className={own.part}>
         <label><input type="checkbox" checked={keep[i]} onChange={e => setKeep(k => k.map((v, n) => n === i ? e.target.checked : v))} /><span><strong>{label}</strong> {m.do === "new" ? m.name : m.do === "scene" ? `“${m.title}” happened` : says}</span></label>
         {keep[i] && m.do === "fact" && <input aria-label={`${m.of.name}, ${m.name}`} maxLength={300} value={text[i] ?? m.value} onChange={e => setText(t => ({ ...t, [i]: e.target.value }))} />}
-        {keep[i] && m.do === "scene" && <textarea aria-label="How it went, if not as planned" placeholder="How it went, if not as planned" rows={2} maxLength={1000} value={text[i] ?? m.instead ?? ""} onChange={e => setText(t => ({ ...t, [i]: e.target.value }))} />}
+        {keep[i] && m.do === "scene" && <textarea aria-label="What changed" placeholder="What changed" rows={2} maxLength={1000} value={text[i] ?? m.instead ?? ""} onChange={e => setText(t => ({ ...t, [i]: e.target.value }))} />}
         {keep[i] && m.do === "new" && <><input aria-label="Name" required maxLength={120} value={text[i] ?? m.name} onChange={e => setText(t => ({ ...t, [i]: e.target.value }))} />
           <textarea aria-label={`About ${m.name}`} rows={2} maxLength={1000} value={about[i] ?? m.summary} onChange={e => setAbout(t => ({ ...t, [i]: e.target.value }))} /></>}
       </div>; })}
     </fieldset>
-    <div className={own.buttons}><Button type="submit" variant="primary" density="compact" disabled={busy || !title.trim() || !keep.some(Boolean)}>{busy ? "Saving…" : "Save wording"}</Button>
+    <div className={own.buttons}><Button type="submit" variant="primary" density="compact" disabled={busy || !title.trim() || !keep.some(Boolean)}>{busy ? "Saving…" : "Save"}</Button>
       <Button variant="quiet" density="compact" disabled={busy} onClick={onCancel}>Cancel</Button></div>
   </form>;
 }
@@ -155,13 +153,13 @@ function EditChange({ change: c, busy, onSave, onCancel }: { change: StoryChange
 export function NextPaths({ state: { view, busy, act } }: { state: AfterPlayState }) {
   const paths = view.paths.filter(p => p.taken !== "dismissed"), go = (p: Path, to: string) => void act({ do: "path", id: p.id, to }, `${to}:${p.id}`);
   if (!paths.length) return null;
-  return <section className={own.paths} aria-labelledby="next-paths"><h3 id="next-paths">Where it could go</h3>
+  return <section className={own.paths} aria-labelledby="next-paths"><h3 id="next-paths">Possibilities</h3>
     <ul>{paths.map(p => <li key={p.id} data-taken={p.taken}>
       <h4>{p.title}</h4><p>{p.text}</p>{p.because && <p className={styles.meta}>{p.because}</p>}
       {p.taken === "session" && p.session ? <p className={own.taken}><Glyph name="check" size={14} />In <a href={`/session/${p.session.id}`}>{p.session.name}</a></p> : <div className={own.actions} role="group" aria-label={`Use: ${p.title}`}>
         <Button variant="secondary" density="compact" disabled={!!busy} onClick={() => go(p, "session")}>{busy === `session:${p.id}` ? "Adding…" : "Add to next session"}</Button>
-        {p.taken === "story" ? <span className={own.taken}><Glyph name="check" size={14} /><a href="/narrative">On the Story canvas</a></span>
-          : <><Button variant="quiet" density="compact" disabled={!!busy} onClick={() => go(p, "story")}>{busy === `story:${p.id}` ? "Adding…" : "Add to Story canvas"}</Button>
+        {p.taken === "story" ? <span className={own.taken}><Glyph name="check" size={14} /><a href="/narrative">In Story</a></span>
+          : <><Button variant="quiet" density="compact" disabled={!!busy} onClick={() => go(p, "story")}>{busy === `story:${p.id}` ? "Adding…" : "Add to Story"}</Button>
             <Button variant="quiet" density="compact" disabled={!!busy} onClick={() => go(p, "dismissed")} aria-label={`Dismiss: ${p.title}`}>Dismiss</Button></>}
       </div>}
     </li>)}</ul></section>;

@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, fireEvent, fn, userEvent, waitFor, within } from "storybook/test";
+import { useState } from "react";
 import { ENTITIES, ironshoreDoc } from "@/lib/story/samples";
 import type { Hands } from "./hands";
 import { Orbit, ORBIT_TUNING } from "./orbit";
@@ -124,5 +125,33 @@ export const TheNameOpensThemToo: Story = {
     await expect(orbit(canvasElement)).toHaveAttribute("data-phase", "open");
     await userEvent.click(await inside.findByRole("button", { name: "More about Mara Veyra" }));
     await expect(hands.more).toHaveBeenCalledWith("door", undefined, expect.objectContaining({ id: "mara" }), expect.anything());
+  }
+};
+
+/** While the menu of one of them is open, the orbit stays out. Put away without a choice, it is still there. */
+export const StaysOutUnderItsMenu: Story = {
+  render: function Held(args) {
+    const [held, setHeld] = useState(false);
+    return (
+      <div style={{ position: "relative", height: "100dvh", background: "var(--paper)" }}>
+        <div style={{ position: "absolute", left: "calc(50% - 89px)", top: "calc(50% - 54px)" }}>
+          <SceneCard scene={scene("door")} x={0} y={0} entities={entities} hands={hands} tuning={args} openOnClick busy={held} held={held ? "scene" : undefined} />
+        </div>
+        <button type="button" onClick={() => setHeld(now => !now)}>Menu</button>
+      </div>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("button", { name: /The lower door/ }));
+    await waitFor(() => expect(orbit(canvasElement)).toHaveAttribute("data-phase", "open"), { timeout: 1500 });
+    const menu = within(canvasElement).getByRole("button", { name: "Menu" });
+    await fireEvent.click(menu);
+    await userEvent.unhover(within(canvasElement).getByRole("button", { name: /The lower door/ }));
+    await pause(700);
+    await expect(orbit(canvasElement)).toHaveAttribute("data-phase", "open");
+    await fireEvent.click(menu);
+    await pause(500);
+    await expect(orbit(canvasElement)).toHaveAttribute("data-phase", "open");
+    await waitFor(() => expect(orbit(canvasElement)).toBeNull(), { timeout: 2500 });
   }
 };

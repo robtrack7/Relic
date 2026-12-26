@@ -77,5 +77,5 @@ Implement **SES-001 — Session Model & Lifecycle** as the stable play-session c
 
 ## Implementation note (2026-11-21)
 
-- Lifecycle states are `planned → ready → in_play → played` (played = Ended), moved by one port method `moveSession` (ready, unready, start, end, undo_end). Each Session has a per-world `number`. One Session in play per world.
+- Lifecycle states are `planned → ready → in_play → played` (played = Ended), moved by one port method `moveSession` (ready, unready, start, unstart, end, undo_end, confirm_end). Each Session has a per-world `number`. One Session in play per world.
 - Code: `apps/web/lib/world/session.ts`, `supabase/migrations/20261121000000_session_model.sql`.

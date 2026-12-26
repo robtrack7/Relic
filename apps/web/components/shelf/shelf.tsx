@@ -57,7 +57,7 @@ export const Shelf = forwardRef<HTMLDivElement, {
       {open ? (
         <section ref={tray} className={styles.tray} aria-label="Shelf" data-shelf-part>
         <div className={styles.contents}>
-          <input value={idea} maxLength={180} placeholder="Jot an idea" aria-label="Jot an idea" onChange={event => setIdea(event.target.value)}
+          <input value={idea} maxLength={180} placeholder="Write an idea…" aria-label="Write an idea…" onChange={event => setIdea(event.target.value)}
             onKeyDown={event => { event.stopPropagation(); if (event.key === "Enter" && idea.trim()) { onJot(idea.trim()); setIdea(""); } else if (event.key === "Escape") event.currentTarget.blur(); }} />
           <button type="button" className={styles.picture} aria-label="Add a picture" title="Add a picture" onClick={event => onPicture(event.currentTarget)}>
             <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="15" height="12" rx="2" /><circle cx="7" cy="8.2" r="1.3" /><path d="M3 14l4.2-3.6 3 2.4 2.8-2.8 4 3.6" /></svg>
@@ -73,7 +73,7 @@ export const Shelf = forwardRef<HTMLDivElement, {
               </button>
             ))}
             {ready ? arriving?.map((title, i) => <span key={i} className={styles.chip} data-arriving aria-hidden="true"><span>{title || "Picture"}</span></span>) : null}
-            {!items.length && !ready ? <p>Drag something here to set it aside.</p> : null}
+            {!items.length && !ready ? <p>Drag here to set aside</p> : null}
           </div>
           {actions}
         </div>

@@ -17,7 +17,7 @@ export async function readTemplates(sql:Sql,world:string):Promise<readonly Mecha
 
 /** Templates are copied onto a sheet when used, so neither command ever reaches a Character. */
 export async function changeTemplate(sql:Sql,world:string,command:TemplateCommand):Promise<void>{
-  if(!UUID.test(command.id))throw new TemplateError("This template could not be read.");
+  if(!UUID.test(command.id))throw new TemplateError("Couldn’t read this template.");
   if(command.type==="remove"){
     const gone=await sql`delete from mechanic_templates where id=${command.id} and world_id=${world} and version=${command.version} returning id`;
     if(!gone.length)throw new TemplateError("This template changed somewhere else. Open it again before you delete it.");

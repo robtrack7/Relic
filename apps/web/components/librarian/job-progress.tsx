@@ -4,7 +4,7 @@ import type {ObjectRef} from "@/lib/world/model";
 import {Button} from "@/components/ui/control";
 import styles from "./job-progress.module.css";
 
-const SAID={done:"Done",review:"Waiting for you",left:"Left out",open:"To do"} as const;
+const SAID={done:"Done",review:"Needs you",left:"Left out",open:"To do"} as const;
 
 /**
  * The checklist of a request with several parts. Relic ticks an item when its
@@ -14,7 +14,7 @@ export function JobProgress({job,onFollow,onContinue,onClose}:{job:JobView;onFol
   const finished=job.items.filter(item=>item.status!=="open").length;
   return <section className={styles.job} aria-label="Checklist">
     <header className={styles.head}>
-      <h3>{job.running?"Working through the list":finished===job.items.length?"Finished":"Not finished yet"}</h3>
+      <h3>{job.running?"Working":finished===job.items.length?"Finished":"Unfinished"}</h3>
       <span role="status">{finished} of {job.items.length}</span>
     </header>
     <progress className={styles.bar} max={job.items.length} value={finished} aria-label="Items finished"/>
@@ -26,7 +26,7 @@ export function JobProgress({job,onFollow,onContinue,onClose}:{job:JobView;onFol
           <span className={styles.what}>
             {first?<button type="button" onClick={()=>onFollow(first)}>{item.title}</button>:item.title}
             <span className={styles.hidden}>. {now?"In progress":SAID[item.status]}</span>
-            {item.note?<small>{item.note}</small>:item.status==="review"?<small>Waiting for you</small>:null}
+            {item.note?<small>{item.note}</small>:item.status==="review"?<small>Needs you</small>:null}
           </span>
         </li>;
       })}
@@ -34,7 +34,7 @@ export function JobProgress({job,onFollow,onContinue,onClose}:{job:JobView;onFol
     {!job.running&&finished<job.items.length?<footer className={styles.foot}>
       {job.paused?<p>{job.paused}</p>:null}
       <Button variant="primary" density="compact" onClick={onContinue}>Continue</Button>
-      <Button variant="quiet" density="compact" onClick={onClose}>Leave the rest</Button>
+      <Button variant="quiet" density="compact" onClick={onClose}>Stop here</Button>
     </footer>:null}
   </section>;
 }

@@ -35,7 +35,7 @@ export function StageFocus({
   participant: Participant;
   /** Where the GM came from: the current scene. */
   returnTo: string;
-  /** "Now · after Session 11": the story position the mechanics are read at. */
+  /** "Present · Session 11": the story position the mechanics are read at. */
   asOf: string;
   onClose: () => void;
   onFullFocus: (ref: ObjectRef) => void;
@@ -87,8 +87,8 @@ export function StageFocus({
       <span className={styles.returnTo}><Glyph name="canvas" size={14} />{returnTo}</span>
       <span className={styles.fill} />
       <span className={styles.asOf}><Glyph name="history" size={14} />{asOf}</span>
-      {ref ? <button type="button" className={styles.focusAction} aria-label={`Open ${name} in the Builder`} title="Open in Builder" onClick={() => onBuilder(ref)}><Glyph name="edit" size={18} /></button> : null}
-      {ref ? <button type="button" className={styles.focusAction} aria-label={`Open ${name} in full Focus`} title="Full Focus" onClick={() => onFullFocus(ref)}><Glyph name="more" size={18} /></button> : null}
+      {ref ? <button type="button" className={styles.focusAction} aria-label={`Edit ${name}`} title="Edit card" onClick={() => onBuilder(ref)}><Glyph name="edit" size={18} /></button> : null}
+      {ref ? <button type="button" className={styles.focusAction} aria-label={`Open ${name}`} title="Open card" onClick={() => onFullFocus(ref)}><Glyph name="more" size={18} /></button> : null}
       <button type="button" className={styles.focusAction} aria-label="Close" onClick={onClose}><Glyph name="close" size={18} /></button>
     </header>
     <div className={styles.reference}>
@@ -97,9 +97,9 @@ export function StageFocus({
         <span className={styles.fill} />
         {reference?.challenge ? <span className={styles.caps}>{reference.challenge}</span> : null}
       </div>
-      {!ref ? <p className={styles.empty}>There are no numbers for this one yet.</p>
-        : problem ? <p className={styles.empty}>Relic could not read its mechanics.</p>
-        : !reference ? <p className={styles.empty} role="status">Reading its mechanics…</p>
+      {!ref ? <p className={styles.empty}>No stats yet</p>
+        : problem ? <p className={styles.empty}>Couldn’t load the stats.</p>
+        : !reference ? <p className={styles.empty} role="status">Loading…</p>
         : <>
           <EncounterReferenceSheet reference={reference} hp={hp}
             hpValue={hp && participant.hp ? editingHp

@@ -23,8 +23,8 @@ export function applyCollectionCommand(state: SpatialState, command: CollectionC
     if (!Array.isArray(command.cardIds) || command.cardIds.length > 500 || new Set(command.cardIds).size !== command.cardIds.length || command.cardIds.some(id => !available.has(id))) throw new Error("Choose placements on this Board.");
   }
   if (command.kind === "create") {
-    if (collections.some(collection => collection.id === command.id)) throw new Error("That collection already exists.");
-    if (collections.length >= 100 || command.cardIds.length < 1) throw new Error("Choose at least one card to collect.");
+    if (collections.some(collection => collection.id === command.id)) throw new Error("That group already exists.");
+    if (collections.length >= 100 || command.cardIds.length < 1) throw new Error("Choose at least one card.");
     const moving = new Set(command.cardIds);
     collections = collections.map(collection => ({ ...collection, cardIds: collection.cardIds.filter(id => !moving.has(id)) }));
     const first = cards.find(card => card.cardId === command.cardIds[0]);
@@ -39,15 +39,15 @@ export function applyCollectionCommand(state: SpatialState, command: CollectionC
       anchor: command.anchor ?? (first ? { x: first.layout.x, y: first.layout.y } : undefined)
     });
   } else if (command.kind === "transfer") {
-    if (command.id !== null && !collections.some(collection => collection.id === command.id)) throw new Error("That collection is no longer here.");
+    if (command.id !== null && !collections.some(collection => collection.id === command.id)) throw new Error("That group is gone.");
     const moving = new Set(command.cardIds);
     collections = collections.map(collection => ({ ...collection, cardIds: [...collection.cardIds.filter(id => !moving.has(id)), ...(collection.id === command.id ? command.cardIds : [])] }));
   } else {
     const target = collections.find(collection => collection.id === command.id);
-    if (!target) throw new Error("That collection is no longer here.");
+    if (!target) throw new Error("That group is gone.");
     if (command.kind === "dissolve") collections = collections.filter(collection => collection.id !== command.id);
     else if (command.kind === "reorder") {
-      if (command.cardIds.length !== target.cardIds.length || command.cardIds.some(id => !target.cardIds.includes(id))) throw new Error("The collection's contents changed. Try again.");
+      if (command.cardIds.length !== target.cardIds.length || command.cardIds.some(id => !target.cardIds.includes(id))) throw new Error("That group changed. Try again.");
       target.cardIds = [...command.cardIds];
     } else if (command.kind === "collapse") {
       if (command.collapsed && !target.collapsed) {
@@ -64,7 +64,7 @@ export function applyCollectionCommand(state: SpatialState, command: CollectionC
   return { version: state.version + 1, collections: collections.filter(collection => collection.cardIds.length > 0) };
 }
 
-function cleanTitle(title: string): string { return title.trim().replace(/\s+/g, " ").slice(0, 120) || "Untitled collection"; }
+function cleanTitle(title: string): string { return title.trim().replace(/\s+/g, " ").slice(0, 120) || "Untitled group"; }
 
 export function collectionFor(collections: readonly SpatialCollection[], cardId: CardId) { return collections.find(collection => collection.cardIds.includes(cardId)); }
 
@@ -99,7 +99,8 @@ export function collectionBounds(collection: SpatialCollection, cards: readonly 
 
 export function hitCollection(point: { x: number; y: number }, collections: readonly SpatialCollection[], cards: readonly DeskCard[], excluded: ReadonlySet<CardId>): SpatialCollection | undefined {
   return [...collections].reverse().find(collection => {
-    if (collection.cardIds.every(id => excluded.has(id))) return false;
+    // An open section grows with its members. Only a different section is a transfer.
+    if (collection.cardIds.some(id => excluded.has(id))) return false;
     const rect = collectionBounds(collection, cards.filter(card => !excluded.has(card.cardId)));
     return rect && point.x >= rect.x && point.y >= rect.y && point.x <= rect.x + rect.width && point.y <= rect.y + rect.height;
   });

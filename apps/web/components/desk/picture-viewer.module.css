@@ -1,0 +1,20 @@
+/* Held up over the board, clear of the tools at its sides. */
+.viewer { position: absolute; z-index: 30; top: 134px; bottom: calc(100px + var(--shelf-lift, 0px)); left: calc(var(--workspace-left-inset, 0px) + 88px); right: calc(var(--workspace-right-inset, 0px) + 28px); display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; border: 1px solid var(--chrome-rule); border-radius: 14px; outline: none; background: var(--chrome-surface); box-shadow: 0 2px 4px rgb(26 22 18 / 8%), 0 32px 60px -20px rgb(26 22 18 / 48%); color: var(--ink); font: 13px/1.5 var(--font-ui); animation: raise 220ms cubic-bezier(.16, 1, .3, 1); }
+.viewer:focus-visible { border-color: var(--focus-ring); }
+.bar { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--chrome-rule); }
+.bar h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; font: 600 17px/1.3 var(--font-editorial); text-overflow: ellipsis; white-space: nowrap; }
+.bar > div { display: flex; align-items: center; }
+.bar button { display: grid; place-items: center; min-width: 34px; height: 34px; min-height: 0; padding: 0 8px; border: 0; border-radius: var(--radius-control); background: none; box-shadow: none; color: var(--ink-quiet); font: 500 13px var(--font-ui); cursor: pointer; }
+.bar button:hover:not(:disabled) { background: var(--chrome-hover); color: var(--ink); }
+.bar button:disabled { opacity: .4; cursor: default; }
+.bar button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.bar svg { width: 16px; height: 16px; }
+.bar .scale { min-width: 52px; font-variant-numeric: tabular-nums; }
+.frame { position: relative; overflow: hidden; background: var(--canvas, #15120f); touch-action: none; cursor: zoom-in; }
+.frame[data-close] { cursor: grab; }
+.frame[data-close]:active { cursor: grabbing; }
+.frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; user-select: none; }
+@keyframes raise { from { opacity: 0; transform: translateY(10px) scale(.985); } }
+@media (max-width: 640px) { .viewer { left: 8px; right: 8px; } .shelve { display: none !important; } }
+@media (prefers-reduced-motion: reduce) { .viewer { animation: none; } }
+:global(:root[data-relic-motion="reduced"]) .viewer { animation: none; }

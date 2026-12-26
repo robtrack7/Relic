@@ -87,12 +87,24 @@ export function dollars(micros:number){
   return "$"+String(amount/1000000n)+"."+String(amount%1000000n).padStart(6,"0").replace(/^(\d{2,}?)0+$/,"$1");
 }
 
+/** Held back for each picture the model looks at: more than any size Relic sends should cost. */
+const PICTURE_TOKENS=8000;
+/** The most a request could come to, before it is sent. A picture is billed by its size on screen, not by how long it is written out. */
+export function weigh(input:unknown){
+  let pictures=0;
+  const text=JSON.stringify(input,(_,v)=>{
+    const picture=typeof v==="string"?v.startsWith("data:image/"):v?.type==="base64"&&typeof v.data==="string";
+    if(picture)pictures++;
+    return picture?"":v;
+  });
+  return Buffer.byteLength(text)+pictures*PICTURE_TOKENS+4096;
+}
 export type Meter = (model:string,input:unknown,maxOutput:number)=>Promise<(usage:Spend)=>Promise<void>>;
 export function meter(sql:Sql,world:string,capability:Capability,task=randomUUID() as string):Meter{
   return async(model,input,maxOutput)=>{
     const rates=ratesFor(model);
     if(!rates) throw new BudgetError("Configure LIBRARIAN_RATES for this model before using paid tools.");
-    const bytes=Buffer.byteLength(JSON.stringify(input))+4096;
+    const bytes=weigh(input);
     const highest=Math.max(rates.input,rates.cacheWrite,rates.cacheRead);
     const amount=tokenCharge({input:bytes,cacheRead:0,cacheWrite:0,output:maxOutput},{...rates,input:highest});
     const id=await reserve(sql,{world,task,capability,model,amount,rates:{...rates,version:1}});

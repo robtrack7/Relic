@@ -4,6 +4,7 @@
  * actions reach `acceptChange`. A change is saved whole or not at all.
  */
 import { notesFor } from "@/lib/librarian/notes";
+import { partyOf, sayParty } from "@/lib/prep/where";
 import { randomUUID } from "node:crypto";
 import type { Sql, TransactionSql } from "postgres";
 import { finish, nameKey, partsOf, readPart, type Asking, type Evidence, type Found, type Known, type Met } from "@/lib/librarian/after-play";
@@ -133,8 +134,9 @@ const latestRun = async (sql: Sql | TransactionSql, world: WorldId, session: str
 export async function beginReading(sql: Sql, world: WorldId, session: string, again = false): Promise<{ run: string } | { problem: string }> {
   return sql.begin(async tx => {
     await tx`select id from worlds where id=${world} for update`;
-    const [played] = await tx`select id from sessions where id=${session} and world_id=${world} and state='played' and ended_at<=now()-interval '60 seconds' for update`;
-    if (!played) return { problem: "Wait until the session’s undo period ends, then try again." };
+    const [played] = await tx`select id from sessions where id=${session} and world_id=${world} and state='played'
+      and (settlement_confirmed_at is not null or ended_at<=now()-interval '60 seconds') for update`;
+    if (!played) return { problem: "Wait for Undo to finish, then try again." };
     const last = await latestRun(tx, world, session);
     if (last?.state === "reading" && !last.stalled) return { problem: "The Librarian is already reading this session." };
     if (last && !again && (last.stalled || last.parts.some(p => p.state !== "done") || last.message)) {
@@ -142,7 +144,7 @@ export async function beginReading(sql: Sql, world: WorldId, session: string, ag
       return { run: last.id };
     }
     const evidence = await evidenceOf(tx as unknown as Sql, world, session);
-    if (!evidence.length) return { problem: "There is nothing to read yet. Add a transcript, or write down what happened." };
+    if (!evidence.length) return { problem: "Nothing to read. Add a transcript or a note." };
     // What the GM has already decided stands. Only what was still waiting makes way for the new reading.
     await tx`update settlement_changes c set status='superseded',version=c.version+1 from settlement_runs r where r.id=c.run_id and r.session_id=${session} and c.status in ('pending','attention')`;
     await tx`update settlement_runs set state='superseded' where session_id=${session} and state<>'superseded'`;
@@ -155,7 +157,8 @@ export async function beginReading(sql: Sql, world: WorldId, session: string, ag
 const AT_ONCE = 3, ROOM = 1000;
 /** Read what is left of a run. Each part is kept as it finishes, so one that fails takes nothing else with it. */
 export async function read(sql: Sql, world: WorldId, run: string, asking: Asking): Promise<void> {
-  asking = { ...asking, notes: await notesFor(world, { voiced: false }) };
+  const party = sayParty(await partyOf(sql, world));
+  asking = { ...asking, notes: (await notesFor(world, { voiced: false })) + (party && `\n${party}`) };
   const [row] = await sql<Run[]>`select ${runColumns(sql)} from settlement_runs where id=${run} and world_id=${world} and state='reading'`;
   if (!row) return;
   let trouble: string | null = null;
@@ -188,14 +191,14 @@ export async function read(sql: Sql, world: WorldId, run: string, asking: Asking
     await Promise.all(Array.from({ length: AT_ONCE }, next));
     const [now] = await sql<Run[]>`select ${runColumns(sql)} from settlement_runs where id=${run} and state='reading'`;
     if (!now) return;
-    if (!now.parts.some(p => p.state === "done")) { await sql`update settlement_runs set state='failed',moved_at=now(),message=${trouble ?? "The Librarian couldn’t read this session. Try again in a moment."} where id=${run}`; return; }
+    if (!now.parts.some(p => p.state === "done")) { await sql`update settlement_runs set state='failed',moved_at=now(),message=${trouble ?? "Couldn’t read this session. Try again."} where id=${run}`; return; }
     await onceEach(sql, run);
     const told = now.parts.flatMap(p => p.told ? [p.told] : []);
-    if (!trouble) try { await conclude(sql, world, session, run, asking, known, now.parts); } catch (error) { trouble = error instanceof BudgetError ? error.message : "The recap and next paths couldn’t be written. Try again to add them."; }
-    if (!trouble) try { await followPlan(sql, world, session, run, asking, told); } catch (error) { trouble = error instanceof BudgetError ? error.message : "The campaign plan couldn’t be brought up to date. Try again to add what changed in it."; }
+    if (!trouble) try { await conclude(sql, world, session, run, asking, known, now.parts); } catch (error) { trouble = error instanceof BudgetError ? error.message : "Couldn’t write the recap. Try again."; }
+    if (!trouble) try { await followPlan(sql, world, session, run, asking, told); } catch (error) { trouble = error instanceof BudgetError ? error.message : "Couldn’t update the campaign plan. Try again."; }
     await sql`update settlement_runs set state='ready',moved_at=now(),message=${trouble} where id=${run} and state='reading'`;
   } catch {
-    await sql`update settlement_runs set state='failed',moved_at=now(),message='The Librarian couldn’t read this session. Try again in a moment.' where id=${run} and state='reading'`;
+    await sql`update settlement_runs set state='failed',moved_at=now(),message='Couldn’t read this session. Try again.' where id=${run} and state='reading'`;
   }
 }
 
@@ -300,7 +303,7 @@ async function lockChange(tx: TransactionSql, world: WorldId, session: string, i
   await tx`select id from worlds where id=${world} for update`;
   const [row] = await tx<Row[]>`select ${changeColumns(tx)} from settlement_changes c join settlement_runs r on r.id=c.run_id where c.id=${id} and r.session_id=${session} and r.world_id=${world} for update of c`;
   if (!row || row.status === "superseded") throw new Stuck("This change was replaced by a newer reading.");
-  if (row.version !== version) throw new Stuck("This change was decided in another tab. It has been read again.");
+  if (row.version !== version) throw new Stuck("Changed in another tab. Reloaded.");
   return row;
 }
 
@@ -340,7 +343,7 @@ async function apply(tx: TransactionSql, world: WorldId, session: string, change
     await tx`update representations set label=${m.name},version=version+1 where object_id=${m.object} and lifecycle='active' and label is distinct from ${m.name}`;
     const document = { ...made.document, blocks: made.document.blocks.map(b => b.kind === "text" && b.role === "narrative" ? { ...b, content: richText(m.summary) } : b) };
     const written = m.summary ? wrote(await repo.saveEntityDocument({ worldId: world, objectId: made.objectId, author: "librarian", observedVersion: made.document.version, document }), `${m.name} couldn’t be written.`) : made;
-    if (ink) wrote(await repo.settleTruth({ objectId: made.objectId, maturity: "ink", claims: [], author: "gm" }), `${m.name} couldn’t be set in ink.`);
+    if (ink) wrote(await repo.settleTruth({ objectId: made.objectId, maturity: "ink", claims: [], author: "gm" }), `${m.name} couldn’t be saved as Ink.`);
     objects.push({ id: m.object, document: written.document.version });
   }
 
@@ -356,7 +359,7 @@ async function apply(tx: TransactionSql, world: WorldId, session: string, change
   for (const m of change.mutations) if (m.do === "tie" || m.do === "fact") {
     const subject = m.do === "tie" ? m.from : m.of, other = m.do === "tie" ? m.to : null, kind = m.do === "tie" ? m.kind : m.name, type = relationshipTypeFor(kind);
     const names = (await tx<{ id: string; label: string | null }[]>`select distinct on(o.id) o.id,r.label from world_objects o left join representations r on r.object_id=o.id and r.lifecycle='active' where o.world_id=${world} and o.lifecycle='active' and o.id=any(${[subject.id, ...(other ? [other.id] : [])]}::uuid[]) order by o.id,r.seq`);
-    for (const need of [subject, ...(other ? [other] : [])]) if (!names.some(n => n.id === need.id)) throw new Stuck(`${need.name} is no longer in the world.`);
+    for (const need of [subject, ...(other ? [other] : [])]) if (!names.some(n => n.id === need.id)) throw new Stuck(`${need.name} is gone.`);
     const alike = type ? [type.key, type.label] : [kind.toLowerCase()];
     const standing = await tx<{ id: string; version: number; claim_kind: string; value: string; other: string | null }[]>`select id,version,claim_kind,value,object_value as other from claims
       where subject_id=${subject.id} and lifecycle='active' and story_order is null and lower(claim_kind)=any(${alike}::text[]) for update`;
@@ -368,14 +371,14 @@ async function apply(tx: TransactionSql, world: WorldId, session: string, change
       objectValue: other ? asWorldObjectId(other.id) : null, author: "librarian" }), `What changed about ${subject.name} couldn’t be saved.`);
     replaced.push(...await tx<{ id: string; version: number }[]>`select id,version from claims where id=any(${plain.map(s => s.id)}::uuid[]) and lifecycle='archived'`);
     let version = made.version;
-    if (ink) version = wrote(await repo.settleTruth({ objectId: asWorldObjectId(subject.id), maturity: null, claims: [{ claimId, truth: "ink", observedVersion: version }], author: "gm" }), `What changed about ${subject.name} couldn’t be set in ink.`).claims[0]!.version;
+    if (ink) version = wrote(await repo.settleTruth({ objectId: asWorldObjectId(subject.id), maturity: null, claims: [{ claimId, truth: "ink", observedVersion: version }], author: "gm" }), `What changed about ${subject.name} couldn’t be saved as Ink.`).claims[0]!.version;
     claims.push({ id: claimId, version });
   }
 
   let planned: Applied["plan"];
   for (const m of change.mutations) if (m.do === "plan") {
     const campaign = await campaignOf(tx, world, { id: m.campaign });
-    if (!campaign?.plan) throw new Stuck("The campaign plan is no longer here.");
+    if (!campaign?.plan) throw new Stuck("The campaign plan is gone.");
     const taken = takeStep(campaign.plan, m.step);
     if ("stuck" in taken) throw new Stuck(taken.stuck);
     const saved = await savePlanIn(tx, world, campaign.id, campaign.revision, taken.plan);
@@ -387,7 +390,7 @@ async function apply(tx: TransactionSql, world: WorldId, session: string, change
   if (event) happened = await record(tx, world, session, change, event.about?.id);
   if (scene) {
     const { doc, revisions, canvasRevision } = await readStory(tx as unknown as Sql, world, ""), before = (await readStoryItems(tx as unknown as Sql, world)).find(i => i.id === scene.scene), now = doc.story.scenes.find(s => s.id === scene.scene);
-    if (!now) throw new Stuck(`“${scene.title}” is no longer on the Story canvas.`);
+    if (!now) throw new Stuck(`“${scene.title}” is no longer in Story.`);
     if (now.state === "happened") throw new Stuck(`“${scene.title}” has already happened. Edit this change to leave that part out.`);
     // The account replaces the plan, which is kept beneath it.
     const patch = diff(doc, settleScene(doc, scene.scene, played!.number, { title: now.title, text: [change.title, scene.instead].filter(Boolean).join(" ") }), revisions, canvasRevision);
@@ -461,7 +464,7 @@ export async function revertChange(sql: Sql, world: WorldId, session: string, id
     const repo = PostgresDeskRepository.within(tx), scoped = tx as unknown as Sql;
     if (applied.scene) {
       const { before, revision } = applied.scene, now = (await readStoryItems(scoped, world)).find(i => i.id === before.id);
-      if (!now || now.revision !== revision) throw new Stuck(`“${before.title}” has been changed on the Story canvas since. Nothing was reverted.`);
+      if (!now || now.revision !== revision) throw new Stuck(`“${before.title}” has been changed in Story since. Nothing was reverted.`);
       if (!await updateStoryItem(scoped, world, before.id, revision, before)) throw new Stuck("The story changed while this was being reverted. Try again.");
       const covers = applied.scene.covers ?? [];
       if (covers.length) await saveNotes(tx, world, session, await reviewOf(tx, world, session), e => covers.includes(e.id) && e.decision === "declined" ? { ...e, decision: "pending" } : e);
@@ -485,7 +488,7 @@ export async function revertChange(sql: Sql, world: WorldId, session: string, id
       const [used] = await tx<{ label: string }[]>`select coalesce(r.label,'Someone new') as label from world_objects o join representations r on r.object_id=o.id and r.lifecycle='active' left join entity_documents d on d.object_id=o.id where o.id=any(${objects}::uuid[])
         and (exists(select 1 from claims c where c.lifecycle in ('active','ended') and (c.subject_id=o.id or c.object_value=o.id))
           or exists(select 1 from composition_items i where i.object_id=o.id and i.lifecycle='active' and i.version>1) or exists(select 1 from session_beat_refs b where b.object_id=o.id)
-          or exists(select 1 from story_items i where i.world_id=${world} and i.state<>'retired' and i.metadata->'participants' ? o.id::text)
+          or exists(select 1 from story_items i where i.world_id=${world} and (i.state<>'retired' or i.metadata ? 'aside') and i.metadata->'participants' ? o.id::text)
           or d.version<>(select (x->>'document')::int from jsonb_array_elements(${tx.json(applied.objects as never)}::jsonb) x where x->>'id'=o.id::text)) limit 1`;
       if (used) throw new Stuck(`${used.label} is used elsewhere now, so “${title}” stays. Nothing was reverted.`);
       // A card nobody has touched since it was put down goes with what it shows.
@@ -531,7 +534,7 @@ export async function rewordChange(sql: Sql, world: WorldId, session: string, id
 
 /* What next */
 
-/** Put a path on the Story canvas as something that could happen, or straight into the next session. */
+/** Put a path in Story as something that could happen, or straight into the next session. */
 export async function takePath(sql: Sql, world: WorldId, session: string, id: string, to: unknown): Promise<Decided> {
   if (to !== "story" && to !== "session" && to !== "dismissed" && to !== "back") return { problem: "That path can’t go there." };
   return decide(() => sql.begin(async tx => {

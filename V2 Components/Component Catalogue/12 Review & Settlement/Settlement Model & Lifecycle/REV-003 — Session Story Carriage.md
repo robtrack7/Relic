@@ -96,3 +96,7 @@ Routine items should not drown the meaningful exceptions.
 ## Handoff
 
 Build **REV-003 — Session Story Carriage** as the concise narrative spine of post-session settlement.
+
+## The session log (2026-12-25)
+
+One list in the order it happened, each row with its time into the Session: notes, marks, dice rolls, recording started and stopped, and Scenes and Beats reached. A row with more to it opens in place to show the whole note or how the dice fell. It is read from what Stage kept, and nothing in it becomes canon by being listed.

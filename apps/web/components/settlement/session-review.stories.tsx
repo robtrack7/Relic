@@ -4,6 +4,8 @@ import { OBJECT_WORKSPACE } from "@/components/world-objects/object-fixtures";
 import { asBeatId, asSessionId, asCaptureId, asCompositionId, type Capture } from "@/lib/world/model";
 import { reviewEntries } from "@/lib/narrative/session-review";
 import { SessionReview } from "./session-review";
+import { fn } from "storybook/test";
+import { ironshoreDoc } from "@/lib/story/samples";
 import type { AfterPlay, StoryChange } from "@/lib/narrative/story-change";
 import type { AfterPlayPort } from "./use-after-play";
 import "../../app/globals.css";
@@ -28,10 +30,47 @@ export const Review: Story = {
   play: async ({ canvasElement }) => {
     const ui = within(canvasElement);
     await userEvent.selectOptions(ui.getAllByRole("combobox", { name: "About" })[0]!, "mara");
-    await userEvent.click(ui.getAllByRole("button", { name: "It happened" })[0]!);
-    await expect(within(ui.getByText("How it will read").closest("aside")!).getByText("Mara opened the floodgate.")).toBeVisible();
-    await userEvent.click(ui.getByRole("button", { name: "Save & settle" }));
+    await userEvent.click(ui.getAllByRole("button", { name: "Include" })[0]!);
+    await expect(within(ui.getByText("Preview").closest("aside")!).getByText("Mara opened the floodgate.")).toBeVisible();
+    await userEvent.click(ui.getByRole("button", { name: /^Settle Session/ }));
     await expect(await ui.findByText("Saved")).toBeVisible();
+  }
+};
+/** The evening by the clock. What holds more than its line opens to show it. */
+export const Log: Story = {
+  args: {
+    captures: [
+      { ...captures[0]!, id: asCaptureId("roll"), kind: "roll", body: "2d10 + d12 = 12 · d1=3, d2=4 · d3=5", elapsedMs: 384000 },
+      { ...captures[0]!, id: asCaptureId("mark"), kind: "mark", body: "The bargain", recordingOffsetMs: 61000, elapsedMs: 361000 },
+      { ...captures[0]!, id: asCaptureId("long"), body: "The players went looking for food and ran across the survivors of a ruined convoy.", elapsedMs: 355000 }
+    ],
+    times: [{ id: "start", at: 0, kind: "start", text: "" }, { id: "scene", at: 4000, kind: "scene", text: "The Keeper’s Offer" }, { id: "on", at: 300000, kind: "recording", text: "" }, { id: "off", at: 400000, kind: "stopped", text: "" }, { id: "end", at: 5025000, kind: "end", text: "" }]
+  },
+  play: async ({ canvasElement }) => {
+    const log = within(within(canvasElement).getByText("Session log").closest("section")!), rows = log.getAllByRole("listitem");
+    expect(rows.map(r => r.querySelector("time")!.textContent)).toEqual(["00:00:00", "00:00:04", "00:05:00", "00:05:55", "00:06:01", "00:06:24", "00:06:40", "01:23:45"]);
+    await userEvent.click(within(rows[3]!).getByText("Capture"));
+    await expect(rows[3]!.querySelector("details p")).toBeVisible();
+    await userEvent.click(within(rows[5]!).getByText("Dice roll"));
+    await expect(within(rows[5]!).getByText("2d10 (3, 4) + d12 (5)")).toBeVisible();
+    await expect(within(rows[4]!).getByText("00:01:01 into the recording")).toBeInTheDocument();
+  }
+};
+const planned = ironshoreDoc().story.scenes;
+/** Planned and never reached. Each answer is kept at once, and one that can't be kept goes back. */
+export const NotPlayed: Story = {
+  args: {
+    unplayed: { missed: { scenes: planned.filter(s => s.id === "door"), beats: [{ scene: planned.find(s => s.id === "quay")!, beats: planned.find(s => s.id === "quay")!.beats.slice(1, 2) }] }, aside: { scenes: [], beats: [] } },
+    setUnplayed: fn(async (_, item) => item.beat ? { problem: "That has changed since this page opened. Reload to see it." } : { saved: true as const })
+  },
+  play: async ({ canvasElement, args }) => {
+    const ui = within(within(canvasElement).getByRole("region", { name: "Not played" })), what = (title: string) => within(ui.getByRole("radiogroup", { name: `What to do with ${title}` }));
+    await userEvent.click(what("The lower door").getByRole("radio", { name: "Set aside" }));
+    expect(args.setUnplayed).toHaveBeenCalledWith(sessionId, { scene: "door" }, true);
+    await waitFor(() => expect(what("The lower door").getByRole("radio", { name: "Set aside" })).toBeChecked());
+    await userEvent.click(what("Marr steps down").getByRole("radio", { name: "Set aside" }));
+    await expect(await ui.findByRole("alert")).toHaveTextContent("Reload to see it.");
+    await expect(what("Marr steps down").getByRole("radio", { name: "Keep planned" })).toBeChecked();
   }
 };
 const destination={sessionId:asSessionId("next"),number:2,title:"Return to the harbour",state:"planned" as const,beatCount:0,compositionId:asCompositionId("return")};
@@ -48,16 +87,16 @@ export const ChangedSource: Story = {
   },
   play:async({canvasElement})=>{
     const ui=within(canvasElement);
-    await userEvent.click(ui.getByText(/Not decided · Explore/));
-    await userEvent.selectOptions(ui.getByLabelText("What became of it?"),"rescheduled");
-    await userEvent.selectOptions(ui.getByLabelText("Which session?"),"next");
+    await userEvent.click(ui.getByText(/Explore/, { selector: "summary span" }));
+    await userEvent.selectOptions(ui.getByLabelText("Outcome"),"rescheduled");
+    await userEvent.selectOptions(ui.getByLabelText("Session"),"next");
     const save=ui.getByRole("button",{name:"Save"});
     await expect(save).toBeDisabled();
-    await userEvent.click(ui.getByRole("radio",{name:/Use the new wording/}));
+    await userEvent.click(ui.getByRole("radio",{name:/New wording/}));
     await userEvent.click(save);
     await expect(await ui.findByRole("link",{name:"Open Return to the harbour"})).toHaveAttribute("href","/session/next");
-    await expect(ui.queryByLabelText("Which session?")).toBeNull();
-    await expect(ui.getByText("Move to another session · Explore the passage")).toBeVisible();
+    await expect(ui.queryByLabelText("Session")).toBeNull();
+    await expect(ui.getByText("Move to another session", { selector: "small" })).toBeVisible();
   }
 };
 export const Empty: Story = { args: { captures: [], initial: [] } };
@@ -104,19 +143,19 @@ export const WorldChanges: Story = {
   args: { afterPlay: READ, port: scripted(READ) },
   play: async ({ canvasElement }) => {
     const ui = within(canvasElement), about = (name: RegExp) => within(ui.getByRole("group", { name }));
-    await expect(ui.getByText("2 waiting for you")).toBeVisible();
+    await expect(ui.getByText("2 to review")).toBeVisible();
     await expect(ui.getByText(/1 part of 3 couldn’t be read/)).toBeVisible();
-    await userEvent.click(ui.getByRole("button", { name: "Put on the Desk" }));
-    await waitFor(() => expect(ui.queryByText("New in your world:")).toBeNull());
-    await userEvent.click(about(/^Decide: Jorek/).getByRole("button", { name: "Accept" }));
+    await userEvent.click(ui.getByRole("button", { name: "Add to Desk" }));
+    await waitFor(() => expect(ui.queryByText("New:")).toBeNull());
+    await userEvent.click(about(/^Decide: Jorek/).getByRole("button", { name: "Include" }));
     await expect(await ui.findByText(/has already happened. Edit this change/)).toBeVisible();
     await userEvent.click(about(/^Decide: A girl/).getByRole("button", { name: "Edit" }));
     await userEvent.type(ui.getByLabelText("What happened"), " They let her stay.");
-    await userEvent.click(ui.getByRole("button", { name: "Save wording" }));
+    await userEvent.click(ui.getByRole("button", { name: "Save" }));
     await userEvent.click((await ui.findByRole("group", { name: /They let her stay/ })).querySelector("button")!);
     await expect(await ui.findAllByText("In the story")).not.toHaveLength(0);
     await userEvent.click(about(/^Decide: The eel/).getByRole("button", { name: "Undo" }));
-    await expect(await ui.findByText("Undone. Nothing from this is in the story.")).toBeVisible();
+    await expect(await ui.findByText("Undone")).toBeVisible();
   }
 };
 const PLANNED: AfterPlay = { ...READ, changes: [{ ...CHANGES[2]!, id: "c" },
@@ -127,17 +166,17 @@ const PLANNED: AfterPlay = { ...READ, changes: [{ ...CHANGES[2]!, id: "c" },
 export const CampaignPlanMoves: Story = {
   args: { afterPlay: PLANNED, port: scripted(PLANNED), carryOn: true },
   play: async ({ canvasElement }) => {
-    const ui = within(canvasElement), plan = within(ui.getByRole("region", { name: "Your campaign plan" })), about = (name: RegExp) => within(plan.getByRole("group", { name }));
-    await expect(plan.getByText("3 waiting for you")).toBeVisible();
+    const ui = within(canvasElement), plan = within(ui.getByRole("region", { name: "Campaign plan" })), about = (name: RegExp) => within(plan.getByRole("group", { name }));
+    await expect(plan.getByText("3 to review")).toBeVisible();
     await expect(plan.getAllByText("Clue found")).toHaveLength(2);
-    await expect(ui.getByText(/3 changes still wait for you here/)).toBeVisible();
-    await userEvent.click(about(/Nobody warned/).getByRole("button", { name: "Accept" }));
+    await expect(ui.getByText(/3 still to review/)).toBeVisible();
+    await userEvent.click(about(/Nobody warned/).getByRole("button", { name: "Include" }));
     await expect(await plan.findByText("In the plan")).toBeVisible();
     // Only what happened is told in the story.
     await expect(within(ui.getByText("In the story", { selector: "h2" }).closest("aside")!).queryByText(/Nobody warned/)).toBeNull();
     await userEvent.click(about(/Nobody warned/).getByRole("button", { name: "Undo" }));
-    await expect(await plan.findByText("Undone. The plan is as it was.")).toBeVisible();
-    await expect(ui.getByRole("button", { name: "Write the next session" })).toBeEnabled();
+    await expect(await plan.findByText("Undone")).toBeVisible();
+    await expect(ui.getByRole("button", { name: "Draft next session" })).toBeEnabled();
   }
 };
 /** Nothing yet: paste, see what was found, and read it in one step. */
@@ -145,12 +184,12 @@ export const AddTranscript: Story = {
   args: { afterPlay: NOTHING, port: scripted(NOTHING), captures: [], initial: [] },
   play: async ({ canvasElement }) => {
     const ui = within(canvasElement);
-    await expect(ui.getByRole("button", { name: "Add & find what changed" })).toBeDisabled();
+    await expect(ui.getByRole("button", { name: "Add and read" })).toBeDisabled();
     await userEvent.type(ui.getByLabelText("Transcript"), "GM: The mill door hangs open.\nAna: I look inside.");
     await expect(ui.getByText("2 lines from GM and Ana.")).toBeVisible();
-    await userEvent.click(ui.getByRole("button", { name: "Add & find what changed" }));
+    await userEvent.click(ui.getByRole("button", { name: "Add and read" }));
     await expect(await ui.findByText("Reading part 2 of 2")).toBeVisible();
-    await waitFor(() => expect(ui.getByText("2 waiting for you")).toBeVisible(), { timeout: 6000 });
+    await waitFor(() => expect(ui.getByText("2 to review")).toBeVisible(), { timeout: 6000 });
   }
 };
 export const NoModel: Story = { args: { afterPlay: { ...NOTHING, able: false, unread: 2 } } };

@@ -26,7 +26,7 @@ export type JobItem=Readonly<{
   note?:string;
   made?:readonly Readonly<{ref:ObjectRef;gist:string}>[];
 }>;
-export type Job=Readonly<{items:readonly JobItem[];/** What the pieces need to know from the conversation. They are not given the conversation itself. */brief?:string;/** Being made at the moment, by position. */now?:readonly number[];paused?:string}>;
+export type Job=Readonly<{items:readonly JobItem[];/** What the pieces need to know from the conversation. They are not given the conversation itself. */brief?:string;/** Being made at the moment, by position. */now?:readonly number[];paused?:string;/** Work between steps, so a stop loses none of it. */kept?:unknown}>;
 /** What the GM's browser is told. */
 export type JobView=Readonly<{task:string;goal:string;running:boolean;paused?:string;items:readonly Readonly<{title:string;status:JobItem["status"];/** Handed over and being made. */now?:boolean;note?:string;made:readonly ObjectRef[]}>[]}>;
 

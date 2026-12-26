@@ -11,6 +11,8 @@ import {artFields} from "@/lib/art/media";
 import {processArt,cleanArt,ownWords} from "@/lib/art/jobs";
 import {USUAL,frameFor,picturePrompt,styleOf} from "@/lib/art/template";
 import {aboutArt} from "@/lib/art/store";
+import {readLook,settledStyle,styleFor} from "@/lib/art/match";
+import type {LibrarianProvider,Turn} from "@/lib/librarian/model";
 import {catalogue} from "@/lib/librarian/context";
 import {applyStep,beginTask,taskTools,recentSteps,undoTask} from "@/lib/librarian/tasks";
 import {must,MEMORY_REPOSITORY} from "./support";
@@ -149,4 +151,33 @@ it("paints from the record's own description, in whole sentences, and never the 
   expect(ownWords(entity)).toMatch(/^A lean scavenger of the reed beds\..*\.$/);
   expect(ownWords(entity).length).toBeLessThanOrEqual(400);
   expect(ownWords(entity)).not.toContain("Mara");
+});
+
+it.skipIf(MEMORY_REPOSITORY)("matches the pictures the GM added, once, and keeps the usual look without any",async()=>{
+  const {world,sql,create,image}=await scenario();
+  const look="Loose gouache with dry edges.",read=vi.fn(async()=>({...USUAL,preset:"yours" as const,look,palette:"Rust.",avoid:"Photographs."}));
+  const sent:string[]=[],paint=()=>processArt(sql,world,async prompt=>{sent.push(prompt);return image;},read);
+  await create("June");await paint();
+  expect(read).not.toHaveBeenCalled();
+  expect(sent[0]).toContain("Pen and ink");
+  await storeImage(sql,world,image,"A moodboard","upload");
+  await create("Rhea");await create("Bram");
+  await Promise.all([paint(),paint()]);
+  expect(read).toHaveBeenCalledOnce();
+  expect(sent.slice(1).every(p=>p.includes(look))).toBe(true);
+  expect((await sql`select picture->>'look' look from ai_world_settings where world_id=${world}`)[0]?.look).toBe(look);
+  // A look that could not be read is not kept, so it is tried again.
+  const other=await scenario();
+  await storeImage(other.sql,other.world,image,"Scrap","upload");
+  const style=await settledStyle(other.sql,other.world,styleFor(null,true),randomUUID(),async()=>{throw Error("offline");});
+  expect(style.look).toBe("");
+  expect(picturePrompt(style,{name:"Ash",frame:"portrait"})).toContain("Pen and ink");
+});
+it.skipIf(MEMORY_REPOSITORY)("shows the model only this world's own uploads and takes back a look",async()=>{
+  const {world,sql,image}=await scenario(),other=await scenario();
+  await storeImage(sql,world,image,"Mine","upload");await storeImage(sql,world,image,"Painted","generated");await storeImage(sql,other.world,image,"Theirs","upload");
+  let turn:Turn|undefined;
+  const by={ready:true,name:"openai",model:"test",async *converse(given:Turn,tools:Parameters<LibrarianProvider["converse"]>[1]){turn=given;await tools[0]!.run({look:"Charcoal.",palette:"Grey.",avoid:"Neon."});yield {type:"text" as const,text:""};}} as unknown as LibrarianProvider;
+  expect(await readLook(sql,world,randomUUID(),by)).toEqual({on:true,preset:"yours",look:"Charcoal.",palette:"Grey.",avoid:"Neon."});
+  expect(turn?.pictures).toHaveLength(1);
 });

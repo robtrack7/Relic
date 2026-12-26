@@ -34,7 +34,7 @@ Library owns outer collection geometry and interaction state.
 
 ## Layout modes
 
-Support two useful modes where the category warrants them:
+Available layouts depend on the category.
 
 **List**
 - default for systematic scanning;
@@ -42,6 +42,9 @@ Support two useful modes where the category warrants them:
 
 **Visual Grid**
 - useful for image-forward categories such as Characters, Places, Artifacts, and visual Sources.
+
+**Wiki**
+- Read longer entries and follow Ink relationships in Focus while retaining the current search and filters.
 
 A category can declare its preferred default.
 
@@ -56,6 +59,7 @@ Useful generic sorts:
 
 Category-specific:
 - Event story position;
+- Scene story order, the default for Scenes;
 - Thread status;
 - Source date/type.
 
@@ -66,7 +70,10 @@ Avoid configurable spreadsheet columns.
 Activate an item to open its natural deep destination:
 - World Object Focus;
 - Source Viewer;
-- lightweight Fragment Focus.
+- lightweight Fragment Focus;
+- a Scene's own board on the Story. Back returns to the Library as it was left.
+
+A Scene set aside is listed with what is archived, and opens the Story.
 
 Support keyboard navigation and multi-select only where a concrete product action later requires it.
 

@@ -54,11 +54,11 @@ describe("Prepare carriage (PREP-002, Figma 64:69)", () => {
     expect(scenes.getByRole("button", { name: /Harbour reopens/ }).getAttribute("aria-expanded")).toBe("true");
     expect(scenes.getByText("· The chain comes down")).toBeDefined();
     expect(scenes.queryByText("· The bell cage is warm")).toBeNull();
-    const context = within(screen.getByRole("region", { name: "In context" }));
+    const context = within(screen.getByRole("region", { name: "Session cards" }));
     expect(context.getByText("2")).toBeDefined();
-    expect(context.getByText("Ironshore research · whole section")).toBeDefined();
+    expect(context.getByText("Ironshore research")).toBeDefined();
     expect(screen.getByText("1 open")).toBeDefined();
-    expect(screen.getByText("Readiness · 1 open item, nothing blocking")).toBeDefined();
+    expect(screen.getByText("1 open item")).toBeDefined();
   });
 
   it("opening another scene shows its beats", async () => {
@@ -81,7 +81,7 @@ describe("Prepare carriage (PREP-002, Figma 64:69)", () => {
     carriage(FULL);
     await user.click(screen.getByRole("checkbox", { name: "Decide who rang the bell" }));
     expect(setChecklistItemAction).toHaveBeenCalledWith(expect.objectContaining({ itemId: "i2", done: true }));
-    await waitFor(() => expect(screen.getByText("Readiness · No active thread in context, nothing blocking")).toBeDefined());
+    await waitFor(() => expect(screen.getByText("No active thread in context")).toBeDefined());
   });
 
   it("marks ready and enters Stage through the lifecycle", async () => {
@@ -92,14 +92,14 @@ describe("Prepare carriage (PREP-002, Figma 64:69)", () => {
     await user.click(screen.getByRole("button", { name: "Mark ready" }));
     expect(moveSessionAction).toHaveBeenCalledWith(expect.objectContaining({ move: "ready", observedVersion: 1 }));
     await waitFor(() => expect(screen.getByText("Session 8 · The Drowned Bell · Ready")).toBeDefined());
-    await user.click(screen.getByRole("button", { name: "Enter Stage" }));
+    await user.click(screen.getByRole("button", { name: "Start session" }));
     await waitFor(() => expect(onEnterStage).toHaveBeenCalled());
   });
 
-  it("a sparse Session still offers Enter Stage (PREP-010)", () => {
+  it("a sparse Session can still start (PREP-010)", () => {
     carriage(EMPTY);
-    expect(screen.getByText("Readiness · No brief yet, nothing blocking")).toBeDefined();
-    expect((screen.getByRole("button", { name: "Enter Stage" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByText("No brief yet")).toBeDefined();
+    expect((screen.getByRole("button", { name: "Start session" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("keeps later field edits while overlapping blur saves use successive confirmed versions", async () => {
@@ -107,9 +107,9 @@ describe("Prepare carriage (PREP-002, Figma 64:69)", () => {
     editSessionAction.mockImplementationOnce(() => new Promise(resolve => { finishTitle = resolve; }));
     editSessionAction.mockResolvedValueOnce({ state: "ok", data: { ...SESSION, title: "The Western Quay", intent: "Find the missing crews", version: 3 } });
     carriage(EMPTY);
-    fireEvent.click(screen.getByRole("button", { name: "Edit the brief" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit brief" }));
     const title = screen.getByRole("textbox", { name: "Title" });
-    const intent = screen.getByRole("textbox", { name: "What tonight is for" });
+    const intent = screen.getByRole("textbox", { name: "Aim" });
     fireEvent.change(title, { target: { value: "The Western Quay" } });
     fireEvent.blur(title);
     await waitFor(() => expect(editSessionAction).toHaveBeenCalledTimes(1));

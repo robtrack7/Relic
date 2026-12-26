@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { addBeat, addPiece, gatherThread, nameSaga, bridgeTo, connect, editWords, fillGap, addToStack, foldPast, foldScenes, renameFold, fromShelf, insertOnLink, liftOut, moveBeat, moveScenes, placeBeside, reconnect, removeBeat, removeScenes, setState, setThread, settleScene, takeWay, toShelf, type Outcome } from "@/lib/story/actions";
+import { addBeat, addPiece, setStanding, gatherThread, nameSaga, bridgeTo, connect, editWords, fillGap, addToStack, foldPast, foldScenes, renameFold, fromShelf, insertOnLink, liftOut, moveBeat, moveScenes, placeBeside, reconnect, removeBeat, removeScenes, resizeScene, setState, setThread, settleScene, takeWay, toShelf, type Outcome } from "@/lib/story/actions";
 import { arrange } from "@/lib/story/arrange";
 import { stepsOf } from "@/components/story/open-card";
 import { canvasOf, diff, loops, merge, readCanvas, readPatch } from "@/lib/story/canvas";
 import { commit, redo, startHistory, undo } from "@/lib/story/history";
 import { hexToHsv, hsvToHex } from "@/lib/story/hsv";
-import { CARD_HEIGHT, CARD_WIDTH, emptyDoc, textAfter, type Entity, type StoryDoc } from "@/lib/story/model";
+import { CARD_HEIGHT, CARD_WIDTH, emptyDoc, lineState, textAfter, type Entity, type StoryDoc } from "@/lib/story/model";
 import { fanSeats, gather, orbitSeats, springEasing } from "@/lib/story/orbit";
-import { paysOffIn, standBeats } from "@/lib/story/room";
+import { standBeats } from "@/lib/story/beats";
+import { paysOffIn } from "@/lib/story/room";
 import { ironshoreDoc, longStory } from "@/lib/story/samples";
 import { sketchInto, type SketchPlan } from "@/lib/story/sketch";
 import { boxFor, levelOf, makeWay, nowLine, stacksOf, toSettle } from "@/lib/story/view";
@@ -29,6 +30,12 @@ describe("building a story", () => {
     const doc = three(), moved = moveScenes(doc, ["a"], 10, 20);
     expect(moved.story).toBe(doc.story);
     expect(moved.layout.at.a).toEqual({ x: 10, y: 20 });
+  });
+  it("resizes a story card as presentation state and round-trips it through the canvas", () => {
+    const doc = three(), sized = resizeScene(doc, "b", 420, 260);
+    expect(sized.story).toBe(doc.story);
+    expect(sized.layout.sizes?.b).toEqual({ width: 420, height: 260 });
+    expect(readCanvas(JSON.parse(JSON.stringify(canvasOf(sized)))).sizes?.b).toEqual({ width: 420, height: 260 });
   });
   it("refuses loops with a reason and ignores a repeated line", () => {
     const doc = three();
@@ -105,6 +112,29 @@ describe("building a story", () => {
     const laid = arrange(told, new Map()), now = nowLine(laid.story.scenes, places(laid), [])!;
     expect(laid.layout.at.h!.y).toBeGreaterThan(doc.layout.at.b!.y);
     expect(now.x).toBeLessThan(doc.layout.at.c!.x);
+  });
+});
+
+describe("a line the story depends on", () => {
+  const doc = () => must(connect(must(connect(three(), "a", "b")), "b", "c"));
+  const three = (): StoryDoc => ({ ...emptyDoc(), story: { ...emptyDoc().story, scenes: ["a", "b", "c"].map(id => ({ id, kind: "scene" as const, title: id, text: "", state: "planned" as const, beats: [], entities: [] })) } });
+  const must = (outcome: ReturnType<typeof connect>) => { if (!("doc" in outcome) || !outcome.doc) throw new Error("refused"); return outcome.doc; };
+  it("is planned until the GM says otherwise, and says nothing once it is put back", () => {
+    const [first] = doc().story.links;
+    expect(lineState(first!, "planned", "planned")).toBe("planned");
+    const said = setStanding(doc(), first!.id, "essential").story.links[0]!;
+    expect(lineState(said, "planned", "planned")).toBe("essential");
+    expect(setStanding(setStanding(doc(), first!.id, "essential"), first!.id, "planned").story.links[0]!.standing).toBeUndefined();
+  });
+  it("is history once both its scenes were played", () => {
+    expect(lineState({ standing: "essential" }, "happened", "happened")).toBe("happened");
+    expect(lineState({ standing: "essential" }, "happened", "planned")).toBe("essential");
+  });
+  it("stays essential when a scene is put into it or an end is moved, and when it is saved", () => {
+    const made = setStanding(doc(), doc().story.links[0]!.id, "essential");
+    const moved = must(reconnect(made, made.story.links[0]!.id, "to", "c"));
+    expect(moved.story.links.find(l => l.from === "a")?.standing).toBe("essential");
+    expect(readCanvas({ links: [{ from: "a", to: "b", standing: "essential" }, { from: "b", to: "c", standing: "certain" }] }).links.map(l => l.standing)).toEqual(["essential", undefined]);
   });
 });
 

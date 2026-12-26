@@ -1,39 +1,8 @@
-import type {Sql,TransactionSql} from "postgres";
-import {asWorldObjectId,type ObjectRef,type Prep,type WorldId} from "@/lib/world/model";
-import {readStoryItems} from "./story-store";
-import {readThreads} from "./thread-store";
+import type {TransactionSql} from "postgres";
 
 function members(threads:unknown,participants:unknown){
   const ids=[...(Array.isArray(threads)?threads:[]),...(Array.isArray(participants)?participants:[])];
   return new Set(ids.filter((id):id is string=>typeof id==="string"));
-}
-
-/** Build the same list whether or not a participant has a Desk placement. */
-export async function preparedPlans(sql:Sql,world:WorldId):Promise<NonNullable<Prep["plans"]>>{
-  const [threads,items]=await Promise.all([readThreads(sql,world),readStoryItems(sql,world)]);
-  const plans:NonNullable<Prep["plans"]>=[];
-  const refs=new Map<string,ObjectRef>();
-  for(const thread of threads){
-    const ref:ObjectRef={objectId:asWorldObjectId(thread.id),kind:"thread",label:thread.name};
-    refs.set(thread.id,ref);
-    for(const branch of thread.plan.branches)if(branch.carried)
-      plans.push({id:thread.id+"/"+branch.id,title:branch.title,revision:thread.revision,refs:[ref]});
-  }
-  const pending=items.filter(item=>item.kind!=="arc"&&item.state==="planned"&&item.metadata.piece!=="gap"&&item.metadata.piece!=="idea").map(item=>({
-    item,ids:members(item.threadIds,item.metadata.participants)
-  }));
-  const ids=[...new Set(pending.flatMap(row=>[...row.ids]))].filter(id=>!refs.has(id));
-  if(ids.length){
-    const rows=await sql<ObjectRef[]>`select distinct on(o.id) o.id as "objectId",r.kind,coalesce(r.label,'Untitled') as label
-      from world_objects o join representations r on r.object_id=o.id
-      where o.world_id=${world} and o.lifecycle='active' and r.lifecycle='active' and o.id::text=any(${sql.array(ids)}::text[])
-      order by o.id,r.seq`;
-    for(const ref of rows)refs.set(ref.objectId,ref);
-  }
-  for(const {item,ids} of pending)plans.push({
-    id:item.id,title:item.title,revision:item.revision,refs:[...ids].flatMap(id=>refs.get(id)??[])
-  });
-  return plans;
 }
 
 // Only apply the source delta. Unchanged links that a GM removed for this

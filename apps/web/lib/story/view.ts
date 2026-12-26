@@ -1,4 +1,5 @@
 /** How a story document is drawn at a given distance. Nothing here is saved. */
+import { unplayedIn, type Unplayed } from "./aside";
 import { rectsIntersect, type Point, type Rect } from "@/lib/desk/viewport";
 import type { Heights } from "./actions";
 import { CARD_HEIGHT, CARD_WIDTH, type Beat, type Fold, type Scene, type StoryDoc, type StorySession } from "./model";
@@ -17,9 +18,9 @@ export const TITLE_WIDTH = 206;
 
 const box = (r: Rect, mid = r.y + r.height / 2): Box => ({ ...r, mid });
 
-export function boxFor(level: Level, scale: number, at: Point, height = CARD_HEIGHT): Box {
-  if (level === "cards") return box({ ...at, width: CARD_WIDTH, height });
-  const x = at.x + CARD_WIDTH / 2, y = at.y + height / 2;
+export function boxFor(level: Level, scale: number, at: Point, height = CARD_HEIGHT, width = CARD_WIDTH): Box {
+  if (level === "cards") return box({ ...at, width, height });
+  const x = at.x + width / 2, y = at.y + height / 2;
   if (level === "points") return box({ x, y, width: 0, height: 0 });
   const tall = 46 / scale;
   return box({ x: x - TITLE_WIDTH / 2, y: y - tall / 2, width: TITLE_WIDTH, height: tall });
@@ -57,12 +58,13 @@ export function nowLine(scenes: readonly Scene[], places: ReadonlyMap<string, Re
 export const sessionAt = (scenes: readonly Scene[], places: ReadonlyMap<string, Rect>, x: number) =>
   Math.max(0, ...scenes.flatMap(s => { const r = places.get(s.id); return s.session && s.state === "happened" && r && r.x + r.width / 2 <= x ? [s.session] : []; }));
 
-/** The last session played that still has scenes nobody has said anything about. */
-export function toSettle(doc: StoryDoc, sessions: readonly StorySession[]): { session: StorySession; scenes: readonly Scene[] } | null {
+/** The last session played that still has something nobody has said anything about: scenes that were ready for it, and plans it never reached. */
+export function toSettle(doc: StoryDoc, sessions: readonly StorySession[]): { session: StorySession; scenes: readonly Scene[]; unplayed: Unplayed } | null {
   const session = sessions.filter(s => s.state === "played").at(-1);
   if (!session || session.reviewed || (doc.layout.asked ?? 0) >= session.number) return null;
   const used = new Set(session.scenes), scenes = doc.story.scenes.filter(s => used.has(s.id) && s.state !== "happened" && !s.sheet && !s.record);
-  return scenes.length ? { session, scenes } : null;
+  const unplayed = unplayedIn(doc, session);
+  return scenes.length || unplayed.scenes.length || unplayed.beats.length ? { session, scenes, unplayed } : null;
 }
 export const nextSession = (sessions: readonly StorySession[]) => Math.max(0, ...sessions.map(s => s.number)) + 1;
 export const preparedFor = (sessions: readonly StorySession[], sceneId: string) => sessions.find(s => s.state !== "played" && s.scenes.includes(sceneId));
@@ -73,6 +75,8 @@ export function pathOf(scenes: readonly Scene[], places: ReadonlyMap<string, Rec
 }
 
 export type Dot = Readonly<{ beat: Beat; x: number; y: number; main: boolean; from?: Point }>;
+/** How far apart a scene's beats may stand and still end within this width. */
+export const beatStep = (beats: readonly Beat[], width: number, most: number) => Math.min(most, Math.max(6, width / Math.max(1, ...beatDots(beats, { x: 1, y: 1 }, { x: 0, y: 0 }).map(d => d.x))));
 /** Beats as connected dots: those that follow in a row, and branches stepping down from the beat they leave. */
 export function beatDots(beats: readonly Beat[], step = { x: 20, y: 12 }, origin: Point = { x: 5, y: 5 }): Dot[] {
   const placed = new Map<string, Dot>(), taken = new Map<string, number>();

@@ -2,81 +2,96 @@
  * Making a campaign, from a wish to a first session.
  *
  * Relic runs the steps and the model writes what each one asks for. It keeps
- * the GM's words, offers three ideas unlike each other, works out what is going
- * on behind the chosen one, checks that nothing is missing, lays it on the table
+ * the GM's words and whatever they put on the table, asks a few questions, and
+ * reads the story back before anything is made. Someone with no idea yet is
+ * offered three. Then it works out what is going on behind the story, checks that nothing is missing, lays it on the table
  * and then writes the opening in full. A stop at any point can be continued.
  */
 import {db} from "@/lib/world/db";
-import type {CompositionId,ObjectRef,WorldId} from "@/lib/world/model";
+import type {ObjectRef} from "@/lib/world/model";
 import type {Catalogue} from "../context";
 import {chance,pick} from "../invention/chance";
-import {hand,leastAlike,objections,sayHand,spark,startOf,type Known} from "../invention/invention";
+import {hand,leastAlike,objections,sayHand,spark,startOf} from "../invention/invention";
 import {runJob,viewOf,type Job,type JobItem} from "../job";
-import type {LibrarianEvent,LibrarianProvider,LibrarianTool,Turn} from "../model";
-import type {Pace} from "../models";
-import type {Task} from "../tasks";
+import type {LibrarianEvent,LibrarianTool,Turn} from "../model";
+import {answered,AT_ONCE,EMPTY_BRIEF,ENOUGH,left,MAKE,sayAnswers,sayBrief,type Answer,type Brief} from "./brief";
+import {bare,listen,sizePicked,type Heard,type Said} from "./interview";
 import {layDown,opening,toolOf} from "./lay";
 import {amendNext,behind,layNext,nextGaps,nextSchema,nextSteps,NOTHING_NEXT,notYet,playable,shortYet,stillHere,turnTo,whatHappened,type NextPart} from "./next";
 import {amendPlan,EMPTY,isSize,renamed,sayPlan,SIZES,tidy,wayGaps,words,worldGaps,type Plan,type Size} from "./plan";
 import {notesFor,saveVoice,sayVoice} from "../notes";
+import {saysGoAhead,saysJustDoIt} from "../sketch";
+import {brought,look,meansAll,meansTheDesk,MOST_SPARKS} from "./sparks";
+import {step,Unfinished,type Work} from "./step";
+export type {Work} from "./step";
 import {FULLY,PITCHES,pitchSchema,waySchema,waySteps,worldSchema,worldSteps} from "./steps";
-import {beginCampaign,campaignOf,changeCampaign,type Campaign,type Pitch,type Question} from "./store";
+import {beginCampaign,campaignOf,changeCampaign,type Campaign,type Pitch} from "./store";
 
 export type Act=
-  | Readonly<{do:"start";wish:string;size:Size|null;just:boolean;questions:readonly Question[]}>
-  /** The questions were answered, or passed over. */
-  | Readonly<{do:"pitch";wish:string;size:Size|null;just?:boolean}>
+  | Readonly<{do:"start";wish:string;size:Size|null;just:boolean;/** Made from what is on the table. Left out when nobody said. */desk?:boolean}>
+  /** Taps, typed words, or both. `enough` ends the questions, and `just` skips reading it over as well. */
+  | Readonly<{do:"answer";answers:readonly Answer[];said?:string;size?:Size|null;enough?:boolean;just?:boolean}>
   | Readonly<{do:"more";steer?:string}>
   /** What comes after the last session played. */
   | Readonly<{do:"next";steer?:string}>
-  | Readonly<{do:"build";pitches:readonly number[];change?:string}>;
+  /** An idea they like, as the start of theirs. */
+  | Readonly<{do:"pick";pitches:readonly number[];change?:string}>
+  /** The story is as they want it. */
+  | Readonly<{do:"make"}>;
 
-const SIZE_QUESTION:Question={ask:"How big should it be?",options:[SIZES.evening.label,SIZES.short.label,SIZES.full.label]};
 const sizeNamed=(text:string):Size|null=>(Object.keys(SIZES) as Size[]).find(s=>text.toLowerCase().includes(SIZES[s].label.toLowerCase()))??null;
 /** Whether the GM has said anything about length at all. A guess at it is asked about instead. */
+/** Something to play is part of what they are after. */
+export const saysStory=(ask:string)=>/\b(?:story|campaign|adventure|saga|one-?shot|arc)\b/i.test(ask);
+/** They want it made without being asked anything first. */
+export const saysDontAsk=(ask:string)=>saysJustDoIt(ask)||/\bsurprise me\b|\b(?:no|without|skip|enough)(?: any| the| more| all the)* questions?\b|\b(?:don[’']?t|do not|without) ask(?:ing)?\b|\bstraight away\b/i.test(ask);
 const speaksOfSize=(text:string)=>/\b(?:one|two|three|four|five|six|single|few|couple|several|many|\d+)[ -]?(?:shot|night|evening|session|hour|week|month)s?\b|\b(?:tonight|one-?off|short|small|little|quick|long|full|whole|epic|huge|big|campaign|path|saga|arc|mini)\b/i.test(text);
 const quote=(v:unknown,max:number)=>words(v,max).replace(/[[\]|]/g,"");
 const effect={kind:"plan"} as const;
 
-/** The tools that begin a campaign or settle which idea to build. What they choose is carried out by Relic. */
-export function campaignTools(campaign:Campaign|null,{ask,spoken}:{ask:string;/** The GM has said something in this chat before. */spoken:boolean},choose:(act:Act)=>void):LibrarianTool[]{
-  // Once it is being talked over, what matters from before is already kept.
-  const remembers=spoken&&campaign?.stage!=="asking";
+/** The tools that begin a campaign, or settle what kind it should be. What they choose is carried out by Relic. */
+export function campaignTools(campaign:Campaign|null,{ask,before}:{ask:string;/** What the GM wrote in this chat before that, word for word. */before:readonly string[]},choose:(act:Act)=>void):LibrarianTool[]{
+  const size={type:"string",enum:Object.keys(SIZES),description:"evening: one session. short: a few sessions. full: a long campaign. Leave out unless the GM’s words settle it."},taking={told:"Relic is taking it from here.",effect};
+  const sized=(v:unknown,text:string)=>isSize(v)&&speaksOfSize(text)?v:null;
+  if(campaign?.stage==="asking"||campaign?.stage==="heard")return [{name:"tell_the_story",writes:false,note:()=>"Thinking about your story",
+    description:`The GM is shaping a new campaign with you, and the story so far is above. Use this by itself for anything they say about it: an answer, something to change, add or leave out, or a word to go ahead. Relic keeps their words and takes it further. Not for a question they are asking you: answer that in words.`,
+    schema:{type:"object",additionalProperties:false,required:["do"],properties:{
+      do:{type:"string",enum:["take","enough","build","new"],description:"take: they answered, changed or added something. enough: they want no more questions, and would like to see the story. build: they plainly say to go ahead and build it now. new: they have dropped this and want an entirely different campaign."},size}},
+    async run(input){
+      const size=sized(input.size,ask);
+      choose(input.do==="new"?{do:"start",wish:ask,size,just:false}:input.do==="build"&&campaign.stage==="heard"?{do:"make"}:{do:"answer",answers:[],said:ask,size,...(input.do==="enough"?{enough:true}:input.do==="build"?saysDontAsk(ask)||saysGoAhead(ask)?{just:true}:{enough:true}:{})});
+      return taking;
+    }}];
   const start:LibrarianTool={name:"start_campaign",writes:false,note:()=>"Thinking about the campaign",
-    description:"Use this by itself when the GM wants something new to run: a campaign, an adventure, an adventure path, a story arc, a one-shot or an evening’s play, however small the idea. Relic then offers three ideas to choose from and builds the chosen one with its history, people, places, secrets, opening scenes and first session. Not for adding scenes or people to a campaign that is already here.",
+    description:"Use this by itself when the GM wants something new to run: a campaign, an adventure, an adventure path, a story arc, a one-shot or an evening’s play, however small the idea. Also when they simply share the seed of a story and nothing else: a scene in their head, a twist, a character, a what-if, a mood, or pictures and scraps to make something of. It can begin from words, or from the pictures, maps and notes on the Desk. Relic then asks what it needs to know, reads the story back to them, and builds it with its history, people, places, secrets, opening scenes and first session. Never ask them anything first: Relic does. When they want a picture or a map painted to build from, make that first and say to come back once it is on the card. Not for adding scenes or people to a campaign that is already here.",
     schema:{type:"object",additionalProperties:false,required:["just_build"],properties:{
-      ...(remembers?{earlier:{type:"string",maxLength:2000,description:"What the GM said before their latest message that still matters for this, in their own terms. Only what they said themselves. Leave out when there is nothing."}}:{}),
-      size:{type:"string",enum:Object.keys(SIZES),description:"evening: one session. short: a few sessions. full: a long campaign. Leave out unless the GM’s words settle it."},
-      just_build:{type:"boolean",description:"True only when the GM says to go ahead without questions or choices, such as “just build it” or “surprise me”."},
-      questions:{type:"array",maxItems:2,description:"Up to two questions whose answers would change the whole campaign and that nothing said so far settles, such as what the players will be or how dark it may get. None when the GM has said enough. Never about size, rules or names.",
-        items:{type:"object",additionalProperties:false,required:["ask","options"],properties:{ask:{type:"string",maxLength:140},options:{type:"array",minItems:2,maxItems:4,items:{type:"string",maxLength:40},description:"Likely answers, two to five words each, unlike each other"}}}}
+      ...(before.length?{earlier:{type:"boolean",description:"True when what the GM wrote before their latest message is part of what they want made. Relic has their exact words, so there is nothing to repeat. False when it was about something else."}}:{}),
+      size,
+      from_desk:{type:"boolean",description:"True when they want it made from the cards, pictures or maps on the Desk. False when it plainly has nothing to do with them. Leave out when unsure."},
+      just_build:{type:"boolean",description:"True only when the GM says to go ahead without questions or choices, such as “just build it” or “surprise me”."}
     }},
     async run(input){
+      // Skipping the questions is theirs to ask for, so it takes their words and not the model’s reading of them.
       // Their own words, whole. Retold by the model they would come back with things the GM never said.
-      const earlier=remembers?words(input.earlier,2000):"",wish=[...(campaign?.stage==="asking"?[campaign.wish,`Asked “${campaign.asked.map(q=>q.ask).join(" ")}”, they said: ${ask}`]:[ask]),...(earlier?[`Said earlier: ${earlier}`]:[])].join("\n");
-      const size=isSize(input.size)&&speaksOfSize(wish)?input.size:null,questions=(Array.isArray(input.questions)?input.questions:[]).slice(0,2).flatMap((q):Question[]=>{
-        const ask=quote(q?.ask,140),options=[...new Set((Array.isArray(q?.options)?q.options:[]).map((o:unknown)=>quote(o,60)).filter(Boolean))].slice(0,4) as string[];
-        return ask&&options.length>1?[{ask,options}]:[];
-      });
-      // Someone who has just been asked is not asked again.
-      choose(campaign?.stage==="asking"?{do:"pitch",wish,size:size??campaign.size??"evening",just:input.just_build===true}:{do:"start",wish,size,just:input.just_build===true,questions});
-      return {told:"Relic is taking it from here.",effect};
+      const earlier=input.earlier===true?before.join("\n").slice(-2000).trim():"",wish=[ask,...(earlier?[`Said earlier: ${earlier}`]:[])].join("\n");
+      choose({do:"start",wish,size:sized(input.size,wish),just:input.just_build===true&&saysDontAsk(ask),...(typeof input.from_desk==="boolean"?{desk:input.from_desk}:{})});
+      return taking;
     }};
   if(campaign?.stage!=="pitching"||!campaign.pitches.length)return [start];
   return [start,{name:"choose_idea",writes:false,note:()=>"Taking up the idea",
     description:"The GM has been shown the numbered campaign ideas above. Use this by itself when they pick one, mix several, ask to change one, or ask for others. Not for a question about them: answer that in words.",
     schema:{type:"object",additionalProperties:false,required:["do"],properties:{
-      do:{type:"string",enum:["build","more"],description:"build: they have chosen, with or without changes. more: they want different ideas."},
-      ideas:{type:"array",items:{type:"integer"},maxItems:3,description:"For build: the numbers of the ideas to build from. More than one mixes them, the first leading."},
+      do:{type:"string",enum:["pick","more"],description:"pick: they have chosen, with or without changes. more: they want different ideas."},
+      ideas:{type:"array",items:{type:"integer"},maxItems:3,description:"For pick: the numbers of the ideas to start from. More than one mixes them, the first leading."},
       change:{type:"string",maxLength:1500,description:"What the GM wants different, in their own terms"}
     }},
     async run(input){
       const change=words(input.change,1500);
-      if(input.do==="more"){choose({do:"more",...(change?{steer:change}:{})});return {told:"Relic is taking it from here.",effect};}
+      if(input.do==="more"){choose({do:"more",...(change?{steer:change}:{})});return taking;}
       const ideas=(Array.isArray(input.ideas)?input.ideas:[]).filter((n):n is number=>Number.isInteger(n)&&!!campaign.pitches[n-1]);
-      if(!ideas.length)return {told:"Say which of the numbered ideas to build from."};
-      choose({do:"build",pitches:ideas.map(n=>n-1),...(change?{change}:{})});
-      return {told:"Relic is taking it from here.",effect};
+      if(!ideas.length)return {told:"Say which of the numbered ideas to start from."};
+      choose({do:"pick",pitches:ideas.map(n=>n-1),...(change?{change}:{})});
+      return taking;
     }}];
 }
 
@@ -95,64 +110,46 @@ export const asksNext=(ask:string)=>/^(ok |okay |now |please |can you |could you
 
 /** What is still being talked over, for the model to read. */
 export function sayOpen(campaign:Campaign|null):string{
-  if(campaign?.stage==="asking")return `\nA new campaign is being talked over. The GM asked for: ${campaign.wish}\nThey were just asked: ${campaign.asked.map(q=>`${q.ask} (${q.options.join(", ")})`).join(" ")}\nUnless they are asking you something, use start_campaign now. Relic keeps their words.`;
+  if(campaign?.stage==="asking"||campaign?.stage==="heard")return `\nA new campaign is being shaped with the GM. They asked for: ${campaign.wish}\n${sayBrief(campaign.brief)}\n${campaign.stage==="heard"?"They are reading the story over. They can build it, or say what to change.":`They were just asked:\n${campaign.asked.map(q=>`- ${q.ask} (${q.options.map(o=>o.label).join(", ")})`).join("\n")}`}\nUnless they are asking you something, use tell_the_story now. Relic keeps their words.`;
   if(campaign?.stage==="pitching"&&campaign.pitches.length)return `\nCampaign ideas offered to the GM, who has not chosen yet. They asked for: ${campaign.wish}\n${campaign.pitches.map((p,i)=>`${i+1}. ${p.title}. ${p.truth} ${p.wants} ${p.play}`).join("\n")}`;
   return "";
 }
 
 const plain=(s:string)=>s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();
-export const buildWords=(title:string)=>`Build “${title}”`;
+export const pickWords=(title:string)=>`Start from “${title}”`;
 export const MORE="More ideas";
-/** An answer that needs no reading: a button, or its words typed out. */
-export function plainAct(campaign:Campaign|null,ask:string,just:boolean):Act|null{
+/** An answer that needs no reading: a tap, or its words typed out. */
+export function plainAct(campaign:Campaign|null,ask:string,just:boolean,answers?:readonly Answer[]):Act|null{
   if(!campaign)return null;
+  if(campaign.stage==="heard")return plain(ask)===plain(MAKE)||just&&plain(ask).split(" ").length<=6?{do:"make"}:null;
   if(campaign.stage==="asking"){
-    const said=` ${plain(ask)} `,given=campaign.asked.map(q=>q.options.find(o=>said.includes(` ${plain(o)} `)));
-    const spent=given.reduce<string>((left,o)=>o?left.replace(` ${plain(o)} `," "):left,said).trim();
-    if(just&&said.trim().split(" ").length<=6)return {do:"pitch",wish:campaign.wish,size:campaign.size,just:true};
-    // What they passed over is left open.
-    if(spent||given.every(o=>!o))return null;
-    return {do:"pitch",wish:[campaign.wish,...campaign.asked.flatMap((q,i)=>q.ask===SIZE_QUESTION.ask||!given[i]?[]:[`${q.ask} ${given[i]}.`])].join("\n"),size:campaign.size??sizeNamed(ask)??"evening"};
+    if(just&&plain(ask).split(" ").length<=6)return {do:"answer",answers:answers??[],just:true};
+    const about=(answers??[]).filter(a=>campaign.asked.some(q=>q.about===a.about));
+    for(const enough of [false,true])if(plain(ask)===plain(sayAnswers(campaign.asked,about,enough)))
+      // Everything on the table was seen. What has no answer was left to the Librarian.
+      return {do:"answer",answers:campaign.asked.flatMap((q):Answer[]=>{const a=about.find(x=>x.about===q.about);return a?[a]:enough?[]:[{about:q.about}];}),...(enough?{enough}:{})};
+    // Sent from the composer, the taps come first and the typed words after them.
+    const tapped=sayAnswers(campaign.asked.filter(q=>about.some(a=>a.about===q.about)),about)+"\n";
+    if(about.length)return {do:"answer",answers:about,said:ask.startsWith(tapped)?ask.slice(tapped.length):ask};
+    let spent=` ${plain(ask)} `;
+    const typed=campaign.asked.flatMap((q):Answer[]=>{
+      const o=q.options.find(o=>spent.includes(` ${plain(o.label)} `));
+      if(!o)return [];
+      spent=spent.replace(` ${plain(o.label)} `," ");
+      return [{about:q.about,pick:o.label}];
+    });
+    return typed.length&&!spent.trim()?{do:"answer",answers:typed}:null;
   }
   if(campaign.stage!=="pitching")return null;
   if(plain(ask)===plain(MORE))return {do:"more"};
-  const n=campaign.pitches.findLastIndex(p=>plain(ask)===plain(buildWords(p.title)));
-  return n<0?null:{do:"build",pitches:[n]};
+  const n=campaign.pitches.findLastIndex(p=>plain(ask)===plain(pickWords(p.title)));
+  return n<0?null:{do:"pick",pitches:[n]};
 }
 
-export type Work=Readonly<{
-  provider:LibrarianProvider;turn:Turn;world:WorldId;composition:CompositionId;task:Task;chat?:string;campaign:Campaign|null;/** The one being played, when there is one. */running?:Campaign|null;
-  /** Every tool this screen offers, as the checklist uses them, and all of Relic's own for laying the plan down. */
-  tools:readonly LibrarianTool[];own:readonly LibrarianTool[];sources:Catalogue;known:Known;/** How the GM likes to work. */notes:string;
-  /** The world as it stands, without anything dealt. */brief:string;settled:string;goal:string;job?:Job|null;
-  dealt?:(round:number)=>string;reads?:(tools:readonly LibrarianTool[])=>readonly LibrarianTool[];
-}>;
-
-const pace=(turn:Turn,room:number):Pace=>({...turn.pace,effort:turn.pace?.effort??"medium",maxOutput:turn.pace?.maxOutput??room,lookups:4});
-class Unfinished extends Error {}
-/**
- * One step, answered by one tool. `take` keeps what came and says what is still
- * missing; the model is asked for that alone, twice at most, and then what there is will do.
- */
-async function* step(work:Work,{name,soul,ask,schema,room,take}:{name:string;soul:string;ask:string;schema:Record<string,unknown>;room:number;take:(input:Record<string,unknown>)=>readonly string[]}):AsyncGenerator<LibrarianEvent,void>{
-  let finished=false,came=false,tries=0,failure="";
-  const tool:LibrarianTool={name,writes:false,note:()=>"Writing it down",description:"Hand over the finished work, all of it, in one call.",schema,
-    async run(input){
-      const missing=take(input);
-      came=true;
-      if(!missing.length||tries++>=2){finished=true;return {told:"Thank you. That is everything.",effect};}
-      return {again:true,told:`Kept so far. ${missing.slice(0,12).join(" ")} Call ${name} once more with only the parts that change. Give each row you change whole, under the same name or title. Everything else stays as it is.`};
-    }};
-  // Only the parts that change come back, so the second call may leave the rest out.
-  const loose={...tool,schema:{...schema,required:[]}};
-  for await(const event of work.provider.converse({...work.turn,history:[],soul:soul+work.notes,brief:work.brief,ask,pace:pace(work.turn,room)},[loose])){
-    if(event.type==="spent")yield event;
-    if(event.type==="failed")failure=event.message;
-    if(finished)break;
-  }
-  work.turn.signal?.throwIfAborted();
-  if(!came)throw new Unfinished(failure||"The Librarian stopped before this was written.");
-}
+/** Everything the GM gave a campaign, for whoever writes the next part of it. */
+const wanted=(campaign:Campaign)=>[`The GM asked for: ${campaign.wish}`,sayBrief(campaign.brief),campaign.chosen?`The idea they chose to start from. Where it differs from the story above, the story is right:\n${campaign.chosen}`:""].filter(Boolean).join("\n\n");
+/** Words that are the GM's own, so nothing in them is a tired choice of the Librarian's. */
+const theirWords=(work:Work,campaign:Campaign)=>[work.settled,campaign.wish,campaign.chosen,sayBrief(campaign.brief)].join("\n");
 
 /** Six ideas, each from its own starting point, and the three least alike. */
 async function* think(work:Work,campaign:Campaign,steer?:string):AsyncGenerator<LibrarianEvent,Campaign>{
@@ -162,7 +159,7 @@ async function* think(work:Work,campaign:Campaign,steer?:string):AsyncGenerator<
   let six:Omit<Pitch,"round">[]=[];
   const before=campaign.pitches.map(p=>p.title);
   yield* step(work,{name:"pitch",soul:PITCHES,room:9000,schema:pitchSchema,
-    ask:`The GM asked for ${SIZES[size].says}: ${campaign.wish}${steer?`\n\nThey have seen some ideas and now say: ${steer}`:""}${before.length?`\n\nAlready offered, so give nothing like them:\n${campaign.pitches.map(p=>`${p.title}. ${p.truth}`).join("\n")}`:""}\n\nWhere each idea starts, for whatever the GM left open:\n${starts}`,
+    ask:`The GM asked for ${SIZES[size].says}: ${campaign.wish}${Object.keys(campaign.brief.lines).length?`\n\n${sayBrief(campaign.brief)}`:""}${steer?`\n\nThey have seen some ideas and now say: ${steer}`:""}${before.length?`\n\nAlready offered, so give nothing like them:\n${campaign.pitches.map(p=>`${p.title}. ${p.truth}`).join("\n")}`:""}\n\nWhere each idea starts, for whatever the GM left open:\n${starts}`,
     take(input){
       const rows=(Array.isArray(input.pitches)?input.pitches:[]).flatMap(p=>{const title=quote(p?.title,60),truth=words(p?.truth,700);return title&&truth&&!before.some(b=>plain(b)===plain(title))?[{title,truth,wants:words(p.wants,500),play:words(p.play,300)}]:[];});
       six=[...new Map([...six,...rows].map(p=>[plain(p.title),p])).values()];
@@ -170,7 +167,7 @@ async function* think(work:Work,campaign:Campaign,steer?:string):AsyncGenerator<
       return wrong;
     }});
   if(!six.length)throw new Unfinished("No ideas came back.");
-  const settled=work.settled+campaign.wish+(steer??""),say=(p:Omit<Pitch,"round">)=>`${p.title}. ${p.truth} ${p.wants} ${p.play}`;
+  const settled=theirWords(work,campaign)+(steer??""),say=(p:Omit<Pitch,"round">)=>`${p.title}. ${p.truth} ${p.wants} ${p.play}`;
   const three=leastAlike(six,3,say,settled);
   return changeCampaign(db(),campaign,{stage:"pitching",pitches:[...campaign.pitches,...three.map(p=>({...p,round}))].slice(-12)});
 }
@@ -181,20 +178,21 @@ const AGAIN=["What happened, and what follows","Everything on the table"] as con
 /** Whether a checklist belongs to a next session, rather than to a new campaign. */
 export const carriesOn=(job?:Job|null)=>job?.items[0]?.title===AGAIN[0];
 
-type Progress=(stage:number,note:string)=>Promise<LibrarianEvent[]>;
+/** `kept` is saved with the checklist, for a later step to go on from. */
+export type Progress=(stage:number,note:string,kept?:unknown)=>Promise<LibrarianEvent[]>;
 type Ready=Readonly<{/** Everyone and everywhere still to be written in full. */items:readonly {title:string;ref:ObjectRef;gist:string}[];brief:string;/** What the writer is told from here on, when a step changed it. */turn?:Turn}>;
 /**
  * Runs the steps of a campaign as a checklist that can be stopped and carried on,
  * then has each card they put down written up in full. `steps` skips what is
  * already done, and hands back nothing when the writing-up had already begun.
  */
-async function* carry(work:Work,stages:readonly string[],steps:(at:Progress)=>AsyncGenerator<LibrarianEvent,Ready|undefined>,closing:(job:Job)=>string|undefined):AsyncGenerator<LibrarianEvent,void>{
+export async function* carry(work:Work,stages:readonly string[],steps:(at:Progress)=>AsyncGenerator<LibrarianEvent,Ready|undefined>,closing:(job:Job)=>string|undefined):AsyncGenerator<LibrarianEvent,void>{
   const {task,sources}=work;
   let turn=work.turn;
   let job:Job=work.job??{items:stages.map(title=>({title,status:"open",tries:0}))};
   const save=()=>db()`update librarian_tasks set job=${db().json(job as never)},moved_at=now() where id=${task.id} and world_id=${work.world} and status='running'`;
   const show=(running=true):LibrarianEvent=>({type:"job",job:viewOf(task.id,work.goal,running,job)});
-  const at:Progress=async(n,note)=>{job={items:job.items.map((item,i)=>i<n&&stages.includes(item.title)?{...item,status:"done"}:item),...(job.brief?{brief:job.brief}:{}),now:[n]};await save();return [show(),{type:"consulting",note}];};
+  const at:Progress=async(n,note,kept=job.kept)=>{job={items:job.items.map((item,i)=>i<n&&stages.includes(item.title)?{...item,status:"done"}:item),...(job.brief?{brief:job.brief}:{}),...(kept?{kept}:{}),now:[n]};await save();return [show(),{type:"consulting",note}];};
   const beat=setInterval(()=>{void db()`update librarian_tasks set moved_at=now() where id=${task.id} and status='running'`.catch(()=>{});},30_000);
   try{
     const ready=yield* steps(at);
@@ -208,7 +206,7 @@ async function* carry(work:Work,stages:readonly string[],steps:(at:Progress)=>As
     if(work.turn.signal?.aborted)job={...job,paused:"Stopped."};
     else if(error instanceof Unfinished)job={...job,paused:error.message};
     else{console.error("Campaign step failed",task.id,error instanceof Error?error.message:error);job={...job,paused:"Something went wrong."};}
-    job={items:job.items,...(job.brief?{brief:job.brief}:{}),paused:job.paused};
+    job={items:job.items,...(job.brief?{brief:job.brief}:{}),...(job.kept?{kept:job.kept}:{}),paused:job.paused};
     await db()`update librarian_tasks set job=${db().json(job as never)},moved_at=now() where id=${task.id} and world_id=${work.world}`;
     yield show(false);
     yield {type:"done",body:`${job.paused} What is done so far is kept. Press Continue to carry on.`};
@@ -228,7 +226,7 @@ async function* carry(work:Work,stages:readonly string[],steps:(at:Progress)=>As
 
 /** Names and images nobody asked for, each objected to once. */
 function objecting(work:Work,campaign:Campaign){
-  const settled=work.settled+campaign.wish+campaign.chosen,said=new Set<string>();
+  const settled=theirWords(work,campaign),said=new Set<string>();
   return {
     tired:(names:readonly string[],people:readonly string[],body:string)=>objections({names:[...names],people:[...people],body},settled,work.known).filter(o=>!said.has(o.about)&&said.add(o.about)).map(o=>o.told),
     worn:(name:string)=>objections({names:[name],people:[name],body:""},settled,work.known).length>0
@@ -243,7 +241,7 @@ async function* build(work:Work,campaign:Campaign):AsyncGenerator<LibrarianEvent
     if(!plan.truth||!plan.people.length){
       yield* await at(0,"Working out what is really going on");
       let world=EMPTY,voice="";
-      yield* step(work,{name:"world_behind_it",soul:worldSteps(size),schema:worldSchema(size),room:16000,ask:`The GM asked for: ${campaign.wish}\n\nThe idea they chose:\n${campaign.chosen}\n${dealt}`,
+      yield* step(work,{name:"world_behind_it",soul:worldSteps(size),schema:worldSchema(size),room:16000,ask:`${wanted(campaign)}\n${dealt}`,
         take(input){
           world=amendPlan(renamed(world,input,worn),input);
           voice=sayVoice(input.voice)||voice;
@@ -265,7 +263,7 @@ async function* build(work:Work,campaign:Campaign):AsyncGenerator<LibrarianEvent
     if(!plan.scenes.length||!plan.chapters.length){
       yield* await at(1,"Planting secrets and planning the opening");
       let way:Plan={...plan,secrets:[],chapters:[],scenes:[]};
-      yield* step(work,{name:"way_in",soul:waySteps(size),schema:waySchema(size),room:16000,ask:`The GM asked for: ${campaign.wish}\n\n${sayPlan(plan,size)}\n\n${sayPeople(plan)}`,
+      yield* step(work,{name:"way_in",soul:waySteps(size),schema:waySchema(size),room:16000,ask:`${wanted(campaign)}\n\n${sayPlan(plan,size)}\n\n${sayPeople(plan)}`,
         take(input){
           const {secrets,chapters,scenes}=amendPlan(renamed(way,input,worn),input);
           way={...way,secrets,chapters,scenes};
@@ -299,7 +297,7 @@ async function* carryOn(work:Work,campaign:Campaign,steer=""):AsyncGenerator<Lib
       const played=await whatHappened(sql,work.world,now),was=behind(now.plan!,played.passed),open=playable(was),dealt=sayHand(hand(work.world,task.id,{...work.known,size:99},8));
       let part:NextPart={...NOTHING_NEXT};
       yield* step(work,{name:"next_session",soul:nextSteps(size,open.length>0),schema:nextSchema(open.map(c=>c.title)),room:16000,
-        ask:[steer&&`The GM asked for: ${steer}`,`What has happened\n${played.told}`,sayPlan(was,size),sayPeople(was),
+        ask:[steer&&`The GM asked for: ${steer}`,sayBrief({...now.brief,sparks:[]}),`What has happened\n${played.told}`,sayPlan(was,size),sayPeople(was),
           open.length?`The chapter this session can play:\n${open.map(c=>`- ${c.title}${c.state==="now"?" (being played)":""}`).join("\n")}`:"Every chapter in the plan has been played. What comes next is yours to write.",
           played.unplayed.length?`Scenes that were planned and never played:\n${played.unplayed.map(s=>`- ${s.title}${s.cast.length?` (${s.cast.join(", ")})`:""}: ${s.happens}`).join("\n")}`:"",played.waiting,dealt].filter(Boolean).join("\n\n"),
         take(input){
@@ -352,41 +350,104 @@ export async function* runCampaign(work:Work,act:Act|{do:"resume"}):AsyncIterabl
     yield* carryOn(work,work.running,act.steer);
     return;
   }
+  let making:Campaign|null=null;
   try{
-    if(act.do==="start"||act.do==="pitch"){
-      const questions=act.do==="pitch"||act.just?[]:[...(act.size?[]:[SIZE_QUESTION]),...act.questions];
-      // Small unless they say otherwise.
-      const size=act.size??(questions.length?null:"evening");
-      campaign=act.do==="pitch"&&campaign?.stage==="asking"?await changeCampaign(db(),campaign,{wish:act.wish,size}):await beginCampaign(db(),world,work.chat,act.wish,size,questions);
-      if(questions.length){
-        yield {type:"done",body:`${questions.length===1?"One question":`${questions.length===2?"Two":"Three"} questions`} before I start. You can also say “just build it”.\n\n${questions.map(q=>`${q.ask}\n[[${q.options.join(" | ")}]]`).join("\n\n")}`};
-        return;
-      }
-      campaign=yield* think(work,campaign);
-      if(!act.just){yield {type:"done",body:offer(campaign)};return;}
-      const latest=Math.max(...campaign.pitches.map(p=>p.round)),three=campaign.pitches.flatMap((p,i)=>p.round===latest?[i]:[]);
-      act={do:"build",pitches:[pick(three,chance(campaign.id+"choice"))]};
-    }
-    if(!campaign)return;
-    if(act.do==="more"){
-      campaign=yield* think(work,campaign,act.steer);
-      yield {type:"done",body:offer(campaign)};
-      return;
-    }
+    if(act.do==="start")making=yield* begin(work,act);
+    else if(!campaign)return;
+    else if(act.do==="answer")making=yield* answer(work,campaign,act);
+    else if(act.do==="pick")making=yield* pickUp(work,campaign,act);
+    else if(act.do==="more")yield {type:"done",body:offer(yield* think(work,campaign,act.steer))};
+    else making=campaign;
   }catch(error){
     if(work.turn.signal?.aborted)return;
     if(!(error instanceof Unfinished))throw error;
     yield {type:"failed",message:error.message};
     return;
   }
-  // Choosing an idea is the go-ahead for all of it. It arrives in pencil, and one Undo takes it back.
+  if(!making)return;
+  // Saying yes to the story is the go-ahead for all of it. It arrives in pencil, and one Undo takes it back.
   await db()`update librarian_tasks set mode='auto' where id=${work.task.id} and world_id=${world} and mode='collaborative'`;
-  const chosen=act.pitches.flatMap(i=>campaign!.pitches[i]??[]),say=(p:Pitch)=>`${p.title}. ${p.truth} ${p.wants} ${p.play}`;
-  campaign=await changeCampaign(db(),campaign,{stage:"building",task:work.task.id,plan:null,made:{objects:{},scenes:{},pressures:{}},
-    chosen:[chosen.map(say).join(chosen.length>1?"\n\nMixed with: ":""),...(act.change?[`With this changed: ${act.change}`]:[])].join("\n\n")});
+  campaign=await changeCampaign(db(),making,{stage:"building",task:work.task.id,size:making.size??"evening",asked:[],plan:null,made:{objects:{},scenes:{},pressures:{}}});
   yield* build({...work,campaign},campaign);
 }
+
+/** Someone who has just been asked how long it should run may say it any way they like. */
+function sizeSaid(own:string):Size{
+  const named=sizeNamed(own),many=Math.max(0,...(own.match(/\d+/g)??[]).map(Number));
+  return named??(many?many===1?"evening":many<=6?"short":"full":/\b(?:one|single|tonight|evening|night|one-?shot)\b/i.test(own)?"evening":/\b(?:full|long|campaign|year|months?|many|epic|open)\b/i.test(own)?"full":"short");
+}
+type Next=AsyncGenerator<LibrarianEvent,Campaign|null>;
+async function* begin(work:Work,act:Extract<Act,{do:"start"}>):Next{
+  // What they picked out is what they mean. Otherwise it is the whole table, when they point at it or have nothing else yet.
+  const desk=work.selected.length>0||act.desk===true||meansTheDesk(act.wish)||act.desk!==false&&!work.running&&work.cards.length<=MOST_SPARKS;
+  const sparks=desk?yield* look(work,brought(work.cards,work.selected.length===1&&meansAll(act.wish)?[]:work.selected)):[];
+  return yield* onward(work,null,{...EMPTY_BRIEF,sparks,...(act.just?{depth:"quick" as const}:{})},{wish:act.wish,size:act.size??(act.just?"evening":null)},act);
+}
+async function* answer(work:Work,campaign:Campaign,act:Extract<Act,{do:"answer"}>):Next{
+  const taken=campaign.asked.filter(q=>act.answers.some(a=>a.about===q.about)),given=taken.map(q=>({q,a:act.answers.find(a=>a.about===q.about)!})),about=(id:string)=>given.find(g=>g.q.about===id)?.a;
+  // Words typed instead of tapping are about the story. They cover whatever was asked of it.
+  const covered=[...taken,...(act.said?campaign.asked.filter(q=>q.about!=="size"&&q.about!=="depth"&&!taken.includes(q)):[])];
+  let brief=answered(campaign.brief,taken,act.answers);
+  brief={...brief,asked:[...new Set([...brief.asked,...covered.flatMap(q=>q.about==="size"||q.about==="depth"?[]:[q.about])])]};
+  const long=about("size"),size=act.size??(long?long.own?sizeSaid(long.own):sizePicked(long.pick)??"evening":campaign.size);
+  const own=given.flatMap(({q,a})=>a.own?[`${q.ask} ${a.own}`]:[]),typed=[...given.flatMap(({a})=>a.own?[a.own]:[]),...(act.said?[act.said]:[])].join("\n");
+  const wish=[campaign.wish,...own,...(act.said?[act.said]:[])].join("\n");
+  const picked=given.flatMap(({q,a})=>{const o=a.own?undefined:q.options.find(x=>x.label===a.pick);return o&&q.about!=="size"&&q.about!=="depth"?[`${q.ask} ${o.label}. ${o.means}`]:[];}).join("\n");
+  return yield* onward(work,campaign,brief,{wish,size,asked:covered,typed,picked},act);
+}
+/** An idea of the Librarian's becomes the start of the GM's own. */
+async function* pickUp(work:Work,campaign:Campaign,act:Extract<Act,{do:"pick"}>):Next{
+  const chosen=act.pitches.flatMap(i=>campaign.pitches[i]??[]),lead=chosen[0];
+  if(!lead)return null;
+  const say=(p:Pitch)=>`${p.title}. ${p.truth} ${p.wants} ${p.play}`,line=(text:string)=>({text:words(text,600),from:"picked" as const}),{brief}=campaign;
+  // It says what the story is about, who is against whom and what the players do.
+  const next:Brief={...brief,lines:{...brief.lines,heart:line(chosen.map(p=>`${p.title}. ${p.truth}`).join(" ")),against:line(lead.wants||lead.truth),doing:line(lead.play||lead.truth)},asked:[...new Set([...brief.asked,"heart","against","doing"] as const)]};
+  const kept=await changeCampaign(db(),campaign,{chosen:[chosen.map(say).join("\n\nMixed with: "),...(act.change?[`With this changed: ${act.change}`]:[])].join("\n\n")});
+  return yield* onward(work,kept,next,{wish:act.change?`${kept.wish}\n${act.change}`:kept.wish,size:kept.size,...(act.change?{typed:act.change}:{})},{});
+}
+/** Ask more, offer ideas, or read the story back: whichever comes next. Hands the campaign over once it is ready to be built. */
+async function* onward(work:Work,was:Campaign|null,brief:Brief,said:Said,{enough,just}:{enough?:boolean;just?:boolean}):Next{
+  const over=enough||just,opening=!was,sql=db();
+  let {size}=said,heard:Heard|null=null;
+  if(over){brief={...brief,depth:brief.depth??"quick"};size??="evening";}
+  const save=async(change:Partial<Campaign>)=>{
+    const now=was??await beginCampaign(sql,work.world,work.chat,{wish:said.wish,size,brief,asked:[]});
+    return was=await changeCampaign(sql,now,{wish:said.wish,size,brief,...change});
+  };
+  // Someone with nothing in mind yet is shown ideas before they are asked about one.
+  const idle=bare(brief)&&!said.typed&&brief.depth&&size&&was;
+  // Told to just build it: one reading, with every gap filled.
+  const whole=over&&opening;
+  if(!idle&&(!was||!over&&was.stage!=="heard"&&(!size||!brief.depth||left(brief)>0))){
+    heard=yield* listen(work,brief,said,whole);
+    brief=whole&&bare(heard.brief)?{...heard.brief,lines:brief.lines}:heard.brief;
+    if(!over&&heard.questions.length){
+      await save({stage:"asking",asked:heard.questions.slice(0,AT_ONCE)});
+      yield {type:"done",body:[heard.reply||(opening?"Let’s work out what you want first.":"Got it."),...(opening?sayUnseen(brief):[])].join("\n\n")};
+      return null;
+    }
+  }
+  if(bare(brief)&&!was?.pitches.length){
+    const now=yield* think(work,await save({asked:[]}));
+    if(!just){yield {type:"done",body:offer(now)};return null;}
+    return pickUpAny(now);
+  }
+  // Nothing more to ask. What is still open is suggested, and the GM reads it before anything is made.
+  const changing=was?.stage==="heard"&&Boolean(said.typed);
+  let reply="";
+  if(!whole)({brief,reply}=yield* listen(work,brief,heard?{wish:said.wish,size}:said,true));
+  const now=await save({stage:"heard",asked:[]});
+  if(just)return now;
+  yield {type:"done",body:changing&&reply?`${reply}\n\nHere’s the story with that in it.`:"Here’s the story I heard. Read it over and change anything that isn’t yours. Nothing is made until you say so."};
+  return null;
+}
+async function pickUpAny(campaign:Campaign):Promise<Campaign>{
+  const lead=pick(campaign.pitches,chance(campaign.id+"choice"));
+  // The idea says enough for one that nobody wants to be asked about.
+  return changeCampaign(db(),campaign,{chosen:`${lead.title}. ${lead.truth} ${lead.wants} ${lead.play}`});
+}
+const sayUnseen=(brief:Brief)=>brief.sparks.flatMap(s=>s.unseen?[`I couldn’t look at “${s.label}”: ${s.unseen}`]:[]);
 function offer(campaign:Campaign){
   const latest=Math.max(...campaign.pitches.map(p=>p.round)),names=campaign.pitches.filter(p=>p.round===latest).map(p=>`“${p.title}”`);
-  return `Here ${names.length===1?"is one way":`are ${names.length===2?"two":"three"} ways`} it could go: ${new Intl.ListFormat("en",{type:"conjunction"}).format(names)}. Pick one, or tell me what to mix or change.`;
+  return `Here ${names.length===1?"is one way":`are ${names.length===2?"two":"three"} ways`} it could go: ${new Intl.ListFormat("en",{type:"conjunction"}).format(names)}. Pick one to start from, or tell me what to mix or change.`;
 }

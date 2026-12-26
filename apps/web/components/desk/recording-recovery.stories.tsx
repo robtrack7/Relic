@@ -68,7 +68,7 @@ export const BudgetStop:StoryObj<typeof meta>={
     const ui=within(canvasElement);
     await ui.findByText("Local recordings (1)");
     await ui.getByText("Local recordings (1)").click();
-    await expect(await ui.findByText(/1 clips? still to send/)).toBeVisible();
+    await expect(await ui.findByText(/1 clips? to send/)).toBeVisible();
     const key=args.sessionId+"/pending",signal=new AbortController().signal;
     const urls:string[]=[];
     const send:typeof fetch=async url=>{
@@ -102,7 +102,7 @@ export const InterruptedCharge:StoryObj<typeof meta>={
     const key=args.sessionId+"/interrupted";
     const ui=within(canvasElement);
     (await ui.findByText("Local recordings (1)")).click();
-    await expect(await ui.findByText(/1 clips? still to send/)).toBeVisible();
+    await expect(await ui.findByText(/1 clips? to send/)).toBeVisible();
     const signal=new AbortController().signal;
     const original=(await manifest(key))!.clips[0]!.id;
     const attempts:string[]=[];

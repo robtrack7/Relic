@@ -12,7 +12,7 @@ async function transaction<T>(run:(tx:IDBTransaction,finish:(data:T)=>void)=>voi
     const tx=db.transaction(["manifests","clips","chunks"],"readwrite");
     let result:T;
     tx.oncomplete=()=>resolve(result);
-    tx.onabort=()=>reject(tx.error??new Error("That recording could not be found."));
+    tx.onabort=()=>reject(tx.error??new Error("That recording is gone."));
     run(tx,value=>{result=value});
   })}finally{db.close()}
 }
@@ -65,7 +65,7 @@ export async function upload(key:string,signal:AbortSignal,progress:(text:string
       const get=tx.objectStore("clips").get([key,clip.offset]);
       get.onsuccess=()=>finish(get.result?.blob);
     });
-    if(!blob||await digest(blob)!==clip.hash)throw new Error("Local clip missing or damaged.");
+    if(!blob||await digest(blob)!==clip.hash)throw new Error("That clip is missing or damaged.");
     const latest=await manifest(key);
     if(!latest?.cloud||signal.aborted)return;
     const pending=latest.clips.find(c=>c.id===clip.id);

@@ -25,14 +25,14 @@ export function Recovery({id}:{id:string}){
     return ()=>{active.current?.abort();window.removeEventListener("relic:transcribed",refresh)};
   },[id]);
   async function resume(){
-    if(!window.confirm("Does everyone agree to send the remaining clips via Relic to OpenAI for transcription and speaker labels?"))return;
+    if(!window.confirm("Does everyone agree to send the remaining clips to OpenAI to transcribe?"))return;
     const controller=new AbortController();
     active.current=controller;
     setBusy(true);
     try{
       await manifest(id,m=>{m.cloud=true});
       await upload(id,controller.signal,setMessage,fetch,offset=>window.confirm(
-        `The clip at ${Math.floor(offset/1000)}s has no saved transcript. The previous attempt may have been charged. Retry with a possible second charge against your AI budget?`
+        `The clip at ${Math.floor(offset/1000)}s wasn’t transcribed. Try again? You may be charged twice for it.`
       ));
       setRow(await manifest(id));
     }catch(e){setMessage(controller.signal.aborted?"Paused.":e instanceof Error?e.message:"Upload failed.")}
@@ -42,9 +42,9 @@ export function Recovery({id}:{id:string}){
   const pending=row.clips.filter(c=>!c.done);
   const last=row.clips.filter(c=>c.done).at(-1);
   return <div>
-    <p>{last?"Transcribed through "+Math.floor((last.offset+last.duration)/1000)+"s · ":""}{pending.length?pending.length+(pending.length===1?" clip":" clips")+" still to send":"All sent"}{row.commands.length?" · "+row.commands.length+(row.commands.length===1?" Librarian request":" Librarian requests")+" left out":""}</p>
+    <p>{last?"Transcribed through "+Math.floor((last.offset+last.duration)/1000)+"s · ":""}{pending.length?pending.length+(pending.length===1?" clip":" clips")+" to send":"All sent"}{row.commands.length?" · "+row.commands.length+(row.commands.length===1?" Librarian request":" Librarian requests")+" left out":""}</p>
     {row.expires&&!row.preserve?<p>Audio is deleted on {new Date(row.expires).toLocaleDateString()}</p>:<p>Audio is kept on this device</p>}
-    <label><input type="checkbox" checked={row.preserve} onChange={()=>void manifest(id,m=>{m.preserve=!m.preserve}).then(setRow).catch(()=>setMessage("That could not be changed."))}/> Keep the audio</label>
+    <label><input type="checkbox" checked={row.preserve} onChange={()=>void manifest(id,m=>{m.preserve=!m.preserve}).then(setRow).catch(()=>setMessage("Couldn’t change that."))}/> Keep the audio</label>
     {busy?<button type="button" onClick={()=>{active.current?.abort();void manifest(id,m=>{m.cloud=false})}}>Pause uploads</button>:pending.length?<button type="button" onClick={()=>void resume()}>Resume with OpenAI</button>:null}
     <p role="status">{message}</p>
   </div>;
@@ -69,7 +69,7 @@ export function Transcripts({sessionId}:{sessionId:string}){
   },[sessionId,q,version]);
   if(!rows.length&&!q)return null;
   return <details><summary>Session transcript</summary>
-    <p>{rows.some(r=>r.imported===null)?"Speaker labels restart with each recorded clip. ":""}Transcripts get things wrong, so check anything that matters.</p>
+    <p>{rows.some(r=>r.imported===null)?"Speaker labels restart with each clip. ":""}May contain mistakes.</p>
     <input aria-label="Search transcript" placeholder="Search transcript" value={q} onChange={e=>setQ(e.target.value)}/>
     {error?<p role="alert">{error}</p>:null}
     {rows.map(row=><div key={row.id}>
@@ -88,7 +88,7 @@ export function Transcripts({sessionId}:{sessionId:string}){
               const res=await fetch("/api/voice",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({id:row.id,index,revision:row.revision,...Object.fromEntries(fields)})});
               if(!res.ok)throw new Error((await res.json()).message);
               setError("");setVersion(v=>v+1);
-            }catch(err){setError(err instanceof Error?err.message:"Could not save correction.")}
+            }catch(err){setError(err instanceof Error?err.message:"Couldn’t save that.")}
           }}>
           <input name="speaker" aria-label="Speaker" required defaultValue={p.speaker}/>
           <textarea name="text" aria-label="Passage" required style={{width:"100%"}} defaultValue={p.text}/>

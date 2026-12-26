@@ -30,6 +30,8 @@ A Scene is Session-local composition. Possible fields: optional title, optional 
 
 A Beat is a lightweight ordered prompt: usually one sentence, optional linked World Object, optional reminder/trigger. No task workflow, completion status, or story-point machinery.
 
+In the story, a Beat can branch, and its lines are Essential, Planned or Possible, with an optional condition, like lines between Scenes. Until the GM draws one, Beats simply follow their order.
+
 ## Interaction
 
 Support create, reorder, duplicate, remove, collapse/expand, direct edit, drag/reference World Objects or Session Instances into a Scene, and select Scene to drive [[PREP-003 — Prep Canvas Lens]]. Scene reordering is Session composition only.
@@ -73,3 +75,11 @@ Build **PREP-005 — Scene & Beat Stack** as lightweight Session-local compositi
 
 - Scenes are `session_scenes`; a beat has an optional `sceneId` and is ordered within its scene. `Prep.beats` is the running order (scene by scene, then beats in no scene). Removing a scene archives its beats. Reorder works within one scene.
 - Code: `supabase/migrations/20261121000000_session_model.sql`, `apps/web/lib/world/session.ts` (`orderBeats`).
+
+## Scenes and the story (2026-12-25)
+
+- A Scene is added by finding it by name, picking it from the list, clicking it on the canvas, or dragging it in. A name the story already has is that Scene. A new name joins the story in Pencil after the Scene before it.
+- A Session's Scenes follow the story while it is being prepared and while it is live: new wording, Beats and Places come through, and a Scene that leaves the story leaves the Session unless it was already played. Whatever the GM has changed for the evening stays as they wrote it.
+- Code: `apps/web/lib/story/start.ts`, `prepare.ts`, `match.ts`.
+
+- Dragging where a planned Session ends on the Story canvas offers to add or take out the Scenes it now covers or leaves. Nothing changes until the GM says so.

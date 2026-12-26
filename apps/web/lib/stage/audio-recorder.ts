@@ -13,7 +13,7 @@ export function openDatabase(): Promise<IDBDatabase> {
       request.result.createObjectStore("clips",{keyPath:["key","offset"]});
     };
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error("Local audio storage could not open."));
+    request.onerror = () => reject(request.error ?? new Error("Couldn’t open storage for recordings."));
   });
 }
 
@@ -24,7 +24,7 @@ export async function saveLocalAudioChunk(key: string, index: number, blob: Blob
     const tx = db.transaction(STORE, "readwrite");
     tx.objectStore(STORE).put({ key, index, blob } satisfies AudioChunkRow);
     tx.oncomplete = () => resolve();
-    tx.onabort = () => reject(tx.error ?? new Error("Local audio chunk could not be saved."));
+    tx.onabort = () => reject(tx.error ?? new Error("Couldn’t save the recording."));
   }); } finally {db.close()}
 }
 
@@ -33,7 +33,7 @@ export async function loadLocalAudioChunks(key: string): Promise<readonly Blob[]
   const rows = await new Promise<AudioChunkRow[]>((resolve, reject) => {
     const request = db.transaction(STORE, "readonly").objectStore(STORE).getAll(IDBKeyRange.bound([key, 0], [key, Number.MAX_SAFE_INTEGER]));
     request.onsuccess = () => resolve((request.result as AudioChunkRow[]).filter(row => row.key === key).sort((a, b) => a.index - b.index));
-    request.onerror = () => reject(request.error ?? new Error("Local audio chunks could not load."));
+    request.onerror = () => reject(request.error ?? new Error("Couldn’t load the recording."));
   });
   db.close();
   return rows.map(row => row.blob);
@@ -47,7 +47,7 @@ export async function clearLocalAudioChunks(key: string): Promise<void> {
       tx.objectStore("manifests").delete(key);
       tx.objectStore("clips").delete(IDBKeyRange.bound([key,0],[key,Infinity]));
       tx.oncomplete = () => resolve();
-      tx.onabort = () => reject(tx.error ?? new Error("Local recording could not be deleted."));
+      tx.onabort = () => reject(tx.error ?? new Error("Couldn’t delete the recording."));
       tx.objectStore(STORE).delete(IDBKeyRange.bound([key, 0], [key, Number.MAX_SAFE_INTEGER]));
     });
   } finally { db.close(); }

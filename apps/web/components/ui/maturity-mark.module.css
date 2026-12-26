@@ -1,0 +1,3 @@
+.mark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 10px; height: 10px; color: var(--ink); }
+.mark[data-maturity-mark="pencil"] { color: var(--ink-quiet); }
+.mark svg { display: block; }

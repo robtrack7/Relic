@@ -47,7 +47,7 @@ export const Chats: Story = { render: () => <ConversationStudy state="chats" />,
     await userEvent.click(await ui.findByRole("button", { name: "What connects the missing crews to the quay?" }));
     const menu = within(await ui.findByRole("dialog", { name: "Chats" }));
     await waitFor(() => expect(menu.getByRole("button", { name: /^Rival guilds/ })).toBeVisible());
-    await userEvent.click(menu.getByRole("button", { name: "Archived · 1" }));
+    await userEvent.click(menu.getByRole("button", { name: "Archived chats · 1" }));
     await waitFor(() => expect(menu.getByRole("button", { name: /Names for the salt families/ })).toBeVisible());
     // Its colours are only true once it has finished fading in.
     await waitFor(() => expect(ui.getByRole("dialog", { name: "Chats" }).getAnimations({ subtree: true }).filter(a => a.playState === "running")).toHaveLength(0));
@@ -77,7 +77,7 @@ export const NotesForTheLibrarian: Story = { render: () => <ConversationStudy st
     await userEvent.click(await ui.findByRole("button", { name: "Notes for the Librarian" }));
     await waitFor(() => expect(ui.getByRole("textbox", { name: "This world" })).toHaveValue("Leave out undead"));
     await userEvent.type(ui.getByRole("textbox", { name: "All your worlds" }), " Short scenes.");
-    await userEvent.type(ui.getByRole("textbox", { name: "How this world sounds" }), "Dry and clipped.");
+    await userEvent.type(ui.getByRole("textbox", { name: "Voice" }), "Dry and clipped.");
     await userEvent.click(ui.getByRole("button", { name: "Save" }));
     await expect(await ui.findByText("Saved.")).toBeVisible();
   }
@@ -103,7 +103,7 @@ export const ReviseSession: Story = {
     await userEvent.click(ui.getByText("Subjects · 1"));
     await expect(ui.getByText("June")).toBeVisible();
     await userEvent.type(ui.getByRole("textbox",{name:"Body"})," twice");
-    await userEvent.click(ui.getByRole("button",{name:"Accept"}));
+    await userEvent.click(ui.getByRole("button",{name:"Save"}));
     await expect(prepReview).toHaveBeenCalledWith({...prepDraft,scenes:[
       {title:"A gate",place:2,beats:[{body:"Knock twice",subjects:[1]}]}
     ]},true);
@@ -123,7 +123,7 @@ export const ReviseTitles: Story = {
     await userEvent.clear(session);
     await userEvent.type(session,"The sealed registry");
     await expect(ui.getByRole("textbox",{name:"Campaign title"})).toHaveValue(titleDraft.title);
-    await userEvent.click(ui.getByRole("button",{name:"Accept"}));
+    await userEvent.click(ui.getByRole("button",{name:"Save"}));
     await expect(titleReview).toHaveBeenCalledWith({...titleDraft,session:"The sealed registry"},true);
   }
 };
@@ -133,13 +133,13 @@ export const ResumeCampaign: Story = {
     const ui=within(canvasElement);
     await userEvent.click(await ui.findByRole("tab",{name:/Review/}));
     await expect(ui.getByRole("button",{name:/Use this June/})).toBeVisible();
-    await expect(ui.getByRole("button",{name:"Accept"})).toBeDisabled();
+    await expect(ui.getByRole("button",{name:"Save"})).toBeDisabled();
     const rename=ui.getByRole("button",{name:"Use this name"});
     await expect(rename).toBeDisabled();
-    await userEvent.type(ui.getByLabelText("A different name"),"Juno");
+    await userEvent.type(ui.getByLabelText("New name"),"Juno");
     await userEvent.click(rename);
-    await userEvent.click(await ui.findByText("Read it and change the wording"));
-    await expect(await ui.findByRole("button",{name:"Accept"})).toBeEnabled();
+    await userEvent.click(await ui.findByText("Edit wording"));
+    await expect(await ui.findByRole("button",{name:"Save"})).toBeEnabled();
     await userEvent.click(ui.getByText(/Cast · 1/));
     await expect(ui.getByText("Juno",{selector:"summary"})).toBeVisible();
   }
@@ -160,7 +160,7 @@ export const JobPaused: Story = { render: () => <ConversationStudy state="paused
     const ui = within(canvasElement);
     await expect(await ui.findByText("Paused after 20 minutes.")).toBeVisible();
     await expect(ui.getByRole("button", { name: "Continue" })).toBeEnabled();
-    await userEvent.click(ui.getByRole("button", { name: "Leave the rest" }));
+    await userEvent.click(ui.getByRole("button", { name: "Stop here" }));
     await expect(ui.queryByRole("region", { name: "Checklist" })).toBeNull();
   }
 };
@@ -170,13 +170,66 @@ export const CampaignIdeas: Story = { render: () => <ConversationStudy state="pi
     const ui = within(canvasElement), ideas = await ui.findByRole("list", { name: "Ideas" });
     expect(within(ideas).getAllByRole("listitem")).toHaveLength(3);
     await userEvent.click(ui.getByText("Earlier ideas (3)"));
-    await expect(ui.getByRole("button", { name: "Build “Nine Weddings”" })).toBeVisible();
-    await userEvent.click(within(ideas).getByRole("button", { name: "Build “Seed Debt”" }));
-    await expect(await ui.findByText("Build “Seed Debt”")).toBeVisible();
+    await expect(ui.getByRole("button", { name: "Start from “Nine Weddings”" })).toBeVisible();
+    await userEvent.click(within(ideas).getByRole("button", { name: "Start from “Seed Debt”" }));
+    await expect(await ui.findByText("Start from “Seed Debt”")).toBeVisible();
     expect(ui.queryByRole("list", { name: "Ideas" })).toBeNull();
   }
 };
-export const EmptyConversation: Story = { render: () => <ConversationStudy state="empty" /> };
+/** Quick questions about a new story. A tap answers one, and what was typed is kept when they look at the others. */
+export const StoryQuestions: Story = { render: () => <ConversationStudy state="asking" narrow />,
+  play: async ({ canvasElement }) => {
+    const ui = within(canvasElement), heart = within(await ui.findByRole("group", { name: "Where does your idea belong in the story?" })), send = ui.getByRole("button", { name: "Send answers" });
+    await expect(send).toBeDisabled();
+    for (const row of heart.getAllByRole("radio")) expect(row.closest("label")!.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    await userEvent.click(heart.getByRole("radio", { name: "Something else" }));
+    await userEvent.type(heart.getByRole("textbox"), "It happens twice");
+    await userEvent.click(heart.getByRole("radio", { name: /^It builds to it/ }));
+    await userEvent.click(heart.getByRole("radio", { name: "Something else" }));
+    await expect(heart.getByRole("textbox")).toHaveValue("It happens twice");
+    await userEvent.click(within(ui.getByRole("group", { name: "What do you most want done well?" })).getByRole("radio", { name: /^The people/ }));
+    await userEvent.click(ui.getByRole("button", { name: "Leave out Old sketch" }));
+    await waitFor(() => expect(ui.queryByText(/Old sketch/)).toBeNull());
+    await userEvent.click(ui.getByRole("button", { name: "Send answers" }));
+    const said = await ui.findByText(/It happens twice/);
+    expect(said.textContent).toBe("Where does your idea belong in the story? It happens twice\nWhat do you most want done well? The people\nWhat are the players up against? You decide");
+    expect(ui.queryByRole("region", { name: "Questions about your story" })).toBeNull();
+  }
+};
+/** Typing instead of tapping sends what was tapped along with it. */
+export const TypingBesideQuestions: Story = { render: () => <ConversationStudy state="asking" narrow />,
+  play: async ({ canvasElement }) => {
+    const ui = within(canvasElement);
+    await userEvent.click(within(await ui.findByRole("group", { name: "What are the players up against?" })).getByRole("radio", { name: /^A group/ }));
+    await userEvent.type(ui.getByRole("textbox", { name: "Ask the Librarian" }), "and they are all cousins{Enter}");
+    expect((await ui.findByText(/all cousins/)).textContent).toBe("What are the players up against? A group\nand they are all cousins");
+  }
+};
+/** The story read back before anything is made. Every line can be changed, and suggestions are marked as such. */
+export const TheStoryIHeard: Story = { render: () => <ConversationStudy state="heard" narrow />,
+  play: async ({ canvasElement }) => {
+    const ui = within(canvasElement), against = await ui.findByRole("textbox", { name: /^Who stands in the way.*Suggested$/ });
+    await expect(ui.getByText(/6 suggested/)).toBeVisible();
+    await userEvent.clear(against);
+    await userEvent.type(against, "The steward’s own family");
+    await userEvent.tab();
+    await waitFor(() => expect(ui.getByRole("textbox", { name: /^Who stands in the way\?*$/ })).toHaveValue("The steward’s own family"));
+    await expect(ui.getByText(/5 suggested/)).toBeVisible();
+    await userEvent.click(ui.getByRole("button", { name: "Build this story" }));
+    await expect(await ui.findByText("Build this story")).toBeVisible();
+  }
+};
+/** A few things to ask, put in the box to be changed or sent. They step aside once the GM writes their own. */
+export const EmptyConversation: Story = { render: () => <ConversationStudy state="empty" />,
+  play: async ({ canvasElement }) => {
+    const ui = panelOf(canvasElement), box = await ui.findByRole("textbox", { name: "Ask the Librarian" });
+    const [first] = within(await ui.findByRole("list", { name: "Things to ask" })).getAllByRole("button");
+    await userEvent.click(first!);
+    await expect(box).toHaveValue(first!.textContent);
+    await userEvent.type(box, " by the harbour");
+    await expect(ui.queryByRole("list", { name: "Things to ask" })).toBeNull();
+  }
+};
 export const ScrollableHistory: Story = { render: () => <ConversationStudy state="overflow" /> };
 export const Unavailable: Story = { render: () => <ConversationStudy state="unavailable" /> };
 export const NarrowCarriage: Story = { render: () => <ConversationStudy narrow /> };
@@ -189,9 +242,9 @@ export const SubmitAndKeepDraft: Story = { render: () => <ConversationStudy />,
     await userEvent.keyboard("{Enter}");
     await userEvent.type(input, "Keep this next question");
     await scene.findByText("Ready to send");
-    await userEvent.click(scene.getByRole("button", { name: "Collapse Librarian carriage" }));
+    await userEvent.click(scene.getByRole("button", { name: "Close Librarian panel" }));
     // The launcher returns once the carriage has finished withdrawing.
-    await userEvent.click(await scene.findByRole("button", { name: "Open Librarian carriage" }));
+    await userEvent.click(await scene.findByRole("button", { name: "Open Librarian panel" }));
     await expect(scene.getByRole("textbox", { name: "Ask the Librarian" })).toHaveValue("Keep this next question");
   }
 };

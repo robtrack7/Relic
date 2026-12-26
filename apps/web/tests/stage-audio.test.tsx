@@ -101,8 +101,8 @@ describe("useStageAudio", () => {
     const { result } = renderHook(() => useStageAudio({ onError }));
     await act(async () => { expect(await result.current.start("session-1", "recording-2")).toBe(false); });
     expect(result.current.state.status).toBe("error");
-    expect(result.current.state.message).toMatch(/declined/);
-    expect(onError).toHaveBeenCalledWith(expect.stringMatching(/declined/));
+    expect(result.current.state.message).toMatch(/blocked/);
+    expect(onError).toHaveBeenCalledWith(expect.stringMatching(/blocked/));
   });
 
   it("cancels a pending permission request when the Stage unmounts or the user stops", async () => {

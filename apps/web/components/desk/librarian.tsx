@@ -11,10 +11,13 @@ import { CarriageFooter, CarriageHeader, CarriageLauncher, CarriageSection, Carr
 import { Button } from "@/components/ui/control";
 import {JobProgress} from "@/components/librarian/job-progress";
 import type {JobView} from "@/lib/librarian/job";
+import {promptsFor,type Chosen} from "@/components/librarian/prompts";
 import {CarriedOver,ChatBar,NotesPage,SuggestedNote,type ChatAct} from "@/components/librarian/chats";
 import type {Chat} from "@/lib/librarian/chats";
 import type {Suggestion} from "@/lib/librarian/notes";
 import {Pitches} from "@/components/librarian/pitches";
+import {answersIn,StoryHeard,StoryQuestions,type Taps} from "@/components/librarian/interview";
+import {MAKE,sayAnswers,type Answer,type StoryView} from "@/lib/librarian/campaign/brief";
 import type {PitchView} from "@/lib/librarian/campaign/store";
 import {RecentWork,type Step} from "@/components/librarian/recent-work";
 import {VoiceControls,useReplies} from "./voice-controls";
@@ -74,6 +77,7 @@ export function Librarian({
   focusCardId,
   focusLabel,
   selectedCardIds,
+  chosen,
   onFollowSource,
   onActed,
   onChanged,
@@ -101,6 +105,8 @@ export function Librarian({
   /** What the focused thing is called, so the carriage says it the same way. */
   focusLabel: string | null;
   selectedCardIds: readonly CardId[];
+  /** What is open or selected, by name, so an empty chat can suggest something about it. */
+  chosen?: readonly Chosen[];
   onFollowSource: (ref: ObjectRef) => void;
   /** Something the Librarian changed, already committed, for the Desk to adopt. */
   onActed: (effect: Effect, /** One of many. Take it in without moving the GM's view. */ quiet?: boolean) => void;
@@ -151,7 +157,7 @@ export function Librarian({
       .then(response=>{
         if(!response.ok)throw Error();
         if(!activeTask.current)setLoaded(false);
-      }).catch(()=>setReviewError("That may not have stopped. Look in Review to see what was done."));
+      }).catch(()=>setReviewError("It may not have stopped. Check Review."));
   }
   const [steps,setSteps]=useState<Step[]>([]);
   const [acceptInk,setAcceptInk]=useState(true);
@@ -165,6 +171,30 @@ export function Librarian({
   const [suggestions,setSuggestions]=useState<readonly Suggestion[]>([]);
   /** Ideas offered in this chat, until one is chosen. */
   const [campaign,setCampaign]=useState<PitchView|null>(null);
+  /** Questions about a new story, or the story waiting to be read over. */
+  const [asking,setAsking]=useState<StoryView|null>(null);
+  const [taps,setTaps]=useState<Taps>({});
+  const onTable=asking?.questions.map(q=>q.ask).join("\n")??"";
+  useEffect(()=>{setTaps({});},[asking?.id,onTable]);
+  // Changes to the story are saved one after another, and building waits for the last of them.
+  const edits=useRef<Promise<void>>(Promise.resolve());
+  /** Typed instead of tapped, or as well: what was already tapped goes with it. */
+  function send(){
+    const answers=asking?.stage==="asking"?answersIn(taps).filter(a=>a.pick||a.own):[];
+    void ask(answers.length?sayAnswers(asking!.questions.filter(q=>answers.some(a=>a.about===q.about)),answers)+"\n"+draft:draft,undefined,answers.length?{answers,typed:draft}:undefined);
+  }
+  function editStory(change:{lines?:Record<string,string>;without?:string}){
+    const id=asking?.id;
+    if(!id)return;
+    edits.current=edits.current.then(async()=>{
+      try{
+        const response=await request("/api/librarian",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({action:"story",id,...change})});
+        if(!response.ok)throw Error();
+        setAsking(((await response.json()) as {asking:StoryView}).asking);
+        setReviewError("");
+      }catch{setReviewError("Couldn’t save that to the story. Try again.");}
+    });
+  }
   const pendingCount=steps.filter(s=>s.status==="pending").length;
   // A sketch is decided on the canvas it is drawn on.
   const sketchOnly=story?.view==="story"&&steps.every(s=>s.status!=="pending"||s.operation==="sketch_story");
@@ -181,12 +211,12 @@ export function Librarian({
       if(result.effect?.kind==="session"&&steps.some(s=>s.id===id&&s.operation==="start_session")){
         window.location.assign("/session/"+result.effect.sessionId);return;
       }
-      if(showConflict){showConflict(result.told||"That may not have been undone. Look in Review to see.");return;}
+      if(showConflict){showConflict(result.told||"It may not have been undone. Check Review.");return;}
       if(result.effect) acted.current(result.effect);
       setReviewError(result.told??"");
       setLoaded(false);
       changed.current?.();
-    }catch{(showConflict??setReviewError)("That change may not have been saved. Look in Review before you try again.")}
+    }catch{(showConflict??setReviewError)("It may not have saved. Check Review first.")}
   }
   /** Go to another chat, or change this one. What is being answered carries on where it was asked. */
   const act:ChatAct=async(action,id,title)=>{
@@ -199,11 +229,11 @@ export function Librarian({
       // Another chat put away leaves the GM where they are.
       if(!next||action==="archive"&&id!==chatId)return true;
       setChat(next);
-      if(next.id!==chatId){setMessages([]);setCampaign(null);setPrepared(null);followLatest.current=true;setLoaded(false);}
+      if(next.id!==chatId){setMessages([]);setCampaign(null);setAsking(null);setPrepared(null);followLatest.current=true;setLoaded(false);}
       setView("conversation");
       requestAnimationFrame(()=>field.current?.focus({preventScroll:true}));
       return true;
-    }catch{setReviewError("That chat couldn’t be opened. Try again.");return false;}
+    }catch{setReviewError("Couldn’t open that chat. Try again.");return false;}
     finally{setMoving(null);}
   };
   async function decideNote(id:string,where:"world"|"everywhere"|null){
@@ -213,7 +243,7 @@ export function Librarian({
       const {told}=await response.json() as {told?:string};
       setReviewError(told??"");
       if(!told)setSuggestions(was=>was.filter(s=>s.id!==id));
-    }catch{setReviewError("That note couldn’t be saved. Try again.");}
+    }catch{setReviewError("Couldn’t save that note. Try again.");}
   }
   function closeJob(){
     if(!job)return;
@@ -236,6 +266,7 @@ export function Librarian({
   // While a Session is being prepared, it is the scope the GM is working in —
   // the Desk is only where that work is laid out.
   const session = sessionId ? (sessionLabel ?? "this Session") : null;
+  const prompts = promptsFor({ chosen, session, staging, story: story?.view });
   const where = session ?? compositionName;
   const scope = [where, focusLabel ? `Focus: ${focusLabel}` : null, selectedCardIds.length ? `${selectedCardIds.length} selected` : null].filter(Boolean).join(" · ");
   // A running stream must use current workspace visibility, even after collapse.
@@ -277,6 +308,7 @@ export function Librarian({
             chat?: Chat;
             suggestions?: readonly Suggestion[];
             campaign?: PitchView | null;
+            asking?: StoryView | null;
             steps?:typeof steps;
             job?:JobView|null;
             acceptInk?:boolean;
@@ -294,6 +326,7 @@ export function Librarian({
           setChat(body.chat ?? null);
           setSuggestions(body.suggestions ?? []);
           setCampaign(body.campaign ?? null);
+          setAsking(body.asking ?? null);
           setReady(body.ready);
           // Optional, and defaulted rather than trusted. A meter is the least
           // important thing in this panel and must never be the reason a
@@ -347,9 +380,17 @@ export function Librarian({
   useEffect(() => {
     const node = scroller.current;
     if (!node) return;
-    const track = () => { followLatest.current = node.scrollHeight - node.clientHeight - node.scrollTop < 48; };
+    // The browser moves the conversation too, when what is in it grows or shrinks. Only the GM's own hand counts.
+    let touched = -Infinity;
+    const hands = ["wheel", "touchmove", "pointerdown", "keydown"] as const, hand = () => { touched = performance.now(); };
+    const track = () => {
+      if (performance.now() - touched > 600) return;
+      hand();
+      followLatest.current = node.scrollHeight - node.clientHeight - node.scrollTop < 48;
+    };
+    for (const name of hands) node.addEventListener(name, hand, { passive: true });
     node.addEventListener("scroll", track, { passive: true });
-    return () => node.removeEventListener("scroll", track);
+    return () => { node.removeEventListener("scroll", track); for (const name of hands) node.removeEventListener(name, hand); };
   }, [open]);
 
   // Follow new words unless the GM has scrolled back to read an earlier answer.
@@ -359,7 +400,7 @@ export function Librarian({
     // Ideas are read from the first one down, with the words that introduce them above.
     const offer = turn ? null : node.querySelector<HTMLElement>("[data-offer]");
     node.scrollTop = offer ? node.scrollTop + offer.getBoundingClientRect().top - node.getBoundingClientRect().top - 96 : node.scrollHeight;
-  }, [messages, turn, job, open, campaign]);
+  }, [messages, turn, job, open, campaign, asking?.id, asking?.stage, onTable]);
 
   // What waits for a decision is at the top of Review, and the newest words are at the end of the conversation.
   useEffect(() => {
@@ -369,7 +410,7 @@ export function Librarian({
 
   const {speak,controls:voiceSettings}=useReplies(staging);
   const ask = useCallback(
-    async (question: string, resume?: string) => {
+    async (question: string, resume?: string, tapped?: Readonly<{answers:readonly Answer[];/** What is in the composer as well. */typed:string}>) => {
       const said = question.trim();
       if (!said || said.length > 4000 || !loaded || !ready || requestPending.current) return;
 
@@ -391,7 +432,7 @@ export function Librarian({
         failed = true;
         setTurn(was => was ? { ...was, failure: message } : was);
         // Never overwrite a next question the GM began while this turn ran.
-        if (shown.current === askedIn) setDraft(was => was || said);
+        if (shown.current === askedIn) setDraft(was => was || (tapped ? tapped.typed : said));
       };
 
       try {
@@ -409,13 +450,13 @@ export function Librarian({
             // front of them rather than wherever the world happens to be empty.
             here: here(),
             mode,taskId:activeTask.current,...(askedIn?{chatId:askedIn}:{}),...picked,
-            ask: said,...(resume?{resume:true}:{})
+            ask: said,...(tapped?{answers:tapped.answers}:{}),...(resume?{resume:true}:{})
           })
         });
 
         if (!response.ok || !response.body) {
           const problem = (await response.json().catch(() => null)) as { error?: string } | null;
-          fail(problem?.error ?? "The Librarian could not answer. Your question is kept below.");
+          fail(problem?.error ?? "Couldn’t answer. Try again.");
           return;
         }
 
@@ -488,9 +529,9 @@ export function Librarian({
       } catch {
         // The connection went, or the GM pressed Stop. The checklist says how far it got.
         if (working) { completed = true; setTurn(IDLE); }
-        if (!completed && !failed) fail(abort.current?.signal.aborted?"Stopped. Anything already done is in Review.":"The conversation was interrupted. Your question is kept below.");
+        if (!completed && !failed) fail(abort.current?.signal.aborted?"Stopped. Anything already done is in Review.":"Interrupted. Try again.");
       } finally {
-        if (!completed && !failed) fail("The conversation ended before the answer was complete. Your question is kept below.");
+        if (!completed && !failed) fail("The answer was cut short. Try again.");
         requestPending.current = false;
         abort.current=null;
         activeTask.current=null;
@@ -529,7 +570,7 @@ export function Librarian({
             <div role="tablist" aria-label="Librarian views" className={styles.librarianTabs}>
               <button type="button" role="tab" id="librarian-tab-conversation" aria-controls="librarian-conversation" aria-selected={view==="conversation"} onClick={()=>setView("conversation")}>Conversation</button>
               <button type="button" role="tab" id="librarian-tab-review" aria-controls="librarian-review" aria-selected={view==="review"} onClick={()=>setView("review")}>
-                Review{pendingCount?<span className={styles.librarianCount} aria-label={pendingCount+" waiting for you"}>{pendingCount}</span>:null}
+                Review{pendingCount?<span className={styles.librarianCount} aria-label={pendingCount+" to review"}>{pendingCount}</span>:null}
               </button>
             </div>
           </div>
@@ -566,11 +607,11 @@ export function Librarian({
             </label>
           </>:null}
         </div>
-        <LibrarianComposer onStop={stop} meta={<Meter spent={spent} />} accessory={open?<VoiceControls key={mode+compositionId+sessionId+String(staging)+(story?.id??"")+focusCardId+selectedCardIds.join()} disabled={!ready||!loaded||Boolean(turn&&!turn.failure)||Boolean(draft)} submit={text=>void ask(text)}/>:null} value={draft} onChange={setDraft} onSubmit={() => { void ask(draft); }} inputRef={field}
+        <LibrarianComposer onStop={stop} meta={<Meter spent={spent} />} accessory={open?<VoiceControls key={mode+compositionId+sessionId+String(staging)+(story?.id??"")+focusCardId+selectedCardIds.join()} disabled={!ready||!loaded||Boolean(turn&&!turn.failure)||Boolean(draft)} submit={text=>void ask(text)}/>:null} value={draft} onChange={setDraft} onSubmit={send} inputRef={field}
           status={!loaded ? "opening" : !ready ? "unavailable" : turn && !turn.failure || away ? "submitting" : "idle"}
           scope={session
             ? `${session}${focusLabel ? ` · ${focusLabel}` : selectedCardIds.length ? ` · ${selectedCardIds.length} selected` : ""}`
-            : focusLabel ? `Focus · ${focusLabel}` : `${compositionName}${selectedCardIds.length ? ` · ${selectedCardIds.length} selected` : ""}`} />
+            : focusLabel ? `${focusLabel}` : `${compositionName}${selectedCardIds.length ? ` · ${selectedCardIds.length} selected` : ""}`} />
       </CarriageFooter>}
     >
       {view==="review"?<div id="librarian-review" role="tabpanel" aria-labelledby="librarian-tab-review" className={styles.librarianReview}>
@@ -582,9 +623,13 @@ export function Librarian({
 
         {chat?<CarriedOver chat={chat} onOpen={id=>void act("open",id)}/>:null}
         {loaded && ready && messages.length === 0 && !asked ? (
-          <p className={styles.carriageNote}>
-            Ask about your world, or ask for something new: a character, a place, a whole session. New things arrive in pencil. Only you put them in ink.{chat ? " What was said in your other chats stays there." : ""}
-          </p>
+          <div className={styles.beginnings}>
+            {/* Not while the GM is writing something of their own: choosing one would replace it. */}
+            {!draft || prompts.includes(draft) ? <ul aria-label="Things to ask">{prompts.map(text => <li key={text}><button type="button" onClick={() => {
+              setDraft(text);
+              requestAnimationFrame(() => { field.current?.focus({ preventScroll: true }); field.current?.setSelectionRange(text.length, text.length); });
+            }}>{text}</button></li>)}</ul> : null}
+          </div>
         ) : null}
 
         {messages.map((message, i) => (
@@ -620,7 +665,7 @@ export function Librarian({
               {!asked.said && !asked.consulting && asked.did.length === 0 && !settled ? (
                 <p className={styles.consulting}>Reading…</p>
               ) : null}
-              {settled ? <p className={styles.carriageProblem} role="alert">{settled} Look over what was done above before you send it again.</p> : null}
+              {settled ? <p className={styles.carriageProblem} role="alert">{settled} Check what was done above before you resend.</p> : null}
             </article>
           </>
         ) : null}
@@ -631,19 +676,24 @@ export function Librarian({
         {job && (!asked || asked.failure) ? <JobProgress job={job} onFollow={onFollowSource} onClose={closeJob}
           onContinue={() => { setTurn(IDLE); void ask("Continue", job.task); }} /> : null}
         {campaign&&loaded&&ready&&!(turn&&!turn.failure)&&!job?.running?<Pitches campaign={campaign} onSay={words=>void ask(words)}/>:null}
+        {asking&&loaded&&ready&&!(turn&&!turn.failure)&&!job?.running?asking.stage==="asking"
+          ?<StoryQuestions story={asking} taps={taps} onTaps={setTaps} onLeave={without=>editStory({without})} onSend={enough=>{const answers=answersIn(taps);void edits.current.then(()=>ask(sayAnswers(asking.questions,answers,enough),undefined,{answers,typed:""}));}}/>
+          :<StoryHeard key={asking.id} story={asking} onLine={(id,text)=>editStory({lines:{[id]:text}})} onLeave={without=>editStory({without})}
+            // The line being typed is saved as it loses focus, just before this.
+            onBuild={()=>void Promise.resolve().then(()=>edits.current).then(()=>ask(MAKE))}/>:null}
         {prepared&&prepared.id!==sessionId&&!(turn&&!turn.failure)?<div className={styles.librarianPending} role="status">
           <span>{prepared.title} is ready.</span>
           <Button variant="secondary" density="compact" onClick={()=>window.location.assign("/session/"+prepared.id)}>Open in Prepare</Button>
         </div>:null}
         {ready&&!(turn&&!turn.failure)?suggestions.slice(0,1).map(s=><SuggestedNote key={s.id} suggestion={s} decide={where=>void decideNote(s.id,where)}/>):null}
         {pendingCount>0&&!sketchOnly&&!(turn&&!turn.failure)?<div className={styles.librarianPending} role="status">
-          <span>{pendingCount===1?"1 suggestion is":pendingCount+" suggestions are"} waiting for you.</span>
+          <span>{pendingCount===1?"1 suggestion":pendingCount+" suggestions"}</span>
           <Button variant="secondary" density="compact" onClick={()=>setView("review")}>Review</Button>
         </div>:null}
         {reviewError&&view==="conversation"?<p className={styles.carriageNote} role="status">{reviewError}</p>:null}
         {/* The one place that explains the outage, where the answer would have appeared. */}
         {loaded && !ready ? <div className={styles.librarianRecovery}>
-          <span>The Librarian can’t be reached right now. What you typed is still here, and everything else works.</span>
+          <span>The Librarian is offline. Your message is still here.</span>
           <Button variant="quiet" onClick={() => { setLoaded(false); setReady(true); }}>Try again</Button>
         </div> : null}
       </div>
@@ -661,9 +711,9 @@ function readAgain(to?:string){
 }
 const PICKED="relic:librarian-model";
 const MODES:Record<string,string>={
-  auto:"Adds new things in pencil. Asks before changing what is already written",
-  autonomous:"Does what you ask. Stops only before changing something in ink",
-  collaborative:"Asks before every change"
+  auto:"Adds freely, asks before changing",
+  autonomous:"Adds and changes, asks before changing Ink",
+  collaborative:"Asks every time"
 };
 function Chevron(){return <svg aria-hidden="true" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="m3 4.5 3 3 3-3"/></svg>;}
 
@@ -710,11 +760,11 @@ function Meter({ spent }: { spent: Reckoning }) {
         spent.turns === 1 ? "" : "s"
       }. ${
         spent.usd === null
-          ? "Relic has no rate for this model — set LIBRARIAN_RATES to estimate cost."
+          ? "No price is set for this model."
           : // Deliberately not "published rates": the figure may have come from
             // the operator's own LIBRARIAN_RATES, and naming a source Relic
             // cannot be sure of would be the meter overstating what it knows.
-            "Cost is an estimate, not a bill."
+            "Estimated cost."
       }`}
     >
       <span>{saySize(spent.tokens)} tokens</span>
@@ -811,7 +861,7 @@ function Evidence({id,index,revision}:{id:string;index:number;revision:string}){
       const line=data.passages[index];
       const time=new Date(Date.parse(data.started_at)+data.position_ms+line.start*1000);
       setQuote(data.title+" · "+time.toLocaleString()+" · "+line.speaker+" “"+line.text+"”");
-    }catch{setQuote("That passage could not be found.")}
+    }catch{setQuote("Couldn’t find that passage.")}
   }}>Passage</button>{quote?<span> {quote} </span>:null}</>;
 }
 const CITATION = /\[(?:(\d{1,3})|voice:([\da-f-]{36}):(\d+):(\d+))\]/g;

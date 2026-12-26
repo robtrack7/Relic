@@ -1,0 +1,10 @@
+.ask { display: grid; gap: 6px; padding: 10px 10px 8px 12px; }
+.ask strong { color: var(--ink); font: 600 17px/21px var(--font-editorial); overflow-wrap: anywhere; }
+.ask p { margin: 0; color: var(--ink-quiet); font: 400 13px/18px var(--font-ui); }
+.ask div { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
+.ask button { width: auto; min-height: 36px; padding: 7px 14px; border: 0; border-radius: 999px; background: transparent; box-shadow: none; color: var(--ink); font: 500 13px/18px var(--font-ui); }
+.ask button:hover { background: var(--chrome-hover); }
+.ask button[data-act] { background: var(--ink); color: var(--canvas-surface); }
+.ask button[data-act]:hover { background: color-mix(in srgb, var(--ink) 86%, var(--canvas-surface)); }
+.ask button:disabled { opacity: .45; }
+.ask button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }

@@ -27,23 +27,23 @@ export function ChangeSetView({ set, decisions, onDecide, settled = false, notic
   settled?: boolean;
 }) {
   const groups = [
-    { id: "events", title: "Events", meta: "become history", items: set.events, plan: false },
-    { id: "world", title: "The world changes", meta: `as of Session ${set.session.number}`, items: set.world, plan: false },
-    { id: "weave", title: "Plans", meta: "still ahead", items: set.weave, plan: true }
+    { id: "events", title: "Events", meta: "", items: set.events, plan: false },
+    { id: "world", title: "World", meta: "", items: set.world, plan: false },
+    { id: "weave", title: "Plans", meta: "", items: set.weave, plan: true }
   ] as const;
 
   return <div className={styles.changeSet} role="region" aria-label="What changes" tabIndex={0}>
     <header className={styles.changeSetHeader}>
-      <h2>What happened, and what it changes</h2>
+      <h2>Review session</h2>
       <ul className={styles.legend} aria-label="Row marks">
-        <li data-bar="history">Becomes history</li>
-        <li data-bar="pending">Up to you</li>
+        <li data-bar="history">Played</li>
+        <li data-bar="pending">To review</li>
         <li data-bar="plan">Plans</li>
       </ul>
       {notice}
     </header>
     {groups.map(group => group.items.length ? <section key={group.id} className={styles.group} aria-labelledby={`settle-${group.id}`}>
-      <header><h3 id={`settle-${group.id}`}>{group.title}</h3><span>{group.meta}</span></header>
+      <header><h3 id={`settle-${group.id}`}>{group.title}</h3></header>
       <ul>
         {group.items.map(item => <ChangeRow key={item.id} item={item} plan={group.plan} decision={decisions[item.id] ?? null}
           resolved={isResolved(item, decisions)} settled={settled} onDecide={decision => onDecide(item.id, decision)} />)}
@@ -57,7 +57,7 @@ function ChangeRow({ item, plan, decision, resolved, settled, onDecide }: {
   onDecide: (decision: ChangeDecision | null) => void;
 }) {
   const bar = !resolved ? "pending" : plan ? "plan" : "history";
-  const [primary, quiet] = item.actions ?? ["Accept", "Not now"];
+  const [primary, quiet] = item.actions ?? ["Include", "Defer"];
   return <li className={styles.row} data-bar={bar} data-declined={decision === "declined" || undefined}>
     <span className={styles.rowIcon}><Glyph name={ICON[item.kind]} /></span>
     <div className={styles.rowText}>
@@ -80,6 +80,6 @@ function ChangeRow({ item, plan, decision, resolved, settled, onDecide }: {
 
 /** What a row says once answered, in the GM's own terms. */
 function answerLabel(item: SettlementItem, decision: ChangeDecision) {
-  if (decision === "accepted") return item.kind === "set-aside" ? "Set aside" : item.kind === "revise" ? "Revised" : "Accepted";
-  return item.kind === "set-aside" ? "Kept" : item.kind === "revise" ? "Left as written" : "Not now";
+  if (decision === "accepted") return item.kind === "set-aside" ? "Set aside" : item.kind === "revise" ? "Revised" : "Included";
+  return item.kind === "set-aside" ? "Kept" : item.kind === "revise" ? "Left as written" : "Deferred";
 }

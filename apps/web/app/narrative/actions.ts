@@ -6,7 +6,7 @@ import { savePlanIn, wholePlan } from "@/lib/librarian/campaign/store";
 import { readPatch, UUID } from "@/lib/story/canvas";
 import type { EntityKind } from "@/lib/story/model";
 import { makeNewcomer, settleNewcomer, type Settling } from "@/lib/story/newcomer";
-import { prepareScene, prepareStretch } from "@/lib/story/prepare";
+import { fitSession, prepareScene, prepareStretch } from "@/lib/story/prepare";
 import { readStory, saveStory, WORLD_KIND, type OpenStory, type Saved } from "@/lib/story/store";
 import { db } from "@/lib/world/db";
 import { relationshipTypeFor } from "@/lib/world/relationship-types";
@@ -16,13 +16,13 @@ import { worldForStory } from "./read";
 /** Everything the GM changed on the canvas since the last save. The canvas already shows it, so nothing is re-rendered. */
 export async function saveStoryPatch(raw: unknown): Promise<Saved> {
   const patch = readPatch(raw);
-  return patch ? saveStory(db(), await currentWorld(), patch) : { refused: "That change couldn’t be read, so it wasn’t saved." };
+  return patch ? saveStory(db(), await currentWorld(), patch) : { refused: "Couldn’t save that change." };
 }
 
 /** The GM's own changes to the plan behind the campaign. */
 export async function saveCampaignPlan(id: string, revision: number, raw: unknown): Promise<{ revision: number } | { refused: string }> {
   const plan = wholePlan(raw);
-  if (typeof id !== "string" || !UUID.test(id) || !Number.isInteger(revision) || !plan?.title || !plan.truth) return { refused: "That change couldn’t be read, so it wasn’t saved." };
+  if (typeof id !== "string" || !UUID.test(id) || !Number.isInteger(revision) || !plan?.title || !plan.truth) return { refused: "Couldn’t save that change." };
   const world = await currentWorld();
   return db().begin(tx => savePlanIn(tx, world, id, revision, plan));
 }
@@ -42,19 +42,28 @@ export async function createStoryEntity(id: string, name: string, kind: EntityKi
 /** Ties someone just made to the scene's cast and brings them to the Desk, as the GM ticked it. */
 export async function settleStoryEntity(raw: Settling): Promise<string | null> {
   const ok = (id: unknown) => typeof id === "string" && UUID.test(id);
-  if (!raw || !ok(raw.id) || !Array.isArray(raw.ties) || raw.ties.length > 8 || !raw.ties.every(t => t && ok(t.from) && ok(t.to) && t.from !== t.to && [t.from, t.to].includes(raw.id) && typeof t.kind === "string" && relationshipTypeFor(t.kind))) return "That couldn’t be read, so nothing was connected.";
+  if (!raw || !ok(raw.id) || !Array.isArray(raw.ties) || raw.ties.length > 8 || !raw.ties.every(t => t && ok(t.from) && ok(t.to) && t.from !== t.to && [t.from, t.to].includes(raw.id) && typeof t.kind === "string" && relationshipTypeFor(t.kind))) return "Couldn’t connect those.";
   const told = await settleNewcomer(db(), await currentWorld(), { id: raw.id, desk: raw.desk === true, ties: raw.ties });
   revalidatePath("/", "layout");
   return told;
 }
 
 /** Puts a scene in the next session. Says what went wrong, or nothing when it worked. */
-export async function prepareStoryScene(sceneId: string): Promise<string | null> {
+export async function prepareStoryScene(sceneId: string, spot?: { first?: boolean }): Promise<string | null> {
   if (typeof sceneId !== "string" || !UUID.test(sceneId)) return "That scene can’t be prepared.";
-  const result = await prepareScene(db(), await currentWorld(), sceneId);
+  const result = await prepareScene(db(), await currentWorld(), sceneId, spot?.first === true ? { first: true } : {});
   if ("problem" in result) return result.problem;
   revalidatePath("/session/[sessionId]", "page");
   if (result.started) revalidatePath("/", "layout");
+  return null;
+}
+
+/** Brings a session into line after the GM moves where it ends. */
+export async function fitStorySession(session: number, add: readonly string[], out: readonly string[]): Promise<string | null> {
+  if (!Number.isSafeInteger(session) || session < 1 || ![add, out].every(ids => Array.isArray(ids) && ids.length <= 200 && ids.every(id => typeof id === "string" && UUID.test(id)))) return "That session can’t be changed.";
+  const result = await fitSession(db(), await currentWorld(), session, add, out);
+  if ("problem" in result) return result.problem;
+  revalidatePath("/session/[sessionId]", "page");
   return null;
 }
 

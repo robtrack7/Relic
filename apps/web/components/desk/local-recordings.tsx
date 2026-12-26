@@ -30,13 +30,13 @@ export function LocalRecordings({ sessionId }: { sessionId: string }) {
   async function open(key: string) {
     try {
       const parts = await loadLocalAudioChunks(key);
-      if (!parts.length) { setError("There is nothing to play back. Any clips left can still be transcribed."); return; }
+      if (!parts.length) { setError("Nothing to play. The rest can still be transcribed."); return; }
       setCurrent({ key, url: URL.createObjectURL(new Blob([...parts], { type: parts[0]?.type || "audio/webm" })) });
       setError("");
-    } catch { setError("Couldn’t load the recording. It may have been deleted in another tab."); }
+    } catch { setError("Couldn’t load the recording."); }
   }
   async function remove(key: string) {
-    if (!window.confirm("Delete this local recording? This cannot be undone.")) return;
+    if (!window.confirm("Delete this recording? You can’t undo this.")) return;
     try {
       await clearLocalAudioChunks(key);
       setCurrent(null);
@@ -45,7 +45,7 @@ export function LocalRecordings({ sessionId }: { sessionId: string }) {
     } catch { setError("Couldn’t delete the recording. Try again."); }
   }
   return <details><summary>Local recordings ({keys.length})</summary>
-    <p>These are kept only in this browser.</p>
+    <p>Only in this browser.</p>
     {keys.map((key,i) => <div key={key}>
       <Recovery id={key}/>
       <Button variant="secondary" onClick={() => void open(key)}>Play recording {i+1}</Button>

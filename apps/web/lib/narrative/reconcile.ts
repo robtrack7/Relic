@@ -37,7 +37,8 @@ export async function resolveBeat(sql:Sql,world:WorldId,input:Resolution):Promis
   return sql.begin(async tx=>{
     const [source]=await tx`select b.* from session_beats b join sessions s on b.session_id=s.id
       where s.world_id=${world} and s.id=${session} and b.id=${beat} and s.state='played'
-      and s.ended_at<=now()-interval '60 seconds' and b.lifecycle='active' and b.version=${input.version} for update of s,b`;
+      and (s.settlement_confirmed_at is not null or s.ended_at<=now()-interval '60 seconds')
+      and b.lifecycle='active' and b.version=${input.version} for update of s,b`;
     if(!source)return null;
     const [prior]=await tx`select revision,successor from beat_reviews where beat_id=${beat} order by revision desc limit 1`;
     if((prior?.revision??0)!==revision||prior?.successor)return null;

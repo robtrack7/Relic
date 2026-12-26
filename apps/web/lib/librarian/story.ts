@@ -6,7 +6,8 @@ import {readReviews} from "@/lib/narrative/review-store";
 import {readThreads} from "@/lib/narrative/thread-store";
 import {readCanvas} from "@/lib/story/canvas";
 import {readStory} from "@/lib/story/store";
-import {describeCanvas,readSketches} from "./sketch";
+import {aheadIn} from "@/lib/story/start";
+import {describeCanvas,readSketches,whereTheTableIs} from "./sketch";
 import type {LibrarianTool,Vantage} from "./model";
 
 export async function storyContext(sql:Sql,world:WorldId,scope:NonNullable<Vantage["story"]>){
@@ -38,7 +39,9 @@ export async function aheadBrief(sql:Sql,world:WorldId){
   const ahead=(readCanvas({arcs:row?.arcs}).arcs??[]).filter(a=>a.session>(row?.played??0)&&(a.name||a.aim)).slice(0,6).map(a=>({session:a.session,...(a.name?{name:a.name}:{}),...(a.aim?{wants:a.aim}:{})}));
   const pressures=(Array.isArray(row?.pressures)?row.pressures as {name?:unknown;next?:unknown;filled?:unknown;steps?:unknown}[]:[]).slice(0,12)
     .map(p=>({name:String(p.name??"").slice(0,120),at:`${Number(p.filled)||0} of ${Number(p.steps)||0}`,when_full:String(p.next??"").slice(0,300)}));
-  return (pressures.length?"\nPressures building in the story, as they stand now\n"+JSON.stringify(pressures):"")
+  const open=await readStory(sql,world,""),coming=aheadIn(open.doc,open.entities).scenes.filter(o=>o.state==="planned").slice(0,40),name=new Map(coming.map(o=>[o.id,o.title])),table={...whereTheTableIs(open),...(coming.length?{plannedScenes:coming.map(o=>{const after=o.after.flatMap(id=>name.get(id)??[]);return {title:o.title,...(after.length?{after}:{})};})}:{})};
+  return (Object.keys(table).length?"\nWhere the table is in the GM's story. Planned scenes have not happened\n"+JSON.stringify(table):"")
+    +(pressures.length?"\nPressures building in the story, as they stand now\n"+JSON.stringify(pressures):"")
     +(ahead.length?"\nWhat the GM wants from the sessions ahead\n"+JSON.stringify(ahead):"");
 }
 

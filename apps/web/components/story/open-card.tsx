@@ -45,7 +45,7 @@ export function OpenCard({ scene, x, y, width, height, entities, onGrown, onWord
             const at = { gridRow: row + 1, "--depth": depth, "--up": up } as React.CSSProperties, shape = { "data-side": depth ? (depth > 1 ? "deep" : "") : undefined, "data-up": up > 0 || undefined, "data-wide": (!depth && !beside.has(row)) || undefined };
             return beat.id === NEXT ? (
               <li key={`${NEXT}-${branching ?? ""}`} data-new {...shape} style={at}>
-                <input autoFocus={!!branching} value={next} maxLength={300} placeholder={branching ? "Or this happens" : scene.beats.length ? "What else happens here?" : "What happens first?"} aria-label="Add a beat" onChange={event => setNext(event.target.value)}
+                <input autoFocus={!!branching} value={next} maxLength={300} placeholder={branching ? "Or this happens" : scene.beats.length ? "What else happens?" : "What happens first?"} aria-label="Add a beat" onChange={event => setNext(event.target.value)}
                   onKeyDown={event => {
                     if (event.key === "Enter") { event.preventDefault(); event.stopPropagation(); if (next.trim()) { onBeat(next.trim(), branching ?? undefined); setNext(""); setBranching(null); } }
                     else if (event.key === "Escape" && (next || branching)) { event.preventDefault(); event.stopPropagation(); setNext(""); setBranching(null); }
@@ -55,7 +55,7 @@ export function OpenCard({ scene, x, y, width, height, entities, onGrown, onWord
             ) : (
               <li key={beat.id} {...shape} style={at} title={beat.title}>
                 <Keep value={beat.title} label={`Beat: ${beat.title}`} onKeep={title => title ? onRetitle(beat.id, title) : onDrop(beat.id)} />
-                <button type="button" aria-label={`Branch from ${beat.title}`} title="Another way it could go" onClick={() => setBranching(beat.id)}>
+                <button type="button" aria-label={`Branch from ${beat.title}`} title="Another way" onClick={() => setBranching(beat.id)}>
                   <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" aria-hidden="true"><path d="M3 2v3c0 3 2 4 7 4M8 7l2.5 2L8 11" /></svg>
                 </button>
               </li>
@@ -64,11 +64,11 @@ export function OpenCard({ scene, x, y, width, height, entities, onGrown, onWord
         </ol>
         <div className={styles.openedFoot}>
           {others.slice(0, 5).map(e => <button key={e.id} type="button" className={styles.portrait} aria-label={e.name} title={e.part ? `${e.name}. ${e.part}` : e.name} onClick={event => onPick(e, event.currentTarget)} onContextMenu={event => { event.preventDefault(); event.stopPropagation(); onMore(e, event.currentTarget); }}>{e.image ? <Picture src={e.image} width={72} /> : <KindGlyph kind={e.kind} />}</button>)}
-          <button type="button" className={styles.portrait} data-add aria-label="Link someone or something" title="Who or what is here?" onClick={event => onLink(event.currentTarget)}>
+          <button type="button" className={styles.portrait} data-add aria-label="Link a card" title="Who or what is here?" onClick={event => onLink(event.currentTarget)}>
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true"><path d="M10 5v10M5 10h10" /></svg>
           </button>
           <span>{others.length < 4 ? place?.name : null}</span>
-          <button type="button" className={styles.secondary} onClick={onInside}>Go inside</button>
+          <button type="button" className={styles.secondary} onClick={onInside}>Open board</button>
         </div>
       </div>
     </div>

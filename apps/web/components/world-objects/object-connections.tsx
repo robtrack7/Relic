@@ -37,7 +37,7 @@ export function ObjectConnections({ card, store, onFollow, mode = "all", readOnl
     setBusy(link.claimId); setError("");
     const ok = await store.retract(card.objectId, link.claimId, versionOf(link));
     setBusy(null);
-    if (!ok) setError("Could not remove this relationship. It may have changed. Look again, then retry.");
+    if (!ok) setError("Couldn’t remove that. It may have changed.");
   };
   const end = async (link: Link, ended: { label: string | null } | null) => {
     if (readOnly || busy || !store.endRelationship) return;
@@ -54,18 +54,17 @@ export function ObjectConnections({ card, store, onFollow, mode = "all", readOnl
     const correctable = link.direction === "out" && link.truthState !== "ink" && !anchored;
     return <div className={styles.connectionRow} key={`${link.relationshipId ?? link.claimId}-${link.direction}`} data-relationship-id={link.relationshipId ?? undefined}>
       <button type="button" className={styles.connectionLink} onClick={() => onFollow(link)}><span className={styles.visuallyHidden}>Follow </span><Face link={link}/><strong>{link.other.label}</strong><small>{phrase}{link.truthState !== "disputed" ? null : <TruthMark state={link.truthState}/>}</small></button>
-      {board?.canShow(link) ? <button type="button" className={styles.connectionShow} onClick={() => board.show(link)} aria-label={`Show on Board: ${phrase} ${link.other.label}`}><Glyph name="canvas" size={14}/>Show on Board</button> : null}
-      {context.provenance ? <details className={styles.relationshipContext}><summary>More</summary><p>{context.provenance.authoredBy === "gm" ? "Written by you" : context.provenance.authoredBy === "librarian" ? "From the Librarian" : context.provenance.authoredBy === "player" ? "From a player" : "Added by Relic"}</p>{context.story?.label ? <p>Since {context.story.label}</p> : null}{context.settled ? <p>{link.truthState === "ink" ? "Settled" : "Checked"} by {context.settled.by === "gm" ? "you" : context.settled.by}</p> : <p>Not settled yet</p>}{link.direction === "out" && !correctable ? <p>{anchored ? "This is part of the story now, so change it from there." : "This is settled. End it if it stopped being true."}</p> : null}</details> : null}
+      {board?.canShow(link) ? <button type="button" className={styles.connectionShow} onClick={() => board.show(link)} aria-label={`Show on board: ${phrase} ${link.other.label}`}><Glyph name="canvas" size={14}/>Show on board</button> : null}
+      {context.provenance ? <details className={styles.relationshipContext}><summary>More</summary><p>{context.provenance.authoredBy === "gm" ? "Written by you" : context.provenance.authoredBy === "librarian" ? "From the Librarian" : context.provenance.authoredBy === "player" ? "From a player" : "Added by Relic"}</p>{context.story?.label ? <p>Since {context.story.label}</p> : null}{context.settled ? <p>{link.truthState === "ink" ? "Settled" : "Checked"} by {context.settled.by === "gm" ? "you" : context.settled.by}</p> : <p>Not settled yet</p>}{link.direction === "out" && !correctable ? <p>{anchored ? "Change this in Story." : "End it if it’s no longer true."}</p> : null}</details> : null}
       {!readOnly && ending !== link.claimId ? <span className={styles.connectionActions}>
         {correctable ? <button type="button" className={styles.connectionAction} onClick={() => { setEditing(link); setAdding(false); }} aria-label={`Edit relationship to ${link.other.label}`}>Edit</button> : null}
-        {store.endRelationship ? <button type="button" className={styles.connectionAction} title="It was true, and stopped being true" onClick={() => { setWhen(board?.position ?? ""); setEnding(link.claimId); setError(""); }} aria-label={`End relationship to ${link.other.label}`}>End</button> : null}
-        {correctable ? <button type="button" className={styles.connectionAction} title="It was never true" onClick={() => void remove(link)} disabled={busy === link.claimId} aria-label={`Remove relationship to ${link.other.label}`}>{busy === link.claimId ? "Removing…" : "Remove"}</button> : null}
+        {store.endRelationship ? <button type="button" className={styles.connectionAction} title="No longer true" onClick={() => { setWhen(board?.position ?? ""); setEnding(link.claimId); setError(""); }} aria-label={`End relationship to ${link.other.label}`}>End</button> : null}
+        {correctable ? <button type="button" className={styles.connectionAction} title="Never true" onClick={() => void remove(link)} disabled={busy === link.claimId} aria-label={`Remove relationship to ${link.other.label}`}>{busy === link.claimId ? "Removing…" : "Remove"}</button> : null}
       </span> : null}
       {ending === link.claimId ? <form className={styles.endForm} aria-label={`End relationship to ${link.other.label}`} onSubmit={event => { event.preventDefault(); void end(link, { label: when.trim() || null }); }}
         onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setEnding(null); } }}>
-        <label>When did it end?<input autoFocus value={when} maxLength={200} placeholder="After the harbour fire" onFocus={event => { event.currentTarget.select(); event.currentTarget.form?.scrollIntoView({ block: "nearest" }); }} onChange={event => setWhen(event.target.value)}/></label>
+        <label>When did it end?<input autoFocus value={when} maxLength={200} placeholder="After Session 3" onFocus={event => { event.currentTarget.select(); event.currentTarget.form?.scrollIntoView({ block: "nearest" }); }} onChange={event => setWhen(event.target.value)}/></label>
         <div className={styles.localActions}><button type="submit" className={styles.strongAction} disabled={busy === link.claimId}>{busy === link.claimId ? "Saving…" : "End relationship"}</button><button type="button" className={styles.quietAction} onClick={() => setEnding(null)}>Cancel</button></div>
-        <p className={styles.composerHint}>It stays in the history as something that was true.</p>
       </form> : null}
     </div>;
   };
@@ -76,7 +75,7 @@ export function ObjectConnections({ card, store, onFollow, mode = "all", readOnl
   return <>
     <section className={styles.section} aria-label={mode === "sources" ? "Sources" : "Connections"}>
       <div className={styles.sectionHead}>{!adding && !editing && !readOnly ? <button type="button" className={styles.editAction} onClick={() => setAdding(true)}>{mode === "sources" ? "Link a source" : "Add connection"}</button> : null}</div>
-      {visible.length ? rows(visible) : <p className={styles.empty}>{mode === "sources" ? "Link the book, handout or note this came from." : "Who and what is this tied to?"}</p>}
+      {visible.length ? rows(visible) : <p className={styles.empty}>{mode === "sources" ? "No sources yet" : "No connections yet"}</p>}
       {adding ? <RelationshipComposer card={card} store={store} kinds={mode === "sources" ? ["source"] : undefined} onCancel={() => setAdding(false)} onSaved={() => setAdding(false)}/> : null}
       {editing ? <RelationshipComposer card={card} store={store} existing={editing} kinds={mode === "sources" ? ["source"] : undefined} onCancel={() => setEditing(null)} onSaved={() => setEditing(null)}/> : null}
       {error ? <p role="alert" className={styles.error}>{error}</p> : null}
@@ -99,7 +98,7 @@ export function FormerConnections({ links, onFollow, onResume, busy = null }: { 
     <h3 className={styles.connectionGroupTitle}>Ended</h3>
     {links.map(link => <div className={styles.connectionRow} data-ended key={`${link.claimId}-${link.direction}`}>
       <button type="button" className={styles.connectionLink} onClick={() => onFollow(link)}><span className={styles.visuallyHidden}>Follow </span><Face link={link}/><strong>{link.other.label}</strong><small>{relationshipPhrase(link.claimKind, link.direction)} · {endedPhrase(link)}</small></button>
-      {onResume ? <button type="button" className={styles.connectionAction} disabled={busy === link.claimId} title="Take the ending back" onClick={() => onResume(link)} aria-label={`Still true: ${relationshipPhrase(link.claimKind, link.direction)} ${link.other.label}`}>Still true</button> : null}
+      {onResume ? <button type="button" className={styles.connectionAction} disabled={busy === link.claimId} title="Undo ending" onClick={() => onResume(link)} aria-label={`Still true: ${relationshipPhrase(link.claimKind, link.direction)} ${link.other.label}`}>Still true</button> : null}
     </div>)}
   </div>;
 }

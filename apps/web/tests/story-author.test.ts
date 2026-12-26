@@ -6,7 +6,6 @@ import {createWorld} from "@/lib/world/world-access";
 import {authorStory,type Draft} from "@/lib/narrative/author";
 import {readStoryItems} from "@/lib/narrative/story-store";
 import {PostgresDeskRepository} from "@/lib/world/postgres-store";
-import {preparedPlans} from "@/lib/narrative/prepared-links";
 import {asWorldObjectId,asBeatId,asCompositionId,asSessionId} from "@/lib/world/model";
 import {randomUUID} from "node:crypto";
 import {must,MEMORY_REPOSITORY} from "./support";
@@ -24,12 +23,10 @@ it.skipIf(MEMORY_REPOSITORY)("brings unplaced cast into Prepare and refreshes on
     clerk=await create("Clerk","character"),pier=await create("Pier","place"),extra=await create("Witness","character");
   const plan:Draft={title:"Cross the gate",kind:"beat",storyOrder:1,summary:"",arcId:null,threadIds:[thread],participants:[guard,pier],follows:[]};
   const source=(await authorStory(sql,world,plan))!;
-  const [choice]=await preparedPlans(sql,world);
-  expect(choice!.refs.map(r=>r.label)).toEqual(["The gate","Guard","Pier"]);
   expect((await repo.openDesk(world)).cards).toHaveLength(0);
   const session=must(await repo.createSession({worldId:world,sessionId:asSessionId(randomUUID()),compositionId:asCompositionId(randomUUID()),title:"Return"}),"create").session;
   const beat=must(await repo.setBeat({sessionId:session.id,beatId:asBeatId(randomUUID()),body:plan.title,author:"gm",
-    storySource:source.id,storyRevision:source.revision,refs:choice!.refs.map(r=>r.objectId)}),"prepare");
+    storySource:source.id,storyRevision:source.revision,refs:[thread,guard,pier]}),"prepare");
   // The GM removes the pier for this session and adds a witness.
   must(await repo.setBeat({sessionId:session.id,beatId:beat.id,observedVersion:beat.version,body:"Wait until night",author:"gm",refs:[thread,guard,extra]}),"customize");
   const updated=(await authorStory(sql,world,{...plan,id:source.id,revision:source.revision,participants:[clerk,pier]}))!;

@@ -33,11 +33,14 @@ Suggested structure:
 - Factions
 - Artifacts
 - Threads
+- Scenes
 - Events
 - Fragments
 
 **Sources**
 - Sources
+
+Beats have no category of their own. A beat is found by its words and shown inside its scene.
 
 ## Counts
 

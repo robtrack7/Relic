@@ -116,3 +116,10 @@ Build **APP-005 — Current Context Control** as the consistent upper-frame orie
 ## Implementation note (2026-11-21)
 
 - The context label follows one rule (D29): `Desk`, a Board's own name, `Session N · Prepare | Stage | Settlement` by session state, `Library`, `World · Narrative`. One `WorkspaceSurface` value feeds both this label and the rail's Current, so they cannot disagree. Code: `apps/web/lib/desk/context-label.ts`, `apps/web/components/desk/world-bar.tsx`.
+
+## Implementation note (2026-12-25)
+
+- Back and Forward stand beside the Relic mark on every surface. They follow the browser's own history, so its Back button and Alt+Left agree. Holding either lists the last few places.
+- Back is where the GM just was. Going up is a level higher: zooming out, or the ↑ button that names the level. The two never stand in for each other.
+- A page reached by Back shows the world as it is now, not as it was when first opened.
+- The Story/Desk and Scene/Desk switch keeps one place beside Search. Prepare adds **Focus**, which quiets everything the Session doesn't use.
